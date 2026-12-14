@@ -219,12 +219,9 @@ export class RouterOs extends Platform {
             const originated = (bgp?.originated_prefixes ?? []).filter((prefix) => families.includes(Address.family(Address.host(prefix))));
             const inTable = (prefix: string) =>
                 statics.some((route) => route.routing_table === table && Address.canonical(route.prefix) === Address.canonical(prefix));
-            // A prefix its export rejects needs no route in the table. An export without a prefix rule accepts every prefix.
-            const exportPolicy = neighbor.export_policy ?? group?.export_policy;
-            const accepted = (exportPolicy ? (device.routing?.policies?.[exportPolicy] ?? []) : [])
-                .flatMap((rule) => (RouterOsRouting.onRoutes(rule) && rule.then === "accept" && rule.if?.prefix ? [rule.if.prefix] : []))
-                .map((prefix) => Address.canonical(prefix));
-            const announced = accepted.length ? originated.filter((prefix) => accepted.includes(Address.canonical(prefix))) : originated;
+            // A prefix its export never accepts needs no route in the table. An export that accepts no prefix by name, in its own rules or a policy it calls, may accept every prefix.
+            const offered = Derive.offered(device, neighbor.export_policy ?? group?.export_policy);
+            const announced = offered.length ? originated.filter((prefix) => Derive.isOffered(offered, prefix)) : originated;
 
             const missing = announced.filter((prefix) => !inTable(prefix));
             if (!missing.length) continue;

@@ -49,6 +49,9 @@ type PolicyOutcome = "accept" | "reject" | "unknown";
 /** A route the config has a BGP neighbor sent, its prefix in one spelling (`Address.canonical`). */
 type Announcement = { neighbor: string; prefix: string };
 
+/** A prefix an export policy accepts: exactly this one, by a rule's `prefix`, or also each more specific prefix inside it, by a `prefix_set`. */
+type OfferedPrefix = { prefix: string; orLonger: boolean };
+
 /** A port, a LAG, or a VLAN interface with a rate limit, with its path, such as `interfaces.ethernet.10g-1`. */
 export type RateLimited = { where: string; name: string; kind: "ethernet" | "lag" | "vlan_interface"; rateLimit: RateLimit };
 
@@ -555,6 +558,39 @@ export class Derive {
      */
     static exportOf(device: Device, policy: string, prefix: string, route: OwnRoute): PolicyOutcome | undefined {
         return Derive.ownRouteThrough(device, policy, prefix, { tagged: route === "aggregate" }, []);
+    }
+
+    /**
+     * The prefixes an export policy accepts by `prefix` or by `prefix_set`, in its own rules and in each policy it calls. A set fetched from a registry is left out: its prefixes are known only when `diff` runs. Empty when no accept names a prefix the config holds.
+     */
+    static offered(device: Device, policy: string | undefined): OfferedPrefix[] {
+        return policy === undefined ? [] : Derive.offeredFrom(device, policy, new Set());
+    }
+
+    /** Whether a route to `prefix` is among `offered`: the same prefix, or one inside a set's. */
+    static isOffered(offered: readonly OfferedPrefix[], prefix: string): boolean {
+        return offered.some((entry) =>
+            entry.orLonger ? Address.contains(entry.prefix, prefix) : Address.canonical(entry.prefix) === Address.canonical(prefix)
+        );
+    }
+
+    /** `offered` for one policy. A policy already read, such as one that calls itself, adds nothing. */
+    private static offeredFrom(device: Device, policy: string, read: Set<string>): OfferedPrefix[] {
+        if (read.has(policy)) return [];
+        read.add(policy);
+
+        return (device.routing?.policies?.[policy] ?? []).flatMap((rule): OfferedPrefix[] => {
+            if ("call" in rule && rule.call) return Derive.offeredFrom(device, rule.call, read);
+
+            const { if: match, then } = rule as RouteRule;
+            if (then !== "accept") return [];
+            if (match?.prefix) return [{ prefix: match.prefix, orLonger: false }];
+
+            const set = match?.prefix_set ? device.routing?.prefix_sets?.[match.prefix_set] : undefined;
+            if (!set || !("prefixes" in set)) return [];
+            const prefixes = Array.isArray(set.prefixes) ? set.prefixes : Object.values(set.prefixes);
+            return prefixes.map((prefix) => ({ prefix, orLonger: true }));
+        });
     }
 
     /** `exportOf` from one policy on. `carried.tagged` turns true once the route may carry a community. A policy that calls itself is `unknown`. */

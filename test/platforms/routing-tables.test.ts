@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
-import type { Device } from "../../src/model";
+import type { Device, PolicyRule, PrefixSet } from "../../src/model";
 import { Platforms } from "../../src/platforms";
 import { Fixtures } from "../fixtures";
 
@@ -372,4 +372,58 @@ test("a network the session's export rejects anyway needs no route in its table,
     };
 
     expect(platform.checks?.(onlyBlockB) ?? []).toEqual([]);
+});
+
+test("an export that accepts through a call or by prefix_set warns only about a prefix it accepts and its table lacks", () => {
+    const device = withBlockB();
+    const routing = device.routing!;
+    const warnings = (policies: Record<string, PolicyRule[]>, prefixSets: Record<string, PrefixSet> = {}) =>
+        (
+            platform.checks?.({
+                ...device,
+                routing: {
+                    ...routing,
+                    prefix_sets: { ...routing.prefix_sets, ...prefixSets },
+                    policies: { ...routing.policies, ...policies },
+                    bgp: {
+                        ...routing.bgp!,
+                        neighbors: {
+                            ...routing.bgp!.neighbors,
+                            as64510: { ...routing.bgp!.neighbors!["as64510"]!, export_policy: "AS64510-OUT" },
+                        },
+                    },
+                },
+            }) ?? []
+        ).map((finding) => finding.message);
+    const ours =
+        'routing.bgp.neighbors.as64510 does not announce 2001:db8:100::/48: On RouterOS a session announces from its own table, block-b, which has no route for it. If its export should announce it, add { prefix: "2001:db8:100::/48", blackhole: true, routing_table: "block-b" } to routing.static_routes';
+
+    // The region's transit is told only about block B, through a call: our own block needs no route in its table.
+    const blockB = { "block-b": { prefixes: { v6: "2001:db8:200::/48" } } } satisfies Record<string, PrefixSet>;
+    const throughCall = (accept: PolicyRule[]) => ({
+        "ANNOUNCE-BLOCK-B": accept,
+        "AS64510-OUT": [{ call: "ANNOUNCE-BLOCK-B" }, { then: "reject" }] satisfies PolicyRule[],
+    });
+    expect(warnings(throughCall([{ if: { prefix_set: "block-b" }, then: "accept" }]), blockB)).toEqual([]);
+    expect(warnings(throughCall([{ if: { prefix: "2001:db8:200::/48" }, then: "accept" }]))).toEqual([]);
+    expect(
+        warnings(
+            throughCall([
+                { if: { prefix: "2001:db8:200::/48" }, then: "accept" },
+                { if: { prefix: "2001:db8:100::/48" }, then: "accept" },
+            ])
+        )
+    ).toEqual([ours]);
+
+    // By prefix_set, which also takes a more specific prefix inside one of its own.
+    const bySet = { "AS64510-OUT": [{ if: { prefix_set: "block-b" }, then: "accept" }, { then: "reject" }] satisfies PolicyRule[] };
+    expect(warnings(bySet, blockB)).toEqual([]);
+    expect(warnings(bySet, { "block-b": { prefixes: ["2001:db8:200::/48", "2001:db8::/32"] } })).toEqual([ours]);
+
+    // A policy that calls itself, or one called twice, is read once.
+    const looping = {
+        "ANNOUNCE-BLOCK-B": [{ if: { prefix_set: "block-b" }, then: "accept" }, { call: "AS64510-OUT" }] satisfies PolicyRule[],
+        "AS64510-OUT": [{ call: "ANNOUNCE-BLOCK-B" }, { call: "ANNOUNCE-BLOCK-B" }, { then: "reject" }] satisfies PolicyRule[],
+    };
+    expect(warnings(looping, blockB)).toEqual([]);
 });
