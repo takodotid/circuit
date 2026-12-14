@@ -10,10 +10,13 @@ export type SwitchRule = { port: string; rule: AclRule; srcPort?: string; dstPor
 
 /** The firewall and the switch chip's ACLs, added to one device's render. */
 export class RouterOsFirewall {
+    /** The switch chip's rules, which its ACLs and ethertype filters are. */
+    static readonly SWITCH_RULES = "/interface ethernet switch rule";
+
     /** A kind of frame as a switch rule's `mac-protocol` names it. */
     private static readonly MAC_PROTOCOLS: Record<Ethertype, string> = { ipv4: "ip", ipv6: "ipv6", arp: "arp" };
 
-    /** The IPsec protocols as a firewall rule's `protocol` names them: `protocol=esp` is a syntax error (TRAPS.md). */
+    /** The IPsec protocols as a firewall rule's and a switch rule's `protocol` name them: `protocol=esp` is refused by both (TRAPS.md). */
     private static readonly PROTOCOLS: Partial<Record<NonNullable<FilterMatch["protocol"]>, string>> = { esp: "ipsec-esp", ah: "ipsec-ah" };
 
     /** Helpers the platform has, all stated so that one the config does not list is off. */
@@ -241,10 +244,15 @@ export class RouterOsFirewall {
         return candidates.filter((family) => setHas(match?.src_address_set, family) && setHas(match?.dst_address_set, family));
     }
 
+    /** A protocol as a firewall rule and a switch rule name it. `icmp` in an IPv6 rule is ICMPv6. */
+    private static protocol(protocol: FilterMatch["protocol"], family: Family): string | undefined {
+        const named = protocol && (RouterOsFirewall.PROTOCOLS[protocol] ?? protocol);
+        return named === "icmp" && family === "ipv6" ? "icmpv6" : named;
+    }
+
     /** The match properties of a rule, as the platform names them. */
     private matchProperties(match: FilterMatch | undefined, family: Family) {
-        const named = match?.protocol && (RouterOsFirewall.PROTOCOLS[match.protocol] ?? match.protocol);
-        const protocol = named === "icmp" && family === "ipv6" ? "icmpv6" : named;
+        const protocol = RouterOsFirewall.protocol(match?.protocol, family);
         const setFlags = match?.tcp_flags?.set ?? [];
         const unsetFlags = (match?.tcp_flags?.unset ?? []).map((flag) => `!${flag}`);
         const flags = match?.tcp_flags ? [...setFlags, ...unsetFlags].join(",") : undefined;
@@ -448,14 +456,14 @@ export class RouterOsFirewall {
             const ipv6 = match.family === "ipv6" || [src, dst].some((address) => address && Address.family(address) === "ipv6");
             const address = (prefix: string | undefined) => (prefix && !ipv6 ? RouterOsFirewall.dottedMask(prefix) : prefix);
 
-            this.render.add("/interface ethernet switch rule", "add", {
+            this.render.add(RouterOsFirewall.SWITCH_RULES, "add", {
                 comment: rule.description,
                 [ipv6 ? "dst-address6" : "dst-address"]: address(dst),
                 "dst-port": dstPort,
                 "mac-protocol": ipv6 ? "ipv6" : "ip",
                 "new-dst-ports": rule.then === "drop" ? "" : undefined,
                 ports: this.render.name(port),
-                protocol: match.protocol,
+                protocol: RouterOsFirewall.protocol(match.protocol, ipv6 ? "ipv6" : "ipv4"),
                 rate: rule.rate && RouterOsFirewall.bitrate(Derive.limit(rule.rate).rate),
                 [ipv6 ? "src-address6" : "src-address"]: address(src),
                 "src-port": srcPort,
@@ -475,7 +483,7 @@ export class RouterOsFirewall {
             const name = this.render.name(port);
 
             for (const ethertype of ethertypes) {
-                this.render.add("/interface ethernet switch rule", "add", {
+                this.render.add(RouterOsFirewall.SWITCH_RULES, "add", {
                     comment: `${name} takes ${ethertype}`,
                     "mac-protocol": RouterOsFirewall.MAC_PROTOCOLS[ethertype],
                     ports: name,
@@ -483,7 +491,7 @@ export class RouterOsFirewall {
                 });
             }
 
-            this.render.add("/interface ethernet switch rule", "add", {
+            this.render.add(RouterOsFirewall.SWITCH_RULES, "add", {
                 comment: `${name} takes nothing else`,
                 "new-dst-ports": "",
                 ports: name,
