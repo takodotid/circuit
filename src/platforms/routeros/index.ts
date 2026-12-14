@@ -44,6 +44,7 @@ import { RouterOsSchedulers } from "./schedulers";
 import { RouterOsShapes } from "./shapes";
 import { RouterOsRender } from "./render";
 import { RouterOsRouting } from "./routing";
+import { RouterOsUsers } from "./users";
 import { RouterOsSyntax } from "./syntax";
 import { RouterOsVlanTags } from "./vlan-tags";
 
@@ -549,8 +550,8 @@ export class RouterOs extends Platform {
                 );
             }
 
-            // The user dump repeats the export's header; only its menu is kept.
-            const userMenu = users.slice(users.indexOf("\n/")).trim();
+            // The user dump repeats the export's header and some of its menus.
+            const userMenu = RouterOsUsers.notExported(users.slice(users.indexOf("\n/")).trim(), config);
             const certificateMenu = certificates ? `/certificate\n${certificates}` : "";
             const keyLines = keys.split("\n").filter((line) => line.trim().startsWith("add fingerprint="));
             const keyMenu = keyLines.length ? `/user ssh-keys\n${keyLines.join("\n")}` : "";

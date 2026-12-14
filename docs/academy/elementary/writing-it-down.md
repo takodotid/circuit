@@ -73,7 +73,7 @@ The most important idea in Circuit is this: **a device runs exactly what its fil
 
 So you only ever write what is on. To turn something off, you leave it out. There is no `enabled: false` in Circuit.
 
-The plan is written in the router's own language. A line such as `/user` is the part of the router that the commands under it go to. A line that starts with `~` changes something, `+` adds something, and `-` takes a line of the router's configuration away. So `- add group=read name=intern` takes away the line that added the intern's login.
+The plan is written in the router's own language. A line such as `/user` is the part of the router that the commands under it go to. A line that starts with `~` changes something, `+` adds something, and `-` takes a line of the router's configuration away. So `- add group=circuit-read-only name=intern` takes away the line that added the intern's login. The intern was the only read-only user, so the group Circuit wrote for read-only logins, under `/user group`, goes too.
 
 <TryIt title="Change the file and read the plan">
 
