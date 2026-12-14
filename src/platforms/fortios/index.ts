@@ -17,6 +17,7 @@ import { FortiOsCli } from "./cli";
 import type { Guard } from "./cli";
 import { FortiOsMonitoring } from "./monitoring";
 import { FortiOsNat64 } from "./nat64";
+import { FortiOsNp6 } from "./np6";
 import { FortiOsNames } from "./names";
 import { FortiOsPlan } from "./plan";
 import { FortiOsPppoe } from "./pppoe";
@@ -51,7 +52,7 @@ export class FortiOs extends Platform {
 
     /** Commands that only read. `diagnose sys session filter` sets only this session's filter. `diagnose sys session clear` ends sessions, so it is not here. */
     private static readonly READS =
-        /^(?:(?:show|get)\s|diagnose (?:sys session (?:filter|list|stat|full-stat)|sys top|hardware deviceinfo nic|npu np6 (?:dce|synproxy-stats|port-list|sse-stats)|netlink aggregate|debug crashlog read|lldprx (?:neighbor|port) (?:summary|details))\b|execute (?:ping|ping6|traceroute|sensor list)\b)/;
+        /^(?:(?:show|get)\s|diagnose (?:sys session (?:filter|list|stat|full-stat)|sys top|hardware deviceinfo nic|npu np6 (?:dce|anomaly-drop|synproxy-stats|port-list|sse-stats)|netlink aggregate|debug crashlog read|lldprx (?:neighbor|port) (?:summary|details))\b|execute (?:ping|ping6|traceroute|sensor list)\b)/;
 
     /** Commands whose effect holds only in the shell that ran them: a session filter, and entering a VDOM. */
     private static readonly HELD_IN_SHELL = /^(?:diagnose sys session filter\b|config vdom$)/;
@@ -110,6 +111,7 @@ export class FortiOs extends Platform {
         const check = FortiOsRender.sourceCheck(device);
         const found = check.strict ? [...check.setting] : [];
         found.push(...FortiOsNat64.experimental(device));
+        found.push(...FortiOsNp6.experimental(device));
 
         (device.monitoring?.syslog ?? []).forEach((collector, index) => {
             if (collector.transport_security) found.push(`monitoring.syslog[${index}].transport_security`);

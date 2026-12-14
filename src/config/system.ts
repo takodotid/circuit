@@ -94,6 +94,36 @@ export type Vdoms<I extends string> = {
     };
 };
 
+/** A limit in packets per second. */
+export type PacketRate = {
+    /** Packets per second. */
+    pps: number;
+};
+
+/** What may reach the CPU, by kind of packet. */
+export type CpuProtection = {
+    /** TCP packets with SYN set, which open connections. */
+    tcp_syn?: PacketRate;
+    /** TCP packets. */
+    tcp?: PacketRate;
+    /** UDP packets. */
+    udp?: PacketRate;
+    /** ICMP packets. */
+    icmp?: PacketRate;
+    /** SCTP packets. */
+    sctp?: PacketRate;
+    /** IPsec ESP packets. */
+    esp?: PacketRate;
+    /** Fragments of IP packets. */
+    fragments?: PacketRate;
+    /** IP packets of any other protocol. */
+    other_ip?: PacketRate;
+    /** ARP frames. */
+    arp?: PacketRate;
+    /** Frames of any other ethertype. */
+    other_l2?: PacketRate;
+};
+
 /** Device-wide settings: the box itself. `U` is the device's user names, `C` its certificate names, `I` its ports and interfaces, `F` its VRFs. */
 export type System<U extends string, C extends string, I extends string, F extends string = string> = {
     /** The IANA time zone, for example `Asia/Jakarta`. The editor suggests every name. UTC when absent. */
@@ -145,6 +175,10 @@ export type System<U extends string, C extends string, I extends string, F exten
     };
     /** Forward in hardware where the platform can. An interface may override it. */
     hardware_offload?: boolean;
+    /**
+     * How many packets per second of each kind may reach the device's CPU from its ports, to keep a flood from filling it. What passes a limit is dropped before the CPU. Traffic the hardware forwards on its own is not counted. A kind left out keeps the device's own limit. The device's own protection when absent.
+     */
+    cpu_protection?: CpuProtection;
     /** Logins, keyed by user name. Circuit removes users not listed here. */
     users?: Named<U, User>;
     /** Logins checked with TACACS+ or RADIUS servers, for names not in `users`. */

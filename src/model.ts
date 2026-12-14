@@ -9,6 +9,7 @@ export type {
     BgpFamily,
     BoundHost,
     Certificate,
+    CpuProtection,
     Dscp,
     Ethertype,
     Exchange,
