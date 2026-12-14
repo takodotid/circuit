@@ -10,7 +10,7 @@ import { Secrets } from "../core/secrets";
 import type { Device, Finding } from "../model";
 import { Platforms } from "../platforms";
 import { BgpWait } from "../platforms/bgp-wait";
-import type { ApplyOptions, BgpLogLine, BgpSession, Plan, Platform, ReadSession, Tool } from "../platforms/platform";
+import type { ApplyOptions, BgpLogLine, BgpSession, ExecContext, Plan, Platform, ReadSession, Tool } from "../platforms/platform";
 import { ProjectError, Project } from "../project";
 import type { ProjectRead } from "../project";
 import { ConsoleScript, SerialConsole } from "../transport/console";
@@ -373,10 +373,23 @@ export class ProjectCommands {
         Ui.done(`${device.name} applied. No problems found.`);
     }
 
-    /** Runs read-only commands, each under a header with how long it took. Every command is checked before anything connects. */
-    async exec(name: string | undefined, given: string[], file: string | undefined, timeoutSeconds: number): Promise<void> {
+    /** Runs read-only commands, each under a header with how long it took, in `context` when given. Every command, and the context, is checked before anything connects. */
+    async exec(
+        name: string | undefined,
+        given: string[],
+        file: string | undefined,
+        timeoutSeconds: number,
+        context?: ExecContext
+    ): Promise<void> {
         const device = await this.withSecrets(await this.pick(name));
         const adapter = this.adapterOf(device);
+
+        if (context) {
+            if (!adapter.contextProblem)
+                Ui.fail(`--vdom and --global are for a FortiGate with VDOMs; ${device.name} runs ${device.platform}. Leave them out.`);
+            const problem = adapter.contextProblem(device, context);
+            if (problem) Ui.fail(problem);
+        }
 
         const fromFile = file ? readFileSync(resolve(process.cwd(), file), "utf8").split(/\r?\n/) : [];
         const listed = fromFile.map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
@@ -392,7 +405,9 @@ export class ProjectCommands {
             );
         }
 
-        const session = await Ui.step(`Connecting to ${device.name}`, () => adapter.session(device, this.optionsFor(device)));
+        const session = await Ui.step(`Connecting to ${device.name}`, () =>
+            adapter.session(device, { ...this.optionsFor(device), context })
+        );
         const timeout = timeoutSeconds * ProjectCommands.SECOND_MS;
         let failed = false;
 
