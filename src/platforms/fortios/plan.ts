@@ -1,6 +1,7 @@
 // A setting only the device holds is unset, which returns it to its default. A table entry only the device holds is deleted, unless the factory put it there.
 
 import type { ApplyOptions, Plan, Step } from "../platform";
+import { FortiOsDos } from "./dos";
 import { FortiOsFactory } from "./factory";
 import { FortiOsQos } from "./qos";
 import { FortiOsRender } from "./render";
@@ -73,6 +74,8 @@ export class FortiOsPlan {
         "firewall policy": FortiOsPlan.ORDERED,
         "firewall policy6": FortiOsPlan.ORDERED,
         "firewall policy64": FortiOsPlan.ORDERED,
+        [FortiOsDos.SECTIONS.ipv4]: FortiOsPlan.ORDERED,
+        [FortiOsDos.SECTIONS.ipv6]: FortiOsPlan.ORDERED,
         "firewall shaper traffic-shaper": { factory: FortiOsShaping.FACTORY_SHAPERS },
         // A session takes the first shaping policy that matches it.
         "firewall shaping-policy": { ordered: true, numbered: { keys: [["name"]] } },
@@ -156,6 +159,8 @@ export class FortiOsPlan {
         "firewall shaping-policy": { tos: "0x00", "diffservcode-forward": "000000" },
         "firewall local-in-policy": FortiOsPlan.DENY,
         "firewall local-in-policy6": FortiOsPlan.DENY,
+        [FortiOsDos.SECTIONS.ipv4]: FortiOsDos.DEFAULTS,
+        [FortiOsDos.SECTIONS.ipv6]: FortiOsDos.DEFAULTS,
     };
 
     /** Settings whose value is a secret wherever they appear: a certificate's key, which the device prints encrypted, and a key chain's key, which it prints in clear. */
@@ -169,6 +174,9 @@ export class FortiOsPlan {
 
     /** A setting the entries of a table share out: a shaping profile's guaranteed percents, whose sum the device checks at each `next`, `Sum of 'guaranteed-bandwidth-percentage' of all shaping-entries > 100%`. */
     private static readonly SHARED = "guaranteed-bandwidth-percentage";
+
+    /** Settings the device sets again when another is set, each with the settings that do it, so the plan sends them again after those. `set quarantine attacker` turns a DoS anomaly's `quarantine-log` to `disable`. */
+    private static readonly RESET_BY: Record<string, readonly string[]> = { "quarantine-log": ["quarantine"] };
 
     /** Settings holding a list in no particular order. */
     private static readonly LISTS = new Set([
@@ -325,14 +333,17 @@ export class FortiOsPlan {
         // In reverse, so a setting that shows others, such as port forwarding, goes after them.
         for (const [key, old] of gone.reverse()) if (!FortiOsPlan.FIRST.has(key)) unset(key, old);
 
+        const sent = new Set<string>();
         for (const [key, value] of want.settings) {
             const old = have.settings.get(key);
             const current = old ?? FortiOsPlan.DEFAULTS[context.section]?.[key];
             const same = current !== undefined && FortiOsPlan.canonical(key, current) === FortiOsPlan.canonical(key, value);
-            if (same && !(context.secrets && value.includes("<secret:"))) continue;
+            const reset = (FortiOsPlan.RESET_BY[key] ?? []).some((setting) => sent.has(setting));
+            if (same && !reset && !(context.secrets && value.includes("<secret:"))) continue;
 
+            sent.add(key);
             send.push(value === FortiOsTree.UNSET ? `unset ${key}` : `set ${key} ${value}`);
-            if (old !== undefined) show.push(`- ${label}set ${key} ${old}`);
+            if (old !== undefined && !same) show.push(`- ${label}set ${key} ${old}`);
             show.push(`+ ${label}set ${key} ${value}`);
         }
 

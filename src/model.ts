@@ -13,6 +13,8 @@ export type {
     Ethertype,
     Exchange,
     Family,
+    FloodAction,
+    FloodLimits,
     Helper,
     IP,
     IPv4,
@@ -112,6 +114,8 @@ export type DeterministicPoolNatRule = Extract<PoolNatRule, { port_allocation: "
 /** A pool that hands out blocks of ports as subscribers need them, and logs each. */
 export type DynamicPoolNatRule = Extract<PoolNatRule, { port_allocation: "dynamic" }>;
 export type TcpMssRule = C.TcpMssRule<string, string, string>;
+export type FloodLimitRule = C.FloodLimitRule<string, string, string>;
+export type FloodMatch = C.FloodMatch<string, string, string>;
 export type MarkingRule = C.MarkingRule<string, string, string>;
 export type Scheduler = C.Scheduler<string>;
 export type Queue = C.Queue<string>;

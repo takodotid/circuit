@@ -17,6 +17,7 @@ Every rule has the same shape: **if** this, **then** that. A rule with no `if` a
 | `{ communities: "import" }`                                                | Route policy   | Your [community scheme](/guide/communities)'s rules.                                                                                                                                                   |
 | `{ match: { src: "..." }, routing_table: "..." }`                          | Policy routing | Matching traffic uses that routing table.                                                                                                                                                              |
 | `{ if: { dscp: "af11" }, then: { dscp: "cs1" } }`                          | Marking        | `then` is the DSCP, the PCP, or both, that a packet the device routes leaves with. See [Marking](#marking).                                                                                            |
+| `{ if: { dst: "..." }, limits: { udp: { pps: 20000, then: "drop" } } }`    | Flood limits   | Each limit is `log` or `drop`. See [Flood limits](#flood-limits).                                                                                                                                      |
 
 ## Rule order
 
@@ -27,6 +28,7 @@ In these lists, the first rule runs first:
 - each route policy, and `routing.policy_routing`
 - each switch ACL
 - `qos.marking`
+- `firewall.flood_limits`
 
 Rules have no line numbers: the order of the list is the order on the device. You write each list in one place, and [`merge`](/guide/parts) brings in rules from other files.
 
@@ -96,3 +98,21 @@ FortiOS builds NAT64 and DNS64 behind `--experimental`, and the other platforms 
 A DSCP is written by its name in the IANA DSCP registry, such as `ef` (RFC 3246), `af41` (RFC 2597), `cs6` (RFC 2474), or `le` (RFC 8622). RFC 4594 says which DSCP each kind of traffic takes. `pcp` writes a priority, 0 to 7, in the VLAN tag the packet leaves with (IEEE 802.1Q), for the switches on the way. A packet that leaves without a tag carries none.
 
 RouterOS marks, and FortiOS marks the DSCP and the class of each session. VRP marks the DSCP, and Junos the DSCP and the class, as experiments: see [Platforms](/reference/platforms). A device that sends each class from its own queue sorts packets by the DSCP they leave with, after marking, or by the `class` a marking rule gives them: see [Quality of service](/guide/qos).
+
+## Flood limits
+
+`firewall.flood_limits` limits what one address sends or receives, before any filter rule sees the traffic. Traffic takes the first rule whose `if` it matches, and each limit of that rule counts every address on its own: what one destination gets, or what one source sends.
+
+<<< @/../examples/backbone/sites/south/core-02.ts#flood-limits
+
+| Limit                                              | Counts, for each address                 | Unit         |
+| -------------------------------------------------- | ---------------------------------------- | ------------ |
+| `tcp_syn`, `udp`, `icmp`, `sctp`                   | packets to one destination               | `pps`        |
+| `tcp_syn_from_source`                              | TCP SYN packets from one source          | `pps`        |
+| `new_udp_sessions_from_source`, `_icmp_`, `_sctp_` | new sessions from one source             | `per_second` |
+| `sessions_to_destination`, `tcp_...`, `udp_...`    | sessions open at once to one destination | `max`        |
+| `sessions_from_source`, `tcp_...`, `udp_...`       | sessions open at once from one source    | `max`        |
+
+`then: "log"` lets the traffic past a limit through, and `then: "drop"` drops it. The device logs it either way, so start with `log` to see how much a busy address really gets. `tcp_syn` also takes `syn_proxy`: the device answers each SYN itself, and lets a connection through once its handshake completes (RFC 4987). With `drop`, `block_source_minutes` also drops everything from the source for that long. A source address may be forged, so don't use it against floods toward you.
+
+FortiOS builds flood limits, and the other platforms refuse them: see [Platforms](/reference/platforms).

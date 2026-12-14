@@ -156,6 +156,8 @@ export class Junos extends Platform {
         const found: string[] = [];
         const interfaces = Derive.interfaces(device);
 
+        if (device.firewall?.flood_limits?.length) found.push("firewall.flood_limits, which only FortiOS builds for now");
+
         for (const { name, kind } of interfaces) {
             if (kind === "bridge")
                 found.push(

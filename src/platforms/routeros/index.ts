@@ -269,6 +269,8 @@ export class RouterOs extends Platform {
     override unsupported(device: Device): string[] {
         const found: string[] = [];
 
+        if (device.firewall?.flood_limits?.length) found.push("firewall.flood_limits, which only FortiOS builds for now");
+
         for (const [name] of RouterOsSyntax.entries(device.interfaces?.bridge)) {
             found.push(`interfaces.bridge.${name}, a bridge, which only FortiOS builds for now`);
         }
