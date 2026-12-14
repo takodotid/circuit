@@ -10,6 +10,9 @@ export type SwitchRule = { port: string; rule: AclRule; srcPort?: string; dstPor
 
 /** The firewall and the switch chip's ACLs, added to one device's render. */
 export class RouterOsFirewall {
+    /** The switch chip's rules, which its ACLs and ethertype filters are. */
+    static readonly SWITCH_RULES = "/interface ethernet switch rule";
+
     /** A kind of frame as a switch rule's `mac-protocol` names it. */
     private static readonly MAC_PROTOCOLS: Record<Ethertype, string> = { ipv4: "ip", ipv6: "ipv6", arp: "arp" };
 
@@ -453,7 +456,7 @@ export class RouterOsFirewall {
             const ipv6 = match.family === "ipv6" || [src, dst].some((address) => address && Address.family(address) === "ipv6");
             const address = (prefix: string | undefined) => (prefix && !ipv6 ? RouterOsFirewall.dottedMask(prefix) : prefix);
 
-            this.render.add("/interface ethernet switch rule", "add", {
+            this.render.add(RouterOsFirewall.SWITCH_RULES, "add", {
                 comment: rule.description,
                 [ipv6 ? "dst-address6" : "dst-address"]: address(dst),
                 "dst-port": dstPort,
@@ -480,7 +483,7 @@ export class RouterOsFirewall {
             const name = this.render.name(port);
 
             for (const ethertype of ethertypes) {
-                this.render.add("/interface ethernet switch rule", "add", {
+                this.render.add(RouterOsFirewall.SWITCH_RULES, "add", {
                     comment: `${name} takes ${ethertype}`,
                     "mac-protocol": RouterOsFirewall.MAC_PROTOCOLS[ethertype],
                     ports: name,
@@ -488,7 +491,7 @@ export class RouterOsFirewall {
                 });
             }
 
-            this.render.add("/interface ethernet switch rule", "add", {
+            this.render.add(RouterOsFirewall.SWITCH_RULES, "add", {
                 comment: `${name} takes nothing else`,
                 "new-dst-ports": "",
                 ports: name,

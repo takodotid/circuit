@@ -44,13 +44,13 @@ If more than 5% are lost, or the average is over 300 ms, `apply` stops. Often th
 
 Before it changes anything, Circuit tests the plan where the platform allows it:
 
-| Platform     | Dry run                                                                        |
-| ------------ | ------------------------------------------------------------------------------ |
-| RouterOS     | Compiles every command without running it.                                     |
-| VRP          | Loads the plan as a candidate config. If one line is refused, nothing is kept. |
-| Junos        | Loads the plan into a locked candidate and runs `commit check`.                |
-| Raisecom ROS | None. Runs each command and stops at the first one refused.                    |
-| FortiOS      | None. Runs each line. If one is refused, it reloads the saved config.          |
+| Platform     | Dry run                                                                         |
+| ------------ | ------------------------------------------------------------------------------- |
+| RouterOS     | Compiles every command without running it, and checks a switch rule's protocol. |
+| VRP          | Loads the plan as a candidate config. If one line is refused, nothing is kept.  |
+| Junos        | Loads the plan into a locked candidate and runs `commit check`.                 |
+| Raisecom ROS | None. Runs each command and stops at the first one refused.                     |
+| FortiOS      | None. Runs each line. If one is refused, it reloads the saved config.           |
 
 ## Not locking you out
 

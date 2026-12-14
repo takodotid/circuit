@@ -5,6 +5,7 @@
     - the text inside `rule=`: a routing filter rule is checked only when it is added;
     - a quoted value, which passes whatever it is;
     - a `/system logging` rule whose action does not exist yet, refused with `input does not match any value of action`. The action is added first (CCR2216, 7.23.5).
+    - any value of a switch rule. `:parse` compiled a switch rule's `protocol=esp`, and the console's highlighting marked nothing, while the firewall's is a syntax error. So `apply` checks each switch rule's protocol against the names the device lists for it, or a number. The list for `mac-protocol` explains only 5 of its kinds, `arp`, `ip`, `ipv6`, `ipx`, and `rarp`, so it is not checked (CCR2216, 7.24.8).
 - Output over SSH stops at 2 MiB, 2,097,152 bytes, mid-line and with no error. `/export`, plain or not, came back that long with 10,000 firewall rules, and with 20,000 and 40,000 NAT rules, and a `:put` after it in the same command never printed. `/export file=` wrote each whole, 2.8 MB to 5.7 MB, and SFTP fetched the file whole. So the read prints a mark after the export, and reads one without it again from a file. Writing and fetching the file take the `ftp` and `write` policies, which the groups `write` and `read` lack (CHR, 7.24.6).
 - `find` matches nothing, silently, when:
     - a value with a slash is unquoted, `address=X/Y`;
