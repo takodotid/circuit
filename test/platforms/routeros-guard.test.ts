@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Platforms } from "../../src/platforms";
 import type { Device } from "../../src/model";
 import type { Plan } from "../../src/platforms/platform";
+import { RouterOsGuard } from "../../src/platforms/routeros/guard";
 import { Fixtures } from "../fixtures";
 import { FakeSshDevice } from "./fake-ssh";
 
@@ -59,11 +60,20 @@ const PROTOCOLS = [
     "Num|definition|0..255    (integer number)",
 ].join("\n");
 
+/** A command that passes `:parse` and is refused once it runs, as a LAG without members is (TRAPS.md). */
+const REFUSED = "/interface bonding add name=lag-probe";
+
+/** What the device answers when asked whether it runs the restored backup, in turn. The last answer repeats. */
+let restored: string[];
+
 const fake = new FakeSshDevice("operator", (command) => {
     if (command === ":put [/system resource get version]") return "7.24.8\n";
     if (command.startsWith(":put [:parse ")) return "(evaluate)\n";
     if (command.startsWith(":foreach s in=[/console inspect as-value request=syntax path=interface,ethernet,switch,rule,add,protocol]"))
         return `${PROTOCOLS}\n`;
+    if (command.startsWith(':put (([:len [/system scheduler find name="apply-rollback"]] = 0)'))
+        return `${restored.length > 1 ? restored.shift()! : restored[0]!}\n`;
+    if (command === REFUSED) return "failure: need at least one slave interface\n";
     return "";
 });
 
@@ -74,18 +84,25 @@ const switchRule = (protocol: string) =>
     `/interface ethernet switch rule add comment=Probe dst-address=198.51.100.0/255.255.255.0 mac-protocol=ip ports=sfp28-1 protocol=${protocol} switch=switch1`;
 
 let device: Device;
+const waitMs = RouterOsGuard.restoredWaitMs;
+const pollMs = RouterOsGuard.restoredPollMs;
 
 beforeAll(async () => {
     process.env.EDGE_01_PASSWORD = FakeSshDevice.PASSWORD;
     device = { ...edge, connection: { host: "127.0.0.1", port: await fake.listen(), user: "operator" } };
+    RouterOsGuard.restoredPollMs = 10;
 });
 
 beforeEach(() => {
     fake.commands.length = 0;
+    restored = ["true"];
+    RouterOsGuard.restoredWaitMs = waitMs;
 });
 
 afterAll(() => {
     delete process.env.EDGE_01_PASSWORD;
+    RouterOsGuard.restoredPollMs = pollMs;
+    RouterOsGuard.restoredWaitMs = waitMs;
     fake.close();
 });
 
@@ -102,4 +119,23 @@ test("a name or a number the device lists passes", async () => {
 
     expect(fake.commands).toContain(switchRule("ipsec-esp"));
     expect(fake.commands).toContain(switchRule("50"));
+});
+
+test("a refused command restores the backup, which is removed once the device has restarted with it", async () => {
+    restored = ["false", "true"];
+
+    const apply = platform.apply(device, [device], planOf("/system identity set name=edge-01", REFUSED), options);
+    await expect(apply).rejects.toThrow(/apply failed, so pre-apply-\d+ was loaded: the device restarted with it, and Circuit removed it/);
+
+    const load = fake.commands.findIndex((command) => command.startsWith("/system backup load name=pre-apply-"));
+    expect(load).toBeGreaterThan(fake.commands.indexOf(REFUSED));
+    expect(fake.commands.at(-1)).toBe('/file remove [find name~"^pre-apply-[0-9]+.backup"]');
+});
+
+test("a restore the device never shows leaves the backup for the rollback, and says how it goes", async () => {
+    restored = ["false"];
+    RouterOsGuard.restoredWaitMs = 50;
+
+    await expect(platform.apply(device, [device], planOf(REFUSED), options)).rejects.toThrow("the next apply removes it");
+    expect(fake.commands).not.toContain('/file remove [find name~"^pre-apply-[0-9]+.backup"]');
 });

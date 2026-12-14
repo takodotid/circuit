@@ -1,6 +1,6 @@
 # RouterOS 7 traps
 
-- Every command takes effect as it arrives; there is no candidate configuration. `apply` saves a backup and arms a scheduler that restores it. A refused command restores the backup at once, which restarts the router: every session takes a minute or two to come back.
+- Every command takes effect as it arrives; there is no candidate configuration. `apply` saves a backup and arms a scheduler that restores it. A refused command restores the backup at once, which restarts the router: every session takes a minute or two to come back. The backup file stays on the router after it restarts, and it holds every credential. So `apply` logs in again until the router runs without the scheduler, restarted since the restore, and removes the backup then (CHR, 7.24.6).
 - `:put [:parse "..."]` compiles a command without running it and reports a syntax error or an unknown property. `apply` checks every command this way before the backup is taken. It does not catch:
     - the text inside `rule=`: a routing filter rule is checked only when it is added;
     - a quoted value, which passes whatever it is;

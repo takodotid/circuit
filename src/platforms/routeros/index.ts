@@ -176,8 +176,6 @@ export class RouterOs extends Platform {
     /** A rule the switch chip cannot hold is invalid, and so is every rule after it, with no log line (TRAPS.md). */
     private static readonly COUNT_INVALID_SWITCH_RULES = `${RouterOsFirewall.SWITCH_RULES} print count-only where invalid`;
 
-    private static readonly ROLLBACK_SCHEDULER = "apply-rollback";
-
     private static readonly READS =
         /\b(print|monitor|monitor-traffic|ping|traceroute|torch|profile|test-as-path-regexp|export|get|find)\b|\bsniffer quick\b|^:(put|foreach|delay)\b/;
 
@@ -566,7 +564,7 @@ export class RouterOs extends Platform {
     }
 
     /**
-     * RouterOS applies each command as it arrives, so an apply is guarded three ways. Each command is first checked on the device without running (`RouterOsGuard`). A backup is saved, with a scheduler armed to restore it, which only a fresh login removes. A refused command restores the backup at once.
+     * RouterOS applies each command as it arrives, so an apply is guarded three ways. Each command is first checked on the device without running (`RouterOsGuard`). A backup is saved, with a scheduler armed to restore it, which only a fresh login removes. A refused command restores the backup at once, and the backup is removed once the device runs it.
      */
     override async apply(device: Device, _network: readonly Device[], changes: Plan, options: ApplyOptions): Promise<void> {
         const session = await RouterOs.open(device, options);
@@ -595,7 +593,7 @@ export class RouterOs extends Platform {
 
         // `interval` counts from now; `start-time=startup` would count from boot.
         const armRollback = [
-            `/system scheduler add name="${RouterOs.ROLLBACK_SCHEDULER}"`,
+            `/system scheduler add name="${RouterOsGuard.ROLLBACK_SCHEDULER}"`,
             `interval=${options.rollback}m`,
             `on-event="/system backup load name=${backup} password=\\"\\""`,
             "policy=read,write,policy,test,reboot,ftp",
@@ -605,7 +603,7 @@ export class RouterOs extends Platform {
             console.log(`  saving ${backup}, arming a ${options.rollback} minute rollback`);
 
             await session.run(`/system backup save name=${backup} dont-encrypt=yes`, RouterOs.CHANGE_TIMEOUT_MS);
-            await session.run(`/system scheduler remove [find name="${RouterOs.ROLLBACK_SCHEDULER}"]`);
+            await session.run(`/system scheduler remove [find name="${RouterOsGuard.ROLLBACK_SCHEDULER}"]`);
             await session.run(armRollback);
 
             for (const { title, command } of commands) {
@@ -625,18 +623,21 @@ export class RouterOs extends Platform {
             console.log(`  FAILED: ${(error as Error).message}`);
             console.log(`  restoring ${backup} now; the rollback stays armed in case this does not get through`);
 
+            const loaded = Date.now();
             await session.run(`/system backup load name=${backup} password=""`, RouterOs.RESTORE_TIMEOUT_MS).catch(() => undefined);
             session.end();
 
-            throw new Error("apply failed and the backup is being restored", { cause: error });
+            console.log(`  waiting for ${device.name} to run ${backup}`);
+            const removed = await RouterOsGuard.removeRestored(() => RouterOs.open(device, options), backup, loaded, options.rollback);
+            throw new Error(`apply failed, so ${backup} was loaded: ${removed}`, { cause: error });
         }
 
         // Only a fresh login removes the rollback. It also removes the backup, which holds every credential, and any backup a failed apply left.
         const proof = await session.fresh().catch(() => undefined);
         if (!proof) throw new Error(`could not log in again; the device restores ${backup} within ${options.rollback} minutes`);
 
-        await proof.run(`/system scheduler remove [find name="${RouterOs.ROLLBACK_SCHEDULER}"]`);
-        await proof.run(`/file remove [find name~"^pre-apply-[0-9]+.backup"]`);
+        await proof.run(`/system scheduler remove [find name="${RouterOsGuard.ROLLBACK_SCHEDULER}"]`);
+        await proof.run(RouterOsGuard.REMOVE_BACKUPS);
         proof.end();
         console.log("  logged in again, rollback disarmed");
     }

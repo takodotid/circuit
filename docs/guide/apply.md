@@ -52,6 +52,8 @@ Before it changes anything, Circuit tests the plan where the platform allows it:
 | Raisecom ROS | None. Runs each command and stops at the first one refused.                     |
 | FortiOS      | None. Runs each line. If one is refused, it reloads the saved config.           |
 
+On RouterOS, a command can pass the dry run and still be refused when it runs. Circuit then loads the backup it made first, which restarts the router. Once the router runs it again, Circuit removes the backup, as it holds every credential.
+
 ## Not locking you out
 
 After every change, Circuit logs in again in a new session. The change stays only if that works. If the device resets or closes that login, Circuit tries again, up to 4 times in 30 seconds. It does the same with the first login of each command, which can come seconds after another command's commit.

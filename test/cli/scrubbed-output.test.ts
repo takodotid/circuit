@@ -8,6 +8,7 @@ import { ProjectCommands } from "../../src/cli/project-commands";
 import { Secrets } from "../../src/core/secrets";
 import { Platforms } from "../../src/platforms";
 import { RouterOsExport } from "../../src/platforms/routeros/export";
+import { RouterOsGuard } from "../../src/platforms/routeros/guard";
 import { StudioDataReader } from "../../src/studio/data";
 import { StudioServer } from "../../src/studio/server";
 import { PathCheck } from "../../src/transport/path-check";
@@ -39,6 +40,8 @@ const fake = new FakeSshDevice(["operator", "operator+ct300w"], (command) => {
     if (command === "/user export" || command.startsWith(":foreach ")) return "";
     if (command.startsWith(":put [:parse ")) return onParse(command);
     if (/^\/system (backup|scheduler)|^\/file remove/.test(command)) return "";
+    // After a refused command, the device runs the restored backup.
+    if (command.startsWith(':put (([:len [/system scheduler find name="apply-rollback"]] = 0)')) return "true\n";
     if (command === "/ip address print") return `0 192.168.10.1/24 bridge comment="password ${SECRET}"\n`;
 
     return onChange(command);
@@ -46,12 +49,14 @@ const fake = new FakeSshDevice(["operator", "operator+ct300w"], (command) => {
 
 let commands: ProjectCommands;
 let port: number;
+const restoredPollMs = RouterOsGuard.restoredPollMs;
 
 beforeAll(async () => {
     cpSync(example, folder, { recursive: true });
     cpSync(example, studioFolder, { recursive: true });
     process.chdir(folder);
     process.env.ROUTER_PASSWORD = SECRET;
+    RouterOsGuard.restoredPollMs = 10;
     port = await fake.listen();
 
     spyOn(PathCheck, "measure").mockResolvedValue(undefined);
@@ -69,6 +74,7 @@ beforeAll(async () => {
 afterAll(() => {
     mock.restore();
     delete process.env.ROUTER_PASSWORD;
+    RouterOsGuard.restoredPollMs = restoredPollMs;
     for (const server of StudioServer.servers) server.close();
     fake.close();
     process.chdir(before);
