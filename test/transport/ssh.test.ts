@@ -18,10 +18,22 @@ const saved = { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK };
 const keyFolder = Ssh.keyFolder;
 const knownHostsFiles = KnownHosts.files;
 
-const mine = utils.generateKeyPairSync("ed25519", { comment: "netops@laptop" });
-const other = utils.generateKeyPairSync("ed25519", { comment: "someone else" });
+/** ssh2 drops the leading zero bytes of an Ed25519 public key it makes, so about 1 pair in 256 doesn't read back (mscdex/ssh2#1390). The chance that this many pairs in a row don't is too small to matter. */
+const DRAWS = 8;
+
+/** An Ed25519 key pair whose public and private key both read back, as one that `ssh-keygen` made does. */
+function keyPair(comment?: string): utils.KeyPairReturn {
+    for (let draw = 0; draw < DRAWS; draw++) {
+        const pair = utils.generateKeyPairSync("ed25519", { comment });
+        if (!(utils.parseKey(pair.public) instanceof Error) && !(utils.parseKey(pair.private) instanceof Error)) return pair;
+    }
+    throw new Error(`ssh2 made no Ed25519 key pair that reads back in ${DRAWS} tries`);
+}
+
+const mine = keyPair("netops@laptop");
+const other = keyPair("someone else");
 /** The fake device's own host key. */
-const device = utils.generateKeyPairSync("ed25519");
+const device = keyPair();
 
 /** A public key line's fingerprint, as OpenSSH prints it. */
 const fingerprint = (line: string) => KnownHosts.fingerprint(Buffer.from(Ssh.blob(line), "base64"));
