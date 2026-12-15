@@ -67,8 +67,8 @@ export type VlanRange = {
 export type AclMatch<V extends string> = {
     /** Only packets of this family. */
     family?: Family;
-    /** IP protocol. */
-    protocol?: Protocol;
+    /** IP protocol: a name, or for any other its number from 0 to 255 in IANA's protocol numbers, such as 41 for IPv6 in IPv4. A protocol with a name takes its name: `tcp`, not 6. */
+    protocol?: Protocol | number;
     /** Source prefix, or any of several. */
     src?: OneOrMore<Prefix>;
     /** Destination prefix, or any of several. */

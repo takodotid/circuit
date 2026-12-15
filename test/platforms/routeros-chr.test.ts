@@ -132,6 +132,36 @@ describe.skipIf(!chr)("a CHR", () => {
     );
 
     test(
+        "firewall rules by protocol number read back as RouterOS names them, in both families, then go",
+        () => {
+            writeFileSync(
+                deviceFile,
+                replaced(
+                    example,
+                    '{ description: "Ping", if: { protocol: "icmp" }, then: "accept" },',
+                    `{ description: "Ping", if: { protocol: "icmp" }, then: "accept" },
+                    { description: "IP in IP", if: { protocol: 4, src: "192.0.2.1/32" }, then: "accept" },
+                    { description: "6in4", if: { protocol: 41, src: "192.0.2.1/32" }, then: "accept" },
+                    { description: "SCTP", if: { protocol: 132, src: "2001:db8::1/128" }, then: "drop" },
+                    { description: "Experimental", if: { protocol: 253 }, then: "drop" },`
+                )
+            );
+            const planned = circuit("diff", "edge-01");
+            expect(planned.output).toContain("protocol=ipencap");
+            expect(planned.output).toContain("protocol=ipv6-encap");
+            expect(planned.output).toContain("protocol=sctp");
+            expect(planned.output).toContain("protocol=253");
+            expect(circuit("apply", "edge-01", "--confirm").status).toBe(0);
+            expect(circuit("diff", "edge-01").status).toBe(0);
+
+            writeFileSync(deviceFile, example);
+            expect(circuit("apply", "edge-01", "--confirm").status).toBe(0);
+            expect(circuit("diff", "edge-01").status).toBe(0);
+        },
+        APPLY_MS
+    );
+
+    test(
         "uRPF, one mode for the whole router, goes from the example's loose to strict, then back to the default",
         () => {
             writeFileSync(deviceFile, replaced(example, /urpf: \{ ipv4: "loose" \}/g, 'urpf: { ipv4: "strict" }'));

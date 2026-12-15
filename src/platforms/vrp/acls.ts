@@ -1,6 +1,7 @@
 // Hardware ACLs: an advanced ACL and an ACL6, each named after the ACL, and `traffic-filter` on each port that takes it. The switch checks what arrives on the port, switched or routed, against the ACL's rules in order, and lets through what no rule matches.
 
 import { Address } from "../../core/address";
+import { Derive } from "../../core/derive";
 import type { AclRule, Device, Family, Ports, Protocol } from "../../model";
 import { VrpPolicies } from "./policies";
 
@@ -17,10 +18,10 @@ export class VrpAcls {
     /** The highest TCP or UDP port. */
     private static readonly LAST_PORT = 65535;
 
-    /** A protocol as each family's ACL prints it. */
-    private static readonly PROTOCOL: Record<Family, Record<Protocol, string>> = {
-        ipv4: { tcp: "tcp", udp: "udp", icmp: "icmp", gre: "gre", esp: "50", ah: "51", ospf: "ospf", vrrp: "112" },
-        ipv6: { tcp: "tcp", udp: "udp", icmp: "icmpv6", gre: "gre", esp: "ipv6-esp", ah: "ipv6-ah", ospf: "ospf", vrrp: "112" },
+    /** The protocols each family's ACL prints by name, by number, as the switch printed a rule of each number (TRAPS.md). It prints any other number as the number. */
+    private static readonly PROTOCOL_NAMES: Record<Family, Readonly<Record<number, string>>> = {
+        ipv4: { 1: "icmp", 2: "igmp", 4: "ipinip", 6: "tcp", 17: "udp", 47: "gre", 89: "ospf" },
+        ipv6: { 6: "tcp", 17: "udp", 47: "gre", 50: "ipv6-esp", 51: "ipv6-ah", 58: "icmpv6", 89: "ospf" },
     };
 
     /** What a rule without a protocol matches. */
@@ -142,6 +143,10 @@ export class VrpAcls {
             });
         }
 
+        // The switch prints a rule of protocol 0 as `ip`, or `ipv6`: a rule for any protocol (TRAPS.md).
+        for (const { where } of Derive.protocolMatches(device).filter(({ match }) => match.protocol === 0))
+            found.push(`${where}.if.protocol 0, which the switch takes as any protocol`);
+
         for (const [port, settings] of Object.entries(device.interfaces?.ethernet ?? {})) {
             if (!settings?.ingress_acl) continue;
 
@@ -186,7 +191,8 @@ export class VrpAcls {
         if (!sources || !destinations) return [];
 
         const ported = match?.src_port !== undefined || match?.dst_port !== undefined;
-        const protocols: (Protocol | undefined)[] = match?.protocol ? [match.protocol] : ported ? ["tcp", "udp"] : [undefined];
+        const protocols: (Protocol | number | undefined)[] =
+            match?.protocol !== undefined ? [match.protocol] : ported ? ["tcp", "udp"] : [undefined];
 
         return protocols.flatMap((protocol) =>
             sources.flatMap((source) =>
@@ -194,7 +200,7 @@ export class VrpAcls {
                     VrpAcls.portsOf(match?.src_port).flatMap((sourcePort) =>
                         VrpAcls.portsOf(match?.dst_port).map((destinationPort) =>
                             [
-                                protocol ? VrpAcls.PROTOCOL[family][protocol] : VrpAcls.ANY[family],
+                                protocol === undefined ? VrpAcls.ANY[family] : VrpAcls.protocol(protocol, family),
                                 ...(source ? ["source", VrpAcls.address(source)] : []),
                                 ...(sourcePort ? ["source-port", VrpAcls.port(sourcePort, protocol)] : []),
                                 ...(destination ? ["destination", VrpAcls.address(destination)] : []),
@@ -238,8 +244,14 @@ export class VrpAcls {
             .map((range) => (range.min === 0 && range.max === VrpAcls.LAST_PORT ? undefined : range));
     }
 
+    /** A protocol as a family's ACL prints it: by its name where the switch has one, or else by its number. `icmp` in an IPv6 rule is ICMPv6. */
+    private static protocol(protocol: Protocol | number, family: Family): string {
+        const number = Derive.protocolNumber(protocol, family);
+        return VrpAcls.PROTOCOL_NAMES[family][number] ?? String(number);
+    }
+
     /** A port or a range as the switch prints it. A well-known port is printed by its name, a range from 0 as `lt`, and one up to the last port as `gt`. */
-    private static port({ min, max }: { min: number; max: number }, protocol: Protocol | undefined): string {
+    private static port({ min, max }: { min: number; max: number }, protocol: Protocol | number | undefined): string {
         const names = protocol === "tcp" || protocol === "udp" ? VrpAcls.PORT_NAMES[protocol] : {};
 
         if (min === max) return `eq ${names[min] ?? min}`;
