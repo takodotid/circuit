@@ -53,7 +53,7 @@ circuit exec fw-01 --vdom root 'show firewall DoS-policy'
 circuit exec fw-01 --global 'show system np6'
 ```
 
-Circuit refuses any command that could change the device, before it connects.
+Circuit refuses any command that could change the device, and any command of more than one line, before it connects.
 
 | Platform     | Allowed                                                                          |
 | ------------ | -------------------------------------------------------------------------------- |
