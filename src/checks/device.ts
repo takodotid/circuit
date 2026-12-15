@@ -855,8 +855,25 @@ export class DeviceChecks {
             { where: "firewall.nat.source", rules: firewall?.nat?.source ?? [] },
             { where: "firewall.nat.destination", rules: firewall?.nat?.destination ?? [] },
             { where: "firewall.tcp_mss", rules: firewall?.tcp_mss ?? [] },
+            { where: "firewall.flood_limits", rules: firewall?.flood_limits ?? [] },
             { where: "qos.marking", rules: device.qos?.marking ?? [] },
         ];
+
+        (firewall?.flood_limits ?? []).forEach((rule, index) => {
+            const where = `firewall.flood_limits[${index}]`;
+            const limits = Object.entries(rule.limits ?? {});
+            if (!limits.length) report(`${where}.limits is empty: write a limit, or leave the rule out`);
+
+            for (const [name, limit] of limits) {
+                if (!limit) continue;
+                const value = "pps" in limit ? limit.pps : "per_second" in limit ? limit.per_second : limit.max;
+                if (!Number.isInteger(value) || value < 1) report(`${where}.limits.${name}: ${value} is not a whole number of 1 or more`);
+
+                const minutes = "block_source_minutes" in limit ? limit.block_source_minutes : undefined;
+                if (minutes !== undefined && (!Number.isInteger(minutes) || minutes < 1))
+                    report(`${where}.limits.${name}.block_source_minutes ${minutes} is not a whole number of 1 or more`);
+            }
+        });
 
         (firewall?.tcp_mss ?? []).forEach((rule, index) => {
             const mss = rule.mss;
