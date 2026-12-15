@@ -46,6 +46,7 @@ A firewall, NAT, marking, or ACL rule's `protocol` is a name: `tcp`, `udp`, `icm
 | Interface sets     | `firewall.interface_sets.uplinks: ["25g-1", "25g-2"]`, then `in_interface_set: "uplinks"` in a rule. A part can add interfaces to a set. A PPPoE server's `interface_set` adds each subscriber's session while it is up.                 |
 | `bgpNeighbors()`   | An address set with every BGP neighbor of the device. It changes when you add a neighbor.                                                                                                                                                |
 | `management.allow` | A list of prefixes, or the name of an address set.                                                                                                                                                                                       |
+| `"external"`       | An address set whose members something else writes, such as a DDoS detector: `address_sets: { "ddos-targets": "external" }`. Circuit makes it empty, rules may name it, and diff and apply leave its members alone.                      |
 | `presets`          | Ready-made rules and values from public standards, such as `presets.bgp_sanity` (RFC 7454, plus RPKI invalid) and `presets.rfc1918`. Use one whole, or pick items.                                                                       |
 
 ## Shared addresses

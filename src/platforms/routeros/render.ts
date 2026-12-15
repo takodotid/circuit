@@ -770,7 +770,9 @@ export class RouterOsRender {
         const entries: { list: string; address: string }[] = [];
 
         for (const [list, members] of RouterOsSyntax.entries(device.firewall?.address_sets)) {
-            for (const address of members) entries.push({ list, address });
+            // The entries of a list written outside Circuit stay as the router holds them.
+            if (members === "external") this.addLine("/ip firewall address-list", `# generated ${list}`);
+            else for (const address of members) entries.push({ list, address });
         }
 
         for (const [list] of RouterOsSyntax.entries(device.routing?.prefix_sets)) {

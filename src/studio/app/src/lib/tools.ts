@@ -139,8 +139,13 @@ export class Tools {
         const rules: RuleFound[] = [];
 
         for (const device of data.devices) {
-            const sets = (device.firewall?.address_sets ?? {}) as Record<string, readonly string[] | undefined>;
-            const inSet = (name: unknown) => typeof name === "string" && (sets[name] ?? []).some((entry) => Net.covers(entry, address));
+            const sets = (device.firewall?.address_sets ?? {}) as Record<string, readonly string[] | "external" | undefined>;
+            // A set whose members are written outside Circuit holds nothing Studio can know.
+            const members = (name: string) => {
+                const set = sets[name];
+                return Array.isArray(set) ? set : [];
+            };
+            const inSet = (name: unknown) => typeof name === "string" && members(name).some((entry) => Net.covers(entry, address));
             const covers = (value: unknown) =>
                 (Array.isArray(value) ? value : [value]).some((entry) => typeof entry === "string" && Net.covers(entry, address));
 

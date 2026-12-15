@@ -143,7 +143,11 @@ export class Evaluate {
     /** Whether a packet meets a rule's `if`, each condition as its doc in src/config/firewall.ts describes it. */
     private static packetMeets(match: FilterMatch, packet: Packet, device: Device): Check {
         const checks: Check[] = [];
-        const addressSets = (device.firewall?.address_sets ?? {}) as Record<string, readonly string[] | undefined>;
+        const addressSets = (device.firewall?.address_sets ?? {}) as Record<string, readonly string[] | "external" | undefined>;
+        const members = (name: string) => {
+            const set = addressSets[name];
+            return Array.isArray(set) ? set : [];
+        };
         const interfaceSets = (device.firewall?.interface_sets ?? {}) as Record<string, readonly string[] | undefined>;
         const family = packet.family ?? Evaluate.familyOf(packet.src ?? "") ?? Evaluate.familyOf(packet.dst ?? "");
 
@@ -154,7 +158,7 @@ export class Evaluate {
         const ruleAddresses = [
             ...Evaluate.list(match.src),
             ...Evaluate.list(match.dst),
-            ...[match.src_address_set, match.dst_address_set].flatMap((name) => (name ? (addressSets[name] ?? []) : [])),
+            ...[match.src_address_set, match.dst_address_set].flatMap((name) => (name ? members(name) : [])),
         ];
         const ruleFamilies = new Set(ruleAddresses.map(Evaluate.familyOf).filter(Boolean));
         if (family && ruleFamilies.size === 1 && !ruleFamilies.has(family))
@@ -184,10 +188,15 @@ export class Evaluate {
 
         const addressSet = (name: string | undefined, given: string | undefined, side: string) => {
             if (!name) return;
+            // Only the device knows the members of a set written outside Circuit.
+            if (addressSets[name] === "external") {
+                checks.push(Evaluate.needs(`the members of ${name}, which only the device knows`));
+                return;
+            }
             checks.push(
                 given
                     ? Evaluate.test(
-                          (addressSets[name] ?? []).some((entry) => Net.covers(entry, given)),
+                          members(name).some((entry) => Net.covers(entry, given)),
                           `its ${side} is in the address set ${name}`
                       )
                     : Evaluate.needs(`the ${side} address`)

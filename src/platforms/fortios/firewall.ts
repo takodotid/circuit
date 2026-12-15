@@ -30,7 +30,7 @@ class Objects {
 
     /** The address a rule names on one side: one prefix, a set, or everything. */
     address(prefix: string | undefined, set: string | undefined, family: Family): string {
-        if (set) return this.group(set, this.device.firewall?.address_sets?.[set] ?? [], family);
+        if (set) return this.group(set, Derive.addressSet(this.device, set), family);
         if (!prefix) return "all";
 
         return this.prefix(prefix, family);
@@ -45,17 +45,22 @@ class Objects {
         return name;
     }
 
-    /** A group of the members of one family, named once for both families. */
+    /**
+     * A group of the members of one family, named once for both families. A group whose members are written outside Circuit holds `none`, the factory's address of no address, as 6.2.2 refuses a group without a member. Its comment is how the plan knows it.
+     */
     group(name: string, members: readonly string[], family: Family): string {
+        const table = family === "ipv4" ? "firewall addrgrp" : "firewall addrgrp6";
+        const entry = this.root.block(table).entry(name);
+
+        if (Derive.isExternal(this.device, name)) {
+            entry.set("member", FortiOsTree.quote(FortiOsFirewall.NO_ADDRESS)).set("comment", FortiOsTree.quote(FortiOsFirewall.EXTERNAL));
+            return name;
+        }
+
         const names = members
             .filter((member) => FortiOsNames.familyOfPrefix(member) === family)
             .map((member) => this.prefix(member, family));
-
-        const table = family === "ipv4" ? "firewall addrgrp" : "firewall addrgrp6";
-        this.root
-            .block(table)
-            .entry(name)
-            .set("member", FortiOsTree.quoteAll([...new Set(names)]));
+        entry.set("member", FortiOsTree.quoteAll([...new Set(names)]));
         return name;
     }
 
@@ -120,6 +125,12 @@ export class FortiOsFirewall {
         native: { protocol: "tcp", port: 541 },
     } as const;
 
+    /** The comment of a group whose members are written outside Circuit, which the plan keeps as the device holds them. */
+    static readonly EXTERNAL = "Members written outside Circuit";
+
+    /** The factory's address of no address, 0.0.0.0/32 and ::/128, in each family. */
+    static readonly NO_ADDRESS = "none";
+
     /** Every protocol, as a service of Circuit's own, for a device in transparent mode. */
     static readonly ALL_IN_TRANSPARENT = "circuit-all";
 
@@ -153,9 +164,10 @@ export class FortiOsFirewall {
         let families: Family[] = ["ipv4", "ipv6"];
 
         for (const set of [match?.src_address_set, match?.dst_address_set]) {
-            if (!set) continue;
+            // A set written outside Circuit may hold either family.
+            if (!set || Derive.isExternal(device, set)) continue;
 
-            const present = new Set((device.firewall?.address_sets?.[set] ?? []).map(FortiOsNames.familyOfPrefix));
+            const present = new Set(Derive.addressSet(device, set).map(FortiOsNames.familyOfPrefix));
             families = families.filter((family) => present.has(family));
         }
 
@@ -222,6 +234,9 @@ export class FortiOsFirewall {
     static render(root: FortiOsNode, device: Device): void {
         const fw = device.firewall;
         const objects = new Objects(root, device);
+
+        // A group written outside Circuit is there for whatever fills it, whether a rule uses it or not.
+        for (const set of Derive.externalSets(device)) for (const family of ["ipv4", "ipv6"] as const) objects.group(set, [], family);
 
         const forward = fw?.filter?.forward;
         const policies = { ipv4: 0, ipv6: 0 };
@@ -428,7 +443,7 @@ export class FortiOsFirewall {
         if (dst) entry.set("extip", Address.host(FortiOsNames.withLength(dst)));
         entry.set("extintf", FortiOsFirewall.interfaceOf(device, FortiOsNames.single(match?.in_interface)));
 
-        const sources = src ? [src] : match?.src_address_set ? (device.firewall?.address_sets?.[match.src_address_set] ?? []) : [];
+        const sources = src ? [src] : match?.src_address_set ? Derive.addressSet(device, match.src_address_set) : [];
         if (sources.length) entry.set("src-filter", FortiOsTree.quoteAll(sources.map(FortiOsNames.network)));
 
         const ports = FortiOsFirewall.portList(match?.dst_port);

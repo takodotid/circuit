@@ -166,6 +166,8 @@ export class Junos extends Platform {
                 "system.cpu_protection, which only FortiOS builds for now: Junos limits what reaches its CPU for each control protocol, `system ddos-protection protocols`, not for TCP or UDP as a whole"
             );
         if (device.firewall?.flood_limits?.length) found.push("firewall.flood_limits, which only FortiOS builds for now");
+        for (const set of Derive.externalSets(device))
+            found.push(`firewall.address_sets.${set} "external", which only RouterOS and FortiOS build for now`);
 
         for (const { name, kind } of interfaces) {
             if (kind === "bridge")

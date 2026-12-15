@@ -274,8 +274,10 @@ export type PolicyIpsec<C extends string = string> = {
 
 /** What the device filters, translates, and encrypts. `AS` is the device's address set names, `I` its ports and interfaces, `IS` its interface set names, `C` its certificates. */
 export type Firewall<AS extends string, I extends string, IS extends string, C extends string = string> = {
-    /** Named groups of addresses and prefixes, of either family. Rules match on them with `src_address_set` and `dst_address_set`. */
-    address_sets?: Named<AS, readonly (IP | Prefix)[]>;
+    /**
+     * Named groups of addresses and prefixes, of either family. Rules match on them with `src_address_set` and `dst_address_set`. A set written `"external"` gets its members from outside Circuit, such as a DDoS detector: Circuit makes it, empty, and diff and apply leave its members alone.
+     */
+    address_sets?: Named<AS, readonly (IP | Prefix)[] | "external">;
     /**
      * Named groups of the device's ports and interfaces, like a RouterOS interface list or a FortiOS zone. Rules match on them with `in_interface_set` and `out_interface_set`. Each set is a plain list, so each part can add to it, such as each upstream adding its interface to `uplinks`.
      */
