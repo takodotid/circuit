@@ -176,7 +176,9 @@ export default lab.device({
             expect(sensitive).not.toContain(RADIUS_KEY);
 
             // Over SSH with no terminal, RouterOS reboots without asking (CHR, 7.24.6).
+            const marks = `:put [:len [/system script environment find name=${MARK}]]`;
             await as("operator", password, `:global ${MARK} true`);
+            expect(await as("operator", password, marks)).toBe("1");
             await user("/system reboot");
             const deadline = Date.now() + BOOT_MS;
             let up = false;
@@ -185,6 +187,7 @@ export default lab.device({
                 up = await rebooted();
             }
             expect(up).toBe(true);
+            await as("operator", password, ":put [/system resource get uptime]");
 
             expect(circuit("diff", "edge-01").status).toBe(0);
         },
