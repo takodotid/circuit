@@ -180,6 +180,25 @@ test("tunnels_outside_offered finds a tunnel sourced from inside a prefix set th
     expect(run(withOurs({ source: { registry: "ripe-stat", query: "AS64500", family: "ipv4" } }))).toEqual([]);
 });
 
+test("tunnels_outside_offered finds a tunnel sourced from inside what a policy the export calls accepts", () => {
+    const called = withExport([{ call: "ANNOUNCE" }, { then: "reject" }]);
+    const tunnelled: Device = {
+        ...called,
+        routing: {
+            ...called.routing,
+            policies: { ...called.routing!.policies, ANNOUNCE: [{ if: { prefix: "198.51.100.0/24" }, then: "accept" }] },
+        },
+        interfaces: {
+            ...router.interfaces,
+            gre: { tunnel: { local_address: "198.51.100.1", remote_address: "192.0.2.200", addresses: ["203.0.113.0/30"] } },
+        },
+    };
+
+    expect(BuiltInChecks.run([tunnelled], { tunnels_outside_offered: true }).map((finding) => finding.message)).toEqual([
+        "interfaces.gre.tunnel is sourced from 198.51.100.1, inside 198.51.100.0/24, which routing.bgp.neighbors.upstream-1 is offered",
+    ]);
+});
+
 // The rules 0.x's `Bgp.announce` returned: an accept for each prefix at its length, then the reject.
 test("an export that accepts each prefix and ends in a reject passes exports_end_in_reject", () => {
     const rules: PolicyRule[] = [
