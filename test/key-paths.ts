@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { registry } from "../src/config/define";
 import type { Registered } from "../src/config/define";
+import { DEVICE } from "../src/config/keys";
 import type { Shape } from "../src/config/keys";
 import type { Device } from "../src/model";
 import { Project } from "../src/project";
@@ -32,6 +33,12 @@ export class KeyPaths {
         "services.dns64": "FortiOS only, where no host asked its DNS server on the FG-3700D",
         "firewall.malformed": "FortiOS only, where one of its anomaly checks was set to drop and back on the FG-3700D",
         "system.cpu_protection": "FortiOS only, where no flood reached the FG-3700D's host protection engine",
+        ...Object.fromEntries(
+            Object.keys(DEVICE.firewall.flood_limits[0].limits).map((limit) => [
+                `firewall.flood_limits[].limits.${limit}.block_source_minutes`,
+                "FortiOS only, where a quarantine took in a test VDOM on the FG-3700D but no source was seen blocked",
+            ])
+        ),
         ...Object.fromEntries(
             ["ethernet", "vlan_interface"].flatMap((kind) =>
                 ["input", "output"].flatMap((direction) =>

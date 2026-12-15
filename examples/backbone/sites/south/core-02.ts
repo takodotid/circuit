@@ -170,5 +170,57 @@ export default as64500.device({
             ],
         },
         // #endregion cgnat-dynamic
+        // #region flood-limits
+        // Floods from the internet toward our space. Each limit counts every address on its own: what one destination gets, or what
+        // one source sends. Traffic takes the first rule it matches. The session limits only log for now, until the log shows how
+        // many sessions a busy address really holds.
+        address_sets: {
+            "dns-servers": ["198.51.100.53", "198.51.100.54"],
+            "uptime-monitors": ["192.0.2.64/28", "192.0.2.96/28"],
+        },
+        interface_sets: { internet: ["10g-1"] },
+        flood_limits: [
+            {
+                description: "The uptime monitors' probes",
+                if: { in_interface_set: "internet", src_address_set: "uptime-monitors" },
+                limits: { new_icmp_sessions_from_source: { per_second: 1000, then: "log" } },
+            },
+            {
+                description: "Our DNS servers answer many queries",
+                if: { in_interface: "10g-1", dst_address_set: "dns-servers", protocol: "udp" },
+                limits: { udp: { pps: 200000, then: "drop" } },
+            },
+            {
+                description: "Toward each of our addresses",
+                if: { in_interface: "10g-1", dst: as64500.prefixes.ours.v4 },
+                limits: {
+                    tcp_syn: { pps: 2000, then: "drop" },
+                    udp: { pps: 20000, then: "drop" },
+                    icmp: { pps: 500, then: "drop" },
+                    sctp: { pps: 2000, then: "drop" },
+                    sessions_to_destination: { max: 50000, then: "log" },
+                    tcp_sessions_to_destination: { max: 40000, then: "log" },
+                    udp_sessions_to_destination: { max: 20000, then: "log" },
+                    icmp_sessions_to_destination: { max: 1000, then: "log" },
+                    sctp_sessions_to_destination: { max: 5000, then: "log" },
+                },
+            },
+            {
+                description: "From each address on the internet",
+                if: { in_interface: "10g-1", src: "0.0.0.0/0" },
+                limits: {
+                    tcp_syn_from_source: { pps: 1000, then: "drop" },
+                    new_udp_sessions_from_source: { per_second: 2000, then: "drop" },
+                    new_icmp_sessions_from_source: { per_second: 100, then: "drop" },
+                    new_sctp_sessions_from_source: { per_second: 1000, then: "drop" },
+                    sessions_from_source: { max: 5000, then: "log" },
+                    tcp_sessions_from_source: { max: 5000, then: "log" },
+                    udp_sessions_from_source: { max: 5000, then: "log" },
+                    icmp_sessions_from_source: { max: 300, then: "log" },
+                    sctp_sessions_from_source: { max: 5000, then: "log" },
+                },
+            },
+        ],
+        // #endregion flood-limits
     },
 });

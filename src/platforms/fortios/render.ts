@@ -17,6 +17,7 @@ import type {
 } from "../../model";
 import { Catalog } from "../../core/catalog";
 import { Derive } from "../../core/derive";
+import { FortiOsDos } from "./dos";
 import { FortiOsFirewall } from "./firewall";
 import { FortiOsIpsec } from "./ipsec";
 import { FortiOsMonitoring } from "./monitoring";
@@ -121,6 +122,8 @@ export class FortiOsRender {
         "firewall service custom",
         "firewall ippool",
         "firewall vip",
+        "firewall DoS-policy",
+        "firewall DoS-policy6",
         "firewall policy",
         "firewall policy6",
         "firewall shaper traffic-shaper",
@@ -368,6 +371,7 @@ export class FortiOsRender {
         FortiOsRouting.render(root, device);
         FortiOsRender.helpers(section("system session-helper"), device);
         FortiOsFirewall.render(root, device);
+        FortiOsDos.render(root, device);
         FortiOsShaping.render(root, device);
         FortiOsQos.render(root, device);
         FortiOsRender.managementVdom(root, device);

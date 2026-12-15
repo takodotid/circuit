@@ -190,7 +190,7 @@ export class Derive {
         return protocol === "icmp" && family === "ipv6" ? Derive.ICMPV6 : Derive.PROTOCOL_NUMBERS[protocol];
     }
 
-    /** Every rule that can match a protocol, by where it is written: firewall rules, NAT, marking, and ACLs. */
+    /** Every rule that can match a protocol, by where it is written: firewall rules, NAT, flood limits, marking, and ACLs. */
     static protocolMatches(device: Device): { where: string; match: ProtocolMatch }[] {
         const firewall = device.firewall;
         const each = (where: string, rules: readonly { if?: ProtocolMatch }[] | undefined) =>
@@ -202,6 +202,7 @@ export class Derive {
             ),
             ...each("firewall.nat.source", firewall?.nat?.source),
             ...each("firewall.nat.destination", firewall?.nat?.destination),
+            ...each("firewall.flood_limits", firewall?.flood_limits),
             ...each("qos.marking", device.qos?.marking),
             ...Object.entries(device.switching?.acls ?? {}).flatMap(([name, rules]) => each(`switching.acls.${name}`, rules)),
         ];

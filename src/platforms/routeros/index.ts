@@ -270,6 +270,7 @@ export class RouterOs extends Platform {
             found.push(
                 "system.cpu_protection, which RouterOS has no setting for: limit what reaches the router with firewall.filter.input rules"
             );
+        if (device.firewall?.flood_limits?.length) found.push("firewall.flood_limits, which only FortiOS builds for now");
 
         for (const [name] of RouterOsSyntax.entries(device.interfaces?.bridge)) {
             found.push(`interfaces.bridge.${name}, a bridge, which only FortiOS builds for now`);

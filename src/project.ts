@@ -655,6 +655,7 @@ export class Project {
             ["firewall.nat.source", d.firewall?.nat?.source] as const,
             ["firewall.nat.destination", d.firewall?.nat?.destination] as const,
             ["firewall.tcp_mss", d.firewall?.tcp_mss] as const,
+            ["firewall.flood_limits", d.firewall?.flood_limits] as const,
             ["qos.marking", d.qos?.marking] as const,
         ];
         for (const [at, rules] of lists)
@@ -724,6 +725,7 @@ export class Project {
                 ...(d.firewall?.nat?.source ?? []),
                 ...(d.firewall?.nat?.destination ?? []),
                 ...(d.firewall?.tcp_mss ?? []),
+                ...(d.firewall?.flood_limits ?? []),
                 ...(d.qos?.marking ?? []),
             ];
             for (const rule of rules)
@@ -862,6 +864,7 @@ export class Project {
             for (const way of ["source", "destination"])
                 if (d.firewall.nat?.[way]) d.firewall.nat[way] = d.firewall.nat[way].flatMap((r: Json) => Project.filter(r, sets));
             if (d.firewall.tcp_mss) d.firewall.tcp_mss = d.firewall.tcp_mss.flatMap((r: Json) => Project.filter(r, sets));
+            if (d.firewall.flood_limits) d.firewall.flood_limits = d.firewall.flood_limits.flatMap((r: Json) => Project.filter(r, sets));
             if (!Object.keys(d.firewall).length) delete d.firewall;
         }
         return d;
