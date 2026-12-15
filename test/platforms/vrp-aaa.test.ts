@@ -57,7 +57,11 @@ function printed(servers: string, schemes: string, domain: string, after = ""): 
 
 /** The command levels a read-only login sets for the whole switch (decision 313). */
 const levels = [
+    "command-privilege level 1 view global display configuration commit list",
     "command-privilege level 1 view global display current-configuration",
+    "command-privilege level 1 view global display logbuffer",
+    "command-privilege level 1 view global display saved-configuration",
+    "command-privilege level 1 view global display trapbuffer",
     "command-privilege level 3 view shell local-user change-password",
     "command-privilege level 2 view shell reboot",
     "command-privilege level 3 view shell stelnet",

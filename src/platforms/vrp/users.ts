@@ -13,10 +13,14 @@ export class VrpUsers {
     private static readonly KEY_NAME = 30;
 
     /**
-     * The levels Circuit gives the commands whose own level doesn't match decision 300 (TRAPS.md), in the order the switch prints them. The switch puts `display current-configuration` at level 3, as Huawei's reference does `reboot`. It opens Telnet, SSH, and a user's own password to level 1, and the system view's SSH client to level 2.
+     * The levels Circuit gives the commands whose own level doesn't match decision 300 (TRAPS.md), in the order the switch prints them. The switch keeps the configuration, saved or not, its commits, and the logs above level 1, and Huawei's reference keeps `reboot` above level 2. It opens Telnet, SSH, and a user's own password to level 1, and the system view's SSH client to level 2.
      */
     private static readonly COMMANDS: readonly CommandLevel[] = [
+        { level: 1, view: "global", command: "display configuration commit list" },
         { level: 1, view: "global", command: "display current-configuration" },
+        { level: 1, view: "global", command: "display logbuffer" },
+        { level: 1, view: "global", command: "display saved-configuration" },
+        { level: 1, view: "global", command: "display trapbuffer" },
         { level: 3, view: "shell", command: "local-user change-password" },
         { level: 2, view: "shell", command: "reboot" },
         { level: 3, view: "shell", command: "stelnet" },

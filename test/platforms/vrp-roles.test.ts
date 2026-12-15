@@ -10,7 +10,11 @@ const options = { secrets: false, rollback: 10 };
 const sent = (desired: string, current: string) => vrp.plan(desired, current, options).steps.flatMap((step) => step.send);
 
 const LEVELS = [
+    "command-privilege level 1 view global display configuration commit list",
     "command-privilege level 1 view global display current-configuration",
+    "command-privilege level 1 view global display logbuffer",
+    "command-privilege level 1 view global display saved-configuration",
+    "command-privilege level 1 view global display trapbuffer",
     "command-privilege level 3 view shell local-user change-password",
     "command-privilege level 2 view shell reboot",
     "command-privilege level 3 view shell stelnet",
@@ -19,7 +23,11 @@ const LEVELS = [
 ];
 
 const UNDONE = [
+    "undo command-privilege view global display configuration commit list",
     "undo command-privilege view global display current-configuration",
+    "undo command-privilege view global display logbuffer",
+    "undo command-privilege view global display saved-configuration",
+    "undo command-privilege view global display trapbuffer",
     "undo command-privilege view shell local-user change-password",
     "undo command-privilege view shell reboot",
     "undo command-privilege view shell stelnet",
