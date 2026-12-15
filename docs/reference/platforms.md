@@ -304,9 +304,16 @@ A port, a LAG, or a VLAN interface trusts what its `qos_trust` lists, and nothin
 | NTP, DNS, syslog, RADIUS in a VRF | ✅                              | ✅                              | ❌                | syslog; 🧪 NTP, RADIUS     | ❌ needs 7.6.1                    |
 | Management VDOM                   | ❌                              | ❌                              | ❌                | ❌                         | ✅                                |
 
-`role` says what a user may do: `read-only` reads the configuration and the state, and runs ping and traceroute, and `operator` also changes the configuration and reboots. RouterOS writes a group for each, `circuit-read-only` and `circuit-operator`, proven on a CHR, and Junos a login class of the same name. On FortiOS and VRP a role gives more or less. From each vendor's documentation:
+`role` says what a user may do: `read-only` reads the configuration and the state, and runs ping and traceroute, and `operator` also changes the configuration and reboots. RouterOS writes a group for each, `circuit-read-only` and `circuit-operator`, proven on a CHR. Junos writes a login class of the same name for each, proven with a test user of each on a QFX5100:
 
-- **Junos.** Read-only has the permissions `view`, `view-configuration`, which shows the configuration without its secrets, and `trace`, which reads the logs. An operator also has `configure` and every `-control` permission but `admin-control`, which holds the users, and `secret-control`. The `network` permission would also open SSH and Telnet to other hosts, and `maintenance` would also start a shell and become root, so ping and traceroute, and an operator's `request system reboot`, are allowed alone. Both are denied `monitor traffic`, which Juniper gives to `trace`. A QFX5100 passed `commit check` with both classes, but no user has logged in with them yet.
+- Read-only has the permissions `view`, `view-configuration`, and `trace`, for `monitor interface`. An operator also has `configure` and every `-control` permission but `admin-control`, the users, and `secret-control`, the secrets, and the login message.
+- Ping, traceroute, and the operator's `request system reboot` are allowed alone, as the `network` permission also opens SSH and Telnet, and `maintenance` also starts a shell.
+- Both are denied `clear`, `file`, the operational `load` and `save`, `monitor traffic`, `op`, `request`, and `test`, which a permission they have gives. Each changes the device or reaches other hosts: `test interface restart-auto-negotiation` restarts a link with `view` alone.
+- Both are denied the configuration of SNMP communities and trap groups, as a community's name shows to a user without the `secret` permission. An operator may set a protocol's key, such as OSPF's, but sees it as `SECRET-DATA`.
+- Neither reads the log files: `show log messages` says `could not open 'messages'`.
+
+On FortiOS and VRP a role gives more or less. From each vendor's documentation, not tried on a device:
+
 - **FortiOS.** The profiles `circuit-read-only` and `circuit-operator`. An operator has only `read` on `sysgrp`, which holds the administrators, so it changes no system setting and doesn't reboot, which Fortinet's notes for FortiOS 7 put under the system's read-write. It manages firewall users, through `authgrp`. FortiOS 6.2 has no permission for `diagnose`, so both may run it, the packet sniffer too.
 - **VRP.** Levels 1 and 2. Huawei's CloudEngine reference puts `display current-configuration` and `reboot` at level 3, so neither shows the configuration, and an operator doesn't reboot. Both may open Telnet and STelnet to other hosts.
 

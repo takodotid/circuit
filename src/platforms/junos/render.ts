@@ -39,10 +39,17 @@ export class JunosRender {
     /** Each role's login class. `super-user` is Junos's own. Circuit writes the others, since Junos's `read-only` runs no ping or traceroute, and its `operator` changes no configuration, clears state, restarts processes, and opens SSH and Telnet to other hosts. */
     private static readonly USER_CLASS = { admin: "super-user", operator: "circuit-operator", "read-only": "circuit-read-only" } as const;
 
-    /** What each class Circuit writes allows, in the order the device prints it (TRAPS.md). An operator has each `-control` permission but the users' and the secrets'. `network` also opens SSH and Telnet, and `maintenance` also starts a shell, so ping, traceroute, and a reboot are allowed alone. Juniper gives `monitor traffic`, a capture, to `trace`. */
+    /** Commands a permission of both classes gives, which change the device or reach other hosts (TRAPS.md). `test interface restart-auto-negotiation`, for one, needs only `view`. Configuration mode's own `load` stays. */
+    private static readonly DENIED_COMMANDS =
+        "(^clear)|(^file)|(^load (access-security|dhcp|ssl))|(^monitor traffic)|(^op)|(^request)|(^save)|(^test)";
+
+    /** Configuration neither class sees. An SNMP community's name is its secret, and Circuit names a trap group by its community, yet a user without the `secret` permission sees both (TRAPS.md). */
+    private static readonly DENIED_CONFIGURATION = "(snmp community)|(snmp trap-group)";
+
+    /** What each class Circuit writes allows, in the order the device prints it (TRAPS.md). An operator has each `-control` permission but the users' and the secrets', and the login message, which sits with the users. `network` also opens SSH and Telnet, and `maintenance` also starts a shell, so ping, traceroute, and a reboot are allowed alone. A longer allowed command wins over a shorter denied one. */
     private static readonly OWN_CLASSES: Record<
         Exclude<(typeof JunosRender.USER_CLASS)[keyof typeof JunosRender.USER_CLASS], "super-user">,
-        { permissions: readonly string[]; allow: string; deny: string }
+        { permissions: readonly string[]; allowCommands: string; allowConfiguration?: string }
     > = {
         "circuit-operator": {
             permissions: [
@@ -63,13 +70,12 @@ export class JunosRender {
                 "view",
                 "view-configuration",
             ],
-            allow: "(^ping)|(^traceroute)|(^request system reboot)",
-            deny: "^monitor traffic",
+            allowCommands: "(^ping)|(^traceroute)|(^request system reboot)",
+            allowConfiguration: "system login message",
         },
         "circuit-read-only": {
             permissions: ["trace", "view", "view-configuration"],
-            allow: "(^ping)|(^traceroute)",
-            deny: "^monitor traffic",
+            allowCommands: "(^ping)|(^traceroute)",
         },
     };
 
@@ -344,8 +350,10 @@ export class JunosRender {
             const owned = JunosRender.OWN_CLASSES[name];
             const statement = `system login class ${name}`;
             for (const permission of owned.permissions) this.out.set(statement, "permissions", permission);
-            this.out.set(statement, "allow-commands", JunosStatements.quote(owned.allow));
-            this.out.set(statement, "deny-commands", JunosStatements.quote(owned.deny));
+            this.out.set(statement, "allow-commands", JunosStatements.quote(owned.allowCommands));
+            this.out.set(statement, "deny-commands", JunosStatements.quote(JunosRender.DENIED_COMMANDS));
+            if (owned.allowConfiguration) this.out.set(statement, "allow-configuration", JunosStatements.quote(owned.allowConfiguration));
+            this.out.set(statement, "deny-configuration", JunosStatements.quote(JunosRender.DENIED_CONFIGURATION));
         }
     }
 

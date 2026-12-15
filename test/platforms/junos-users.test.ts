@@ -1,4 +1,4 @@
-// Junos users and the login classes Circuit writes for their roles (#484). The printed lines are how a QFX5100 on 21.4R3-S8.5 printed the classes with `display set`, in a candidate, with the test's names replaced.
+// Junos users and the login classes Circuit writes for their roles (#484). The printed lines are how a QFX5100 on 21.4R3-S8.5 printed the classes with `display set`, committed with `commit confirmed` and a test user of each, with the test's names replaced.
 
 import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
@@ -13,7 +13,8 @@ const READ_ONLY_PRINTED = `set system login class circuit-read-only permissions 
 set system login class circuit-read-only permissions view
 set system login class circuit-read-only permissions view-configuration
 set system login class circuit-read-only allow-commands "(^ping)|(^traceroute)"
-set system login class circuit-read-only deny-commands "^monitor traffic"`;
+set system login class circuit-read-only deny-commands "(^clear)|(^file)|(^load (access-security|dhcp|ssl))|(^monitor traffic)|(^op)|(^request)|(^save)|(^test)"
+set system login class circuit-read-only deny-configuration "(snmp community)|(snmp trap-group)"`;
 
 const OPERATOR_PRINTED = `set system login class circuit-operator permissions access-control
 set system login class circuit-operator permissions configure
@@ -32,7 +33,9 @@ set system login class circuit-operator permissions unified-edge-control
 set system login class circuit-operator permissions view
 set system login class circuit-operator permissions view-configuration
 set system login class circuit-operator allow-commands "(^ping)|(^traceroute)|(^request system reboot)"
-set system login class circuit-operator deny-commands "^monitor traffic"`;
+set system login class circuit-operator deny-commands "(^clear)|(^file)|(^load (access-security|dhcp|ssl))|(^monitor traffic)|(^op)|(^request)|(^save)|(^test)"
+set system login class circuit-operator allow-configuration "system login message"
+set system login class circuit-operator deny-configuration "(snmp community)|(snmp trap-group)"`;
 
 /** The switch with an admin, a read-only user, and an operator, and TACACS+ logins as operators. */
 const withUsers: Device = {
@@ -107,13 +110,13 @@ test("a hand change to a class is reset, and a class no role takes is removed", 
     const desired = platform.render(withUsers);
     const changed = printed(desired)
         .replace('allow-commands "(^ping)|(^traceroute)"', 'allow-commands "(^ping)|(^traceroute)|(^ssh)"')
-        .replace('set system login class circuit-operator deny-commands "^monitor traffic"\n', "")
+        .replace('set system login class circuit-operator allow-configuration "system login message"\n', "")
         .concat("set system login class circuit-read-only permissions secret\n");
 
     expect(sent(desired, changed)).toEqual([
         'delete system login class circuit-read-only allow-commands "(^ping)|(^traceroute)|(^ssh)"',
         "delete system login class circuit-read-only permissions secret",
-        'set system login class circuit-operator deny-commands "^monitor traffic"',
+        'set system login class circuit-operator allow-configuration "system login message"',
         'set system login class circuit-read-only allow-commands "(^ping)|(^traceroute)"',
     ]);
 
