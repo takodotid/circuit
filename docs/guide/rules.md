@@ -34,6 +34,10 @@ Rules have no line numbers: the order of the list is the order on the device. Yo
 
 In other lists the order doesn't matter, except in DNS and NTP `servers`, which go in order of preference.
 
+## Protocols
+
+A firewall, NAT, marking, or ACL rule's `protocol` is a name: `tcp`, `udp`, `icmp`, `gre`, `esp`, `ah`, `ospf`, or `vrrp`. In an IPv6 rule, `icmp` is ICMPv6. Any other protocol is its number in the IANA list, from 0 to 255, such as `{ if: { protocol: 41 }, then: "accept" }` for IPv6 in IPv4, or `132` for SCTP. A protocol with a name takes its name: `validate` refuses `6` and says to write `tcp`. Ports go with `tcp` and `udp` only. [Platforms](/reference/platforms#firewall-and-services) lists where a number works.
+
 ## Shortcuts
 
 | Shortcut           | What it does                                                                                                                                                                                                                             |

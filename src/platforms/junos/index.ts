@@ -145,6 +145,9 @@ export class Junos extends Platform {
         // EVPN-VXLAN passed `commit check` only, with warnings for the licenses the QFX5100 lacks.
         found.push(...Derive.evpn(device));
         found.push(...JunosQos.experimental(device), ...JunosMarking.experimental(device));
+        // A filter took every protocol number from 0 to 255 in `commit check` only, and showed each as written (TRAPS.md).
+        for (const { where, match } of Derive.protocolMatches(device))
+            if (typeof match.protocol === "number") found.push(`${where}.if.protocol ${match.protocol}, a number`);
         return found;
     }
 
