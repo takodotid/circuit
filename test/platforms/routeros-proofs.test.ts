@@ -304,6 +304,28 @@ test("an ethertype filter: a switch rule per kind after the port's ACL, then a d
     expect(platform.switchRules!(filtered).count).toBe(platform.switchRules!(edge).count + 4);
 });
 
+test("a switch rule names ESP, AH, and an IPv6 rule's ICMP as the switch chip lists them (7.24.8)", () => {
+    const rendered = platform.render({
+        ...edge,
+        switching: {
+            ...edge.switching,
+            acls: {
+                edge: [
+                    { description: "ESP", if: { protocol: "esp", dst: "198.51.100.0/24" }, then: "accept" },
+                    { description: "AH", if: { protocol: "ah", dst: "198.51.100.0/24" }, then: "accept" },
+                    { description: "ICMPv6", if: { protocol: "icmp", dst: "2001:db8::/32" }, then: "accept" },
+                    { description: "ICMP", if: { protocol: "icmp", dst: "198.51.100.0/24" }, then: "accept" },
+                ],
+            },
+        },
+    });
+
+    expect(rendered).toContain("comment=ESP dst-address=198.51.100.0/255.255.255.0 mac-protocol=ip ports=sfp28-1 protocol=ipsec-esp");
+    expect(rendered).toContain("comment=AH dst-address=198.51.100.0/255.255.255.0 mac-protocol=ip ports=sfp28-1 protocol=ipsec-ah");
+    expect(rendered).toContain("comment=ICMPv6 dst-address6=2001:db8::/32 mac-protocol=ipv6 ports=sfp28-1 protocol=icmpv6");
+    expect(rendered).toContain("comment=ICMP dst-address=198.51.100.0/255.255.255.0 mac-protocol=ip ports=sfp28-1 protocol=icmp");
+});
+
 test("a MAC limit stays refused, for the reason the router gave, and an ethertype filter on a LAG as untested", () => {
     const ported = withPorts({ "25g-2": { ...ethernet["25g-2"]!, mac_limit: 1, ethertypes: ["ipv4"] } });
     const device: Device = { ...ported, interfaces: { ...ported.interfaces, lag: { members: { mac_limit: 1, ethertypes: ["ipv4"] } } } };

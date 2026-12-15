@@ -19,10 +19,10 @@ export class RaisecomRosAcls {
     private static readonly NAME_LENGTH = 32;
     private static readonly SUFFIX: Record<Family, string> = { ipv4: "-v4", ipv6: "-v6" };
 
-    /** A protocol as each family's list prints it: the switch prints 6, 17, 1, and 58 by name, and the rest as numbers. */
-    private static readonly PROTOCOL: Record<Family, Record<Protocol, string>> = {
-        ipv4: { tcp: "tcp", udp: "udp", icmp: "icmp", gre: "47", esp: "50", ah: "51", ospf: "89", vrrp: "112" },
-        ipv6: { tcp: "tcp", udp: "udp", icmp: "icmpv6", gre: "47", esp: "50", ah: "51", ospf: "89", vrrp: "112" },
+    /** The protocols each family's list prints by name, by number (TRAPS.md). It prints any other number as the number. */
+    private static readonly PROTOCOL_NAMES: Record<Family, Readonly<Record<number, string>>> = {
+        ipv4: { 1: "icmp", 2: "igmp", 6: "tcp", 17: "udp" },
+        ipv6: { 6: "tcp", 17: "udp", 58: "icmpv6" },
     };
 
     /** What a rule without a protocol matches. */
@@ -94,8 +94,10 @@ export class RaisecomRosAcls {
 
                 const protocol = rule.if?.protocol;
                 const ported = rule.if?.src_port !== undefined || rule.if?.dst_port !== undefined;
-                if (ported && protocol && protocol !== "tcp" && protocol !== "udp")
+                if (ported && protocol !== undefined && protocol !== "tcp" && protocol !== "udp")
                     found.push(`${at}.if, ports with protocol ${protocol}: only TCP and UDP have ports`);
+                // The switch refuses `rule 10 permit 0 any any` at the protocol, `Error input` (TRAPS.md).
+                if (protocol === 0) found.push(`${at}.if.protocol 0, which the switch refuses`);
 
                 for (const key of ["src_port", "dst_port"] as const)
                     if (RaisecomRosAcls.portsOf(rule.if?.[key]).some((port) => port && port.min !== port.max))
@@ -144,7 +146,8 @@ export class RaisecomRosAcls {
         if (!sources || !destinations) return [];
 
         const ported = match?.src_port !== undefined || match?.dst_port !== undefined;
-        const protocols: (Protocol | undefined)[] = match?.protocol ? [match.protocol] : ported ? ["tcp", "udp"] : [undefined];
+        const protocols: (Protocol | number | undefined)[] =
+            match?.protocol !== undefined ? [match.protocol] : ported ? ["tcp", "udp"] : [undefined];
 
         return protocols.flatMap((protocol) =>
             sources.flatMap((source) =>
@@ -152,7 +155,7 @@ export class RaisecomRosAcls {
                     destinations.flatMap((destination) =>
                         RaisecomRosAcls.portsOf(match?.dst_port).map((destinationPort) =>
                             [
-                                protocol ? RaisecomRosAcls.PROTOCOL[family][protocol] : RaisecomRosAcls.ANY[family],
+                                protocol === undefined ? RaisecomRosAcls.ANY[family] : RaisecomRosAcls.protocol(protocol, family),
                                 RaisecomRosAcls.address(source, family),
                                 ...(sourcePort ? [`${sourcePort.min}`] : []),
                                 RaisecomRosAcls.address(destination, family),
@@ -163,6 +166,12 @@ export class RaisecomRosAcls {
                 )
             )
         );
+    }
+
+    /** A protocol as a family's list prints it: by its name where the switch has one, or else by its number. `icmp` in an IPv6 rule is ICMPv6. */
+    private static protocol(protocol: Protocol | number, family: Family): string {
+        const number = Derive.protocolNumber(protocol, family);
+        return RaisecomRosAcls.PROTOCOL_NAMES[family][number] ?? String(number);
     }
 
     /** The match's prefixes of one family, `[undefined]` for any, or nothing when the match has prefixes of the other family only. */
