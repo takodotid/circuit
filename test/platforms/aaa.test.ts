@@ -90,7 +90,7 @@ test("Junos checks its own users first, then the servers, as the template user r
     const desired = junos.render(device);
 
     const lines = [
-        "set system login user remote class read-only",
+        "set system login user remote class circuit-read-only",
         "set system authentication-order password",
         "set system authentication-order tacplus",
         "set system tacplus-server 192.0.2.10 secret <secret:AAA_KEY>",
@@ -104,7 +104,7 @@ test("Junos checks its own users first, then the servers, as the template user r
 
     // As `show configuration | display set` printed them, the secrets redacted by the read.
     const printed = `${without}set system login user remote uid 2001
-set system login user remote class read-only
+set system login user remote class circuit-read-only
 set system authentication-order password
 set system authentication-order tacplus
 set system tacplus-server 192.0.2.10 secret <redacted>

@@ -287,7 +287,7 @@ A port, a LAG, or a VLAN interface trusts what its `qos_trust` lists, and nothin
 
 | Feature                           | RouterOS                        | VRP                             | Raisecom ROS      | Junos                      | FortiOS                           |
 | --------------------------------- | ------------------------------- | ------------------------------- | ----------------- | -------------------------- | --------------------------------- |
-| Users                             | ✅                              | ✅ roles differ, see below      | `admin` role only | ✅ roles differ, see below | ✅ roles differ, see below        |
+| Users                             | ✅                              | ✅ roles differ, see below      | `admin` role only | ✅ role classes, see below | ✅ roles differ, see below        |
 | SSH keys                          | ✅                              | one RSA key per user            | ❌                | ✅                         | ✅                                |
 | Logins through servers            | RADIUS, no command accounting   | no command accounting on RADIUS | ❌                | ✅                         | ✅ up to 3 servers, no accounting |
 | SNMP v2c and v3                   | ✅ v3 SHA1 only                 | ✅                              | ✅ v3 SHA1 only   | ✅                         | ✅ v3 SHA1 only                   |
@@ -304,10 +304,17 @@ A port, a LAG, or a VLAN interface trusts what its `qos_trust` lists, and nothin
 | NTP, DNS, syslog, RADIUS in a VRF | ✅                              | ✅                              | ❌                | syslog; 🧪 NTP, RADIUS     | ❌ needs 7.6.1                    |
 | Management VDOM                   | ❌                              | ❌                              | ❌                | ❌                         | ✅                                |
 
-`role` says what a user may do: `read-only` reads the configuration and the state, and runs ping and traceroute, and `operator` also changes the configuration and reboots. RouterOS writes a group for each, `circuit-read-only` and `circuit-operator`, proven on a CHR. FortiOS writes a profile for each, see below. Junos and VRP map a role to one of their own, which gives more or less. From each vendor's documentation, not tried on a device:
+`role` says what a user may do: `read-only` reads the configuration and the state, and runs ping and traceroute, and `operator` also changes the configuration and reboots. RouterOS writes a group for each, `circuit-read-only` and `circuit-operator`, proven on a CHR. Junos writes a login class and FortiOS a profile of the same names, see below. VRP maps a role to one of its own levels, which gives more or less. From Huawei's documentation, not tried on a device:
 
-- **Junos.** The classes `read-only` and `operator`. `read-only` runs no ping or traceroute, which take the `network` permission. Neither has `view-configuration`, so `show configuration` may show little. `operator` changes no configuration and doesn't reboot, and also clears state, restarts processes, and opens SSH and Telnet to other hosts.
 - **VRP.** Levels 1 and 2. Huawei's CloudEngine reference puts `display current-configuration` and `reboot` at level 3, so neither shows the configuration, and an operator doesn't reboot. Both may open Telnet and STelnet to other hosts.
+
+Junos writes the login classes `circuit-read-only` and `circuit-operator`, proven with a test user of each on a QFX5100:
+
+- Read-only has the permissions `view`, `view-configuration`, and `trace`, for `monitor interface`. An operator also has `configure` and every `-control` permission but `admin-control`, the users, and `secret-control`, the secrets, and the login message.
+- Ping, traceroute, and the operator's `request system reboot` are allowed alone, as the `network` permission also opens SSH and Telnet, and `maintenance` also starts a shell.
+- Both are denied `clear`, `file`, the operational `load` and `save`, `monitor traffic`, `op`, `request`, and `test`, which a permission they have gives. Each changes the device or reaches other hosts: `test interface restart-auto-negotiation` restarts a link with `view` alone.
+- Both are denied the configuration of SNMP communities and trap groups, as a community's name shows to a user without the `secret` permission. An operator may set a protocol's key, such as OSPF's, but sees it as `SECRET-DATA`.
+- Neither reads the log files: `show log messages` says `could not open 'messages'`.
 
 FortiOS writes the profiles `circuit-read-only` and `circuit-operator`, tried on a FG-3700D on 6.2.2 by administrators of each logged in over SSH. Both read the administrators, but not those with `super_admin`. Neither changes them or its own password. Neither backs up or restores the configuration. Only an operator reboots. In multi-VDOM mode each profile reaches the whole device, with `scope global`: a profile of one VDOM reaches neither the global settings nor the management VDOM, and its users can't log in through it. In single-VDOM mode a profile has no scope, which was not tried on a device. FortiOS 6.2 can't hold back the rest:
 

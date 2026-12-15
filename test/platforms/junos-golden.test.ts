@@ -37,6 +37,15 @@ const PATHS: [RegExp, string][] = [
     [/^flow_export\./, "monitoring.flow_export."],
 ];
 
+/** v1 gives read-only and operator users login classes of Circuit's own, as Junos's `read-only` runs no ping and its `operator` changes no configuration (#484). 0.x gave them `read-only` and `operator`, so v1's render is read with those, and without its classes. */
+function withBuiltInClasses(text: string): string {
+    return text
+        .split("\n")
+        .filter((line) => !line.startsWith("set system login class circuit-"))
+        .join("\n")
+        .replace(/ class circuit-(read-only|operator)$/gm, " class $1");
+}
+
 /** A 0.x path as v1 writes it. An interface's path gains its kind, which the device's v1 groups say. */
 function v1Path(found: string, device: ReturnType<typeof Fixtures.device>): string {
     const iface = /^interfaces\.([^.,\s]+)(.*)$/s.exec(found);
@@ -59,7 +68,7 @@ test("there are Junos fixtures", () => {
 for (const name of fixtures) {
     test(`${name} renders as 0.x did`, () => {
         const device = Fixtures.device(name);
-        const rendered = platform.render(device);
+        const rendered = withBuiltInClasses(platform.render(device));
         const before = Fixtures.render(name);
 
         if (!ORDER_ONLY[name]) {
