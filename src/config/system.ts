@@ -89,7 +89,7 @@ export type Vdoms<I extends string> = {
     management: {
         /** Its name, such as `mgmt`. Not `root`. */
         name: string;
-        /** The device's ports and interfaces in this VDOM. A LAG's member ports go with the LAG. */
+        /** The device's ports and interfaces in this VDOM. A LAG's member ports go with the LAG. Firewall, NAT, marking, and policy routing rules go in `root`, so none names these. */
         interfaces: readonly I[];
         /** Its static routes, such as its own default route. */
         static_routes?: readonly StaticRoute<I, never, never>[];
