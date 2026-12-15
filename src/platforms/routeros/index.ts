@@ -36,6 +36,7 @@ import { RouterOsPlan } from "./plan";
 import { Catalog } from "../../core/catalog";
 import { Derive } from "../../core/derive";
 import { RouterOsFirewall } from "./firewall";
+import { RouterOsGuard } from "./guard";
 import { RouterOsMonitoring } from "./monitoring";
 import { RouterOsPppoe } from "./pppoe";
 import { RouterOsPseudowire } from "./pseudowire";
@@ -173,12 +174,8 @@ export class RouterOs extends Platform {
     /** The device's date and time, in the form its log prints: `2026-10-24 03:12:44`. */
     private static readonly CLOCK = ':put ([/system clock get date] . " " . [/system clock get time])';
 
-    private static readonly SWITCH_RULES = "/interface ethernet switch rule";
-
     /** A rule the switch chip cannot hold is invalid, and so is every rule after it, with no log line (TRAPS.md). */
-    private static readonly COUNT_INVALID_SWITCH_RULES = `${RouterOs.SWITCH_RULES} print count-only where invalid`;
-
-    private static readonly ROLLBACK_SCHEDULER = "apply-rollback";
+    private static readonly COUNT_INVALID_SWITCH_RULES = `${RouterOsFirewall.SWITCH_RULES} print count-only where invalid`;
 
     private static readonly READS =
         /\b(print|monitor|monitor-traffic|ping|traceroute|torch|profile|test-as-path-regexp|export|get|find)\b|\bsniffer quick\b|^:(put|foreach|delay)\b/;
@@ -255,7 +252,7 @@ export class RouterOs extends Platform {
         return findings;
     }
 
-    /** Strict `rp-filter` beside VRFs or routing tables: MikroTik once warned that strict mode does not work with routing tables, and no test has shown it does. A LAG's rate limit: no simple queue on a bonding interface was tried. */
+    /** Strict `rp-filter` beside VRFs or routing tables: MikroTik once warned that strict mode does not work with routing tables, and no test has shown it does. A LAG's rate limit: no simple queue on a bonding interface was tried. A protocol number in a switch rule. */
     override experimental(device: Device): string[] {
         const urpf = Derive.sharedUrpf(Derive.holders(device), "ipv4");
         const tables = Object.keys(device.routing?.vrfs ?? {}).length + Object.keys(device.routing?.tables ?? {}).length;
@@ -264,7 +261,7 @@ export class RouterOs extends Platform {
                 ? urpf.setting.map(({ where }) => `${where}.urpf.ipv4 strict, beside VRFs or routing tables`)
                 : [];
         const lags = Derive.rateLimited(device).filter(({ kind }) => kind === "lag");
-        return [...strict, ...lags.map(({ where }) => `${where}.rate_limit`)];
+        return [...strict, ...lags.map(({ where }) => `${where}.rate_limit`), ...RouterOsFirewall.switchProtocolNumbers(device)];
     }
 
     override unsupported(device: Device): string[] {
@@ -287,6 +284,7 @@ export class RouterOs extends Platform {
         if (device.switching?.reserved_vlans)
             found.push("switching.reserved_vlans, which RouterOS has no setting for: it routes a port without reserved VLANs");
         found.push(...RouterOsPseudowire.unsupported(device));
+        found.push(...RouterOsFirewall.protocolGaps(device));
         // Circuit's read exports the router before each plan, and on 7.25.2 a policy group bound to an XFRM interface after such an export took every packet (TRAPS.md).
         for (const [name] of RouterOsSyntax.entries(device.interfaces?.ipsec))
             found.push(
@@ -568,7 +566,7 @@ export class RouterOs extends Platform {
     }
 
     /**
-     * RouterOS applies each command as it arrives, with no candidate configuration, so an apply is guarded three ways. Each command is first compiled on the device without running. A backup is saved, with a scheduler armed to restore it, which only a fresh login removes. A refused command restores the backup at once.
+     * RouterOS applies each command as it arrives, so an apply is guarded three ways. Each command is first checked on the device without running (`RouterOsGuard`). A backup is saved, with a scheduler armed to restore it, which only a fresh login removes. A refused command restores the backup at once, and the backup is removed once the device runs it.
      */
     override async apply(device: Device, _network: readonly Device[], changes: Plan, options: ApplyOptions): Promise<void> {
         const session = await RouterOs.open(device, options);
@@ -579,11 +577,17 @@ export class RouterOs extends Platform {
         for (const { title, command } of commands) {
             if (command.startsWith(RouterOsPlan.INSTALL_CERTIFICATE)) continue;
 
-            const reason = await RouterOs.refusal(session, Secrets.substitute(command));
+            const reason = await RouterOsGuard.refusal(session, Secrets.substitute(command));
             if (reason) {
                 session.end();
                 throw new Error(`${title}: the device will not parse ${command.slice(0, RouterOs.QUOTE_CHARS)}\n    ${reason}`);
             }
+        }
+
+        const unknown = await RouterOsGuard.unknownSwitchRuleProtocol(session, commands);
+        if (unknown) {
+            session.end();
+            throw new Error(`${unknown}. Nothing was sent.`);
         }
 
         const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, RouterOs.BACKUP_STAMP_CHARS);
@@ -591,7 +595,7 @@ export class RouterOs extends Platform {
 
         // `interval` counts from now; `start-time=startup` would count from boot.
         const armRollback = [
-            `/system scheduler add name="${RouterOs.ROLLBACK_SCHEDULER}"`,
+            `/system scheduler add name="${RouterOsGuard.ROLLBACK_SCHEDULER}"`,
             `interval=${options.rollback}m`,
             `on-event="/system backup load name=${backup} password=\\"\\""`,
             "policy=read,write,policy,test,reboot,ftp",
@@ -601,7 +605,7 @@ export class RouterOs extends Platform {
             console.log(`  saving ${backup}, arming a ${options.rollback} minute rollback`);
 
             await session.run(`/system backup save name=${backup} dont-encrypt=yes`, RouterOs.CHANGE_TIMEOUT_MS);
-            await session.run(`/system scheduler remove [find name="${RouterOs.ROLLBACK_SCHEDULER}"]`);
+            await session.run(`/system scheduler remove [find name="${RouterOsGuard.ROLLBACK_SCHEDULER}"]`);
             await session.run(armRollback);
 
             for (const { title, command } of commands) {
@@ -621,18 +625,21 @@ export class RouterOs extends Platform {
             console.log(`  FAILED: ${(error as Error).message}`);
             console.log(`  restoring ${backup} now; the rollback stays armed in case this does not get through`);
 
+            const loaded = Date.now();
             await session.run(`/system backup load name=${backup} password=""`, RouterOs.RESTORE_TIMEOUT_MS).catch(() => undefined);
             session.end();
 
-            throw new Error("apply failed and the backup is being restored", { cause: error });
+            console.log(`  waiting for ${device.name} to run ${backup}`);
+            const removed = await RouterOsGuard.removeRestored(() => RouterOs.open(device, options), backup, loaded, options.rollback);
+            throw new Error(`apply failed, so ${backup} was loaded: ${removed}`, { cause: error });
         }
 
         // Only a fresh login removes the rollback. It also removes the backup, which holds every credential, and any backup a failed apply left.
         const proof = await session.fresh().catch(() => undefined);
         if (!proof) throw new Error(`could not log in again; the device restores ${backup} within ${options.rollback} minutes`);
 
-        await proof.run(`/system scheduler remove [find name="${RouterOs.ROLLBACK_SCHEDULER}"]`);
-        await proof.run(`/file remove [find name~"^pre-apply-[0-9]+.backup"]`);
+        await proof.run(`/system scheduler remove [find name="${RouterOsGuard.ROLLBACK_SCHEDULER}"]`);
+        await proof.run(RouterOsGuard.REMOVE_BACKUPS);
         proof.end();
         console.log("  logged in again, rollback disarmed");
     }
@@ -748,7 +755,7 @@ export class RouterOs extends Platform {
      * Three checks after an apply. When the plan touched switch rules, none may be invalid. Each BGP session established before must be established again. It must announce again what it announced before, unless the config stops it (`Derive.announcements`): a session can stay up and stop announcing (TRAPS.md).
      */
     override async health(device: Device, plan: Plan, options: HealthOptions = {}): Promise<HealthCheck> {
-        const switchRules = plan.steps.some((step) => step.send.some((command) => command.startsWith(RouterOs.SWITCH_RULES)));
+        const switchRules = plan.steps.some((step) => step.send.some((command) => command.startsWith(RouterOsFirewall.SWITCH_RULES)));
         const limits = options.bgp ?? BgpWait.AFTER_APPLY;
 
         const establishedBefore = await BgpHealth.established(this, device, options);
@@ -904,7 +911,7 @@ export class RouterOs extends Platform {
         }
 
         return [
-            `${invalid} switch rule(s) are invalid: the switch chip cannot hold them, and every rule after the first invalid one is invalid too, so those rules do nothing. Use fewer distinct port ranges in this device's ACLs, then apply again. See them with: circuit exec ${device.name} '${RouterOs.SWITCH_RULES} print where invalid'`,
+            `${invalid} switch rule(s) are invalid: the switch chip cannot hold them, and every rule after the first invalid one is invalid too, so those rules do nothing. Use fewer distinct port ranges in this device's ACLs, then apply again. See them with: circuit exec ${device.name} '${RouterOsFirewall.SWITCH_RULES} print where invalid'`,
         ];
     }
 
@@ -993,18 +1000,6 @@ export class RouterOs extends Platform {
 
     private static withoutTimestamp(text: string): string {
         return text.replace(/\r/g, "").replace(RouterOs.EXPORT_TIMESTAMP, "# by RouterOS");
-    }
-
-    /** Escape a command so it can sit inside a quoted string on the device. */
-    private static escapeForString(text: string): string {
-        return text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$");
-    }
-
-    /** Why the device refuses a command, which it compiles without running, or undefined. */
-    private static async refusal(session: Session, command: string): Promise<string | undefined> {
-        const compiled = (await session.run(`:put [:parse "${RouterOs.escapeForString(command)}"]`)).trim();
-        const refused = !compiled.startsWith("(") || /syntax error|bad parameter|no such|expected/.test(compiled);
-        return refused ? compiled.slice(0, RouterOs.QUOTE_CHARS) : undefined;
     }
 
     /** Upload a certificate and its key, and import both under one name. */
