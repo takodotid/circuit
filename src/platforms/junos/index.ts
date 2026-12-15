@@ -156,6 +156,9 @@ export class Junos extends Platform {
         const found: string[] = [];
         const interfaces = Derive.interfaces(device);
 
+        for (const set of Derive.externalSets(device))
+            found.push(`firewall.address_sets.${set} "external", which only RouterOS and FortiOS build for now`);
+
         for (const { name, kind } of interfaces) {
             if (kind === "bridge")
                 found.push(

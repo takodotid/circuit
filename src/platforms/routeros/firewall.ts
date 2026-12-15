@@ -236,8 +236,9 @@ export class RouterOsFirewall {
         if (match?.family) candidates = [match.family];
         else if (address) candidates = [Address.family(address)];
 
+        // A set written outside Circuit may hold either family.
         const setHas = (set: string | undefined, family: Family) =>
-            !set || (sets[set] ?? []).some((member) => Address.family(member) === family);
+            !set || sets[set] === "external" || (sets[set] ?? []).some((member) => Address.family(member) === family);
         return candidates.filter((family) => setHas(match?.src_address_set, family) && setHas(match?.dst_address_set, family));
     }
 

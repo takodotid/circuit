@@ -69,10 +69,20 @@ export class DeviceChecks {
             ...OspfChecks.warnings(device),
             ...DeviceChecks.raWarnings(device),
             ...ServicesChecks.warnings(device),
-            ...QosChecks.warnings(device)
+            ...QosChecks.warnings(device),
+            ...DeviceChecks.externalSets(device)
         );
 
         return findings;
+    }
+
+    /** A set whose members are written outside Circuit is said to be, each time, as diff and apply leave them alone. */
+    private static externalSets(device: Device): Finding[] {
+        return Derive.externalSets(device).map((name) => ({
+            level: "warning",
+            device: device.name,
+            message: `firewall.address_sets.${name}: its members are written outside Circuit, so diff and apply leave them alone`,
+        }));
     }
 
     /** An address entry's own address: the string, or `address` of `{ address, peer_address }`. */
@@ -830,6 +840,7 @@ export class DeviceChecks {
         const firewall = device.firewall;
 
         for (const [name, members] of Object.entries(firewall?.address_sets ?? {})) {
+            if (members === "external") continue;
             for (const member of members ?? []) {
                 if (!Address.isValid(member)) cidr(`firewall.address_sets.${name}`, member);
             }

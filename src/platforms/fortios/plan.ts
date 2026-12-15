@@ -2,6 +2,7 @@
 
 import type { ApplyOptions, Plan, Step } from "../platform";
 import { FortiOsFactory } from "./factory";
+import { FortiOsFirewall } from "./firewall";
 import { FortiOsQos } from "./qos";
 import { FortiOsRender } from "./render";
 import { FortiOsRouting } from "./routing";
@@ -823,6 +824,7 @@ export class FortiOsPlan {
         const have = FortiOsVdoms.separateShaping(FortiOsVdoms.separateTunnels(FortiOsTree.parse(FortiOsPlan.clean(current))));
         const want = FortiOsVdoms.separateShaping(FortiOsVdoms.separateTunnels(FortiOsTree.parse(desired)), have);
         FortiOsPlan.keepUnfetched(want, have);
+        FortiOsPlan.keepExternal(want, have);
         // A section the config doesn't use is still planned when the device has it, so its entries are removed.
         for (const section of FortiOsRender.OPTIONAL_SECTIONS)
             if (have.blocks.has(section) && !want.blocks.has(section)) want.blocks.set(section, new FortiOsNode());
@@ -920,6 +922,27 @@ export class FortiOsPlan {
 
                 const held = have.blocks.get(table)?.entries.get(key);
                 if (held) wanted!.set(key, held);
+            }
+        }
+    }
+
+    /** A group whose members are written outside Circuit keeps the members the device holds, and the addresses they are. A new one holds the render's. */
+    private static keepExternal(want: FortiOsNode, have: FortiOsNode): void {
+        const tables = { "firewall addrgrp": "firewall address", "firewall addrgrp6": "firewall address6" };
+
+        for (const [groups, addresses] of Object.entries(tables)) {
+            for (const [key, entry] of want.blocks.get(groups)?.entries ?? []) {
+                if (FortiOsTree.bare(entry.block.settings.get("comment") ?? "") !== FortiOsFirewall.EXTERNAL) continue;
+
+                const members = have.blocks.get(groups)?.entries.get(key)?.block.settings.get("member");
+                if (members === undefined) continue;
+                entry.block.settings.set("member", members);
+
+                for (const member of FortiOsTree.words(members).map(FortiOsTree.bare)) {
+                    const held = have.blocks.get(addresses)?.entries.get(member);
+                    const wanted = want.block(addresses).entries;
+                    if (held && !wanted.has(member)) wanted.set(member, held);
+                }
             }
         }
     }

@@ -205,6 +205,8 @@ export class Vrp extends Platform {
         const found: string[] = [];
 
         if (device.management?.interfaces) found.push("management.interfaces, which only FortiOS builds for now");
+        for (const set of Derive.externalSets(device))
+            found.push(`firewall.address_sets.${set} "external", which only RouterOS and FortiOS build for now`);
 
         const interfaces = Derive.interfaces(device);
 

@@ -608,7 +608,11 @@ export class FortiOsUnsupported {
             }
 
             const src = FortiOsNames.single(match?.src);
-            const sources = src ? [src] : match?.src_address_set ? (fw.address_sets?.[match.src_address_set] ?? []) : [];
+            const sources = src ? [src] : match?.src_address_set ? Derive.addressSet(device, match.src_address_set) : [];
+            if (Derive.isExternal(device, match?.src_address_set))
+                found.push(
+                    `${where}.if.src_address_set, whose members are written outside Circuit: a virtual IP takes its sources as addresses`
+                );
             if (Address.family(rule.to_address) === "ipv6" || sources.some((source) => Address.family(Address.host(source)) === "ipv6"))
                 found.push(`${where}, IPv6`);
             if (match?.dst_port !== undefined && Array.isArray(match.dst_port)) found.push(`${where}.if.dst_port, one port or range`);

@@ -171,6 +171,7 @@ On Junos, policy routing is Juniper's filter-based forwarding, experimental: a Q
 | Feature                            | RouterOS                                 | VRP                           | Raisecom ROS                                  | Junos                                        | FortiOS                                         |
 | ---------------------------------- | ---------------------------------------- | ----------------------------- | --------------------------------------------- | -------------------------------------------- | ----------------------------------------------- |
 | Firewall filter                    | ✅                                       | ❌                            | ❌                                            | ❌                                           | ✅                                              |
+| Address sets written elsewhere     | ✅                                       | ❌                            | ❌                                            | ❌                                           | ✅ new ones hold `none`                         |
 | NAT                                | ✅                                       | ❌                            | ❌                                            | ❌                                           | IPv4                                            |
 | CGNAT pool, deterministic          | ✅                                       | ❌                            | ❌                                            | ❌                                           | ❌ shares from port 5117                        |
 | CGNAT pool, dynamic                | ❌                                       | ❌                            | ❌                                            | ❌                                           | ✅ 64 to 4096 ports in a block, 1 to 128 blocks |
@@ -203,6 +204,8 @@ On Junos, policy routing is Juniper's filter-based forwarding, experimental: a Q
 | DNS64                              | ❌                                       | ❌                            | ❌                                            | ❌                                           | 🧪 with NAT64's prefix                          |
 | NTP client                         | ✅                                       | ✅                            | ✅                                            | ✅                                           | ✅                                              |
 | NTP server                         | ✅                                       | ✅                            | always, with an NTP client                    | ✅                                           | ✅                                              |
+
+An address set written `"external"` is a RouterOS address list whose entries Circuit leaves alone, and a FortiOS group of each family. FortiOS 6.2.2 refuses a group without a member, so Circuit makes a new one with `none`, the factory's address of 0.0.0.0/32 and ::/128, and a comment the plan knows it by. Whatever fills the group keeps at least one member, `none` again once the last address goes. The plan keeps the addresses the members are, too.
 
 Policy-based IPsec:
 
