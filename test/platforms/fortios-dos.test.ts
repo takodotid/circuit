@@ -1,6 +1,7 @@
 // Flood limits as FortiOS DoS policies. The device's answers copy tako-fwl-01 (FG-3700D, 6.2.2), in a test VDOM.
 
 import { expect, test } from "bun:test";
+import { Checks } from "../../src/checks";
 import type { Device, FloodLimitRule } from "../../src/model";
 import { FortiOs } from "../../src/platforms/fortios";
 import { FortiOsDos } from "../../src/platforms/fortios/dos";
@@ -185,4 +186,12 @@ test("with hardware offload, each rule warns that what it matches runs on the CP
         "firewall.flood_limits[0]: the NP6 chips don't offload a session a DoS policy matches, so all it matches runs on the CPU. Match only the traffic the limits protect."
     );
     expect(platform.checks(device).filter((finding) => finding.message.startsWith("firewall.flood_limits"))).toEqual([]);
+});
+
+test("a protocol by number is checked as in a filter rule", () => {
+    const device = firewall([{ if: { in_interface: "10g-1", protocol: 6 }, limits: { udp: { pps: 20000, then: "drop" } } }]);
+
+    expect(Checks.run([device], undefined).map((finding) => finding.message)).toContain(
+        'firewall.flood_limits[0].if.protocol 6 is tcp: write protocol: "tcp"'
+    );
 });
