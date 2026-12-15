@@ -16,8 +16,49 @@ export class RouterOsFirewall {
     /** A kind of frame as a switch rule's `mac-protocol` names it. */
     private static readonly MAC_PROTOCOLS: Record<Ethertype, string> = { ipv4: "ip", ipv6: "ipv6", arp: "arp" };
 
-    /** The IPsec protocols as a firewall rule's and a switch rule's `protocol` name them: `protocol=esp` is refused by both (TRAPS.md). */
-    private static readonly PROTOCOLS: Partial<Record<NonNullable<FilterMatch["protocol"]>, string>> = { esp: "ipsec-esp", ah: "ipsec-ah" };
+    /**
+     * The protocols RouterOS names, by number, as a CHR printed a firewall rule of each number back (TRAPS.md). It prints any other number as the number. A switch rule lists the same names, and refuses `protocol=esp`: ESP is `ipsec-esp`.
+     */
+    private static readonly PROTOCOL_NAMES: Readonly<Record<number, string>> = {
+        1: "icmp",
+        2: "igmp",
+        3: "ggp",
+        4: "ipencap",
+        5: "st",
+        6: "tcp",
+        8: "egp",
+        12: "pup",
+        17: "udp",
+        20: "hmp",
+        22: "xns-idp",
+        27: "rdp",
+        29: "iso-tp4",
+        33: "dccp",
+        36: "xtp",
+        37: "ddp",
+        38: "idpr-cmtp",
+        41: "ipv6-encap",
+        43: "ipv6-route",
+        44: "ipv6-frag",
+        46: "rsvp",
+        47: "gre",
+        50: "ipsec-esp",
+        51: "ipsec-ah",
+        58: "icmpv6",
+        59: "ipv6-nonxt",
+        60: "ipv6-opts",
+        73: "rspf",
+        81: "vmtp",
+        89: "ospf",
+        94: "ipip",
+        97: "etherip",
+        98: "encap",
+        103: "pim",
+        112: "vrrp",
+        115: "l2tp",
+        132: "sctp",
+        136: "udp-lite",
+    };
 
     /** Helpers the platform has, all stated so that one the config does not list is off. */
     private static readonly HELPERS = ["ftp", "tftp", "irc", "h323", "sip", "pptp", "rtsp"] as const;
@@ -244,10 +285,29 @@ export class RouterOsFirewall {
         return candidates.filter((family) => setHas(match?.src_address_set, family) && setHas(match?.dst_address_set, family));
     }
 
-    /** A protocol as a firewall rule and a switch rule name it. `icmp` in an IPv6 rule is ICMPv6. */
+    /** A protocol as a firewall rule and a switch rule print it: by its name where RouterOS has one, or else by its number. `icmp` in an IPv6 rule is ICMPv6. */
     private static protocol(protocol: FilterMatch["protocol"], family: Family): string | undefined {
-        const named = protocol && (RouterOsFirewall.PROTOCOLS[protocol] ?? protocol);
-        return named === "icmp" && family === "ipv6" ? "icmpv6" : named;
+        if (protocol === undefined) return undefined;
+
+        const number = Derive.protocolNumber(protocol, family);
+        return RouterOsFirewall.PROTOCOL_NAMES[number] ?? String(number);
+    }
+
+    /** Protocol 0, which RouterOS matches as any protocol: a CHR's rule with `protocol=0` counted the SSH that reached it (TRAPS.md). */
+    static protocolGaps(device: Device): string[] {
+        return Derive.protocolMatches(device)
+            .filter(({ match }) => match.protocol === 0)
+            .map(({ where }) => `${where}.if.protocol 0, which RouterOS matches as any protocol (TRAPS.md)`);
+    }
+
+    /** A switch rule lists the numbers, but none has printed one back yet. */
+    static switchProtocolNumbers(device: Device): string[] {
+        return Derive.protocolMatches(device)
+            .filter(({ where, match }) => where.startsWith("switching.acls.") && typeof match.protocol === "number" && match.protocol !== 0)
+            .map(
+                ({ where, match }) =>
+                    `${where}.if.protocol ${match.protocol}, a number in a switch rule, which no switch chip has printed back yet`
+            );
     }
 
     /** The match properties of a rule, as the platform names them. */
