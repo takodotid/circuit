@@ -7,6 +7,7 @@ import { Installation } from "../core/installation";
 import { OnePassword } from "../core/one-password";
 import { SecretsFile } from "../core/secrets-file";
 import { BgpWait } from "../platforms/bgp-wait";
+import type { ExecContext } from "../platforms/platform";
 import { Ssh } from "../transport/ssh";
 import { App } from "./app";
 import { Communities } from "./communities";
@@ -89,6 +90,12 @@ class Cli {
         process.exit(result.status ?? 1);
     }
 
+    /** Where `exec` runs, from `--vdom` or `--global`. Commander refuses both at once. */
+    private static execContext(flags: { vdom?: string; global?: true }): ExecContext | undefined {
+        if (flags.vdom !== undefined) return { vdom: flags.vdom };
+        return flags.global ? { global: true } : undefined;
+    }
+
     /** A flag's parser for a whole number of `unit`, at least 1. */
     private static whole(unit: string, example: number) {
         return (value: string): number => {
@@ -157,9 +164,11 @@ class Cli {
                 Cli.whole("seconds", Cli.EXEC_TIMEOUT_SECONDS),
                 Cli.EXEC_TIMEOUT_SECONDS
             )
+            .addOption(new Option("--vdom <name>", "FortiOS: run the commands in this VDOM").conflicts("global"))
+            .option("--global", "FortiOS: run the commands in the settings the whole device shares, config global")
             .option("--console", "connect through the device's serial console on its jump host, not SSH")
             .action(async (device, commands, flags) =>
-                (await ProjectCommands.open(flags)).exec(device, commands, flags.file, flags.timeout)
+                (await ProjectCommands.open(flags)).exec(device, commands, flags.file, flags.timeout, Cli.execContext(flags))
             );
 
         program

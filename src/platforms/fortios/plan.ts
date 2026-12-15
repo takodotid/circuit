@@ -3,6 +3,7 @@
 import type { ApplyOptions, Plan, Step } from "../platform";
 import { FortiOsDos } from "./dos";
 import { FortiOsFactory } from "./factory";
+import { FortiOsNp6 } from "./np6";
 import { FortiOsQos } from "./qos";
 import { FortiOsRender } from "./render";
 import { FortiOsRouting } from "./routing";
@@ -30,6 +31,8 @@ type Table = {
     distinct?: true;
     /** Every entry that goes is deleted before any is created or changed. A DHCP server whose range another server holds is refused: `object set operator error, -526 discard the setting`. */
     removedFirst?: true;
+    /** The device holds every entry itself, such as one for each NP6 chip, and none is created or deleted. An entry on one side only is compared with an empty one, which sets or unsets what it holds. */
+    builtIn?: true;
 };
 
 /** What a comparison needs to know beyond the blocks: the section it is in, and whether to send every secret. */
@@ -92,6 +95,7 @@ export class FortiOsPlan {
         "system proxy-arp": { numbered: { keys: [["interface", "ip"]] } },
         // A server serves one network, which it is known by.
         "system dhcp server": { numbered: { keys: [["interface", "default-gateway", "netmask"]] }, removedFirst: true },
+        [FortiOsNp6.SECTION]: { builtIn: true },
     };
 
     /** Settings the device keeps for itself: an object's UUID and an interface's SNMP index. */
@@ -159,6 +163,7 @@ export class FortiOsPlan {
         "firewall shaping-policy": { tos: "0x00", "diffservcode-forward": "000000" },
         "firewall local-in-policy": FortiOsPlan.DENY,
         "firewall local-in-policy6": FortiOsPlan.DENY,
+        [FortiOsNp6.SECTION]: FortiOsNp6.DEFAULTS,
         [FortiOsDos.SECTIONS.ipv4]: FortiOsDos.DEFAULTS,
         [FortiOsDos.SECTIONS.ipv6]: FortiOsDos.DEFAULTS,
     };
@@ -388,7 +393,7 @@ export class FortiOsPlan {
         const ordered = [...want.entries].sort((a, b) => raised(a) - raised(b));
 
         for (const [key, entry] of ordered) {
-            const old = have.entries.get(key);
+            const old = have.entries.get(key) ?? (table?.builtIn ? { id: entry.id, block: new FortiOsNode() } : undefined);
             const where = [...path, FortiOsTree.bare(entry.id)];
 
             const replaced = old && FortiOsPlan.changesFixed(table, old.block, entry.block);
@@ -409,6 +414,27 @@ export class FortiOsPlan {
 
             send.push(`edit ${entry.id}`, ...diff.send, "next");
             show.push(...diff.show);
+        }
+
+        if (table?.builtIn) {
+            for (const [key, entry] of have.entries) {
+                if (want.entries.has(key)) continue;
+
+                const diff = FortiOsPlan.compare(
+                    [...path, FortiOsTree.bare(entry.id)],
+                    new FortiOsNode(),
+                    entry.block,
+                    undefined,
+                    false,
+                    context
+                );
+                if (!diff.send.length) continue;
+
+                send.push(`edit ${entry.id}`, ...diff.send, "next");
+                show.push(...diff.show);
+            }
+
+            return { send, show, removals, removed };
         }
 
         // An interface on another goes before the one it sits on.

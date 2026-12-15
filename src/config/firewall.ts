@@ -310,6 +310,10 @@ export type Firewall<AS extends string, I extends string, IS extends string, C e
      * An address in these prefixes that NAT uses stays tracked: a source translation's `to_address`, or a destination translation's `to_address` or matched `dst`. Circuit writes two accept rules for each such address, for traffic to it and from it, before the untracked rules. Without them, a reply to that address would skip tracking and never be translated back.
      */
     untracked?: readonly Prefix[];
+    /**
+     * `"drop"` drops packets that break their protocol's rules, before any rule sees them, in hardware where the device can. These are land attacks, where the source is the destination, and TCP flags no stack sends together: SYN with FIN, FIN without ACK, or none. Bad checksums go too. So do an IPv6 source that is multicast and a destination that is unspecified or loopback (RFC 4291). So do the IPv4 options RFC 7126 says to drop by default, and the IPv6 options RFC 9288 says to drop. A packet that is only unusual, such as a SYN with data (RFC 7413) or a fragmented ICMP message, passes. The device's own checks when absent.
+     */
+    malformed?: "drop";
     /** Policy-based IPsec tunnels, keyed by name: the traffic between their prefixes leaves encrypted, as RFC 4301's security policy database decides, whatever route it takes. For a tunnel that is an interface, see `interfaces.ipsec`. */
     ipsec?: Named<string, PolicyIpsec<C>>;
 };

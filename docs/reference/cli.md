@@ -49,6 +49,8 @@ Run `circuit` alone for a menu, or run a command straight away, such as `circuit
 ```sh
 circuit exec edge-01 '/ip route print where dst-address=0.0.0.0/0'
 circuit exec edge-01 --file look.txt
+circuit exec fw-01 --vdom root 'show firewall DoS-policy'
+circuit exec fw-01 --global 'show system np6'
 ```
 
 Circuit refuses any command that could change the device, before it connects.
@@ -65,7 +67,11 @@ Circuit refuses any command that could change the device, before it connects.
 | --------------------- | ---------------------------------------------------------------------------------------- |
 | `--file <path>`       | Also runs each line of this file. Blank lines and lines that start with `#` are skipped. |
 | `--timeout <seconds>` | How long each command may take. Default 90.                                              |
+| `--vdom <name>`       | FortiOS with VDOMs: runs the commands in this VDOM.                                      |
+| `--global`            | FortiOS with VDOMs: runs the commands in the settings the whole device shares.           |
 | `--console`           | Goes through the serial console on a jump host instead of SSH.                           |
+
+With `--vdom` or `--global`, Circuit enters the VDOM or `config global` itself and leaves it at the end. It enters a VDOM only if the device lists it, since `edit` would create one.
 
 Secrets in the output show as `<redacted>`. In Git Bash on Windows, set `MSYS_NO_PATHCONV=1` first, or `/ip ...` turns into a Windows path.
 

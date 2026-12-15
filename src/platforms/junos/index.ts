@@ -159,6 +159,12 @@ export class Junos extends Platform {
         const found: string[] = [];
         const interfaces = Derive.interfaces(device);
 
+        if (device.firewall?.malformed) found.push("firewall.malformed, which only FortiOS builds for now");
+        // Juniper's guide sets a limit, in packets per second, for each protocol group such as `dhcpv4` or `arp`.
+        if (device.system?.cpu_protection)
+            found.push(
+                "system.cpu_protection, which only FortiOS builds for now: Junos limits what reaches its CPU for each control protocol, `system ddos-protection protocols`, not for TCP or UDP as a whole"
+            );
         if (device.firewall?.flood_limits?.length) found.push("firewall.flood_limits, which only FortiOS builds for now");
 
         for (const { name, kind } of interfaces) {

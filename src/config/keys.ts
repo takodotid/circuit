@@ -7,6 +7,7 @@ import type { Checks, Integrations, NetworkSecrets, NetworkSettings, Prefixes, S
 import type { MarkingRule } from "./qos";
 import type { CallRule, IsisAuthentication, PolicyRule, RouteMatch, RouteRule, RouteSet, RoutingRule, TunnelPath } from "./routing";
 import type { AclRule } from "./switching";
+import type { CpuProtection } from "./system";
 
 /**
  * Where keys may be. `0` holds none that Circuit checks, such as a number, a name, or a list of names. A map lists its keys, each with its own shape. `{ "*": shape }` takes any key, such as a VLAN's name. `[shape]` is a list of that item.
@@ -223,6 +224,19 @@ const ROUTED = {
     exchange: { name: 0, speed: 0, peeringdb_ixlan: 0 },
 } as const;
 const THRESHOLD = { pps: 0, percent: 0 } as const;
+const PACKET_RATE = { pps: 0 } as const;
+const CPU_PROTECTION = {
+    tcp_syn: PACKET_RATE,
+    tcp: PACKET_RATE,
+    udp: PACKET_RATE,
+    icmp: PACKET_RATE,
+    sctp: PACKET_RATE,
+    esp: PACKET_RATE,
+    fragments: PACKET_RATE,
+    other_ip: PACKET_RATE,
+    arp: PACKET_RATE,
+    other_l2: PACKET_RATE,
+} as const satisfies ShapeOf<CpuProtection>;
 const SWITCHED = {
     access_vlan: 0,
     trunk_vlans: 0,
@@ -298,6 +312,7 @@ export const DEVICE = {
         ntp: { servers: 0, vrf: 0 },
         logging: { local: { level: 0, files: 0, lines_per_file: 0 } },
         hardware_offload: 0,
+        cpu_protection: CPU_PROTECTION,
         users: { "*": { role: 0, password: SECRET, description: 0, ssh_keys: 0 } },
         aaa: {
             tacacs: [{ address: 0, secret_key: SECRET, source_address: 0 }],
@@ -620,6 +635,7 @@ export const DEVICE = {
         tcp_mss: [TCP_MSS_RULE],
         conntrack_helpers: 0,
         untracked: 0,
+        malformed: 0,
         ipsec: { "*": { description: 0, traffic_selectors: [{ local_prefix: 0, remote_prefix: 0 }], liveness_check: 0, ...IPSEC_TUNNEL } },
     },
     qos: {

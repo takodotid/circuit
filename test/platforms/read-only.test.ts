@@ -45,6 +45,7 @@ const cases: Record<string, { reads: string[]; refused: string[] }> = {
             "diagnose sys session filter dst 192.0.2.1",
             "diagnose sys session list",
             "diagnose hardware deviceinfo nic port1",
+            "diagnose npu np6 anomaly-drop-all 0",
             "execute ping 192.0.2.1",
         ],
         refused: ["diagnose sys session clear", "execute reboot", "config system global", "diagnose debug enable"],

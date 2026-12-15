@@ -22,6 +22,7 @@ import { FortiOsFirewall } from "./firewall";
 import { FortiOsIpsec } from "./ipsec";
 import { FortiOsMonitoring } from "./monitoring";
 import { FortiOsNat64 } from "./nat64";
+import { FortiOsNp6 } from "./np6";
 import { FortiOsQos } from "./qos";
 import { FortiOsShaping } from "./shaping";
 import { FortiOsTcpMss } from "./tcp-mss";
@@ -70,6 +71,7 @@ export class FortiOsRender {
         "system global",
         FortiOsRender.BANNER,
         "system settings",
+        FortiOsNp6.SECTION,
         "user radius",
         "user tacacs+",
         "user group",
@@ -342,6 +344,7 @@ export class FortiOsRender {
         section("system settings").set("default-voip-alg-mode", "kernel-helper-based");
         FortiOsRender.bfd(section("system settings"), device);
         if (FortiOsRender.sourceCheck(device).strict) section("system settings").set("strict-src-check", "enable");
+        FortiOsNp6.render(section(FortiOsNp6.SECTION), device);
         FortiOsRender.users(section("system accprofile"), section("system admin"), device);
         FortiOsRender.aaa(root, device);
         FortiOsRender.interfaces(root, device);

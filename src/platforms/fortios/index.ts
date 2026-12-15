@@ -10,7 +10,19 @@ import { Ssh } from "../../transport/ssh";
 import { Catalog } from "../../core/catalog";
 import { Derive } from "../../core/derive";
 import { Platform } from "../platform";
-import type { ApplyOptions, BgpSession, HealthCheck, HealthOptions, OsSupport, Plan, ReadOptions, ReadSession, Tool } from "../platform";
+import type {
+    ApplyOptions,
+    BgpSession,
+    ExecContext,
+    HealthCheck,
+    HealthOptions,
+    OsSupport,
+    Plan,
+    ReadOptions,
+    ReadSession,
+    SessionOptions,
+    Tool,
+} from "../platform";
 import { BgpHealth } from "../bgp-health";
 import { FortiOsBgpSessions } from "./bgp-sessions";
 import { FortiOsCli } from "./cli";
@@ -18,6 +30,7 @@ import type { Guard } from "./cli";
 import { FortiOsDos } from "./dos";
 import { FortiOsMonitoring } from "./monitoring";
 import { FortiOsNat64 } from "./nat64";
+import { FortiOsNp6 } from "./np6";
 import { FortiOsNames } from "./names";
 import { FortiOsPlan } from "./plan";
 import { FortiOsPppoe } from "./pppoe";
@@ -52,10 +65,13 @@ export class FortiOs extends Platform {
 
     /** Commands that only read. `diagnose sys session filter` sets only this session's filter. `diagnose sys session clear` ends sessions, so it is not here. */
     private static readonly READS =
-        /^(?:(?:show|get)\s|diagnose (?:sys session (?:filter|list|stat|full-stat)|sys top|hardware deviceinfo nic|npu np6 (?:dce|synproxy-stats|port-list|sse-stats)|netlink aggregate|debug crashlog read|lldprx (?:neighbor|port) (?:summary|details))\b|execute (?:ping|ping6|traceroute|sensor list)\b)/;
+        /^(?:(?:show|get)\s|diagnose (?:sys session (?:filter|list|stat|full-stat)|sys top|hardware deviceinfo nic|npu np6 (?:dce|anomaly-drop|synproxy-stats|port-list|sse-stats)|netlink aggregate|debug crashlog read|lldprx (?:neighbor|port) (?:summary|details))\b|execute (?:ping|ping6|traceroute|sensor list)\b)/;
 
     /** Commands whose effect holds only in the shell that ran them: a session filter, and entering a VDOM. */
     private static readonly HELD_IN_SHELL = /^(?:diagnose sys session filter\b|config vdom$)/;
+
+    /** What a VDOM's name may hold, so a name given to `circuit exec` can't carry a second command. */
+    private static readonly VDOM_NAME = /^[\w-]+$/;
 
     /** A reload of the configuration takes about two minutes. */
     private static readonly RELOAD_ATTEMPTS = 20;
@@ -112,6 +128,7 @@ export class FortiOs extends Platform {
         const check = FortiOsRender.sourceCheck(device);
         const found = check.strict ? [...check.setting] : [];
         found.push(...FortiOsNat64.experimental(device));
+        found.push(...FortiOsNp6.experimental(device));
         found.push(...FortiOsDos.experimental(device));
 
         (device.monitoring?.syslog ?? []).forEach((collector, index) => {
@@ -214,37 +231,92 @@ export class FortiOs extends Platform {
         return FortiOs.READS.test(command);
     }
 
-    /** Over SSH, each command runs on its own until a session filter is set or a VDOM entered. Either holds only in the shell that ran it, so it and every command after it run in one shell. */
-    override async session(device: Device, options: ReadOptions = {}): Promise<ReadSession> {
+    /** `--vdom` and `--global` need multi-VDOM mode. Whether the VDOM exists is checked once connected. */
+    override contextProblem(device: Device, context: ExecContext): string | undefined {
+        if (!device.system?.vdoms)
+            return `${device.name}'s config has no system.vdoms, so the device runs one VDOM and every command already runs in it: leave out --vdom and --global`;
+        if ("vdom" in context && !FortiOs.VDOM_NAME.test(context.vdom))
+            return `--vdom ${JSON.stringify(context.vdom)} is not a VDOM's name: give one such as root, made of letters, digits, - and _`;
+        return undefined;
+    }
+
+    /**
+     * Over SSH, each command runs on its own until a session filter is set or a VDOM entered. Either holds only in the shell that ran it, so it and every command after it run in one shell. A session in a VDOM or in the global settings runs every command in a shell that entered it first.
+     */
+    override async session(device: Device, options: SessionOptions = {}): Promise<ReadSession> {
+        const { context } = options;
+
         if (options.console) {
             const opened = await FortiOs.openConsole(device);
+            const close = () => void FortiOs.logOut(opened.cli).finally(opened.close);
 
-            return {
-                run: (command, timeout) => opened.cli.run(command, timeout),
-                close: () => void FortiOs.logOut(opened.cli).finally(opened.close),
-            };
+            if (context) {
+                try {
+                    await FortiOs.enter(opened.cli, device, context);
+                } catch (error) {
+                    close();
+                    throw error;
+                }
+            }
+
+            return { run: (command, timeout) => opened.cli.run(command, timeout), close };
         }
 
         const client = await FortiOs.login(device);
         let shell: { channel: ClientChannel; cli: FortiOsCli } | undefined;
 
+        const openShell = async () => {
+            const channel = await Ssh.shell(client, FortiOs.SHELL_TIMEOUT_MS);
+            const opened = { channel, cli: new FortiOsCli(channel) };
+            await opened.cli.ready();
+            return opened;
+        };
+        const close = () => {
+            shell?.channel.end();
+            client.end();
+        };
+
+        if (context) {
+            try {
+                shell = await openShell();
+                await FortiOs.enter(shell.cli, device, context);
+            } catch (error) {
+                close();
+                throw error;
+            }
+        }
+
         return {
             run: async (command, timeout) => {
                 if (!shell && !FortiOs.HELD_IN_SHELL.test(command)) return Ssh.exec(client, command, timeout);
 
-                if (!shell) {
-                    const channel = await Ssh.shell(client, FortiOs.SHELL_TIMEOUT_MS);
-                    shell = { channel, cli: new FortiOsCli(channel) };
-                    await shell.cli.ready();
-                }
-
+                shell ??= await openShell();
                 return shell.cli.run(command, timeout);
             },
-            close: () => {
-                shell?.channel.end();
-                client.end();
-            },
+            close,
         };
+    }
+
+    /** Enter a VDOM, or the global settings. `edit` would create a VDOM that does not exist, so the name must be one the device lists first. */
+    private static async enter(cli: FortiOsCli, device: Device, context: ExecContext): Promise<void> {
+        const where = "vdom" in context ? context.vdom : "global";
+
+        if ("vdom" in context) {
+            const listed = await FortiOs.inGlobal(cli, true, async () => FortiOsVdoms.listed(await cli.run("diagnose sys vd list")));
+            if (!listed.includes(context.vdom))
+                throw new Error(`${device.name} has no VDOM ${context.vdom}. It has ${listed.join(", ") || "none it lists"}.`);
+
+            await cli.run("config vdom");
+            await cli.run(`edit ${context.vdom}`);
+        } else {
+            await cli.run("config global");
+        }
+
+        if (!cli.prompt.includes(`(${where})`)) {
+            const prompt = cli.prompt.trim();
+            await FortiOs.leave(cli);
+            throw new Error(`${device.name} did not enter ${where}: its prompt is ${prompt}`);
+        }
     }
 
     override bgpSessions(device: Device, session: ReadSession): Promise<BgpSession[]> {

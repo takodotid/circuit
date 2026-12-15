@@ -21,6 +21,14 @@ export type ApplyOptions = {
 
 export type ReadOptions = Pick<ApplyOptions, "console">;
 
+/** Where `circuit exec` runs its commands on a device that has more than one place: one FortiOS VDOM, or the settings the whole device shares. */
+export type ExecContext = { vdom: string } | { global: true };
+
+export type SessionOptions = ReadOptions & {
+    /** Every command runs there. The session enters it after the login and leaves it before the logout. */
+    context?: ExecContext;
+};
+
 /** A login for commands that only read, as `circuit exec` runs them. */
 export type ReadSession = {
     /**
@@ -119,8 +127,10 @@ export abstract class Platform {
     abstract apply(device: Device, network: readonly Device[], plan: Plan, options: ApplyOptions): Promise<void>;
     /** Whether a command only reads, so `circuit exec` may send it. Anything not known to only read is refused. */
     abstract readOnly(command: string): boolean;
+    /** Why `circuit exec` can't run in `context` on this device, or nothing when it can. Checked before anything connects. Absent on a platform without contexts, which refuses every one. */
+    contextProblem?(device: Device, context: ExecContext): string | undefined;
     /** Log in for commands that only read, over SSH or the console, as the platform's read does. */
-    abstract session(device: Device, options?: ReadOptions): Promise<ReadSession>;
+    abstract session(device: Device, options?: SessionOptions): Promise<ReadSession>;
     /** A command's output as `exec` prints it: the stored credentials a read hides, such as reversible ciphers, hidden too. Absent on a platform whose output holds none. */
     scrubOutput?(text: string): string;
     /** Each BGP neighbor in the config, in its order, with its live session. Absent on a platform `circuit bgp` doesn't support yet. */
