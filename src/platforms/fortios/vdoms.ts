@@ -333,7 +333,36 @@ export class FortiOsVdoms {
             const vrf = Derive.settings(device, name)?.vrf;
             if (vrf) found.push(`system.vdoms.management interface ${name} in VRF ${vrf}`);
         }
+        found.push(...FortiOsVdoms.rulesInManagement(device, inManagement));
 
+        return found;
+    }
+
+    /** Rules that name an interface of the management VDOM. Circuit writes every rule in root, where the device has no such interface. */
+    private static rulesInManagement(device: Device, inManagement: (name: string | undefined) => boolean): string[] {
+        type Match = { in_interface?: unknown; out_interface?: unknown } | undefined;
+        const ifOf = (where: string, rules: readonly { if?: Match }[] | undefined) =>
+            (rules ?? []).map((rule, index) => [`${where}[${index}].if`, rule.if] as const);
+        const matches: (readonly [string, Match])[] = [
+            ...Object.entries(device.firewall?.filter ?? {}).flatMap(([chain, rules]) =>
+                ifOf(`firewall.filter.${chain}.rules`, rules?.rules)
+            ),
+            ...ifOf("firewall.nat.source", device.firewall?.nat?.source),
+            ...ifOf("firewall.nat.destination", device.firewall?.nat?.destination),
+            ...ifOf("firewall.flood_limits", device.firewall?.flood_limits),
+            ...ifOf("firewall.tcp_mss", device.firewall?.tcp_mss),
+            ...ifOf("qos.marking", device.qos?.marking),
+            ...(device.routing?.policy_routing ?? []).map((rule, index) => [`routing.policy_routing[${index}].match`, rule.match] as const),
+        ];
+
+        const found: string[] = [];
+        for (const [where, match] of matches)
+            for (const field of ["in_interface", "out_interface"] as const)
+                for (const name of [match?.[field]].flat())
+                    if (typeof name === "string" && inManagement(name))
+                        found.push(
+                            `${where}.${field} ${name}, in system.vdoms.management: a rule goes in root, so it names an interface of root`
+                        );
         return found;
     }
 }

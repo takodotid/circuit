@@ -1,5 +1,8 @@
 // `merge` (https://circuit.tako.id/guide/parts) at run time and in the editor's types. Each map remembers the file that wrote each of its keys, so an error names both files.
 
+import { DEVICE } from "./keys";
+import type { Shape } from "./keys";
+
 /** Where each key of a map was written, `file:line`. Not enumerable, so the JSON never shows it. */
 const WRITTEN = Symbol("written in");
 
@@ -107,10 +110,10 @@ export function writtenAt(map: unknown, key: string, path: string[] = [key]): st
 export const lineOf = (written: string, path: string[]): string => `${find(written, path) ?? written}: `;
 
 /**
- * An ordered list, by its path: a chain's rules, NAT, an ACL, a route policy, policy routing, marking. Under a source, the hostname comes first (`edge-01.firewall.nat.source`). It is written whole in one place, never joined.
+ * An ordered list, by its path: a chain's rules, NAT, an ACL, a route policy, policy routing, marking, flood limits. Under a source, the hostname comes first (`edge-01.firewall.nat.source`). It is written whole in one place, never joined.
  */
 const ORDERED =
-    /(^|\.)(firewall\.filter\.[^.]+\.rules|firewall\.nat\.(source|destination)|switching\.acls\.[^.]+|routing\.policies\.[^.]+|routing\.policy_routing|qos\.marking)$/;
+    /(^|\.)(firewall\.filter\.[^.]+\.rules|firewall\.nat\.(source|destination)|switching\.acls\.[^.]+|routing\.policies\.[^.]+|routing\.policy_routing|qos\.marking|firewall\.flood_limits)$/;
 export const isOrdered = (path: string) => ORDERED.test(path);
 
 /** A value that is one value, compared whole and never merged key by key: a secret, a link, a threshold, a port range. */
@@ -211,11 +214,20 @@ export function made(items: readonly unknown[], file: string): object {
     return Object.defineProperty(out, MADE, { value: { values, file } });
 }
 
-/**
- * Lists of the model whose items are maps, besides the ordered ones: there, a merge of single maps is a list of them, never one map. Taken from Circuit's schema (every array of objects under a device).
- */
-const MAP_LISTS =
-    /(^|\.)(routing\.(static_routes|rpki)|monitoring\.(syslog|flow_export\.collectors)|system\.vdoms\.[^.]+\.static_routes|interfaces\.[^.]+\.[^.]+\.(addresses|peers|vrrp)|services\.dhcp_server\.[^.]+\.reservations)$/;
+/** The path of each list of maps under `shape`, as a pattern: `*` is any name. */
+function mapLists(shape: Shape, path: string): string[] {
+    if (shape === 0) return [];
+    if (Array.isArray(shape)) {
+        const item = (shape as readonly [Shape])[0];
+        return item !== 0 && !Array.isArray(item) ? [path, ...mapLists(item, `${path}\\[\\]`)] : [];
+    }
+    return Object.entries(shape as Readonly<Record<string, Shape>>).flatMap(([key, inner]) =>
+        mapLists(inner, `${path ? `${path}\\.` : ""}${key === "*" ? "[^.]+" : key}`)
+    );
+}
+
+/** Lists of the model whose items are maps, besides the ordered ones: there, a merge of single maps is a list of them, never one map. Read from the language's shape, so a new list can't be missed. */
+const MAP_LISTS = new RegExp(`(^|\\.)(${mapLists(DEVICE, "").join("|")})$`);
 
 /**
  * Every `merge` in a value, made again by the field it lands in, `path`, which Circuit knows from the model:
@@ -295,7 +307,8 @@ type OrderedPath =
     | `${string}switching.acls.${string}`
     | `${string}routing.policies.${string}`
     | `${string}routing.policy_routing`
-    | `${string}qos.marking`;
+    | `${string}qos.marking`
+    | `${string}firewall.flood_limits`;
 
 /**
  * Every place where part `B` clashes with what came before it, `A`, said in words: an ordered list both write, or another value at one path. Any other list never clashes: it joins.

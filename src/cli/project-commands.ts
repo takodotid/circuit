@@ -398,6 +398,13 @@ export class ProjectCommands {
             commands.push(await Ui.text("Command to run", { check: (value) => (value.trim() ? undefined : "Type a command.") }));
         if (!commands.length) Ui.fail("Give a command to run, or --file.");
 
+        // A shell runs each line as a command of its own, so a second line would pass the read-only check unseen.
+        const multiLine = commands.filter((command) => /[\r\n]/.test(command));
+        if (multiLine.length)
+            Ui.fail(
+                `Nothing sent: a command is one line. Give each line as a command of its own, or list them in --file.\n${multiLine.map((command) => `  ${JSON.stringify(command)}`).join("\n")}`
+            );
+
         const refused = commands.filter((command) => !adapter.readOnly(command));
         if (refused.length) {
             Ui.fail(
@@ -418,7 +425,7 @@ export class ProjectCommands {
 
                 try {
                     const answer = await Ui.step(command, () => session.run(command, timeout));
-                    output = adapter.scrubOutput?.(answer) ?? answer;
+                    output = adapter.scrubOutput?.(answer, command) ?? answer;
                 } catch (error) {
                     output = `stopped: ${(error as Error).message}`;
                     failed = true;

@@ -155,6 +155,23 @@ test("tunnels and bridges are refused beside a management VDOM, and so is a rout
     ]);
 });
 
+test("a rule that names an interface of the management VDOM is refused, since every rule goes in root", () => {
+    const device: Device = {
+        ...firewall,
+        firewall: {
+            filter: { forward: { rules: [{ if: { in_interface: "1g-1" }, then: "drop" }] } },
+            flood_limits: [{ if: { in_interface: "1g-1" }, limits: { icmp: { pps: 1000, then: "drop" } } }],
+        },
+        routing: { policy_routing: [{ match: { in_interface: "1g-1" }, routing_table: "main" }] },
+    };
+
+    expect(FortiOsVdoms.gaps(device)).toEqual([
+        "firewall.filter.forward.rules[0].if.in_interface 1g-1, in system.vdoms.management: a rule goes in root, so it names an interface of root",
+        "firewall.flood_limits[0].if.in_interface 1g-1, in system.vdoms.management: a rule goes in root, so it names an interface of root",
+        "routing.policy_routing[0].match.in_interface 1g-1, in system.vdoms.management: a rule goes in root, so it names an interface of root",
+    ]);
+});
+
 /** Where the fake device's shell is: the top, `config global`, `config vdom`, or one VDOM. */
 let context = "top";
 
