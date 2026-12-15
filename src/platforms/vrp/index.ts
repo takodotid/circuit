@@ -48,6 +48,7 @@ import { VrpRouterAdvertisement } from "./router-advertisement";
 import { VrpServices } from "./services";
 import { VrpSwitching } from "./switching";
 import { VrpRoutes } from "./routes";
+import { VrpUsers } from "./users";
 import { VrpVrrp } from "./vrrp";
 
 export class Vrp extends Platform {
@@ -119,6 +120,7 @@ export class Vrp extends Platform {
             VrpNetStream.head(line) ??
             VrpSwitching.head(line) ??
             VrpMonitoring.head(line) ??
+            VrpUsers.head(line) ??
             Vrp.head(line),
     };
 
@@ -310,17 +312,7 @@ export class Vrp extends Platform {
 
         // SNMP takes sources of its own here, in an ACL of its own.
         found.push(...Derive.switchUnsupported(device, ["snmp"], true));
-        // One key per user, as `ssh user ... assign` takes one. RSA only: V200R005 has no ed25519, and ECDSA is not tested.
-        for (const [name, user] of Object.entries(device.system?.users ?? {})) {
-            const keys = user?.ssh_keys ?? [];
-            if (keys.length > 1) found.push(`system.users.${name}.ssh_keys, more than one: a user takes one key`);
-            keys.forEach((key, index) => {
-                if (!key.startsWith("ssh-rsa "))
-                    found.push(`system.users.${name}.ssh_keys[${index}], not RSA: the platform takes RSA keys only`);
-            });
-            if (keys.length && name.length > VrpRender.KEY_NAME)
-                found.push(`system.users.${name}.ssh_keys, a key named after a user over ${VrpRender.KEY_NAME} characters`);
-        }
+        found.push(...VrpUsers.unsupported(device));
         found.push(
             ...Derive.untested(device, [
                 "alarm-severity",
@@ -671,7 +663,8 @@ export class Vrp extends Platform {
             VrpQos.undo(line) ??
             VrpRouterAdvertisement.undo(line) ??
             VrpNetStream.undo(line) ??
-            VrpMonitoring.undo(line);
+            VrpMonitoring.undo(line) ??
+            VrpUsers.undo(line);
         if (routing) return routing;
         // A user's key is let go of without its name: `undo ssh user <user> assign rsa-key`.
         const assigned = /^(ssh user \S+ assign \S+-key) \S+$/.exec(line);

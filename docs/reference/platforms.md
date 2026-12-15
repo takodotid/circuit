@@ -304,9 +304,7 @@ A port, a LAG, or a VLAN interface trusts what its `qos_trust` lists, and nothin
 | NTP, DNS, syslog, RADIUS in a VRF | ✅                              | ✅                              | ❌                | syslog; 🧪 NTP, RADIUS     | ❌ needs 7.6.1                    |
 | Management VDOM                   | ❌                              | ❌                              | ❌                | ❌                         | ✅                                |
 
-`role` says what a user may do: `read-only` reads the configuration and the state, and runs ping and traceroute, and `operator` also changes the configuration and reboots. RouterOS writes a group for each, `circuit-read-only` and `circuit-operator`, proven on a CHR. Junos writes a login class and FortiOS a profile of the same names, see below. VRP maps a role to one of its own levels, which gives more or less. From Huawei's documentation, not tried on a device:
-
-- **VRP.** Levels 1 and 2. Huawei's CloudEngine reference puts `display current-configuration` and `reboot` at level 3, so neither shows the configuration, and an operator doesn't reboot. Both may open Telnet and STelnet to other hosts.
+`role` says what a user may do: `read-only` reads the configuration and the state, and runs ping and traceroute, and `operator` also changes the configuration and reboots. RouterOS writes a group for each, `circuit-read-only` and `circuit-operator`, proven on a CHR. Junos writes a login class and FortiOS a profile of the same names, and VRP gives the roles levels 1 and 2 and sets the level of some commands for the whole switch, see below.
 
 Junos writes the login classes `circuit-read-only` and `circuit-operator`, proven with a test user of each on a QFX5100:
 
@@ -322,6 +320,12 @@ FortiOS writes the profiles `circuit-read-only` and `circuit-operator`, tried on
 - Both open SSH and Telnet to other hosts. 6.2 has no permission for `execute ssh` and `execute telnet`: `set system-execute-ssh` is `command parse error`. Fortinet's 7.2.1 adds one.
 - An operator captures traffic with `diagnose sniffer packet`, which comes with changing the firewall's settings (`fwgrp`). Splitting `fwgrp` into its parts stops the sniffer, but also changes to IP pools, shapers, and traffic classes. 6.2 has no permission for `diagnose`: `set system-diagnostics` is `command parse error`. Fortinet's 6.4.0 adds one. Read-only is refused the sniffer, and neither clears sessions.
 - Reboot comes with the system settings (`cfg` of `sysgrp`), and with it `execute shutdown`, `erase-disk`, and `disconnect-admin-session`.
+
+On VRP, once a user or `aaa.remote_role` is `read-only` or `operator`, the configuration, saved or not, its commits, and the logs move to level 1: `display current-configuration`, `display saved-configuration`, `display configuration commit list`, `display logbuffer`, and `display trapbuffer`. `reboot` moves to level 2. Telnet and SSH to other hosts, `telnet` and `stelnet`, and a user's own password, `local-user change-password`, move to level 3, where the switch keeps packet capture, SFTP, SCP, FTP, TFTP, and the users. With admins alone, every command keeps the switch's own level. What still differs:
+
+- Both see the keys in the configuration as the switch's reversible ciphers.
+- The switch asks at login "Change now?" while a user's password is the one an admin set, at every level, so any user can change its own password there. Only a password policy for the whole switch closes it, which Circuit doesn't set.
+- Level 2 doesn't change what the switch keeps at level 3, such as SNMP, AAA, and the user interfaces.
 
 On FortiOS a management service, and SNMP, answer on the interfaces of their VRF, or of the main table when they name none: each interface's `allowaccess` lists the services of its VRF. SSH answered in a VRF of a test VDOM, but no SNMP manager was in reach, so SNMP in a VRF is experimental. FortiOS 6.2 has no VRF setting for what the device sends itself: traps, NTP, DNS, syslog, and RADIUS take a source address only. A RADIUS request from an address in a VRF still left by the main table's route. Fortinet's 7.6.1 CLI reference adds `vrf-select` to each.
 

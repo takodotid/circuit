@@ -23,13 +23,11 @@ import { VrpQos } from "./qos";
 import { VrpRoutedPorts } from "./routed-ports";
 import { VrpRouterAdvertisement } from "./router-advertisement";
 import { VrpSwitching } from "./switching";
+import { VrpUsers } from "./users";
 import { VrpVrrp } from "./vrrp";
 
 /** The configuration in the form the device prints it: a block is a header, its indented lines, then `#`. */
 export class VrpRender {
-    /** The longest name a key takes. */
-    static readonly KEY_NAME = 30;
-
     /** How long each line of a key's text is sent: the CLI refuses a whole RSA key on one line, and takes 200 characters. */
     static readonly KEY_LINE = 200;
 
@@ -62,8 +60,6 @@ export class VrpRender {
     } as const satisfies Record<NonNullable<OspfInterface["network"]>, string>;
 
     private static readonly ALARM_SEVERITY = { critical: "Critical", major: "Major", minor: "Minor", warning: "Warning" } as const;
-
-    private static readonly USER_LEVEL = { admin: 3, operator: 2, "read-only": 1 } as const;
 
     /** Layer 2 ACLs, one for each set of ethertypes a port takes, are numbered from here. */
     private static readonly FIRST_L2_ACL = 4000;
@@ -192,6 +188,7 @@ export class VrpRender {
         this.lines.push(...VrpMonitoring.snmpLines(device, this.snmpGuard()));
         this.lines.push(...VrpProbes.lines(device));
         this.ssh();
+        this.commandLevels();
         this.userInterfaces();
         return this.text();
     }
@@ -424,10 +421,10 @@ export class VrpRender {
             if (!user) continue;
             lines.push(`local-user ${name} password irreversible-cipher ${Secrets.marker(user.password)}`);
             lines.push(`local-user ${name} service-type ssh`);
-            lines.push(`local-user ${name} level ${VrpRender.USER_LEVEL[user.role]}`);
+            lines.push(`local-user ${name} level ${VrpUsers.LEVEL[user.role]}`);
         }
 
-        lines.push(...VrpAaa.schemeLines(this.device, VrpRender.USER_LEVEL));
+        lines.push(...VrpAaa.schemeLines(this.device, VrpUsers.LEVEL));
         this.block("aaa", lines);
     }
 
@@ -769,6 +766,15 @@ export class VrpRender {
             this.line("ssh server key-exchange dh_group_exchange_sha256 ecdh_sha2_nistp256 ecdh_sha2_nistp384 ecdh_sha2_nistp521");
             this.separator();
         }
+    }
+
+    /** The switch prints the command levels after SSH, as one group. */
+    private commandLevels(): void {
+        const lines = VrpUsers.commandLevels(this.device);
+        if (!lines.length) return;
+
+        for (const line of lines) this.line(line);
+        this.separator();
     }
 
     /** The console logs in with the device's users unless the config gives it a password of its own. Remote logins always use the users. */

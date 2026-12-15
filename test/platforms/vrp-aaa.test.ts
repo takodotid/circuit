@@ -55,11 +55,25 @@ function printed(servers: string, schemes: string, domain: string, after = ""): 
         );
 }
 
+/** The command levels a read-only login sets for the whole switch (decision 313). */
+const levels = [
+    "command-privilege level 1 view global display configuration commit list",
+    "command-privilege level 1 view global display current-configuration",
+    "command-privilege level 1 view global display logbuffer",
+    "command-privilege level 1 view global display saved-configuration",
+    "command-privilege level 1 view global display trapbuffer",
+    "command-privilege level 3 view shell local-user change-password",
+    "command-privilege level 2 view shell reboot",
+    "command-privilege level 3 view shell stelnet",
+    "command-privilege level 3 view system stelnet",
+    "command-privilege level 3 view shell telnet",
+];
+
 const printedRadius = printed(
     "radius enable\n#\nradius server group circuit\n radius server authentication 192.0.2.10 1812 source ip-address 192.168.10.2 shared-key-cipher <redacted>\n radius server authentication 198.51.100.10 1812 source ip-address 192.168.10.2 shared-key-cipher <redacted> secondary\n radius server authentication 192.0.2.20 11812 shared-key-cipher <redacted> secondary\n radius server accounting 192.0.2.10 1813 source ip-address 192.168.10.2 shared-key-cipher <redacted>\n radius server accounting 198.51.100.10 1813 source ip-address 192.168.10.2 shared-key-cipher <redacted> secondary\n radius server accounting 192.0.2.20 11813 shared-key-cipher <redacted> secondary\n radius server user-name domain-excluded\n",
     " #\n authentication-scheme circuit\n  authentication-mode local radius\n #\n authorization-scheme default\n #\n accounting-scheme default\n #\n accounting-scheme circuit\n  accounting-mode radius\n #\n",
     "  authentication-scheme circuit\n  accounting-scheme circuit\n  adminuser-priority 1\n  radius server group circuit\n"
-);
+).replace("#\nuser-interface con 0", `#\n${levels.join("\n")}\n#\nuser-interface con 0`);
 
 const printedTacacs = printed(
     "hwtacacs enable\n#\nhwtacacs server template circuit\n hwtacacs server 192.0.2.10 shared-key cipher <redacted>\n hwtacacs server 198.51.100.10 shared-key cipher <redacted> secondary\n hwtacacs server source-ip 192.168.10.2\n hwtacacs server user-name domain-excluded\n",
@@ -102,6 +116,7 @@ test("VRP checks its own users first, then the RADIUS servers in order, for admi
         "quit",
         "quit",
         "radius enable",
+        ...levels,
     ]);
 
     expect(sent(desired, printedRadius)).toEqual([]);
@@ -122,6 +137,7 @@ test("VRP's domain lets go of the schemes and servers by keyword before they go"
         "undo accounting-scheme circuit",
         "undo authentication-scheme circuit",
         "quit",
+        ...levels.map((line) => line.replace(/^command-privilege level \d+/, "undo command-privilege")).reverse(),
         "undo radius server group circuit",
         "undo radius enable",
     ]);
