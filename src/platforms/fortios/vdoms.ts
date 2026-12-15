@@ -18,6 +18,7 @@ export class FortiOsVdoms {
     static readonly GLOBAL = new Set([
         "system global",
         'system replacemsg admin "pre_admin-disclaimer-text"',
+        "system np6",
         "system accprofile",
         "system admin",
         "system interface",

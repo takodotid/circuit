@@ -90,7 +90,7 @@ export class JunosMarking {
         set: string | undefined,
         family: Family
     ): string[] | undefined {
-        const listed = set ? (device.firewall?.address_sets?.[set] ?? []) : prefixes === undefined ? undefined : [prefixes].flat();
+        const listed = set ? Derive.addressSet(device, set) : prefixes === undefined ? undefined : [prefixes].flat();
         if (listed === undefined) return undefined;
 
         return listed

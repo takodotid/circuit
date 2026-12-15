@@ -2,11 +2,12 @@
 
 import type { CommunityScheme, CommunitiesExport, CommunitiesImport } from "./communities";
 import type { AnyDevice } from "./device";
-import type { FilterRule, NatRule, TcpMssRule } from "./firewall";
+import type { FilterRule, FloodLimitRule, NatRule, TcpMssRule } from "./firewall";
 import type { Checks, Integrations, NetworkSecrets, NetworkSettings, Prefixes, Site } from "./network";
 import type { MarkingRule } from "./qos";
 import type { CallRule, IsisAuthentication, PolicyRule, RouteMatch, RouteRule, RouteSet, RoutingRule, TunnelPath } from "./routing";
 import type { AclRule } from "./switching";
+import type { CpuProtection } from "./system";
 
 /**
  * Where keys may be. `0` holds none that Circuit checks, such as a number, a name, or a list of names. A map lists its keys, each with its own shape. `{ "*": shape }` takes any key, such as a VLAN's name. `[shape]` is a list of that item.
@@ -72,6 +73,43 @@ const FILTER_MATCH = {
 export const FILTER_RULE = { description: 0, if: FILTER_MATCH, then: 0, fast_path: 0 } as const satisfies ShapeOf<
     FilterRule<string, string, string>
 >;
+const FLOOD_MATCH = {
+    protocol: 0,
+    src: 0,
+    dst: 0,
+    src_address_set: 0,
+    dst_address_set: 0,
+    in_interface: 0,
+    in_interface_set: 0,
+} as const;
+const FLOOD_ACTION = { then: 0, block_source_minutes: 0 } as const;
+const FLOOD_RATE = { ...FLOOD_ACTION, pps: 0 } as const;
+const FLOOD_SESSION_RATE = { ...FLOOD_ACTION, per_second: 0 } as const;
+const FLOOD_SESSIONS = { ...FLOOD_ACTION, max: 0 } as const;
+const FLOOD_LIMIT_RULE = {
+    description: 0,
+    if: FLOOD_MATCH,
+    limits: {
+        tcp_syn: FLOOD_RATE,
+        udp: FLOOD_RATE,
+        icmp: FLOOD_RATE,
+        sctp: FLOOD_RATE,
+        sessions_to_destination: FLOOD_SESSIONS,
+        tcp_sessions_to_destination: FLOOD_SESSIONS,
+        udp_sessions_to_destination: FLOOD_SESSIONS,
+        icmp_sessions_to_destination: FLOOD_SESSIONS,
+        sctp_sessions_to_destination: FLOOD_SESSIONS,
+        tcp_syn_from_source: FLOOD_RATE,
+        new_udp_sessions_from_source: FLOOD_SESSION_RATE,
+        new_icmp_sessions_from_source: FLOOD_SESSION_RATE,
+        new_sctp_sessions_from_source: FLOOD_SESSION_RATE,
+        sessions_from_source: FLOOD_SESSIONS,
+        tcp_sessions_from_source: FLOOD_SESSIONS,
+        udp_sessions_from_source: FLOOD_SESSIONS,
+        icmp_sessions_from_source: FLOOD_SESSIONS,
+        sctp_sessions_from_source: FLOOD_SESSIONS,
+    },
+} as const satisfies ShapeOf<FloodLimitRule<string, string, string>>;
 export const NAT_RULE = {
     description: 0,
     if: FILTER_MATCH,
@@ -186,6 +224,19 @@ const ROUTED = {
     exchange: { name: 0, speed: 0, peeringdb_ixlan: 0 },
 } as const;
 const THRESHOLD = { pps: 0, percent: 0 } as const;
+const PACKET_RATE = { pps: 0 } as const;
+const CPU_PROTECTION = {
+    tcp_syn: PACKET_RATE,
+    tcp: PACKET_RATE,
+    udp: PACKET_RATE,
+    icmp: PACKET_RATE,
+    sctp: PACKET_RATE,
+    esp: PACKET_RATE,
+    fragments: PACKET_RATE,
+    other_ip: PACKET_RATE,
+    arp: PACKET_RATE,
+    other_l2: PACKET_RATE,
+} as const satisfies ShapeOf<CpuProtection>;
 const SWITCHED = {
     access_vlan: 0,
     trunk_vlans: 0,
@@ -261,6 +312,7 @@ export const DEVICE = {
         ntp: { servers: 0, vrf: 0 },
         logging: { local: { level: 0, files: 0, lines_per_file: 0 } },
         hardware_offload: 0,
+        cpu_protection: CPU_PROTECTION,
         users: { "*": { role: 0, password: SECRET, description: 0, ssh_keys: 0 } },
         aaa: {
             tacacs: [{ address: 0, secret_key: SECRET, source_address: 0 }],
@@ -579,9 +631,11 @@ export const DEVICE = {
         interface_sets: { "*": 0 },
         filter: { input: CHAIN, forward: CHAIN, output: CHAIN },
         nat: { source: [NAT_RULE], destination: [NAT_RULE] },
+        flood_limits: [FLOOD_LIMIT_RULE],
         tcp_mss: [TCP_MSS_RULE],
         conntrack_helpers: 0,
         untracked: 0,
+        malformed: 0,
         ipsec: { "*": { description: 0, traffic_selectors: [{ local_prefix: 0, remote_prefix: 0 }], liveness_check: 0, ...IPSEC_TUNNEL } },
     },
     qos: {

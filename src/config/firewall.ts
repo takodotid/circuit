@@ -64,6 +64,94 @@ export type FilterMatch<I extends string, AS extends string, IS extends string> 
     };
 };
 
+/** The traffic a flood limit counts: a filter rule's match, by where it arrives, its addresses, and its protocol. */
+export type FloodMatch<I extends string, AS extends string, IS extends string> = Pick<
+    FilterMatch<I, AS, IS>,
+    "protocol" | "src" | "dst" | "src_address_set" | "dst_address_set" | "in_interface" | "in_interface_set"
+>;
+
+/** What happens to the traffic past a limit. The device logs it either way. */
+export type FloodAction =
+    | {
+          /** Let it through. */
+          then: "log";
+      }
+    | {
+          /** Drop it. */
+          then: "drop";
+          /** Also drop everything from the source address for this many minutes. */
+          block_source_minutes?: number;
+      };
+
+/** A limit in packets per second. */
+export type FloodRate = FloodAction & {
+    /** Packets per second. */
+    pps: number;
+};
+
+/** A limit in new sessions per second. */
+export type FloodSessionRate = FloodAction & {
+    /** New sessions per second. */
+    per_second: number;
+};
+
+/** A limit on sessions open at once. */
+export type FloodSessions = FloodAction & {
+    /** Sessions open at once. */
+    max: number;
+};
+
+/**
+ * Limits on what one address sends or receives, each counted for every address on its own. What passes a limit is logged or dropped, as its `then` says. A limit left out counts nothing.
+ */
+export type FloodLimits = {
+    /** TCP SYNs per second to one destination. `syn_proxy` answers each SYN itself, and lets a connection through to the destination once its handshake completes. */
+    tcp_syn?: (FloodAction | { then: "syn_proxy" }) & { pps: number };
+    /** UDP packets per second to one destination. */
+    udp?: FloodRate;
+    /** ICMP packets per second to one destination. */
+    icmp?: FloodRate;
+    /** SCTP packets per second to one destination. */
+    sctp?: FloodRate;
+    /** Sessions of any protocol open at once to one destination. */
+    sessions_to_destination?: FloodSessions;
+    /** TCP sessions open at once to one destination. */
+    tcp_sessions_to_destination?: FloodSessions;
+    /** UDP sessions open at once to one destination. */
+    udp_sessions_to_destination?: FloodSessions;
+    /** ICMP sessions open at once to one destination. */
+    icmp_sessions_to_destination?: FloodSessions;
+    /** SCTP sessions open at once to one destination. */
+    sctp_sessions_to_destination?: FloodSessions;
+    /** TCP SYNs per second from one source, such as a port scan. */
+    tcp_syn_from_source?: FloodRate;
+    /** New UDP sessions per second from one source. */
+    new_udp_sessions_from_source?: FloodSessionRate;
+    /** New ICMP sessions per second from one source, such as a ping sweep. */
+    new_icmp_sessions_from_source?: FloodSessionRate;
+    /** New SCTP sessions per second from one source. */
+    new_sctp_sessions_from_source?: FloodSessionRate;
+    /** Sessions of any protocol open at once from one source. */
+    sessions_from_source?: FloodSessions;
+    /** TCP sessions open at once from one source. */
+    tcp_sessions_from_source?: FloodSessions;
+    /** UDP sessions open at once from one source. */
+    udp_sessions_from_source?: FloodSessions;
+    /** ICMP sessions open at once from one source. */
+    icmp_sessions_from_source?: FloodSessions;
+    /** SCTP sessions open at once from one source. */
+    sctp_sessions_from_source?: FloodSessions;
+};
+
+/** Flood limits for the traffic that matches `if`: `{ if: { dst: "198.51.100.0/24" }, limits: { udp: { pps: 20000, then: "drop" } } }`. */
+export type FloodLimitRule<I extends string, AS extends string, IS extends string> = {
+    /** Shown beside the rule on the device. */
+    description?: string;
+    /** Which traffic the limits count. All of it when absent. */
+    if?: FloodMatch<I, AS, IS>;
+    limits: FloodLimits;
+};
+
 /**
  * One firewall rule, with the condition first: `{ if: { protocol: "icmp" }, then: "accept" }`. Without `if`, it applies to every packet.
  */
@@ -186,8 +274,10 @@ export type PolicyIpsec<C extends string = string> = {
 
 /** What the device filters, translates, and encrypts. `AS` is the device's address set names, `I` its ports and interfaces, `IS` its interface set names, `C` its certificates. */
 export type Firewall<AS extends string, I extends string, IS extends string, C extends string = string> = {
-    /** Named groups of addresses and prefixes, of either family. Rules match on them with `src_address_set` and `dst_address_set`. */
-    address_sets?: Named<AS, readonly (IP | Prefix)[]>;
+    /**
+     * Named groups of addresses and prefixes, of either family. Rules match on them with `src_address_set` and `dst_address_set`. A set written `"external"` gets its members from outside Circuit, such as a DDoS detector: Circuit makes it, empty, and diff and apply leave its members alone.
+     */
+    address_sets?: Named<AS, readonly (IP | Prefix)[] | "external">;
     /**
      * Named groups of the device's ports and interfaces, like a RouterOS interface list or a FortiOS zone. Rules match on them with `in_interface_set` and `out_interface_set`. Each set is a plain list, so each part can add to it, such as each upstream adding its interface to `uplinks`.
      */
@@ -208,6 +298,10 @@ export type Firewall<AS extends string, I extends string, IS extends string, C e
         /** Rewrites the destination of traffic on the way in. */
         destination?: Ordered<NatRule<I, NoInfer<AS>, NoInfer<IS>>>;
     };
+    /**
+     * Flood limits, before any filter rule sees the traffic. Traffic takes the first rule whose `if` it matches. None when absent.
+     */
+    flood_limits?: Ordered<FloodLimitRule<I, NoInfer<AS>, NoInfer<IS>>>;
     /** TCP MSS clamps on routed SYNs, of both families. It is a plain list, not an ordered chain, so each part can add its own, such as one for each tunnel. None when absent. */
     tcp_mss?: readonly TcpMssRule<I, NoInfer<AS>, NoInfer<IS>>[];
     /** Connection-tracking helpers that run. None when absent. */
@@ -218,6 +312,10 @@ export type Firewall<AS extends string, I extends string, IS extends string, C e
      * An address in these prefixes that NAT uses stays tracked: a source translation's `to_address`, or a destination translation's `to_address` or matched `dst`. Circuit writes two accept rules for each such address, for traffic to it and from it, before the untracked rules. Without them, a reply to that address would skip tracking and never be translated back.
      */
     untracked?: readonly Prefix[];
+    /**
+     * `"drop"` drops packets that break their protocol's rules, before any rule sees them, in hardware where the device can. These are land attacks, where the source is the destination, and TCP flags no stack sends together: SYN with FIN, FIN without ACK, or none. Bad checksums go too. So do an IPv6 source that is multicast and a destination that is unspecified or loopback (RFC 4291). So do the IPv4 options RFC 7126 says to drop by default, and the IPv6 options RFC 9288 says to drop. A packet that is only unusual, such as a SYN with data (RFC 7413) or a fragmented ICMP message, passes. The device's own checks when absent.
+     */
+    malformed?: "drop";
     /** Policy-based IPsec tunnels, keyed by name: the traffic between their prefixes leaves encrypted, as RFC 4301's security policy database decides, whatever route it takes. For a tunnel that is an interface, see `interfaces.ipsec`. */
     ipsec?: Named<string, PolicyIpsec<C>>;
 };

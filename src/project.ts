@@ -504,6 +504,10 @@ export class Project {
 
         need("user", d.connection?.user, "connection.user");
         if (typeof d.management?.allow === "string") need("address set", d.management.allow, "management.allow");
+        if (typeof d.management?.allow === "string" && d.firewall?.address_sets?.[d.management.allow] === "external")
+            Project.findings.push(
+                `${name}: management.allow: ${d.management.allow}'s members are written outside Circuit, so Circuit can't write who reaches the device. List the addresses, or a set of them.`
+            );
         for (const [k, s] of Object.entries<Json>(d.management ?? {})) {
             if (k === "interfaces") need("interface", s, "management.interfaces");
             else if (s && typeof s === "object") {
@@ -655,6 +659,7 @@ export class Project {
             ["firewall.nat.source", d.firewall?.nat?.source] as const,
             ["firewall.nat.destination", d.firewall?.nat?.destination] as const,
             ["firewall.tcp_mss", d.firewall?.tcp_mss] as const,
+            ["firewall.flood_limits", d.firewall?.flood_limits] as const,
             ["qos.marking", d.qos?.marking] as const,
         ];
         for (const [at, rules] of lists)
@@ -716,7 +721,7 @@ export class Project {
             if (d.routing?.policies)
                 d.routing.policies = Object.fromEntries(Object.entries<Json>(policies).map(([p, rules]) => [p, inline(rules, [p])]));
 
-            if (typeof d.management?.allow === "string") d.management.allow = d.firewall?.address_sets?.[d.management.allow] ?? [];
+            if (typeof d.management?.allow === "string") d.management.allow = Project.members(d, d.management.allow);
             const sets = d.firewall?.interface_sets ?? {};
             const joined = Project.sessionSets(d);
             const rules = [
@@ -724,6 +729,7 @@ export class Project {
                 ...(d.firewall?.nat?.source ?? []),
                 ...(d.firewall?.nat?.destination ?? []),
                 ...(d.firewall?.tcp_mss ?? []),
+                ...(d.firewall?.flood_limits ?? []),
                 ...(d.qos?.marking ?? []),
             ];
             for (const rule of rules)
@@ -805,6 +811,12 @@ export class Project {
         );
     }
 
+    /** An address set's members, none for a set written outside Circuit. */
+    private static members(d: Json, set: string): string[] {
+        const members = d.firewall?.address_sets?.[set];
+        return Array.isArray(members) ? members : [];
+    }
+
     /** `192.0.2.1/32` as `192.0.2.1`. Anything else as it is. */
     private static alone(v: unknown): unknown {
         return typeof v === "string" ? v.replace(/\/\d+$/, "") : v;
@@ -815,7 +827,7 @@ export class Project {
      */
     private static rewrite(d: Json, network: Json): void {
         // `management.allow` written as an address set's name is that set's addresses.
-        if (typeof d.management?.allow === "string") d.management.allow = d.firewall.address_sets[d.management.allow];
+        if (typeof d.management?.allow === "string") d.management.allow = Project.members(d, d.management.allow);
         if (NUMBERED_VLANS.includes(d.platform)) for (const vlan of Object.values<Json>(d.switching?.vlans ?? {})) delete vlan.description;
 
         if (d.system?.ntp?.servers) d.system.ntp.servers = d.system.ntp.servers.map(Project.alone);
@@ -862,6 +874,7 @@ export class Project {
             for (const way of ["source", "destination"])
                 if (d.firewall.nat?.[way]) d.firewall.nat[way] = d.firewall.nat[way].flatMap((r: Json) => Project.filter(r, sets));
             if (d.firewall.tcp_mss) d.firewall.tcp_mss = d.firewall.tcp_mss.flatMap((r: Json) => Project.filter(r, sets));
+            if (d.firewall.flood_limits) d.firewall.flood_limits = d.firewall.flood_limits.flatMap((r: Json) => Project.filter(r, sets));
             if (!Object.keys(d.firewall).length) delete d.firewall;
         }
         return d;

@@ -3,11 +3,13 @@ import type { AclRule, Device, EvpnVxlan, FilterRule, Gre, Lag, PoolNatRule, Rad
 import { Catalog } from "../../core/catalog";
 import { Derive } from "../../core/derive";
 import { Secrets } from "../../core/secrets";
+import { FortiOsDos } from "./dos";
 import { FortiOsFirewall } from "./firewall";
 import { FortiOsIpsec } from "./ipsec";
 import { FortiOsNames } from "./names";
 import { FortiOsMonitoring } from "./monitoring";
 import { FortiOsNat64 } from "./nat64";
+import { FortiOsNp6 } from "./np6";
 import { FortiOsPppoe } from "./pppoe";
 import { FortiOsQos } from "./qos";
 import { FortiOsRemoteAccess } from "./remote-access";
@@ -57,6 +59,8 @@ export class FortiOsUnsupported {
         }
         found.push(...FortiOsTcpMss.gaps(device));
         found.push(...FortiOsNat64.gaps(device));
+        found.push(...FortiOsNp6.gaps(device));
+        found.push(...FortiOsDos.gaps(device));
         found.push(...FortiOsUnsupported.serviceGaps(device));
 
         for (const field of ["stp", "dhcp_snooping", "arp_inspection", "ra_guard"] as const)
@@ -614,7 +618,11 @@ export class FortiOsUnsupported {
             }
 
             const src = FortiOsNames.single(match?.src);
-            const sources = src ? [src] : match?.src_address_set ? (fw.address_sets?.[match.src_address_set] ?? []) : [];
+            const sources = src ? [src] : match?.src_address_set ? Derive.addressSet(device, match.src_address_set) : [];
+            if (Derive.isExternal(device, match?.src_address_set))
+                found.push(
+                    `${where}.if.src_address_set, whose members are written outside Circuit: a virtual IP takes its sources as addresses`
+                );
             if (Address.family(rule.to_address) === "ipv6" || sources.some((source) => Address.family(Address.host(source)) === "ipv6"))
                 found.push(`${where}, IPv6`);
             if (match?.dst_port !== undefined && Array.isArray(match.dst_port)) found.push(`${where}.if.dst_port, one port or range`);

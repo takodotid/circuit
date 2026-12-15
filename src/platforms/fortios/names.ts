@@ -77,7 +77,7 @@ export class FortiOsNames {
         const allow = device.management?.allow;
         if (typeof allow !== "string") return allow ?? [];
 
-        return device.firewall?.address_sets?.[allow] ?? [];
+        return Derive.addressSet(device, allow);
     }
 
     /** Circuit writes a list out as one rule per value before the platform reads it, and `unsupported()` refuses a list left with several. */

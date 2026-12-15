@@ -33,6 +33,11 @@ export class RaisecomRosUnsupported {
         const found: string[] = [];
 
         if (device.management?.interfaces) found.push("management.interfaces, which only FortiOS builds for now");
+        if (device.firewall?.malformed) found.push("firewall.malformed, which only FortiOS builds for now");
+        if (device.system?.cpu_protection) found.push("system.cpu_protection, which only FortiOS builds for now");
+        if (device.firewall?.flood_limits?.length) found.push("firewall.flood_limits, which only FortiOS builds for now");
+        for (const set of Derive.externalSets(device))
+            found.push(`firewall.address_sets.${set} "external", which only RouterOS and FortiOS build for now`);
 
         const interfaces = Derive.interfaces(device);
 

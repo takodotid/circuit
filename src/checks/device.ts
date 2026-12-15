@@ -70,10 +70,20 @@ export class DeviceChecks {
             ...OspfChecks.warnings(device),
             ...DeviceChecks.raWarnings(device),
             ...ServicesChecks.warnings(device),
-            ...QosChecks.warnings(device)
+            ...QosChecks.warnings(device),
+            ...DeviceChecks.externalSets(device)
         );
 
         return findings;
+    }
+
+    /** A set whose members are written outside Circuit is said to be, each time, as diff and apply leave them alone. */
+    private static externalSets(device: Device): Finding[] {
+        return Derive.externalSets(device).map((name) => ({
+            level: "warning",
+            device: device.name,
+            message: `firewall.address_sets.${name}: its members are written outside Circuit, so diff and apply leave them alone`,
+        }));
     }
 
     /** An address entry's own address: the string, or `address` of `{ address, peer_address }`. */
@@ -831,6 +841,7 @@ export class DeviceChecks {
         const firewall = device.firewall;
 
         for (const [name, members] of Object.entries(firewall?.address_sets ?? {})) {
+            if (members === "external") continue;
             for (const member of members ?? []) {
                 if (!Address.isValid(member)) cidr(`firewall.address_sets.${name}`, member);
             }
@@ -844,8 +855,25 @@ export class DeviceChecks {
             { where: "firewall.nat.source", rules: firewall?.nat?.source ?? [] },
             { where: "firewall.nat.destination", rules: firewall?.nat?.destination ?? [] },
             { where: "firewall.tcp_mss", rules: firewall?.tcp_mss ?? [] },
+            { where: "firewall.flood_limits", rules: firewall?.flood_limits ?? [] },
             { where: "qos.marking", rules: device.qos?.marking ?? [] },
         ];
+
+        (firewall?.flood_limits ?? []).forEach((rule, index) => {
+            const where = `firewall.flood_limits[${index}]`;
+            const limits = Object.entries(rule.limits ?? {});
+            if (!limits.length) report(`${where}.limits is empty: write a limit, or leave the rule out`);
+
+            for (const [name, limit] of limits) {
+                if (!limit) continue;
+                const value = "pps" in limit ? limit.pps : "per_second" in limit ? limit.per_second : limit.max;
+                if (!Number.isInteger(value) || value < 1) report(`${where}.limits.${name}: ${value} is not a whole number of 1 or more`);
+
+                const minutes = "block_source_minutes" in limit ? limit.block_source_minutes : undefined;
+                if (minutes !== undefined && (!Number.isInteger(minutes) || minutes < 1))
+                    report(`${where}.limits.${name}.block_source_minutes ${minutes} is not a whole number of 1 or more`);
+            }
+        });
 
         (firewall?.tcp_mss ?? []).forEach((rule, index) => {
             const mss = rule.mss;

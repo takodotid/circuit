@@ -1,7 +1,10 @@
 // A setting only the device holds is unset, which returns it to its default. A table entry only the device holds is deleted, unless the factory put it there.
 
 import type { ApplyOptions, Plan, Step } from "../platform";
+import { FortiOsDos } from "./dos";
 import { FortiOsFactory } from "./factory";
+import { FortiOsNp6 } from "./np6";
+import { FortiOsFirewall } from "./firewall";
 import { FortiOsQos } from "./qos";
 import { FortiOsRender } from "./render";
 import { FortiOsRouting } from "./routing";
@@ -29,6 +32,8 @@ type Table = {
     distinct?: true;
     /** Every entry that goes is deleted before any is created or changed. A DHCP server whose range another server holds is refused: `object set operator error, -526 discard the setting`. */
     removedFirst?: true;
+    /** The device holds every entry itself, such as one for each NP6 chip, and none is created or deleted. An entry on one side only is compared with an empty one, which sets or unsets what it holds. */
+    builtIn?: true;
 };
 
 /** What a comparison needs to know beyond the blocks: the section it is in, and whether to send every secret. */
@@ -73,6 +78,8 @@ export class FortiOsPlan {
         "firewall policy": FortiOsPlan.ORDERED,
         "firewall policy6": FortiOsPlan.ORDERED,
         "firewall policy64": FortiOsPlan.ORDERED,
+        [FortiOsDos.SECTIONS.ipv4]: FortiOsPlan.ORDERED,
+        [FortiOsDos.SECTIONS.ipv6]: FortiOsPlan.ORDERED,
         "firewall shaper traffic-shaper": { factory: FortiOsShaping.FACTORY_SHAPERS },
         // A session takes the first shaping policy that matches it.
         "firewall shaping-policy": { ordered: true, numbered: { keys: [["name"]] } },
@@ -89,6 +96,7 @@ export class FortiOsPlan {
         "system proxy-arp": { numbered: { keys: [["interface", "ip"]] } },
         // A server serves one network, which it is known by.
         "system dhcp server": { numbered: { keys: [["interface", "default-gateway", "netmask"]] }, removedFirst: true },
+        [FortiOsNp6.SECTION]: { builtIn: true },
     };
 
     /** Settings the device keeps for itself: an object's UUID and an interface's SNMP index. */
@@ -156,6 +164,9 @@ export class FortiOsPlan {
         "firewall shaping-policy": { tos: "0x00", "diffservcode-forward": "000000" },
         "firewall local-in-policy": FortiOsPlan.DENY,
         "firewall local-in-policy6": FortiOsPlan.DENY,
+        [FortiOsNp6.SECTION]: FortiOsNp6.DEFAULTS,
+        [FortiOsDos.SECTIONS.ipv4]: FortiOsDos.DEFAULTS,
+        [FortiOsDos.SECTIONS.ipv6]: FortiOsDos.DEFAULTS,
     };
 
     /** Settings whose value is a secret wherever they appear: a certificate's key, which the device prints encrypted, and a key chain's key, which it prints in clear. */
@@ -169,6 +180,9 @@ export class FortiOsPlan {
 
     /** A setting the entries of a table share out: a shaping profile's guaranteed percents, whose sum the device checks at each `next`, `Sum of 'guaranteed-bandwidth-percentage' of all shaping-entries > 100%`. */
     private static readonly SHARED = "guaranteed-bandwidth-percentage";
+
+    /** Settings the device sets again when another is set, each with the settings that do it, so the plan sends them again after those. `set quarantine attacker` turns a DoS anomaly's `quarantine-log` to `disable`. */
+    private static readonly RESET_BY: Record<string, readonly string[]> = { "quarantine-log": ["quarantine"] };
 
     /** Settings holding a list in no particular order. */
     private static readonly LISTS = new Set([
@@ -325,14 +339,17 @@ export class FortiOsPlan {
         // In reverse, so a setting that shows others, such as port forwarding, goes after them.
         for (const [key, old] of gone.reverse()) if (!FortiOsPlan.FIRST.has(key)) unset(key, old);
 
+        const sent = new Set<string>();
         for (const [key, value] of want.settings) {
             const old = have.settings.get(key);
             const current = old ?? FortiOsPlan.DEFAULTS[context.section]?.[key];
             const same = current !== undefined && FortiOsPlan.canonical(key, current) === FortiOsPlan.canonical(key, value);
-            if (same && !(context.secrets && value.includes("<secret:"))) continue;
+            const reset = (FortiOsPlan.RESET_BY[key] ?? []).some((setting) => sent.has(setting));
+            if (same && !reset && !(context.secrets && value.includes("<secret:"))) continue;
 
+            sent.add(key);
             send.push(value === FortiOsTree.UNSET ? `unset ${key}` : `set ${key} ${value}`);
-            if (old !== undefined) show.push(`- ${label}set ${key} ${old}`);
+            if (old !== undefined && !same) show.push(`- ${label}set ${key} ${old}`);
             show.push(`+ ${label}set ${key} ${value}`);
         }
 
@@ -377,7 +394,7 @@ export class FortiOsPlan {
         const ordered = [...want.entries].sort((a, b) => raised(a) - raised(b));
 
         for (const [key, entry] of ordered) {
-            const old = have.entries.get(key);
+            const old = have.entries.get(key) ?? (table?.builtIn ? { id: entry.id, block: new FortiOsNode() } : undefined);
             const where = [...path, FortiOsTree.bare(entry.id)];
 
             const replaced = old && FortiOsPlan.changesFixed(table, old.block, entry.block);
@@ -398,6 +415,27 @@ export class FortiOsPlan {
 
             send.push(`edit ${entry.id}`, ...diff.send, "next");
             show.push(...diff.show);
+        }
+
+        if (table?.builtIn) {
+            for (const [key, entry] of have.entries) {
+                if (want.entries.has(key)) continue;
+
+                const diff = FortiOsPlan.compare(
+                    [...path, FortiOsTree.bare(entry.id)],
+                    new FortiOsNode(),
+                    entry.block,
+                    undefined,
+                    false,
+                    context
+                );
+                if (!diff.send.length) continue;
+
+                send.push(`edit ${entry.id}`, ...diff.send, "next");
+                show.push(...diff.show);
+            }
+
+            return { send, show, removals, removed };
         }
 
         // An interface on another goes before the one it sits on.
@@ -823,6 +861,7 @@ export class FortiOsPlan {
         const have = FortiOsVdoms.separateShaping(FortiOsVdoms.separateTunnels(FortiOsTree.parse(FortiOsPlan.clean(current))));
         const want = FortiOsVdoms.separateShaping(FortiOsVdoms.separateTunnels(FortiOsTree.parse(desired)), have);
         FortiOsPlan.keepUnfetched(want, have);
+        FortiOsPlan.keepExternal(want, have);
         // A section the config doesn't use is still planned when the device has it, so its entries are removed.
         for (const section of FortiOsRender.OPTIONAL_SECTIONS)
             if (have.blocks.has(section) && !want.blocks.has(section)) want.blocks.set(section, new FortiOsNode());
@@ -920,6 +959,27 @@ export class FortiOsPlan {
 
                 const held = have.blocks.get(table)?.entries.get(key);
                 if (held) wanted!.set(key, held);
+            }
+        }
+    }
+
+    /** A group whose members are written outside Circuit keeps the members the device holds, and the addresses they are. A new one holds the render's. */
+    private static keepExternal(want: FortiOsNode, have: FortiOsNode): void {
+        const tables = { "firewall addrgrp": "firewall address", "firewall addrgrp6": "firewall address6" };
+
+        for (const [groups, addresses] of Object.entries(tables)) {
+            for (const [key, entry] of want.blocks.get(groups)?.entries ?? []) {
+                if (FortiOsTree.bare(entry.block.settings.get("comment") ?? "") !== FortiOsFirewall.EXTERNAL) continue;
+
+                const members = have.blocks.get(groups)?.entries.get(key)?.block.settings.get("member");
+                if (members === undefined) continue;
+                entry.block.settings.set("member", members);
+
+                for (const member of FortiOsTree.words(members).map(FortiOsTree.bare)) {
+                    const held = have.blocks.get(addresses)?.entries.get(member);
+                    const wanted = want.block(addresses).entries;
+                    if (held && !wanted.has(member)) wanted.set(member, held);
+                }
             }
         }
     }

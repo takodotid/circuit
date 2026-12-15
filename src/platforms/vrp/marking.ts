@@ -159,7 +159,7 @@ export class VrpMarking {
         const match = rule.if ?? {};
         // A set may hold an address alone: a prefix of its family's full length.
         const set = (name: string) =>
-            (device.firewall?.address_sets?.[name] ?? []).map((entry) =>
+            Derive.addressSet(device, name).map((entry) =>
                 entry.includes("/") ? (entry as Prefix) : (`${entry}/${Address.bits(Address.family(entry))}` as Prefix)
             );
         const src = match.src_address_set ? set(match.src_address_set) : match.src;

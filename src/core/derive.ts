@@ -190,7 +190,7 @@ export class Derive {
         return protocol === "icmp" && family === "ipv6" ? Derive.ICMPV6 : Derive.PROTOCOL_NUMBERS[protocol];
     }
 
-    /** Every rule that can match a protocol, by where it is written: firewall rules, NAT, marking, and ACLs. */
+    /** Every rule that can match a protocol, by where it is written: firewall rules, NAT, flood limits, marking, and ACLs. */
     static protocolMatches(device: Device): { where: string; match: ProtocolMatch }[] {
         const firewall = device.firewall;
         const each = (where: string, rules: readonly { if?: ProtocolMatch }[] | undefined) =>
@@ -202,6 +202,7 @@ export class Derive {
             ),
             ...each("firewall.nat.source", firewall?.nat?.source),
             ...each("firewall.nat.destination", firewall?.nat?.destination),
+            ...each("firewall.flood_limits", firewall?.flood_limits),
             ...each("qos.marking", device.qos?.marking),
             ...Object.entries(device.switching?.acls ?? {}).flatMap(([name, rules]) => each(`switching.acls.${name}`, rules)),
         ];
@@ -253,6 +254,22 @@ export class Derive {
     private static readonly RA_INTERVAL_SHARE = 3;
 
     /** Every interface that is not a port, group by group (`KINDS`), each in the order it is written. */
+    /** An address set's members as the config writes them. None for a set whose members are written outside Circuit, `"external"`. */
+    static addressSet(device: Device, name: string): readonly string[] {
+        const set = device.firewall?.address_sets?.[name];
+        return Array.isArray(set) ? set : [];
+    }
+
+    /** Whether an address set's members are written outside Circuit, so that only the device knows them. */
+    static isExternal(device: Device, name: string | undefined): boolean {
+        return name !== undefined && device.firewall?.address_sets?.[name] === "external";
+    }
+
+    /** The address sets whose members are written outside Circuit. */
+    static externalSets(device: Device): string[] {
+        return Object.keys(device.firewall?.address_sets ?? {}).filter((name) => Derive.isExternal(device, name));
+    }
+
     static interfaces(device: Device): NamedInterface[] {
         return Derive.KINDS.flatMap((kind) =>
             Object.entries<Interface | undefined>(device.interfaces?.[kind] ?? {}).flatMap(([name, settings]) =>
