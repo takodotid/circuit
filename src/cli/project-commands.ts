@@ -425,7 +425,7 @@ export class ProjectCommands {
 
                 try {
                     const answer = await Ui.step(command, () => session.run(command, timeout));
-                    output = adapter.scrubOutput?.(answer) ?? answer;
+                    output = adapter.scrubOutput?.(answer, command) ?? answer;
                 } catch (error) {
                     output = `stopped: ${(error as Error).message}`;
                     failed = true;

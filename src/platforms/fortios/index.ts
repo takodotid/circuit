@@ -70,6 +70,9 @@ export class FortiOs extends Platform {
     /** Commands whose effect holds only in the shell that ran them: a session filter, and entering a VDOM. */
     private static readonly HELD_IN_SHELL = /^(?:diagnose sys session filter\b|config vdom$)/;
 
+    /** The table of SNMP communities, whose names are their passwords. */
+    private static readonly COMMUNITIES = "system snmp community";
+
     /** What a VDOM's name may hold, so a name given to `circuit exec` can't carry a second command. */
     private static readonly VDOM_NAME = /^[\w-]+$/;
 
@@ -433,18 +436,37 @@ export class FortiOs extends Platform {
         }
     }
 
-    /** Any command prints a password or a key as an `ENC` cipher, and a key chain's key or a certificate's key in clear. */
-    override scrubOutput(text: string): string {
-        return text
+    /** Any command prints a password or a key as an `ENC` cipher, and a key chain's key, a certificate's key, or an SNMP community in clear. */
+    override scrubOutput(text: string, command = ""): string {
+        const hidden = text
             .replace(/\bENC \S+/g, "ENC <redacted>")
             .replace(new RegExp(`^(\\s*set (?:${[...FortiOsPlan.SECRET_KEYS].join("|")}) )(?:"[^"]*"|\\S+)`, "gm"), '$1"<redacted>"');
+        return FortiOs.hideCommunities(hidden, command);
+    }
+
+    /** An SNMP community's name is its password. `show` prints it as `set name` under `config system snmp community`, and a `get` of that table as `name: `, which only the command tells apart from any other name. */
+    private static hideCommunities(text: string, command: string): string {
+        const lines = text.split("\n");
+        const inside: string[] = [];
+        for (const [index, line] of lines.entries()) {
+            const said = line.trim();
+            const config = /^config (.+)$/.exec(said);
+            if (config) inside.push(config[1]!);
+            else if (said === "end") inside.pop();
+            else if (inside.at(-1) === FortiOs.COMMUNITIES && said.startsWith("set name "))
+                lines[index] = line.replace(/^(\s*set name ).*/, '$1"<redacted>"');
+        }
+
+        const shown = lines.join("\n");
+        if (!/\bsnmp\s+community\b/.test(command)) return shown;
+        return shown.replace(/^(\s*name\s*: ?).*/gm, "$1<redacted>").replace(/(\bname: )\S+/g, "$1<redacted>");
     }
 
     /** The device prints a password or an SNMPv3 key as an `ENC` cipher, a certificate's key encrypted, and the SNMP community and a key chain's key in clear. None leave the read. */
     private static scrub(text: string): string {
         const root = FortiOsTree.parse(text);
 
-        for (const { block } of root.blocks.get("system snmp community")?.entries.values() ?? []) {
+        for (const { block } of root.blocks.get(FortiOs.COMMUNITIES)?.entries.values() ?? []) {
             if (block.settings.has("name")) block.settings.set("name", '"<redacted>"');
         }
 
