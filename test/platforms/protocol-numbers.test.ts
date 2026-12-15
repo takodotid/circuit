@@ -1,4 +1,4 @@
-// A protocol by number (#470), against what each device printed. The devices: a CHR on RouterOS 7.24.6, a CE6855 on V200R005C00SPC800, a RAX721 on ROS 6.5.2, and a QFX5100 on 21.4R3-S8.5 in a candidate.
+// A protocol by number (#470), against what each device printed. The devices: a CHR on RouterOS 7.24.6, a CE6855 on V200R005C00SPC800, a RAX721 on ROS 6.5.2, and a QFX5100 on 21.4R3-S8.5 in a candidate. Last, a FG-3700D on 6.2.2 in a test VDOM.
 
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
@@ -140,14 +140,46 @@ test("Junos writes a number as it is, which the switch showed as written, and ma
     );
 });
 
-test("FortiOS refuses a number until a FortiGate proves it", () => {
+test("FortiOS writes a number as a custom service of both families, as a FG-3700D printed it, and refuses 0 and 255", () => {
+    const platform = Platforms.get("fortios");
     const firewall = Fixtures.device("platforms--example-firewall");
     const device: Device = {
         ...firewall,
-        firewall: { ...firewall.firewall, filter: { forward: { rules: [{ if: { protocol: 41 }, then: "accept" }] } } },
+        firewall: {
+            ...firewall.firewall,
+            filter: {
+                input: { rules: [{ description: "PIM", if: { protocol: 103 }, then: "accept" }] },
+                forward: { rules: [{ description: "6in4", if: { protocol: 41 }, then: "accept" }] },
+            },
+        },
     };
 
-    expect(Platforms.get("fortios").unsupported(device)).toContain(
-        "firewall.filter.forward.rules[0].if.protocol 41, a number: not built yet: no FortiGate was free to prove it"
+    const rendered = platform.render(device);
+    expect(rendered).toContain('    edit "protocol/41"\n        set protocol IP\n        set protocol-number 41\n    next');
+    expect(rendered).toContain('set service "protocol/103"');
+    for (const table of ["firewall policy", "firewall policy6"]) {
+        const start = rendered.indexOf(`config ${table}\n`);
+        expect(rendered.slice(start, rendered.indexOf("\nend\n", start))).toContain('set service "protocol/41"');
+    }
+    expect(platform.plan(rendered, rendered, options).steps).toEqual([]);
+
+    const edges: Device = {
+        ...device,
+        firewall: {
+            filter: {
+                forward: {
+                    rules: [
+                        { if: { protocol: 0 }, then: "drop" },
+                        { if: { protocol: 255 }, then: "drop" },
+                    ],
+                },
+            },
+        },
+    };
+    expect(platform.unsupported(edges)).toEqual(
+        expect.arrayContaining([
+            "firewall.filter.forward.rules[0].if.protocol 0, which a FortiOS service takes as any protocol",
+            "firewall.filter.forward.rules[1].if.protocol 255: a FortiOS service takes 0 to 254",
+        ])
     );
 });
