@@ -43,6 +43,9 @@ type RoutedSettings = {
     ipv6_ra?: Routed["ipv6_ra"];
 };
 
+/** What a profile gives on a permission group or a part of one. */
+type Access = "read" | "read-write";
+
 export class FortiOsRender {
     private static readonly FAMILIES: readonly [Family, string][] = [
         ["ipv4", "IPv4"],
@@ -260,6 +263,14 @@ export class FortiOsRender {
         "wifi",
     ];
 
+    /**
+     * The groups Circuit's profiles split into parts, with each part's access for an operator; read-only takes `read`. A part left out is `none`, which `show` doesn't print. Neither role manages administrators (`admin`), configures packet capture (`packet-capture`), or backs up and restores the configuration (`mnt`). `cfg` of `sysgrp` holds `execute reboot`. `show` prints `netgrp`'s parts first (TRAPS.md).
+     */
+    private static readonly CUSTOM_GROUPS: Readonly<Record<string, Readonly<Record<string, Access>>>> = {
+        netgrp: { cfg: "read-write", "route-cfg": "read-write" },
+        sysgrp: { admin: "read", upd: "read-write", cfg: "read-write" },
+    };
+
     /** The most public keys a user holds. */
     static readonly SSH_KEYS = 3;
 
@@ -443,13 +454,22 @@ export class FortiOsRender {
         const roles = new Set(users.map(([, user]) => user.role));
         if (device.system?.aaa) roles.add(device.system.aaa.remote_role);
 
-        // An operator changes everything but the system's own settings, which hold the users; read-only changes nothing.
         for (const role of ["operator", "read-only"] as const) {
             if (!roles.has(role)) continue;
 
+            const access = (operator: Access) => (role === "operator" ? operator : "read");
             const profile = profiles.entry(FortiOsRender.PROFILE[role]);
+
+            // In multi-VDOM mode a profile of one VDOM reaches neither the global settings nor the management VDOM, and its users can't log in through the management VDOM (TRAPS.md).
+            if (FortiOsVdoms.managementOf(device)) profile.set("scope", "global");
+
             for (const group of FortiOsRender.PERMISSION_GROUPS)
-                profile.set(group, role === "operator" && group !== "sysgrp" ? "read-write" : "read");
+                profile.set(group, group in FortiOsRender.CUSTOM_GROUPS ? "custom" : access("read-write"));
+
+            for (const [group, parts] of Object.entries(FortiOsRender.CUSTOM_GROUPS)) {
+                const block = profile.block(`${group}-permission`);
+                for (const [part, operator] of Object.entries(parts)) block.set(part, access(operator));
+            }
         }
 
         for (const [name, user] of users) {
