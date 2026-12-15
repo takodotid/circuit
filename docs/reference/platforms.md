@@ -304,7 +304,11 @@ A port, a LAG, or a VLAN interface trusts what its `qos_trust` lists, and nothin
 | NTP, DNS, syslog, RADIUS in a VRF | ✅                              | ✅                              | ❌                | syslog; 🧪 NTP, RADIUS     | ❌ needs 7.6.1                    |
 | Management VDOM                   | ❌                              | ❌                              | ❌                | ❌                         | ✅                                |
 
-`role` says what a user may do: `read-only` reads the configuration and the state, and runs ping and traceroute, and `operator` also changes the configuration and reboots. RouterOS writes a group for each, `circuit-read-only` and `circuit-operator`, proven on a CHR. Junos writes a login class of the same name for each, proven with a test user of each on a QFX5100:
+`role` says what a user may do: `read-only` reads the configuration and the state, and runs ping and traceroute, and `operator` also changes the configuration and reboots. RouterOS writes a group for each, `circuit-read-only` and `circuit-operator`, proven on a CHR. Junos writes a login class and FortiOS a profile of the same names, see below. VRP maps a role to one of its own levels, which gives more or less. From Huawei's documentation, not tried on a device:
+
+- **VRP.** Levels 1 and 2. Huawei's CloudEngine reference puts `display current-configuration` and `reboot` at level 3, so neither shows the configuration, and an operator doesn't reboot. Both may open Telnet and STelnet to other hosts.
+
+Junos writes the login classes `circuit-read-only` and `circuit-operator`, proven with a test user of each on a QFX5100:
 
 - Read-only has the permissions `view`, `view-configuration`, and `trace`, for `monitor interface`. An operator also has `configure` and every `-control` permission but `admin-control`, the users, and `secret-control`, the secrets, and the login message.
 - Ping, traceroute, and the operator's `request system reboot` are allowed alone, as the `network` permission also opens SSH and Telnet, and `maintenance` also starts a shell.
@@ -312,10 +316,12 @@ A port, a LAG, or a VLAN interface trusts what its `qos_trust` lists, and nothin
 - Both are denied the configuration of SNMP communities and trap groups, as a community's name shows to a user without the `secret` permission. An operator may set a protocol's key, such as OSPF's, but sees it as `SECRET-DATA`.
 - Neither reads the log files: `show log messages` says `could not open 'messages'`.
 
-On FortiOS and VRP a role gives more or less. From each vendor's documentation, not tried on a device:
+FortiOS writes the profiles `circuit-read-only` and `circuit-operator`, tried on a FG-3700D on 6.2.2 by administrators of each logged in over SSH. Both read the administrators, but not those with `super_admin`. Neither changes them or its own password. Neither backs up or restores the configuration. Only an operator reboots. In multi-VDOM mode each profile reaches the whole device, with `scope global`: a profile of one VDOM reaches neither the global settings nor the management VDOM, and its users can't log in through it. In single-VDOM mode a profile has no scope, which was not tried on a device. FortiOS 6.2 can't hold back the rest:
 
-- **FortiOS.** The profiles `circuit-read-only` and `circuit-operator`. An operator has only `read` on `sysgrp`, which holds the administrators, so it changes no system setting and doesn't reboot, which Fortinet's notes for FortiOS 7 put under the system's read-write. It manages firewall users, through `authgrp`. FortiOS 6.2 has no permission for `diagnose`, so both may run it, the packet sniffer too.
-- **VRP.** Levels 1 and 2. Huawei's CloudEngine reference puts `display current-configuration` and `reboot` at level 3, so neither shows the configuration, and an operator doesn't reboot. Both may open Telnet and STelnet to other hosts.
+- Both see each secret of what they read, as `ENC` and a value. With `private-data-encryption` off, the factory setting, Fortinet's advisory FG-IR-19-007 says the value is encrypted with a key built into FortiOS.
+- Both open SSH and Telnet to other hosts. 6.2 has no permission for `execute ssh` and `execute telnet`: `set system-execute-ssh` is `command parse error`. Fortinet's 7.2.1 adds one.
+- An operator captures traffic with `diagnose sniffer packet`, which comes with changing the firewall's settings (`fwgrp`). Splitting `fwgrp` into its parts stops the sniffer, but also changes to IP pools, shapers, and traffic classes. 6.2 has no permission for `diagnose`: `set system-diagnostics` is `command parse error`. Fortinet's 6.4.0 adds one. Read-only is refused the sniffer, and neither clears sessions.
+- Reboot comes with the system settings (`cfg` of `sysgrp`), and with it `execute shutdown`, `erase-disk`, and `disconnect-admin-session`.
 
 On FortiOS a management service, and SNMP, answer on the interfaces of their VRF, or of the main table when they name none: each interface's `allowaccess` lists the services of its VRF. SSH answered in a VRF of a test VDOM, but no SNMP manager was in reach, so SNMP in a VRF is experimental. FortiOS 6.2 has no VRF setting for what the device sends itself: traps, NTP, DNS, syslog, and RADIUS take a source address only. A RADIUS request from an address in a VRF still left by the main table's route. Fortinet's 7.6.1 CLI reference adds `vrf-select` to each.
 
