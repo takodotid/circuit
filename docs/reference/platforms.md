@@ -312,7 +312,7 @@ A port, a LAG, or a VLAN interface trusts what its `qos_trust` lists, and nothin
 On VRP, once a user or `aaa.remote_role` is `read-only` or `operator`, the configuration, saved or not, its commits, and the logs move to level 1: `display current-configuration`, `display saved-configuration`, `display configuration commit list`, `display logbuffer`, and `display trapbuffer`. `reboot` moves to level 2. Telnet and SSH to other hosts, `telnet` and `stelnet`, and a user's own password, `local-user change-password`, move to level 3, where the switch keeps packet capture, SFTP, SCP, FTP, TFTP, and the users. With admins alone, every command keeps the switch's own level. What still differs:
 
 - Both see the keys in the configuration as the switch's reversible ciphers.
-- At each login, the switch asks a user whose password an admin set to change it, at every level.
+- The switch asks at login "Change now?" while a user's password is the one an admin set, at every level, so any user can change its own password there. Only a password policy for the whole switch closes it, which Circuit doesn't set.
 - Level 2 doesn't change what the switch keeps at level 3, such as SNMP, AAA, and the user interfaces.
 
 On FortiOS a management service, and SNMP, answer on the interfaces of their VRF, or of the main table when they name none: each interface's `allowaccess` lists the services of its VRF. SSH answered in a VRF of a test VDOM, but no SNMP manager was in reach, so SNMP in a VRF is experimental. FortiOS 6.2 has no VRF setting for what the device sends itself: traps, NTP, DNS, syslog, and RADIUS take a source address only. A RADIUS request from an address in a VRF still left by the main table's route. Fortinet's 7.6.1 CLI reference adds `vrf-select` to each.
