@@ -12,7 +12,6 @@ import type {
     PolicyIpsec,
     Ports,
     Prefix,
-    Protocol,
     Service,
     TrafficSelector,
 } from "../../model";
@@ -116,9 +115,6 @@ export class FortiOsFirewall {
         timeout: { min: 3, max: 300, default: 30 },
     } as const;
 
-    /** IP protocol numbers, for a protocol the platform names only by number. */
-    static readonly PROTOCOL_NUMBER: Record<Protocol, number> = { tcp: 6, udp: 17, icmp: 1, gre: 47, esp: 50, ah: 51, ospf: 89, vrrp: 112 };
-
     /** The device's own services, by the name their guards take, with the protocol and port each listens on unless the config moves it. */
     private static readonly SERVICES = {
         ssh: { protocol: "tcp", port: 22 },
@@ -211,7 +207,7 @@ export class FortiOsFirewall {
             return { name: kind.toLowerCase(), block: new FortiOsNode().set("protocol", kind).set("icmptype", FortiOsTree.UNSET) };
         }
 
-        const number = FortiOsFirewall.PROTOCOL_NUMBER[protocol];
+        const number = Derive.protocolNumber(protocol);
         return { name: `protocol/${number}`, block: new FortiOsNode().set("protocol", "IP").set("protocol-number", number) };
     }
 
@@ -417,7 +413,7 @@ export class FortiOsFirewall {
         entry.set("srcintf", FortiOsFirewall.interfaceOf(device, FortiOsNames.single(match?.in_interface)));
         entry.set("dst-addr", FortiOsTree.quote(objects.address(FortiOsNames.single(match?.dst), match?.dst_address_set, "ipv4")));
         entry.set("dstintf", FortiOsFirewall.interfaceOf(device, FortiOsNames.single(match?.out_interface)));
-        if (match?.protocol) entry.set("protocol", FortiOsFirewall.PROTOCOL_NUMBER[match.protocol]);
+        if (match?.protocol !== undefined) entry.set("protocol", Derive.protocolNumber(match.protocol));
 
         const ports = FortiOsFirewall.portList(match?.src_port);
 

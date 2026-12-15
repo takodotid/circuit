@@ -44,13 +44,15 @@ If more than 5% are lost, or the average is over 300 ms, `apply` stops. Often th
 
 Before it changes anything, Circuit tests the plan where the platform allows it:
 
-| Platform     | Dry run                                                                        |
-| ------------ | ------------------------------------------------------------------------------ |
-| RouterOS     | Compiles every command without running it.                                     |
-| VRP          | Loads the plan as a candidate config. If one line is refused, nothing is kept. |
-| Junos        | Loads the plan into a locked candidate and runs `commit check`.                |
-| Raisecom ROS | None. Runs each command and stops at the first one refused.                    |
-| FortiOS      | None. Runs each line. If one is refused, it reloads the saved config.          |
+| Platform     | Dry run                                                                         |
+| ------------ | ------------------------------------------------------------------------------- |
+| RouterOS     | Compiles every command without running it, and checks a switch rule's protocol. |
+| VRP          | Loads the plan as a candidate config. If one line is refused, nothing is kept.  |
+| Junos        | Loads the plan into a locked candidate and runs `commit check`.                 |
+| Raisecom ROS | None. Runs each command and stops at the first one refused.                     |
+| FortiOS      | None. Runs each line. If one is refused, it reloads the saved config.           |
+
+On RouterOS, a command can pass the dry run and still be refused when it runs. Circuit then loads the backup it made first, which restarts the router. Once the router runs it again, Circuit removes the backup, as it holds every credential.
 
 ## Not locking you out
 

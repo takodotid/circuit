@@ -26,7 +26,9 @@ import type {
     NeighborSettings,
     Port,
     PortRange,
+    Ports,
     Prefix,
+    Protocol,
     QosTrust,
     Rate,
     RateLimit,
@@ -36,6 +38,9 @@ import type {
     RouterAdvertisement,
     TwoRateLimit,
 } from "../model";
+
+/** What a rule matches that bears on its protocol. */
+export type ProtocolMatch = { protocol?: Protocol | number; src_port?: Ports; dst_port?: Ports };
 
 /** A BGP neighbor's `max_prefixes` in its long form. Without `restart_after` or `warn_only`, the session stays closed. */
 type PrefixLimit = { limit: number; restart_after?: number; warn_only?: boolean };
@@ -157,6 +162,47 @@ export class Derive {
     static readonly RATE_UNITS = { k: 1e3, M: 1e6, G: 1e9 } as const;
 
     static readonly BITS_PER_BYTE = 8;
+
+    /** Each protocol's number, from IANA's Assigned Internet Protocol Numbers. */
+    static readonly PROTOCOL_NUMBERS: Readonly<Record<Protocol, number>> = {
+        tcp: 6,
+        udp: 17,
+        icmp: 1,
+        gre: 47,
+        esp: 50,
+        ah: 51,
+        ospf: 89,
+        vrrp: 112,
+    };
+
+    /** ICMPv6's number, which `icmp` stands for in an IPv6 rule. */
+    static readonly ICMPV6 = 58;
+
+    /** The highest protocol number: the field is 8 bits. */
+    static readonly LAST_PROTOCOL = 255;
+
+    /** A protocol's number. `icmp` in an IPv6 rule is ICMPv6. */
+    static protocolNumber(protocol: Protocol | number, family?: Family): number {
+        if (typeof protocol === "number") return protocol;
+        return protocol === "icmp" && family === "ipv6" ? Derive.ICMPV6 : Derive.PROTOCOL_NUMBERS[protocol];
+    }
+
+    /** Every rule that can match a protocol, by where it is written: firewall rules, NAT, marking, and ACLs. */
+    static protocolMatches(device: Device): { where: string; match: ProtocolMatch }[] {
+        const firewall = device.firewall;
+        const each = (where: string, rules: readonly { if?: ProtocolMatch }[] | undefined) =>
+            (rules ?? []).flatMap((rule, index) => (rule.if ? [{ where: `${where}[${index}]`, match: rule.if }] : []));
+
+        return [
+            ...Object.entries(firewall?.filter ?? {}).flatMap(([chain, settings]) =>
+                each(`firewall.filter.${chain}.rules`, settings?.rules)
+            ),
+            ...each("firewall.nat.source", firewall?.nat?.source),
+            ...each("firewall.nat.destination", firewall?.nat?.destination),
+            ...each("qos.marking", device.qos?.marking),
+            ...Object.entries(device.switching?.acls ?? {}).flatMap(([name, rules]) => each(`switching.acls.${name}`, rules)),
+        ];
+    }
 
     /** Each DSCP's value, from the IANA DSCP registry. */
     static readonly DSCP: Readonly<Record<Dscp, number>> = {

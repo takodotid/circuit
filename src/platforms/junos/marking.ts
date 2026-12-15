@@ -54,7 +54,7 @@ export class JunosMarking {
         const term = `${filter} term ${JunosStatements.quote(rule.description ? `${label} ${rule.description}` : label)}`;
         const field = JunosMarking.DSCP_FIELD[family];
         const ported = match.src_port !== undefined || match.dst_port !== undefined;
-        const protocols = match.protocol ? [match.protocol] : ported ? JunosMarking.PORTED : [];
+        const protocols = match.protocol !== undefined ? [match.protocol] : ported ? JunosMarking.PORTED : [];
 
         for (const address of src ?? []) out.set(term, "from source-address", address);
         for (const address of dst ?? []) out.set(term, "from destination-address", address);
@@ -63,7 +63,7 @@ export class JunosMarking {
                 term,
                 "from",
                 family === "ipv4" ? "protocol" : "next-header",
-                family === "ipv6" && protocol === "icmp" ? "icmp6" : protocol
+                family === "ipv6" && protocol === "icmp" ? "icmp6" : String(protocol)
             );
         for (const port of JunosMarking.eachPort(match.src_port)) out.set(term, "from source-port", port);
         for (const port of JunosMarking.eachPort(match.dst_port)) out.set(term, "from destination-port", port);
@@ -139,7 +139,7 @@ export class JunosMarking {
 
             const protocol = rule.if?.protocol;
             const ported = rule.if?.src_port !== undefined || rule.if?.dst_port !== undefined;
-            if (ported && protocol && !(JunosMarking.PORTED as readonly string[]).includes(protocol))
+            if (ported && protocol !== undefined && !(JunosMarking.PORTED as readonly (string | number)[]).includes(protocol))
                 found.push(`${where}.if, ports with protocol ${protocol}: only TCP and UDP have ports`);
         });
 

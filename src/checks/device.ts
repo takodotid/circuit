@@ -7,6 +7,7 @@ import { Utils } from "../core/utils";
 import type { Device, Finding, Interface, Ipsec, NeighborSettings, Routed, StaticRoute, Switched } from "../model";
 import { Catalog } from "../core/catalog";
 import { Derive } from "../core/derive";
+import type { ProtocolMatch } from "../core/derive";
 import { Platforms } from "../platforms";
 import { IpsecChecks } from "./ipsec";
 import { IsisChecks } from "./isis";
@@ -881,6 +882,8 @@ export class DeviceChecks {
             }
         }
 
+        for (const { where, match } of Derive.protocolMatches(device)) DeviceChecks.protocol(where, match, report);
+
         // The same for the switch's ACL rules.
         for (const [name, rules] of Object.entries(device.switching?.acls ?? {})) {
             for (const rule of rules ?? []) {
@@ -891,6 +894,24 @@ export class DeviceChecks {
                     );
             }
         }
+    }
+
+    /** A protocol by number is a whole number from 0 to 255. One with a name takes the name instead. Only TCP and UDP take ports. */
+    private static protocol(where: string, match: ProtocolMatch, report: Report): void {
+        const protocol = match.protocol;
+        if (typeof protocol !== "number") return;
+
+        if (!Number.isInteger(protocol) || protocol < 0 || protocol > Derive.LAST_PROTOCOL) {
+            report(`${where}.if.protocol ${protocol} is not a whole number from 0 to ${Derive.LAST_PROTOCOL}`);
+            return;
+        }
+
+        const named = Object.entries(Derive.PROTOCOL_NUMBERS).find(([, number]) => number === protocol)?.[0];
+        if (named) report(`${where}.if.protocol ${protocol} is ${named}: write protocol: "${named}"`);
+        if (protocol === Derive.ICMPV6)
+            report(`${where}.if.protocol ${protocol} is ICMPv6: write protocol: "icmp" in an IPv6 rule, where it is ICMPv6`);
+        if (match.src_port !== undefined || match.dst_port !== undefined)
+            report(`${where}.if.protocol ${protocol} with a port: only "tcp" and "udp" take ports`);
     }
 
     private static certificates(device: Device, report: Report): void {
