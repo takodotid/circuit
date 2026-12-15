@@ -42,19 +42,25 @@ test("RouterOS asks RADIUS servers in order for logins, gives every remote user 
     const without = routeros.render(withAaa(device, undefined));
     const desired = routeros.render(device);
 
-    expect(sent("routeros", desired, without).filter((line) => /radius|user aaa/.test(line))).toEqual([
+    expect(sent("routeros", desired, without).filter((line) => /radius|user aaa|user group/.test(line))).toEqual([
         ":global frameworkOldRules [/radius find]",
         '/radius add accounting-port=1813 address=192.0.2.10 authentication-port=1812 secret="<secret:AAA_KEY>" service=login',
         '/radius add address=192.0.2.11 secret="<secret:AAA_KEY>" service=login src-address=10.99.0.1',
         ':global frameworkOldRules; /radius remove $frameworkOldRules; /system script environment remove [find name="frameworkOldRules"]',
-        "/user aaa set exclude-groups=full,read,write use-radius=yes",
+        "/user group add name=circuit-read-only policy=local,telnet,ssh,read,test,winbox,web,api,rest-api,!ftp,!reboot,!write,!policy,!password,!sniff,!sensitive,!romon",
+        "/user aaa set default-group=circuit-read-only exclude-groups=circuit-read-only,full,read,write use-radius=yes",
     ]);
 
+    // As a CHR on 7.24.6 printed them, the excluded groups in the order they were given.
     const printed = `${without}/radius
 add address=192.0.2.10 service=login
 add address=192.0.2.11 service=login src-address=10.99.0.1
+/user group
+add name=circuit-read-only policy="local,telnet,ssh,read,test,winbox,web,api,r\\
+    est-api,!ftp,!reboot,!write,!policy,!password,!sniff,!sensitive,!romon"
 /user aaa
-set exclude-groups=full,read,write use-radius=yes
+set default-group=circuit-read-only exclude-groups=\\
+    full,read,write,circuit-read-only use-radius=yes
 `;
     expect(sent("routeros", desired, printed)).toEqual([]);
     expect(sent("routeros", desired, printed, true)).toContain(
@@ -64,7 +70,8 @@ set exclude-groups=full,read,write use-radius=yes
     expect(sent("routeros", without, printed)).toEqual([
         ":global frameworkOldRules [/radius find]",
         ':global frameworkOldRules; /radius remove $frameworkOldRules; /system script environment remove [find name="frameworkOldRules"]',
-        '/user aaa set exclude-groups="" use-radius=no',
+        '/user aaa set default-group=read exclude-groups="" use-radius=no',
+        "/user group remove [ find name=circuit-read-only ]",
     ]);
 
     const both = withAaa(device, { ...tacacs, radius: undefined });
