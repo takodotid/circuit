@@ -8,6 +8,7 @@ import { FortiOsIpsec } from "./ipsec";
 import { FortiOsNames } from "./names";
 import { FortiOsMonitoring } from "./monitoring";
 import { FortiOsNat64 } from "./nat64";
+import { FortiOsNp6 } from "./np6";
 import { FortiOsPppoe } from "./pppoe";
 import { FortiOsQos } from "./qos";
 import { FortiOsRemoteAccess } from "./remote-access";
@@ -54,6 +55,7 @@ export class FortiOsUnsupported {
                 found.push(`${where}.if.protocol ${match.protocol}, a number: not built yet: no FortiGate was free to prove it`);
         found.push(...FortiOsTcpMss.gaps(device));
         found.push(...FortiOsNat64.gaps(device));
+        found.push(...FortiOsNp6.gaps(device));
         found.push(...FortiOsUnsupported.serviceGaps(device));
 
         for (const field of ["stp", "dhcp_snooping", "arp_inspection", "ra_guard"] as const)

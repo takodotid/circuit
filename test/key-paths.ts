@@ -30,6 +30,8 @@ export class KeyPaths {
         "interfaces.ipsec.*.remote_identity.address": "on no platform yet: FortiOS matches a certificate's subject alone",
         "interfaces.lag.*.vlan_translation": "Junos only, where only `commit check` ran on a QFX5100",
         "services.dns64": "FortiOS only, where no host asked its DNS server on the FG-3700D",
+        "firewall.malformed": "FortiOS only, where one of its anomaly checks was set to drop and back on the FG-3700D",
+        "system.cpu_protection": "FortiOS only, where no flood reached the FG-3700D's host protection engine",
         ...Object.fromEntries(
             ["ethernet", "vlan_interface"].flatMap((kind) =>
                 ["input", "output"].flatMap((direction) =>
