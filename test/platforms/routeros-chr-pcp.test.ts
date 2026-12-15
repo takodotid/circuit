@@ -119,27 +119,37 @@ function writeEdge(classes: string): void {
 /** Calls by EF or by PCP 5, video by AF41, and the rest best effort. */
 const PCP_VOICE = `{ voice: { dscp: ["ef"], pcp: [5] }, video: { dscp: ["af41"] }, "best-effort": { dscp: ["cs0"] } }`;
 
-/** How many packets each queue on edge-01's port to host-01 has sent. */
-async function packets(): Promise<Record<ClassName, number>> {
-    const counts = await Promise.all(
-        CLASSES.map(async (name) => Number(await onChr(edgeChr!, `:put [/queue tree get [find name=ether3-uplink-${name}] packets]`)))
-    );
-    return Object.fromEntries(CLASSES.map((name, index) => [name, counts[index]])) as Record<ClassName, number>;
+/** What edge-01 counts on its port to host-01: the packets each class's queue sent, and `own`, those edge-01 sent there itself, which take a queue too. */
+type Counter = ClassName | "own";
+const COUNTERS: readonly Counter[] = [...CLASSES, "own"];
+
+/** edge-01's counters, read in one command, so that each counts over the same time. `own` adds up the counters of the two rules `ping` adds, one in each family. */
+async function packets(): Promise<Record<Counter, number>> {
+    const reads = [
+        ...CLASSES.map((name) => `:put [/queue tree get [find name=ether3-uplink-${name}] packets]`),
+        ...FAMILIES.map(({ menu }) => `:put [${menu} get [find comment=own] packets]`),
+    ];
+    const counts = (await onChr(edgeChr!, reads.join("; "))).trim().split(/\s+/).map(Number);
+    const own = counts.slice(CLASSES.length).reduce((sum, count) => sum + count, 0);
+    return { ...Object.fromEntries(CLASSES.map((name, index) => [name, counts[index]])), own } as Record<Counter, number>;
 }
 
-/** cpe-01 pings host-01 in both families with this PCP and DSCP, which it sets on its own pings, and returns how many more packets each queue sent. */
-async function ping(pcp: number, dscp: number): Promise<Record<ClassName, number>> {
+/** cpe-01 pings host-01 in both families with this PCP and DSCP, which it sets on its own pings, and returns how many more packets each counter counted. */
+async function ping(pcp: number, dscp: number): Promise<Record<Counter, number>> {
     for (const { menu, icmp } of FAMILIES) {
         await onChr(cpeChr!, `${menu} add chain=output protocol=${icmp} action=set-priority new-priority=${pcp} comment=pcp`);
         await onChr(cpeChr!, `${menu} add chain=output protocol=${icmp} action=change-dscp new-dscp=${dscp} comment=dscp`);
+        await onChr(edgeChr!, `${menu} add chain=output out-interface=ether3 action=passthrough comment=own`);
     }
     const before = await packets();
     for (const { host } of FAMILIES) await onChr(cpeChr!, `/ping ${host} count=${PINGS} interval=200ms`);
     const after = await packets();
-    for (const { menu } of FAMILIES)
+    for (const { menu } of FAMILIES) {
         for (const comment of ["pcp", "dscp"]) await onChr(cpeChr!, `${menu} remove [find comment=${comment}]`);
+        await onChr(edgeChr!, `${menu} remove [find comment=own]`);
+    }
 
-    const sent = Object.fromEntries(CLASSES.map((name) => [name, after[name] - before[name]])) as Record<ClassName, number>;
+    const sent = Object.fromEntries(COUNTERS.map((name) => [name, after[name] - before[name]])) as Record<Counter, number>;
     console.log(`PCP ${pcp}, DSCP ${dscp}: ${JSON.stringify(sent)}`);
     return sent;
 }
@@ -214,7 +224,8 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR sorts what it routes int
         async () => {
             const sent = await ping(5, 0);
             expect(sent.voice).toBeGreaterThanOrEqual(ARRIVED * FAMILIES.length);
-            expect(sent["best-effort"]).toBeLessThan(ARRIVED);
+            // What edge-01 sends out that port itself carries no DSCP or PCP a class lists, so it takes the default class too: up to 5 packets just after the apply.
+            expect(sent["best-effort"] - sent.own).toBeLessThan(ARRIVED);
         },
         TEST_MS
     );
