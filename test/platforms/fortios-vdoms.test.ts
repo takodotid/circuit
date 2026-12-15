@@ -2,6 +2,7 @@
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Device } from "../../src/model";
+import type { ExecContext } from "../../src/platforms/platform";
 import { FortiOs } from "../../src/platforms/fortios";
 import { FortiOsVdoms } from "../../src/platforms/fortios/vdoms";
 import { Checks } from "../../src/checks";
@@ -215,3 +216,44 @@ test("a read of a multi-VDOM device shows each section where it lives, and plans
     expect(current).toContain("config @mgmt router static");
     expect(platform.plan(platform.render(firewall), current, options).steps).toEqual([]);
 }, 60_000);
+
+test("exec runs in the global settings or a VDOM only on a device with VDOMs, and takes a VDOM's name alone", () => {
+    expect(platform.contextProblem({ ...firewall, system: { ...firewall.system, vdoms: undefined } }, { global: true })).toBe(
+        "fw-01's config has no system.vdoms, so the device runs one VDOM and every command already runs in it: leave out --vdom and --global"
+    );
+    expect(platform.contextProblem(firewall, { vdom: "root\nconfig system global" })).toBe(
+        '--vdom "root\\nconfig system global" is not a VDOM\'s name: give one such as root, made of letters, digits, - and _'
+    );
+    expect(platform.contextProblem(firewall, { vdom: "mgmt" })).toBeUndefined();
+    expect(platform.contextProblem(firewall, { global: true })).toBeUndefined();
+});
+
+test("exec enters the global settings, or a VDOM the device lists, before the first command", async () => {
+    const commandsOf = async (context: ExecContext, command: string) => {
+        const count = fake.commands.length;
+        const session = await platform.session(device, { context });
+        try {
+            await session.run(command);
+        } finally {
+            session.close();
+        }
+        return fake.commands.slice(count, count + fake.commands.slice(count).indexOf(command) + 1);
+    };
+
+    expect(await commandsOf({ global: true }, "show system np6")).toEqual(["config global", "show system np6"]);
+    expect(await commandsOf({ vdom: "mgmt" }, "show firewall DoS-policy")).toEqual([
+        "config global",
+        "diagnose sys vd list",
+        "end",
+        "config vdom",
+        "edit mgmt",
+        "show firewall DoS-policy",
+    ]);
+}, 60_000);
+
+test("exec never edits a VDOM the device doesn't list, since that would create it", async () => {
+    const count = fake.commands.length;
+
+    await expect(platform.session(device, { context: { vdom: "ctest" } })).rejects.toThrow("fw-01 has no VDOM ctest. It has root, mgmt.");
+    expect(fake.commands.slice(count)).not.toContain("edit ctest");
+}, 30_000);
