@@ -49,9 +49,12 @@ export class FortiOsUnsupported {
         found.push(...FortiOsUnsupported.staticGaps(device));
         found.push(...FortiOsRouting.gaps(device));
         found.push(...FortiOsUnsupported.firewallGaps(device));
-        for (const { where, match } of Derive.protocolMatches(device))
-            if (typeof match.protocol === "number")
-                found.push(`${where}.if.protocol ${match.protocol}, a number: not built yet: no FortiGate was free to prove it`);
+        // A custom service takes 0 to 254, and the factory's `ALL` is protocol number 0: any protocol (6.2.2).
+        for (const { where, match } of Derive.protocolMatches(device)) {
+            if (match.protocol === 0) found.push(`${where}.if.protocol 0, which a FortiOS service takes as any protocol`);
+            if (match.protocol === Derive.LAST_PROTOCOL)
+                found.push(`${where}.if.protocol ${Derive.LAST_PROTOCOL}: a FortiOS service takes 0 to 254`);
+        }
         found.push(...FortiOsTcpMss.gaps(device));
         found.push(...FortiOsNat64.gaps(device));
         found.push(...FortiOsUnsupported.serviceGaps(device));
