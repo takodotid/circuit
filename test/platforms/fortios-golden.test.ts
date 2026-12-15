@@ -52,6 +52,12 @@ const SINCE_V1 = ["router aspath-list"];
 /** Interfaces in a VRF. Since decision 263 they answer only the services of their VRF, where 0.x had every service answer. */
 const IN_VRF: Record<string, readonly string[]> = { "platforms--example-firewall": ["guests"] };
 
+/** Fixtures with users of a role other than `admin`. Since decision 312 their profiles split `sysgrp` and `netgrp` into parts, where 0.x gave each group whole. */
+const WITH_ROLES = ["platforms--example-firewall"];
+
+/** The profiles of a render. */
+const profilesOf = (render: string) => /config system accprofile\n[\s\S]*?\nend\n/.exec(render)?.[0] ?? "";
+
 /** The `allowaccess` line of an interface in a render. */
 const accessLine = (render: string, name: string) => {
     const line = new RegExp(`edit "${name}"\\n(?:(?! {4}next)[^\\n]*\\n)*?( {8}set allowaccess [^\\n]*\\n)`).exec(render)?.[1];
@@ -59,13 +65,14 @@ const accessLine = (render: string, name: string) => {
     return line;
 };
 
-/** The render without the empty sections 0.x did not print. It also leaves out turning Option 82 off on a relay, which 0.x left on (TRAPS.md). An interface in a VRF gets the services 0.x gave it. */
+/** The render without the empty sections 0.x did not print. It also leaves out turning Option 82 off on a relay, which 0.x left on (TRAPS.md). An interface in a VRF gets the services 0.x gave it, and a role the profile 0.x gave it. */
 function as0x(render: string, fixture: string): string {
     const sections = SINCE_V1.reduce((text, section) => text.replace(`config ${section}\nend\n`, ""), render);
     const relays = sections.replace(/^ *set dhcp-relay-agent-option disable\n/gm, "");
+    const roles = WITH_ROLES.includes(fixture) ? relays.replace(profilesOf(relays), profilesOf(Fixtures.render(fixture))) : relays;
     return (IN_VRF[fixture] ?? []).reduce(
         (text, name) => text.replace(accessLine(text, name), accessLine(Fixtures.render(fixture), name)),
-        relays
+        roles
     );
 }
 
