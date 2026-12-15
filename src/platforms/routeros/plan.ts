@@ -120,6 +120,8 @@ export class RouterOsPlan {
         "/snmp",
         "/tool",
         "/radius",
+        // A user and `/user aaa` name their group, so it exists first.
+        "/user group",
         "/user",
         // A logging rule names its action, so the action exists first.
         "/system logging action",
