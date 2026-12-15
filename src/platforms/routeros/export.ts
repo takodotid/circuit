@@ -410,6 +410,8 @@ export class RouterOsExport {
         "/ip neighbor discovery-settings": { "discover-interface-list": "!dynamic", protocol: "cdp,lldp,mndp" },
         "/radius": { "authentication-port": "1812", "accounting-port": "1813", "src-address": "0.0.0.0" },
         "/user aaa": { "use-radius": "no", accounting: "yes", "default-group": "read", "exclude-groups": "", "interim-update": "0s" },
+        // A group prints `skin=default` once a `set` changed it (CHR, 7.24.6).
+        "/user group": { skin: "default" },
         // As a CCR2216 on 7.24.6 printed them with `export verbose`.
         "/snmp": {
             enabled: "no",
@@ -510,6 +512,16 @@ export class RouterOsExport {
         "/ipv6 nd": { "[ find default=yes ]": { "advertise-dns": "yes" } },
         // The PPP profiles `default` and `default-encryption`, as the export addresses them.
         "/ppp profile": { "*0": { "change-tcp-mss": "yes" }, "*FFFFFFFE": { "change-tcp-mss": "yes", "use-encryption": "yes" } },
+        // RouterOS's own groups, which the export prints as `set read policy=...` once changed. They can't be removed, so a change is reset (CHR, 7.24.6).
+        "/user group": {
+            read: {
+                policy: "local,telnet,ssh,reboot,read,test,winbox,password,web,sniff,sensitive,api,romon,rest-api,!ftp,!write,!policy",
+            },
+            write: {
+                policy: "local,telnet,ssh,reboot,read,write,test,winbox,password,web,sniff,sensitive,api,romon,rest-api,!ftp,!policy",
+            },
+            full: { policy: "local,telnet,ssh,ftp,reboot,read,write,policy,test,winbox,password,web,sniff,sensitive,api,romon,rest-api" },
+        },
     };
 
     /**
@@ -847,7 +859,7 @@ export class RouterOsExport {
         if (property === "rule") return RouterOsExport.canonicalRule(raw);
         if (property === "bandwidth" && command.menu.startsWith("/mpls traffic-eng")) return RouterOsExport.bandwidth(raw);
         // A list whose order means nothing.
-        if (property === "tagged" || property === "untagged" || property === "slaves") return raw.split(",").sort().join(",");
+        if (["tagged", "untagged", "slaves", "exclude-groups"].includes(property)) return raw.split(",").sort().join(",");
 
         // A route's gateway may name an interface, whose name stays as it is.
         const route = command.menu === "/ip route" || command.menu === "/ipv6 route";

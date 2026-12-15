@@ -21,6 +21,7 @@ import { RouterOsQueues } from "./queues";
 import { RouterOsRouting } from "./routing";
 import { RouterOsSchedulers } from "./schedulers";
 import { RouterOsSyntax } from "./syntax";
+import { RouterOsUsers } from "./users";
 import { RouterOsVlanTags } from "./vlan-tags";
 import { RouterOsVlanTranslation } from "./vlan-translation";
 
@@ -75,8 +76,6 @@ export class RouterOsRender {
         api_tls: "api-ssl",
         native_protocol: "winbox",
     } as const;
-
-    private static readonly USER_GROUPS = { admin: "full", operator: "write", "read-only": "read" } as const;
 
     /** Severity threshold to the topics the platform logs under, most severe first. */
     private static readonly TOPICS: [Severity, string][] = [
@@ -799,8 +798,7 @@ export class RouterOsRender {
         this.services();
         this.layerTwo();
         RouterOsMonitoring.snmp(this, this.device);
-        this.users();
-        this.aaa();
+        RouterOsUsers.render(this, this.device);
         this.certificates();
     }
 
@@ -853,32 +851,6 @@ export class RouterOsRender {
         if (this.lldpMembers()) discovery = RouterOsRender.LLDP_LIST;
         else if (this.device.switching?.lldp) discovery = "all";
         this.add("/ip neighbor discovery-settings", "set", { "discover-interface-list": discovery, protocol: "lldp" });
-    }
-
-    private users(): void {
-        for (const [name, user] of RouterOsSyntax.entries(this.device.system?.users)) {
-            this.add("/user", "add", {
-                comment: user.description,
-                group: RouterOsRender.USER_GROUPS[user.role],
-                name,
-                password: Secrets.marker(user.password),
-            });
-            for (const key of user.ssh_keys ?? []) this.add("/user ssh-keys", "add", { key, user: name });
-        }
-    }
-
-    /** RADIUS logins. Every group a server may name is excluded, so each user a server accepts gets the default group, `remote_role`. `unsupported()` refuses TACACS+. */
-    private aaa(): void {
-        const aaa = this.device.system?.aaa;
-        if (!aaa?.radius) return;
-
-        this.radius(aaa.radius, "login");
-        this.add("/user aaa", "set", {
-            accounting: RouterOsSyntax.yesNo(aaa.accounting_events?.includes("login")),
-            "default-group": RouterOsRender.USER_GROUPS[aaa.remote_role],
-            "exclude-groups": Object.values(RouterOsRender.USER_GROUPS).sort().join(","),
-            "use-radius": "yes",
-        });
     }
 
     /** RADIUS servers for one service of the router, such as `login` or `ppp`, in the order they are asked. */

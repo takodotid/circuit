@@ -10,7 +10,9 @@ export type AlarmSeverity = "critical" | "major" | "minor" | "warning";
 
 /** A login on the device. */
 export type User = {
-    /** What the user may do. */
+    /**
+     * What the user may do. `read-only` reads the configuration and the device's state, and runs ping and traceroute, which change nothing. `operator` also changes the configuration and reboots the device. Neither sees secrets, manages users, changes its own password, or captures traffic. `admin` may do everything. `management` decides which services answer. On Junos, FortiOS, and VRP a role gives more or less, as the [platform reference](https://circuit.tako.id/reference/platforms#management-and-monitoring) says.
+     */
     role: "admin" | "operator" | "read-only";
     /** The login password. */
     password: Secret;

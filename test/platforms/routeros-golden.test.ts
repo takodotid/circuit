@@ -83,6 +83,20 @@ function withEdgeDiscovering(text: string): string {
     return text.replaceAll(" edge=yes ", " edge=yes-discover ");
 }
 
+/** v1 gives read-only and operator users groups of Circuit's own, as RouterOS's `read` and `write` also reboot and see secrets (#467). 0.x gave them `read` and `write`, so v1's render is read with those, and without its groups. */
+function withBuiltInGroups(text: string): string {
+    let menu = "";
+    return text
+        .split("\n")
+        .filter((line) => {
+            if (line.startsWith("/")) menu = line;
+            return menu !== "/user group";
+        })
+        .join("\n")
+        .replaceAll(" group=circuit-read-only ", " group=read ")
+        .replaceAll(" group=circuit-operator ", " group=write ");
+}
+
 function advertises(device: Device): boolean {
     return Object.values(device.interfaces ?? {}).some((group) =>
         Object.values(group ?? {}).some((settings) => typeof settings === "object" && settings !== null && "ipv6_ra" in settings)
@@ -136,7 +150,7 @@ describe("RouterOS renders each 0.x device as 0.x did", () => {
     for (const name of names) {
         test(name, () => {
             const device = Fixtures.device(name);
-            const rendered = platform.render(device);
+            const rendered = withBuiltInGroups(platform.render(device));
             const old = withStpOffAsEdge(withEdgeDiscovering(Fixtures.render(name)));
 
             expect(platform.unsupported(device)).toEqual([
