@@ -50,6 +50,9 @@ export class FortiOsUnsupported {
         found.push(...FortiOsUnsupported.staticGaps(device));
         found.push(...FortiOsRouting.gaps(device));
         found.push(...FortiOsUnsupported.firewallGaps(device));
+        for (const { where, match } of Derive.protocolMatches(device))
+            if (typeof match.protocol === "number")
+                found.push(`${where}.if.protocol ${match.protocol}, a number: not built yet: no FortiGate was free to prove it`);
         found.push(...FortiOsTcpMss.gaps(device));
         found.push(...FortiOsNat64.gaps(device));
         found.push(...FortiOsNp6.gaps(device));

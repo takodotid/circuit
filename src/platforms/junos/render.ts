@@ -232,9 +232,9 @@ export class JunosRender {
         return value === undefined ? [] : ([value].flat() as T[]);
     }
 
-    /** The protocol as an IPv6 header names it. */
-    private static nextHeader(protocol: string): string {
-        return protocol === "icmp" ? "icmp6" : protocol;
+    /** The protocol as an IPv6 header names it. A number is written as it is, as the switch shows it. */
+    private static nextHeader(protocol: string | number): string {
+        return protocol === "icmp" ? "icmp6" : String(protocol);
     }
 
     /** A rule's term name: its place, then its description so a reader sees it on the device. */
@@ -806,7 +806,8 @@ export class JunosRender {
 
         (this.device.switching?.acls?.[acl] ?? []).forEach((rule, index) => {
             const match = rule.if ?? {};
-            const addressed = match.src || match.dst || match.protocol || match.src_port !== undefined || match.dst_port !== undefined;
+            const addressed =
+                match.src || match.dst || match.protocol !== undefined || match.src_port !== undefined || match.dst_port !== undefined;
             const family = JunosRender.aclFamily(rule);
             const families = addressed || family ? (family ? [family] : (["ipv4", "ipv6"] as const)) : [undefined];
 
@@ -822,12 +823,12 @@ export class JunosRender {
                         this.out.set(term, version, v4 ? "ip-source-address" : "ip6-source-address", src);
                     for (const dst of JunosRender.each(match.dst))
                         this.out.set(term, version, v4 ? "ip-destination-address" : "ip6-destination-address", dst);
-                    if (match.protocol)
+                    if (match.protocol !== undefined)
                         this.out.set(
                             term,
                             version,
                             v4 ? "ip-protocol" : "next-header",
-                            v4 ? match.protocol : JunosRender.nextHeader(match.protocol)
+                            v4 ? String(match.protocol) : JunosRender.nextHeader(match.protocol)
                         );
                     for (const port of match.src_port !== undefined ? JunosRender.eachPort(match.src_port) : [])
                         this.out.set(term, version, "source-port", port);
@@ -858,8 +859,13 @@ export class JunosRender {
 
             for (const src of JunosRender.each(match.src)) this.out.set(term, "from source-address", src);
             for (const dst of JunosRender.each(match.dst)) this.out.set(term, "from destination-address", dst);
-            if (match.protocol)
-                this.out.set(term, "from", protocolWord, family === "ipv4" ? match.protocol : JunosRender.nextHeader(match.protocol));
+            if (match.protocol !== undefined)
+                this.out.set(
+                    term,
+                    "from",
+                    protocolWord,
+                    family === "ipv4" ? String(match.protocol) : JunosRender.nextHeader(match.protocol)
+                );
             for (const port of match.src_port !== undefined ? JunosRender.eachPort(match.src_port) : [])
                 this.out.set(term, "from source-port", port);
             for (const port of match.dst_port !== undefined ? JunosRender.eachPort(match.dst_port) : [])
