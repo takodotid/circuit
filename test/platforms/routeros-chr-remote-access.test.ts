@@ -75,6 +75,9 @@ const NO_DNS: Offer = { ...FIRST, dns: undefined };
 /** An address in the smallest prefix that holds FIRST's pool, but outside the pool. */
 const OUTSIDE_POOL = "203.0.113.25";
 
+/** The first bit of an IKE SPI. The laptop sets it in each SPI of its own, as RouterOS drops what comes on UDP 4500 from an SPI whose first byte is zero (TRAPS.md). strongSwan replaces the bits of `spi_mask` with those of `spi_label`. */
+const SPI_FIRST_BIT = "0x8000000000000000";
+
 /** The laptop's algorithms: both sets above, so it takes whichever vpn-01 offers. */
 const IKE_PROPOSALS = "aes256-sha256-prfsha256-modp2048, aes128-sha512-prfsha512-ecp256";
 const ESP_PROPOSALS = "aes256-sha256, aes256gcm16-ecp256, aes256gcm16";
@@ -300,7 +303,7 @@ export default lab.device({
 }
 
 /**
- * The settings of the laptop's charon, among strongSwan's: its log, and what it runs in place of resolvconf(8), which strongSwan 6 takes whenever the system has it. The stand-in keeps the DNS servers it gets in a file of the lab, so the runner's own DNS stays as it is.
+ * The settings of the laptop's charon, among strongSwan's: its log, IKE SPIs with the first bit set, and a stand-in for resolvconf(8). strongSwan 6 takes resolvconf(8) whenever the system has it. The stand-in keeps the DNS servers it gets in a file of the lab, so the runner's own DNS stays as it is.
  */
 function writeCharonSettings(): void {
     write("laptop/resolv.conf", "");
@@ -309,6 +312,8 @@ function writeCharonSettings(): void {
     write(
         "laptop/zz-circuit.conf",
         `charon {
+    spi_mask = ${SPI_FIRST_BIT}
+    spi_label = ${SPI_FIRST_BIT}
     plugins {
         resolve {
             resolvconf {
@@ -510,6 +515,8 @@ describe.skipIf(!gatewayChr || !hostChr || !natChr || !namespace || !tap)(
                 const before = await espCounted();
 
                 expect(logIn("eap")).toBe(true);
+                // The laptop's own SPI, marked `_i*`, has its first bit set.
+                expect(sas()).toMatch(/IKEv2, [89a-f][\da-f]{15}_i\*/);
                 const address = laptopAddress();
                 expect(inPool(address, FIRST.pool)).toBe(true);
                 // The laptop asked for all its traffic, and got the office network alone.
