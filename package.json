@@ -62,7 +62,7 @@
         "@commander-js/extra-typings": "~15.1.0",
         "commander": "~15.1.0",
         "prettier": "3.10.3",
-        "ssh2": "^1.17.0"
+        "ssh2": "^2.0.0"
     },
     "devDependencies": {
         "@commitlint/cli": "^21.3.0",
