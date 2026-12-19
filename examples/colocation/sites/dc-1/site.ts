@@ -8,6 +8,7 @@ export const dc_1 = literal({
         tor_01: "10.0.99.2/24",
         tor_02: "10.0.99.3/24",
         mmr_01: "10.0.99.4/24",
+        tor_03: "10.0.0.13/24",
     },
     vlans: {
         mgmt: { id: 99, description: "Management of the switches" },

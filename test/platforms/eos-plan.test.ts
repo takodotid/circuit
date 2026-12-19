@@ -156,3 +156,33 @@ test("a storm-control percent EOS would round is refused, with what to write", (
     );
     expect(adapter.unsupported(withLag)).toEqual([]);
 });
+
+const routed = {
+    ...lab,
+    routing: {
+        vrfs: { novaram: {} },
+        static_routes: [{ prefix: "2001:db8:ff::/48", interface: "100g-1", next_hop: "fe80::1", vrf: "novaram" }],
+    },
+    interfaces: {
+        ethernet: {
+            "100g-1": { addresses: ["2001:db8:1::1/64"], vrf: "novaram" },
+            "100g-2": { addresses: ["2001:db8:2::1/64"], ipv6_ra: { interval: 30, prefixes: [{ prefix: "2001:db8:2::/64" }] } },
+        },
+    },
+} as Device;
+
+// EOS sends router advertisements on every IPv6 link unless told not to, and Circuit's are off when not written.
+test("a link with IPv6 sends no router advertisement unless the config says so", () => {
+    const rendered = adapter.render(routed);
+
+    expect(rendered).toMatch(/interface Ethernet1\/1\n(   .*\n)*   ipv6 nd ra disabled\n/);
+    expect(rendered).toContain("   ipv6 address 2001:db8:2::1/64\n   ipv6 nd ra interval msec 30000\n   ipv6 nd prefix 2001:db8:2::/64\n");
+});
+
+test("a VRF routes its own family, and its routes name the interface on the switch", () => {
+    const rendered = adapter.render(routed);
+
+    expect(rendered).toContain("interface Ethernet1/1\n   no switchport\n   vrf novaram\n   ipv6 address 2001:db8:1::1/64\n");
+    expect(rendered).toContain("\nipv6 unicast-routing vrf novaram\n");
+    expect(rendered).toContain("\nipv6 route vrf novaram 2001:db8:ff::/48 Ethernet1/1 fe80::1\n");
+});

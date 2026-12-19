@@ -38,13 +38,19 @@ export class EosUnsupported {
         "switching.stp.priority",
         "switching.lldp",
         ...EosUnsupported.carried("ethernet"),
+        ...EosUnsupported.routed("ethernet"),
         ...["description", "speed", "in_lag", "lldp", "link", "exchange"].map((key) => `interfaces.ethernet.*.${key}`),
         ...EosUnsupported.carried("lag"),
+        ...EosUnsupported.routed("lag"),
         ...["description", "mode", "id"].map((key) => `interfaces.lag.*.${key}`),
-        "interfaces.loopback.*.description",
-        "interfaces.loopback.*.addresses",
+        ...["description", "addresses", "vrf"].map((key) => `interfaces.loopback.*.${key}`),
+        ...EosUnsupported.routed("vlan_interface"),
         ...["vlan", "description", "mtu", "addresses"].map((key) => `interfaces.vlan_interface.*.${key}`),
-        ...["prefix", "next_hop", "blackhole", "distance"].map((key) => `routing.static_routes[].${key}`),
+        "routing.vrfs.*.description",
+        ...["prefix", "next_hop", "interface", "blackhole", "distance", "vrf", "description"].map(
+            (key) => `routing.static_routes[].${key}`
+        ),
+        ...["interface", "servers", "relay_agent_information"].map((key) => `services.dhcp_relay.*.${key}`),
     ]);
 
     /** What a port or a LAG carries, which both render alike: an MTU and addresses when it routes, its VLANs, spanning tree, storm control, and MAC limit when it switches. */
@@ -54,6 +60,16 @@ export class EosUnsupported {
         return ["mtu", "addresses", "access_vlan", "trunk_vlans", "native_vlan", "mac_limit", ...stp, ...storm].map(
             (key) => `interfaces.${kind}.*.${key}`
         );
+    }
+
+    /** What routes on a port, a LAG, or a VLAN interface beside its addresses: its VRF, uRPF, router advertisements, and VRRP. */
+    private static routed(kind: "ethernet" | "lag" | "vlan_interface"): string[] {
+        const ra = ["interval", "lifetime", "dns_servers", "dns_search_list", "managed", "other_config"].map((key) => `ipv6_ra.${key}`);
+        const prefixes = ["prefix", "valid_lifetime", "preferred_lifetime", "disable_autoconfiguration"].map(
+            (key) => `ipv6_ra.prefixes[].${key}`
+        );
+        const vrrp = ["id", "address", "priority", "preempt", "interval"].map((key) => `vrrp[].${key}`);
+        return ["vrf", "urpf.ipv4", "urpf.ipv6", "ipv6_ra", ...ra, ...prefixes, ...vrrp].map((key) => `interfaces.${kind}.*.${key}`);
     }
 
     /** The groups of a device that configure it. Its other keys say what it is and how Circuit reaches it. */
@@ -187,14 +203,38 @@ export class EosUnsupported {
                         `${where}.storm_control.${kind} ${threshold.percent}, EOS keeps ${EosUnsupported.PERCENT_DECIMALS} decimals of a percent: write ${threshold.percent.toFixed(EosUnsupported.PERCENT_DECIMALS)}`
                     );
 
-        for (const { where, settings } of Derive.holders(device))
+        for (const { where, settings } of Derive.holders(device)) {
             if (settings.addresses?.some((entry) => typeof entry !== "string")) found.push(`${where}.addresses, an address with a peer`);
+            const ra = settings.ipv6_ra;
+            (typeof ra === "object" ? (ra.prefixes ?? []) : []).forEach((prefix, index) => {
+                if ((prefix.valid_lifetime === undefined) !== (prefix.preferred_lifetime === undefined))
+                    found.push(`${where}.ipv6_ra.prefixes[${index}], EOS takes both valid_lifetime and preferred_lifetime, or neither`);
+            });
+        }
+
+        // Option 82 is one setting for every relay on EOS.
+        const relays = Object.entries(device.services?.dhcp_relay ?? {});
+        if (new Set(relays.map(([, relay]) => relay?.relay_agent_information === true)).size > 1)
+            found.push("services.dhcp_relay, EOS adds Option 82 on every relay or on none: give each the same relay_agent_information");
+        for (const [name, relay] of relays) {
+            if (!relay) continue;
+            const switching = device.interfaces?.ethernet?.[relay.interface] ?? device.interfaces?.lag?.[relay.interface];
+            if (switching && EosRender.isSwitched(switching))
+                found.push(
+                    `services.dhcp_relay.${name}.interface, ${relay.interface} switches: a relay hears requests on a routed port or interface`
+                );
+            if (Derive.holders(device).find((holder) => holder.name === relay.interface)?.settings.vrf)
+                found.push(
+                    `services.dhcp_relay.${name}.interface, ${relay.interface} is in a VRF: a relay there is ${EosUnsupported.NOT_BUILT}`
+                );
+        }
 
         (device.routing?.static_routes ?? []).forEach((route, index) => {
-            if (route.next_hop && Address.contains("fe80::/10", Address.host(route.next_hop)))
-                found.push(
-                    `routing.static_routes[${index}].next_hop, a link-local next hop needs its interface, ${EosUnsupported.NOT_BUILT}`
-                );
+            const where = `routing.static_routes[${index}]`;
+            if (route.next_hop && !route.interface && Address.contains("fe80::/10", Address.host(route.next_hop)))
+                found.push(`${where}.next_hop, a link-local next hop needs its interface`);
+            if (route.description !== undefined && /\s/.test(route.description))
+                found.push(`${where}.description, EOS names a route with one word: write it without spaces`);
         });
 
         return found;
