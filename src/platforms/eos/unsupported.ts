@@ -9,6 +9,9 @@ type ShapeMap = Readonly<Record<string, Shape>>;
 
 /** What Circuit doesn't build on EOS: every key outside the few it renders, and values those keys take that EOS can't. */
 export class EosUnsupported {
+    /** The decimals of a percent EOS keeps. */
+    private static readonly PERCENT_DECIMALS = 2;
+
     private static readonly NOT_BUILT = "which Circuit doesn't build on EOS yet";
 
     /** The keys the adapter renders, `*` for any name and `[]` for a list's items. A key is refused unless it is here, or a key here is inside it. Circuit reads `link`, `exchange`, and `untrusted` itself. */
@@ -34,14 +37,24 @@ export class EosUnsupported {
         "switching.stp.mode",
         "switching.stp.priority",
         "switching.lldp",
-        ...["description", "mtu", "speed", "access_vlan", "trunk_vlans", "native_vlan", "addresses", "link", "exchange"].map(
-            (key) => `interfaces.ethernet.*.${key}`
-        ),
+        ...EosUnsupported.carried("ethernet"),
+        ...["description", "speed", "in_lag", "lldp", "link", "exchange"].map((key) => `interfaces.ethernet.*.${key}`),
+        ...EosUnsupported.carried("lag"),
+        ...["description", "mode", "id"].map((key) => `interfaces.lag.*.${key}`),
         "interfaces.loopback.*.description",
         "interfaces.loopback.*.addresses",
         ...["vlan", "description", "mtu", "addresses"].map((key) => `interfaces.vlan_interface.*.${key}`),
         ...["prefix", "next_hop", "blackhole", "distance"].map((key) => `routing.static_routes[].${key}`),
     ]);
+
+    /** What a port or a LAG carries, which both render alike: an MTU and addresses when it routes, its VLANs, spanning tree, storm control, and MAC limit when it switches. */
+    private static carried(kind: "ethernet" | "lag"): string[] {
+        const stp = ["", ".edge", ".cost", ".priority", ".bpdu_guard", ".guard"].map((key) => `stp${key}`);
+        const storm = ["broadcast", "multicast", "unknown_unicast"].map((key) => `storm_control.${key}`);
+        return ["mtu", "addresses", "access_vlan", "trunk_vlans", "native_vlan", "mac_limit", ...stp, ...storm].map(
+            (key) => `interfaces.${kind}.*.${key}`
+        );
+    }
 
     /** The groups of a device that configure it. Its other keys say what it is and how Circuit reaches it. */
     private static readonly GROUPS = [
@@ -121,14 +134,36 @@ export class EosUnsupported {
             );
 
         if (switching?.stp?.mode === "stp") found.push("switching.stp.mode stp, EOS runs RSTP or MSTP: write rstp, which talks to STP");
-        if (switching?.lldp !== undefined && switching.lldp !== true) found.push(`switching.lldp.interfaces, ${EosUnsupported.NOT_BUILT}`);
+
+        // A LAG in the list stands for its member ports: LLDP runs on ports.
+        const lldp = switching?.lldp;
+        const lags = device.interfaces?.lag ?? {};
+        for (const name of lldp === true || lldp === undefined ? [] : lldp.interfaces)
+            if (!device.interfaces?.ethernet?.[name] && !lags[name])
+                found.push(`switching.lldp.interfaces, ${name} is no port or LAG: EOS runs LLDP on ports`);
+
+        for (const [name, lag] of Object.entries(lags)) {
+            if (lag?.mode === "round_robin") found.push(`interfaces.lag.${name}.mode round_robin, EOS sends each flow over one member`);
+            if (lag?.mtu !== undefined && EosRender.isSwitched(lag))
+                found.push(`interfaces.lag.${name}.mtu, an IP MTU, which a switched LAG has none of`);
+        }
 
         for (const [name, port] of Derive.ports(device)) {
             const where = `interfaces.ethernet.${name}`;
             const kind = name.split("-")[0]!;
 
             if (EosRender.isManagement(name)) {
-                for (const key of ["mtu", "speed", "access_vlan", "trunk_vlans", "native_vlan"] as const)
+                for (const key of [
+                    "mtu",
+                    "speed",
+                    "access_vlan",
+                    "trunk_vlans",
+                    "native_vlan",
+                    "in_lag",
+                    "stp",
+                    "storm_control",
+                    "mac_limit",
+                ] as const)
                     if (port[key] !== undefined) found.push(`${where}.${key}, the management port only routes`);
             } else {
                 if (port.speed && !EosUnsupported.SPEEDS[kind]?.includes(port.speed))
@@ -139,6 +174,18 @@ export class EosUnsupported {
                     found.push(`${where}.mtu, an IP MTU, which a switched port has none of`);
             }
         }
+
+        // EOS keeps a percent to two decimals: 0.125 prints as 0.13.
+        for (const { where, settings } of Derive.switchedHolders(device))
+            for (const [kind, threshold] of Object.entries(settings.storm_control ?? {}))
+                if (
+                    threshold &&
+                    "percent" in threshold &&
+                    (String(threshold.percent).split(".")[1]?.length ?? 0) > EosUnsupported.PERCENT_DECIMALS
+                )
+                    found.push(
+                        `${where}.storm_control.${kind} ${threshold.percent}, EOS keeps ${EosUnsupported.PERCENT_DECIMALS} decimals of a percent: write ${threshold.percent.toFixed(EosUnsupported.PERCENT_DECIMALS)}`
+                    );
 
         for (const { where, settings } of Derive.holders(device))
             if (settings.addresses?.some((entry) => typeof entry !== "string")) found.push(`${where}.addresses, an address with a peer`);

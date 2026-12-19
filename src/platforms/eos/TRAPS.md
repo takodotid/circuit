@@ -17,4 +17,9 @@ Seen on a DCS-7060CX-32S running EOS 4.29.7M, through its serial console at 9600
 - An address that overlaps another interface's subnet is refused as the line is typed: `% Subnet 192.0.2.0 overlaps with existing subnet ...`.
 - A QSFP100 port not broken out is named by its first lane, `Ethernet1/1`. The two SFP+ ports are `Ethernet33` and `Ethernet34`, and the management port is `Management1`.
 - A switch with no startup-config starts in Zero Touch Provisioning and retries forever. `zerotouch cancel` stops it and reloads. Once a startup-config is saved, it doesn't start again.
-- Once, the first console login after another program let go of the port got no answer for 30 seconds. The next run logged in at once.
+- A LAG is `interface Port-Channel N`, and a member joins with `channel-group N mode active` for LACP or `mode on` for a static LAG. The member keeps its description and speed; the LAG carries the rest.
+- A storm-control percent keeps two decimals: `level 0.125` prints as `level 0.13`. A level of 100 holds nothing back and doesn't print.
+- Port security's own mode is shutdown: a MAC address past the limit takes the port down. `switchport port-security violation protect` drops its frames instead, with an ACL, and prints in place of `switchport port-security`. A maximum of 1 doesn't print.
+- A port is an edge port when it sees no BPDU (`spanning-tree portfast auto`, which doesn't print). `no spanning-tree portfast auto` makes it a plain port, and `spanning-tree portfast network` prints that line too. A port priority of 128 doesn't print.
+- LLDP runs on every port from the factory default. `no lldp run` turns it off on the whole switch, and a port turns it off on itself with `no lldp transmit` and `no lldp receive`. So the render writes `no lldp run` only when LLDP runs on no port.
+- Twice, a console login got no answer for 30 seconds: the first after another program let go of the port, the second in the same run as a read that had just logged out. Each next run logged in at once, and it didn't happen on demand.

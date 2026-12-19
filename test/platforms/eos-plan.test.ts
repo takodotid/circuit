@@ -105,3 +105,54 @@ test("only the admin role is built: EOS's network-operator also reloads the swit
         "system.users.noc.role read-only, which Circuit doesn't build on EOS yet: EOS's own roles are admin or run every EXEC command"
     );
 });
+
+const withLag = {
+    ...lab,
+    switching: { ...lab.switching, lldp: { interfaces: ["core"] } },
+    interfaces: {
+        ethernet: {
+            "100g-1": { in_lag: "core" },
+            "100g-2": { in_lag: "core" },
+            "100g-3": { access_vlan: "servers", mac_limit: 2, storm_control: { broadcast: { percent: 100 }, multicast: { pps: 500 } } },
+        },
+        lag: { core: { id: 7, trunk_vlans: ["servers"] } },
+    },
+} as Device;
+
+test("a LAG's members join it by its number, and the LAG carries their VLANs", () => {
+    const rendered = adapter.render(withLag);
+
+    expect(rendered).toContain("interface Ethernet1/1\n   channel-group 7 mode active\ninterface Ethernet2/1\n");
+    expect(rendered).toContain("interface Port-Channel7\n   switchport trunk allowed vlan 10\n   switchport mode trunk\n");
+});
+
+// EOS's own mode, shutdown, would take the port down when a second host shows up.
+test("a MAC limit drops what is past it and keeps the port up", () => {
+    expect(adapter.render(withLag)).toContain(
+        "   switchport port-security violation protect\n   switchport port-security mac-address maximum 2\n"
+    );
+});
+
+test("LLDP listed on a LAG runs on its members alone, and the switch keeps it on", () => {
+    const rendered = adapter.render(withLag);
+
+    expect(rendered).not.toContain("no lldp run");
+    expect(rendered).toContain("interface Ethernet3/1\n   switchport access vlan 10\n");
+    expect(rendered).toMatch(/interface Ethernet3\/1\n(   .*\n)*   no lldp transmit\n   no lldp receive\n/);
+    expect(rendered).not.toMatch(/interface Ethernet1\/1\n(   .*\n)*   no lldp transmit/);
+});
+
+test("a storm-control percent EOS would round is refused, with what to write", () => {
+    const rounded = {
+        ...withLag,
+        interfaces: {
+            ...withLag.interfaces,
+            ethernet: { "100g-3": { access_vlan: "servers", storm_control: { broadcast: { percent: 0.125 } } } },
+        },
+    } as Device;
+
+    expect(adapter.unsupported(rounded)).toContain(
+        "interfaces.ethernet.100g-3.storm_control.broadcast 0.125, EOS keeps 2 decimals of a percent: write 0.13"
+    );
+    expect(adapter.unsupported(withLag)).toEqual([]);
+});
