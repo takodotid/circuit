@@ -264,7 +264,7 @@ export type Port<
         shaping?: Shaping;
         /** Limits the traffic through this port, each way. Not limited when absent. */
         rate_limit?: RateLimit;
-        /** How this port sends what leaves it, by class: one of `qos.schedulers`. One queue, first in first out, when absent. */
+        /** How this port sends what leaves it, by class: one of `qos.schedulers`. When absent, it keeps the queues of its platform, which the platforms page gives. */
         scheduler?: Scheduler;
         /**
          * Which marks of a packet that arrives on this port pick its class in `qos.classes`: its DSCP, its PCP, or both, the DSCP first. Write `["dscp"]` on a link to your own core, whose marks you trust. Nothing is trusted when absent or empty: the packet takes `default_class`, unless a marking rule gives it a class. Trust only picks the class: the packet leaves with the DSCP and PCP it came with, unless a marking rule writes them.
@@ -334,7 +334,7 @@ export type VlanInterface<Vlan extends string, Vrf extends string, Scheduler ext
     proxy_arp?: readonly IPv4[];
     /** Limits the traffic through this VLAN interface, each way. Not limited when absent. */
     rate_limit?: RateLimit;
-    /** How this VLAN interface sends what leaves it, by class: one of `qos.schedulers`. One queue, first in first out, when absent. */
+    /** How this VLAN interface sends what leaves it, by class: one of `qos.schedulers`. When absent, it keeps the queues of its platform, which the platforms page gives. */
     scheduler?: Scheduler;
     /**
      * Which marks of a packet that arrives on this VLAN interface pick its class in `qos.classes`: its DSCP, its PCP, or both, the DSCP first. Write `["dscp"]` on a link to your own core, whose marks you trust. Nothing is trusted when absent or empty: the packet takes `default_class`, unless a marking rule gives it a class. Trust only picks the class: the packet leaves with the DSCP and PCP it came with, unless a marking rule writes them.
@@ -370,7 +370,7 @@ export type Lag<Vlan extends string, Vrf extends string, Scheduler extends strin
         mac?: MacAddress;
         /** Limits the traffic through this LAG, each way. Not limited when absent. */
         rate_limit?: RateLimit;
-        /** How this LAG sends what leaves it, by class: one of `qos.schedulers`. One queue, first in first out, when absent. */
+        /** How this LAG sends what leaves it, by class: one of `qos.schedulers`. When absent, it keeps the queues of its platform, which the platforms page gives. */
         scheduler?: Scheduler;
         /**
          * Which marks of a packet that arrives on this LAG pick its class in `qos.classes`: its DSCP, its PCP, or both, the DSCP first. Write `["dscp"]` on a link to your own core, whose marks you trust. Nothing is trusted when absent or empty: the packet takes `default_class`, unless a marking rule gives it a class. Trust only picks the class: the packet leaves with the DSCP and PCP it came with, unless a marking rule writes them.
