@@ -138,7 +138,7 @@ class Cli {
             .option("--secrets", "also send every secret, to change a password")
             .option(
                 "--rollback <minutes>",
-                "RouterOS, Junos, and FortiOS: minutes before the device undoes the change if Circuit can't log back in",
+                "RouterOS, Junos, FortiOS, and EOS: minutes before the device undoes the change if Circuit can't log back in",
                 Cli.whole("minutes", ProjectCommands.ROLLBACK_MINUTES),
                 ProjectCommands.ROLLBACK_MINUTES
             )

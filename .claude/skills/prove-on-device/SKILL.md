@@ -18,8 +18,9 @@ description: Test what a real network device does before Circuit relies on it - 
 - **Junos:** `configure exclusive`, `load set terminal`, `commit check`, `rollback 0`.
 - **FortiOS:** prove under `cfg-save revert`, undo with `execute cfg reload`. Every `next` outside a transaction applies and saves.
 - **Raisecom ROS:** applies at once. Spare port only.
+- **EOS:** lines into a session (`configure session <name>`), `show session-config diffs`, then `abort`. Never `commit timer` to try syntax: it commits at once.
 
-Never send `?` or Tab on VRP or Raisecom.
+Never send `?` or Tab on VRP, Raisecom, or EOS.
 
 ## Against the device
 

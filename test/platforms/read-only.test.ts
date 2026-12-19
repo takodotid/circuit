@@ -50,6 +50,17 @@ const cases: Record<string, { reads: string[]; refused: string[] }> = {
         ],
         refused: ["diagnose sys session clear", "execute reboot", "config system global", "diagnose debug enable"],
     },
+    eos: {
+        reads: ["show version", "show running-config | section interface Ethernet1/1", "show interfaces status | include connected"],
+        refused: [
+            "show ?",
+            "configure",
+            "reload",
+            "write memory",
+            "show running-config | redirect flash:copy",
+            "show version > flash:copy",
+        ],
+    },
 };
 
 test("every platform has a list of commands that only read", () => {

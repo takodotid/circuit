@@ -1,5 +1,6 @@
 // The types read each platform's models from here, so a model or port that does not exist fails to compile.
 
+import { models as eos } from "../platforms/eos/models";
 import { models as fortios } from "../platforms/fortios/models";
 import { models as junos } from "../platforms/junos/models";
 import { models as raisecom } from "../platforms/raisecom-ros/models";
@@ -38,7 +39,7 @@ export type ModelSpec = {
 );
 
 /** Every model of every platform: each platform's own list, in its folder under `src/platforms/`. */
-export const MODELS = { routeros, vrp, "raisecom-ros": raisecom, junos, fortios } as const satisfies Record<
+export const MODELS = { routeros, vrp, "raisecom-ros": raisecom, junos, fortios, eos } as const satisfies Record<
     string,
     Record<string, ModelSpec>
 >;

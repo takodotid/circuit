@@ -26,7 +26,7 @@
 
 A device's file holds its ports, VLANs, addresses, routing, firewall, and users. Your editor checks every name and every port as you type. Circuit reads what the device runs, shows you the difference, and sends the change once you say yes. [Introduction](https://circuit.tako.id/guide/introduction) explains how it works.
 
-Circuit works with MikroTik RouterOS 7, Huawei VRP, Raisecom ROS, Juniper Junos, and Fortinet FortiOS. [Platforms](https://circuit.tako.id/reference/platforms) shows what works on each.
+Circuit works with MikroTik RouterOS 7, Huawei VRP, Raisecom ROS, Juniper Junos, Fortinet FortiOS, and Arista EOS. [Platforms](https://circuit.tako.id/reference/platforms) shows what works on each.
 
 ## A device
 
