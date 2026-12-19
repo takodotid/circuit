@@ -9,6 +9,7 @@ import type { ConsoleDialect } from "../../transport/console";
 import { Ssh } from "../../transport/ssh";
 import { Platform } from "../platform";
 import type { ApplyOptions, OsSupport, Plan, ReadOptions, ReadSession } from "../platform";
+import { EosNames } from "./names";
 import { EosPlan } from "./plan";
 import { EosRender } from "./render";
 import { EosUnsupported } from "./unsupported";
@@ -102,10 +103,11 @@ export class Eos extends Platform {
         return Eos.hideKeys(text);
     }
 
-    /** What the switch prints of a secret: a password's hash, a key or a password in clear or as a cipher, an SNMP community, and an SNMPv3 user's localized keys. A public key, `ssh-key`, stays. */
+    /** What the switch prints of a secret: a password's hash, a key or password in clear or as a cipher, an SNMP community, and an SNMPv3 user's keys. A public key, `ssh-key`, stays. */
     private static hideKeys(text: string): string {
         return text
             .replace(/(?<![\w-])(secret|password|key)( (?:0|5|7|8a|sha512|md5))? \S+/g, "$1$2 <redacted>")
+            .replace(/(message-digest-key \d+ md5 \d+) \S+/g, "$1 <redacted>")
             .replace(/^(snmp-server community) \S+/gm, "$1 <redacted>")
             .replace(/\b(auth|priv) (\S+) \S+/g, "$1 $2 <redacted>");
     }
@@ -161,7 +163,7 @@ export class Eos extends Platform {
         await Eos.expectAccepted(shell, `configure session ${name}`);
         await Eos.expectAccepted(shell, "rollback clean-config");
 
-        const levelOf = (line: string) => (line.length - line.trimStart().length) / EosRender.INDENT.length;
+        const levelOf = (line: string) => (line.length - line.trimStart().length) / EosNames.INDENT.length;
         let depth = 0;
         let banner = false;
 

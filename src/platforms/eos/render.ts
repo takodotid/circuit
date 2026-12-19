@@ -1,19 +1,17 @@
 import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
 import { Secrets } from "../../core/secrets";
-import { portsOf, spell } from "../../config/models";
+import { EosBgp } from "./bgp";
+import { EosIgp } from "./igp";
+import { EosNames } from "./names";
+import { EosPolicies } from "./policies";
+import { portsOf } from "../../config/models";
 import type { Device, Lag, Port, Routed, Severity, Vrrp } from "../../model";
 
 /** The whole configuration, in the form `show running-config` prints it: blocks indented three spaces, lines in the order a session takes them. */
 export class EosRender {
-    /** How deep a block's lines sit. */
-    static readonly INDENT = "   ";
-
     /** The line that ends a banner's text. A banner can't hold it as a line of its own. */
     static readonly BANNER_END = "EOF";
-
-    /** The class of the out-of-band management port, which routes and switches nothing. */
-    static readonly MANAGEMENT_CLASS = "1g";
 
     /** Circuit's `admin` role: EOS's `network-admin`, at the privilege level that runs every command. */
     static readonly ADMIN = "privilege 15 role network-admin";
@@ -92,27 +90,9 @@ export class EosRender {
         render.management();
         render.interfaces();
         render.routing();
+        // A route-map exists before a routing protocol takes it.
+        render.lines.push(...EosPolicies.lines(device), ...EosIgp.lines(device), ...EosBgp.lines(device));
         return `${render.lines.join("\n")}\n`;
-    }
-
-    /** What EOS calls a port, from the model's spelling: `100g-3` is `Ethernet3/1`. */
-    static portName(device: Device, port: string): string {
-        return spell(device.platform, device.model, port);
-    }
-
-    /** What EOS calls a loopback: `Loopback0` and on, numbered in the order the config lists them. */
-    static loopbackName(device: Device, name: string): string {
-        return `Loopback${Object.keys(device.interfaces?.loopback ?? {}).indexOf(name)}`;
-    }
-
-    /** What EOS calls a LAG: `Port-Channel` and its number. */
-    static lagName(device: Device, name: string): string {
-        return `Port-Channel${Derive.lagIds(device).get(name)}`;
-    }
-
-    /** The VLAN interface of a VLAN: `Vlan` and the VLAN's ID. */
-    static vlanInterfaceName(device: Device, vlan: string): string {
-        return `Vlan${device.switching!.vlans![vlan]!.id}`;
     }
 
     /** VLAN IDs as EOS prints a list of them: in order, a run of three or more as a range. */
@@ -142,22 +122,12 @@ export class EosRender {
         return typeof shared === "string" ? Derive.addressSet(device, shared) : shared;
     }
 
-    /** Whether the port is the out-of-band management port. */
-    static isManagement(port: string): boolean {
-        return port.startsWith(`${EosRender.MANAGEMENT_CLASS}-`);
-    }
-
-    /** Whether the port or LAG switches: it is in a VLAN. */
-    static isSwitched(settings: Port | Lag): boolean {
-        return settings.access_vlan !== undefined || settings.trunk_vlans !== undefined;
-    }
-
     private line(text: string): void {
         this.lines.push(text);
     }
 
     private block(header: string, body: readonly string[]): void {
-        this.lines.push(header, ...body.map((text) => `${EosRender.INDENT}${text}`));
+        this.lines.push(header, ...body.map((text) => `${EosNames.INDENT}${text}`));
     }
 
     private system(): void {
@@ -263,44 +233,38 @@ export class EosRender {
             const settings = listed.get(port);
             const lldp = settings && !this.lldp.has(port) ? lldpOff : [];
             this.block(
-                `interface ${EosRender.portName(this.device, port)}`,
-                settings ? [...this.port(port, settings), ...lldp] : ["shutdown"]
+                `interface ${EosNames.port(this.device, port)}`,
+                settings ? [...this.port(port, settings), ...lldp, ...EosIgp.interfaceLines(this.device, port)] : ["shutdown"]
             );
         }
 
         for (const [name, lag] of Object.entries(this.device.interfaces?.lag ?? {})) {
             if (lag)
-                this.block(`interface ${EosRender.lagName(this.device, name)}`, [
+                this.block(`interface ${EosNames.lag(this.device, name)}`, [
                     ...EosRender.description(lag.description),
                     ...this.carries(name, lag),
+                    ...EosIgp.interfaceLines(this.device, name),
                 ]);
         }
 
         for (const [name, loopback] of Object.entries(this.device.interfaces?.loopback ?? {})) {
             if (!loopback) continue;
-            this.block(`interface ${EosRender.loopbackName(this.device, name)}`, [
+            this.block(`interface ${EosNames.loopback(this.device, name)}`, [
                 ...EosRender.description(loopback.description),
                 ...this.routed(name, loopback, false),
+                ...EosIgp.interfaceLines(this.device, name),
             ]);
         }
 
         for (const [name, iface] of Object.entries(this.device.interfaces?.vlan_interface ?? {})) {
             if (!iface) continue;
-            this.block(`interface ${EosRender.vlanInterfaceName(this.device, iface.vlan)}`, [
+            this.block(`interface ${EosNames.vlanInterface(this.device, iface.vlan)}`, [
                 ...EosRender.description(iface.description),
                 ...(iface.mtu === undefined ? [] : [`mtu ${iface.mtu}`]),
                 ...this.routed(name, iface, true),
+                ...EosIgp.interfaceLines(this.device, name),
             ]);
         }
-    }
-
-    /** What EOS calls a port or an interface, by its name in the config. */
-    private interfaceName(name: string): string {
-        const interfaces = this.device.interfaces;
-        if (interfaces?.lag?.[name]) return EosRender.lagName(this.device, name);
-        if (interfaces?.loopback?.[name]) return EosRender.loopbackName(this.device, name);
-        const vlanInterface = interfaces?.vlan_interface?.[name];
-        return vlanInterface ? EosRender.vlanInterfaceName(this.device, vlanInterface.vlan) : EosRender.portName(this.device, name);
     }
 
     /** What routes on a port, a LAG, or an interface. Its VRF comes first, as EOS prints it, then its addresses, uRPF, router advertisements where the link has hosts, VRRP, and DHCP relay. */
@@ -377,13 +341,13 @@ export class EosRender {
             const mode = this.device.interfaces!.lag![settings.in_lag]!.mode === "static" ? "on" : "active";
             return [...lines, `channel-group ${Derive.lagIds(this.device).get(settings.in_lag)} mode ${mode}`];
         }
-        if (EosRender.isManagement(port)) return [...lines, ...this.routed(port, settings, true)];
+        if (EosNames.isManagement(port)) return [...lines, ...this.routed(port, settings, true)];
         return [...lines, ...this.carries(port, settings)];
     }
 
     /** What a port or a LAG carries: its MTU and what routes on it when it routes, or its VLANs, spanning tree, storm control, and MAC limit when it switches. A port or LAG that switches nothing is routed. */
     private carries(name: string, settings: Port | Lag): string[] {
-        if (!EosRender.isSwitched(settings))
+        if (!EosNames.isSwitched(settings))
             return [...(settings.mtu === undefined ? [] : [`mtu ${settings.mtu}`]), "no switchport", ...this.routed(name, settings, true)];
 
         return [
@@ -489,7 +453,7 @@ export class EosRender {
     /** IP routing is on in a table once an interface there other than the management port has an address of the family, or a static route there is for it. Then the static routes, and the relay's Option 82, which is one setting for every relay. */
     private routing(): void {
         const routes = this.device.routing?.static_routes ?? [];
-        const holders = Derive.holders(this.device).filter(({ kind, name }) => !(kind === "ethernet" && EosRender.isManagement(name)));
+        const holders = Derive.holders(this.device).filter(({ kind, name }) => !(kind === "ethernet" && EosNames.isManagement(name)));
 
         for (const vrf of [undefined, ...Object.keys(this.device.routing?.vrfs ?? {})]) {
             const table = vrf === undefined ? "" : ` vrf ${vrf}`;
@@ -504,7 +468,7 @@ export class EosRender {
         for (const route of routes) {
             const family = Address.family(route.prefix);
             const table = route.vrf === undefined ? "" : ` vrf ${route.vrf}`;
-            const through = route.interface === undefined ? [] : [this.interfaceName(route.interface)];
+            const through = route.interface === undefined ? [] : [EosNames.of(this.device, route.interface)];
             const hop = route.blackhole ? ["Null0"] : route.next_hop ? [Address.canonical(Address.host(route.next_hop))] : [];
             const distance = route.distance === undefined ? [] : [String(route.distance)];
             // A route's name is one word: the unsupported check refuses a description with a space.

@@ -28,3 +28,10 @@ Seen on a DCS-7060CX-32S running EOS 4.29.7M, through its serial console at 9600
 - Option 82 on a DHCP relay is `ip dhcp relay information option`, one setting for every relay.
 - A static route's `name` is one word: `name to lab` is `% Invalid input`.
 - Three times, a console login got no answer for 30 seconds, each time in the first run after another program let go of the port. Each next run logged in at once.
+- An interface that joins OSPFv3 with `ipv6 ospf 1 area` takes its other OSPFv3 settings as `ipv6 ospf cost` and so on. `ospfv3 cost` there is `% OSPFv3 interface ..., configured with 'ipv6 ospf ...' style config`.
+- `router ospf` prints `max-lsa 12000`, its default. `router bfd` prints nothing at its default of 300 ms and a multiplier of 3.
+- In `router bgp`, a `network` prints inside its family's `address-family` block once there is one, and at the top otherwise. `graceful-restart restart-time 300` prints once a neighbor has `graceful-restart`.
+- `bgp confederation peers 65002 65003` prints as `65002-65003`.
+- `match as-path length` takes 0 to 4000. `>= 101` prints as `>= 101 and <= 4000`, and `>= 6 and <= 6` as `= 6`.
+- An IS-IS key on each level prints one `authentication mode md5` without a level, beside a key for each level.
+- Inside a configuration session, `show session-config section X` is `% Invalid input`. `show session-config | section X` works.

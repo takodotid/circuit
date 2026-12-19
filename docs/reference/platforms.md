@@ -106,63 +106,63 @@ RouterOS refuses a route-based tunnel. 7.24 has no XFRM interface. On 7.25.2, th
 
 ### Routing
 
-| Feature                      | RouterOS                    | VRP                         | Raisecom ROS                      | Junos                 | FortiOS          | EOS                  |
-| ---------------------------- | --------------------------- | --------------------------- | --------------------------------- | --------------------- | ---------------- | -------------------- |
-| Static routes                | ✅                          | ✅                          | IPv4 next hop or blackhole        | ✅                    | ✅               | ✅                   |
-| Next hop with its interface  | ✅                          | ✅                          | a routed port or a VLAN interface | 🧪                    | ✅               | ✅                   |
-| VRFs                         | ✅                          | ✅                          | no description                    | ✅                    | ✅               | no route targets yet |
-| BGP in a VRF                 | ✅                          | IPv4                        | ❌ not yet                        | ✅                    | ❌ needs 6.4     | ❌ not yet           |
-| Routes taken between VRFs    | ✅ not with main            | ❌ BGP's routes only        | ❌                                | 🧪                    | ❌ needs 6.4     | ❌ not yet           |
-| Policy routing, more tables  | ✅                          | ❌ not yet                  | ❌ not yet                        | 🧪 no BGP             | ❌ no tables     | ❌ not yet           |
-| OSPF                         | ✅                          | IPv4                        | IPv4                              | ✅                    | ✅               | ❌ not yet           |
-| OSPF in a VRF                | ✅                          | ✅                          | ❌                                | ✅                    | ✅ OSPFv2        | ❌ not yet           |
-| OSPF stub and NSSA areas     | ✅                          | 🧪                          | 🧪                                | ✅                    | ✅               | ❌ not yet           |
-| OSPF hello and dead timers   | ✅                          | 🧪                          | 🧪                                | ✅                    | ✅               | ❌ not yet           |
-| OSPF authentication          | ✅                          | 🧪                          | 🧪 MD5                            | MD5                   | MD5              | ❌ not yet           |
-| OSPF area ranges             | ✅                          | ✅                          | 🧪                                | 🧪                    | ✅               | ❌ not yet           |
-| OSPF range cost              | ✅                          | ✅                          | ❌ none on the switch             | 🧪 from 1             | ❌               | ❌ not yet           |
-| OSPF router priority         | ✅                          | ✅                          | 🧪                                | 🧪                    | ✅               | ❌ not yet           |
-| OSPF NBMA and P2MP links     | ✅ OSPFv2                   | ✅ no P2MP neighbors        | 🧪 NBMA                           | 🧪 OSPFv2             | ✅ OSPFv2        | ❌ not yet           |
-| OSPF virtual links           | ✅ one family               | ✅                          | ❌ none on the switch             | 🧪                    | ✅               | ❌ not yet           |
-| OSPF traffic engineering     | ✅ one area                 | ❌ none on a CE6855         | ❌ not yet                        | ❌ not yet            | ❌ not yet       | ❌ not yet           |
-| IS-IS                        | ✅ no passive metric        | ✅ no loopback, no tunnel   | IPv4                              | ✅                    | ✅ no passive    | ❌ not yet           |
-| IS-IS multi-topology         | ❌ one topology             | ✅                          | ❌ none on the switch             | 🧪                    | ❌               | ❌ not yet           |
-| IS-IS authentication         | ❌                          | MD5, HMAC-SHA-256           | MD5, one key                      | MD5; 🧪 HMAC-SHA-1    | MD5              | ❌ not yet           |
-| IS-IS overload bit           | ❌                          | ✅                          | ✅                                | ✅                    | ✅               | ❌ not yet           |
-| IS-IS leaks into level 1     | ❌ leaks every route        | ✅                          | 🧪                                | 🧪                    | 🧪               | ❌ not yet           |
-| BFD for IS-IS                | ❌                          | ✅                          | ✅                                | ✅                    | ❌               | ❌ not yet           |
-| MPLS with LDP                | ✅                          | 🧪 no loopback, no tunnel   | ❌                                | 🧪                    | ❌               | ❌ not yet           |
-| LDP for IPv6                 | ✅                          | ❌ not in V200R005          | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| Targeted LDP                 | ✅                          | 🧪                          | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| LDP label policies           | ✅ /32 or prefix set        | 🧪 labels it gives          | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| LDP policies per neighbor    | ✅ /32 or prefix set        | 🧪 not beside the device's  | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| RSVP-TE tunnels              | ✅ pseudowires only         | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| RSVP-TE secondary paths      | ✅ standby on the first     | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| RSVP-TE priorities           | ✅                          | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| RSVP-TE admin groups         | ✅ OSPF                     | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| RSVP-TE record route         | ✅                          | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| L3VPN over MPLS              | ✅ no VRF imports           | ❌ not a PE                 | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| VRF import/export policies   | ✅                          | ❌ not a PE                 | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| Ethernet pseudowires, VPLS   | ✅ VLAN interfaces 1496     | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| Pseudowire MTU, control word | ✅ MTU 1500 or more         | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| Tagged and QinQ pseudowires  | ✅ not on an 802.1ad bridge | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| VPLS whose PEs BGP finds     | ✅ VLAN interfaces 1496     | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet           |
-| EVPN over VXLAN              | ✅ IPv4 VTEPs, iBGP         | 🧪 VTEP on a VLAN interface | ❌                                | 🧪 one segment        | ❌ needs 7.4     | ❌ not yet           |
-| BFD                          | ✅ not on static routes     | ✅                          | static routes, no timers          | ✅                    | ✅               | ❌ not yet           |
-| BGP                          | ✅                          | ✅ one family per session   | 🧪 IPv4                           | ✅                    | ✅               | ❌ not yet           |
-| Route policies, prefix sets  | ✅                          | ✅ each rule decides        | 🧪 IPv4, each rule decides        | ✅                    | ✅               | ❌ not yet           |
-| BGP communities              | ✅                          | ✅ standard, no `*`         | 🧪 standard, no `*`               | ✅                    | ✅ no large ones | ❌ not yet           |
-| AS path matches              | ✅                          | ✅ one per rule, no length  | 🧪 one per rule, no length        | ✅ 21.3 or later      | ✅ one per rule  | ❌ not yet           |
-| RPKI                         | ✅                          | ❌ not in V200R005          | ❌ none on the switch             | ✅                    | ❌ needs 8.0     | ❌ not yet           |
-| BGP roles (RFC 9234)         | ✅                          | ❌ not in V200R005          | ❌ none on the switch             | ❌ needs 25.2         | ❌               | ❌ not yet           |
-| GTSM (RFC 5082)              | ✅ eBGP                     | ✅                          | ❌ none on the switch             | 🧪 eBGP               | ❌               | ❌ not yet           |
-| Route reflection (RFC 4456)  | ✅                          | ✅                          | 🧪                                | ✅                    | ✅               | ❌ not yet           |
-| Confederations (RFC 5065)    | ❌ breaks RFC 5065          | ✅                          | ❌ none on the switch             | ✅                    | ✅               | ❌ not yet           |
-| Graceful restart (RFC 4724)  | ❌ restart time 0           | ✅ all or no sessions       | ❌ timers only                    | ✅ all or no sessions | ✅               | ❌ not yet           |
-| Prefix limit that restarts   | ❌ stays closed             | ✅ whole minutes            | ❌ none on the switch             | ✅ whole minutes      | ❌               | ❌ not yet           |
-| Prefix limit that only warns | ❌ always closes            | ❌ stops taking routes      | ❌ none on the switch             | ✅                    | ✅               | ❌ not yet           |
-| Default route to a neighbor  | ✅                          | ✅                          | 🧪                                | ✅                    | ✅               | ❌ not yet           |
-| BGP aggregates               | ❌ none in RouterOS 7       | ✅                          | 🧪                                | ✅                    | ✅               | ❌ not yet           |
+| Feature                      | RouterOS                    | VRP                         | Raisecom ROS                      | Junos                 | FortiOS          | EOS                     |
+| ---------------------------- | --------------------------- | --------------------------- | --------------------------------- | --------------------- | ---------------- | ----------------------- |
+| Static routes                | ✅                          | ✅                          | IPv4 next hop or blackhole        | ✅                    | ✅               | ✅                      |
+| Next hop with its interface  | ✅                          | ✅                          | a routed port or a VLAN interface | 🧪                    | ✅               | ✅                      |
+| VRFs                         | ✅                          | ✅                          | no description                    | ✅                    | ✅               | no route targets yet    |
+| BGP in a VRF                 | ✅                          | IPv4                        | ❌ not yet                        | ✅                    | ❌ needs 6.4     | ✅                      |
+| Routes taken between VRFs    | ✅ not with main            | ❌ BGP's routes only        | ❌                                | 🧪                    | ❌ needs 6.4     | ❌ not yet              |
+| Policy routing, more tables  | ✅                          | ❌ not yet                  | ❌ not yet                        | 🧪 no BGP             | ❌ no tables     | ❌ not yet              |
+| OSPF                         | ✅                          | IPv4                        | IPv4                              | ✅                    | ✅               | ✅                      |
+| OSPF in a VRF                | ✅                          | ✅                          | ❌                                | ✅                    | ✅ OSPFv2        | ✅                      |
+| OSPF stub and NSSA areas     | ✅                          | 🧪                          | 🧪                                | ✅                    | ✅               | ✅                      |
+| OSPF hello and dead timers   | ✅                          | 🧪                          | 🧪                                | ✅                    | ✅               | ✅                      |
+| OSPF authentication          | ✅                          | 🧪                          | 🧪 MD5                            | MD5                   | MD5              | MD5, no OSPFv3          |
+| OSPF area ranges             | ✅                          | ✅                          | 🧪                                | 🧪                    | ✅               | ✅                      |
+| OSPF range cost              | ✅                          | ✅                          | ❌ none on the switch             | 🧪 from 1             | ❌               | ✅                      |
+| OSPF router priority         | ✅                          | ✅                          | 🧪                                | 🧪                    | ✅               | ✅                      |
+| OSPF NBMA and P2MP links     | ✅ OSPFv2                   | ✅ no P2MP neighbors        | 🧪 NBMA                           | 🧪 OSPFv2             | ✅ OSPFv2        | ❌ none on EOS          |
+| OSPF virtual links           | ✅ one family               | ✅                          | ❌ none on the switch             | 🧪                    | ✅               | ❌ not yet              |
+| OSPF traffic engineering     | ✅ one area                 | ❌ none on a CE6855         | ❌ not yet                        | ❌ not yet            | ❌ not yet       | ❌ not yet              |
+| IS-IS                        | ✅ no passive metric        | ✅ no loopback, no tunnel   | IPv4                              | ✅                    | ✅ no passive    | ✅                      |
+| IS-IS multi-topology         | ❌ one topology             | ✅                          | ❌ none on the switch             | 🧪                    | ❌               | ✅                      |
+| IS-IS authentication         | ❌                          | MD5, HMAC-SHA-256           | MD5, one key                      | MD5; 🧪 HMAC-SHA-1    | MD5              | MD5                     |
+| IS-IS overload bit           | ❌                          | ✅                          | ✅                                | ✅                    | ✅               | ✅                      |
+| IS-IS leaks into level 1     | ❌ leaks every route        | ✅                          | 🧪                                | 🧪                    | 🧪               | ❌ not yet              |
+| BFD for IS-IS                | ❌                          | ✅                          | ✅                                | ✅                    | ❌               | ✅                      |
+| MPLS with LDP                | ✅                          | 🧪 no loopback, no tunnel   | ❌                                | 🧪                    | ❌               | ❌ not yet              |
+| LDP for IPv6                 | ✅                          | ❌ not in V200R005          | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| Targeted LDP                 | ✅                          | 🧪                          | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| LDP label policies           | ✅ /32 or prefix set        | 🧪 labels it gives          | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| LDP policies per neighbor    | ✅ /32 or prefix set        | 🧪 not beside the device's  | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| RSVP-TE tunnels              | ✅ pseudowires only         | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| RSVP-TE secondary paths      | ✅ standby on the first     | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| RSVP-TE priorities           | ✅                          | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| RSVP-TE admin groups         | ✅ OSPF                     | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| RSVP-TE record route         | ✅                          | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| L3VPN over MPLS              | ✅ no VRF imports           | ❌ not a PE                 | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| VRF import/export policies   | ✅                          | ❌ not a PE                 | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| Ethernet pseudowires, VPLS   | ✅ VLAN interfaces 1496     | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| Pseudowire MTU, control word | ✅ MTU 1500 or more         | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| Tagged and QinQ pseudowires  | ✅ not on an 802.1ad bridge | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| VPLS whose PEs BGP finds     | ✅ VLAN interfaces 1496     | ❌ none on a CE6855         | ❌                                | ❌                    | ❌               | ❌ not yet              |
+| EVPN over VXLAN              | ✅ IPv4 VTEPs, iBGP         | 🧪 VTEP on a VLAN interface | ❌                                | 🧪 one segment        | ❌ needs 7.4     | ❌ not yet              |
+| BFD                          | ✅ not on static routes     | ✅                          | static routes, no timers          | ✅                    | ✅               | ✅ not on static routes |
+| BGP                          | ✅                          | ✅ one family per session   | 🧪 IPv4                           | ✅                    | ✅               | ✅                      |
+| Route policies, prefix sets  | ✅                          | ✅ each rule decides        | 🧪 IPv4, each rule decides        | ✅                    | ✅               | ✅                      |
+| BGP communities              | ✅                          | ✅ standard, no `*`         | 🧪 standard, no `*`               | ✅                    | ✅ no large ones | ✅                      |
+| AS path matches              | ✅                          | ✅ one per rule, no length  | 🧪 one per rule, no length        | ✅ 21.3 or later      | ✅ one per rule  | ✅ one per rule         |
+| RPKI                         | ✅                          | ❌ not in V200R005          | ❌ none on the switch             | ✅                    | ❌ needs 8.0     | ❌ not yet              |
+| BGP roles (RFC 9234)         | ✅                          | ❌ not in V200R005          | ❌ none on the switch             | ❌ needs 25.2         | ❌               | ❌ not yet              |
+| GTSM (RFC 5082)              | ✅ eBGP                     | ✅                          | ❌ none on the switch             | 🧪 eBGP               | ❌               | ✅                      |
+| Route reflection (RFC 4456)  | ✅                          | ✅                          | 🧪                                | ✅                    | ✅               | ✅                      |
+| Confederations (RFC 5065)    | ❌ breaks RFC 5065          | ✅                          | ❌ none on the switch             | ✅                    | ✅               | ✅                      |
+| Graceful restart (RFC 4724)  | ❌ restart time 0           | ✅ all or no sessions       | ❌ timers only                    | ✅ all or no sessions | ✅               | ✅                      |
+| Prefix limit that restarts   | ❌ stays closed             | ✅ whole minutes            | ❌ none on the switch             | ✅ whole minutes      | ❌               | ❌ stays closed         |
+| Prefix limit that only warns | ❌ always closes            | ❌ stops taking routes      | ❌ none on the switch             | ✅                    | ✅               | ✅                      |
+| Default route to a neighbor  | ✅                          | ✅                          | 🧪                                | ✅                    | ✅               | ✅                      |
+| BGP aggregates               | ❌ none in RouterOS 7       | ✅                          | 🧪                                | ✅                    | ✅               | ✅                      |
 
 On Junos, GTSM is a session's `ttl 255` and a term of the loopback's filter that drops BGP from the neighbor when it arrives with another TTL or hop limit. A QFX5100 took both in `commit check`, on single-hop eBGP sessions only. Juniper doesn't say whether the loopback's filter sees the TTL a packet arrived with or one less, so GTSM stays experimental there.
 
