@@ -1,39 +1,23 @@
 import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
-import { Secrets } from "../../core/secrets";
+import { EosAccess } from "./access";
 import { EosBgp } from "./bgp";
+import { EosDhcpServer } from "./dhcp-server";
 import { EosIgp } from "./igp";
+import { EosMonitoring } from "./monitoring";
 import { EosNames } from "./names";
 import { EosPolicies } from "./policies";
 import { EosTunnels } from "./tunnels";
 import { portsOf } from "../../config/models";
-import type { Device, Lag, Port, Routed, Severity, Vrrp } from "../../model";
+import type { Device, Lag, Port, Routed, Vrrp } from "../../model";
 
 /** The whole configuration, in the form `show running-config` prints it: blocks indented three spaces, lines in the order a session takes them. */
 export class EosRender {
     /** The line that ends a banner's text. A banner can't hold it as a line of its own. */
     static readonly BANNER_END = "EOF";
 
-    /** Circuit's `admin` role: EOS's `network-admin`, at the privilege level that runs every command. */
-    static readonly ADMIN = "privilege 15 role network-admin";
-
     /** The routing model the render is written for. */
     static readonly ROUTING_MODEL = "multi-agent";
-
-    /** The account EOS has from its factory default, without a password, which logs in on the console. A config without it removes it. */
-    static readonly BUILT_IN_USER = "admin";
-
-    /** Circuit's severities as `logging trap` spells them. */
-    static readonly SEVERITIES: Readonly<Record<Severity, string>> = {
-        emergency: "emergencies",
-        alert: "alerts",
-        critical: "critical",
-        error: "errors",
-        warning: "warnings",
-        notice: "notifications",
-        info: "informational",
-        debug: "debugging",
-    };
 
     /** A forced speed as EOS prints it, by Circuit's speed. */
     static readonly SPEEDS = {
@@ -46,20 +30,11 @@ export class EosRender {
         "100g": "100gfull",
     } as const;
 
-    /** The service ACLs Circuit writes for SSH's sources, one for each family. */
-    static readonly SSH_ACL = { ipv4: "circuit-ssh", ipv6: "circuit-ssh6" } as const;
-
-    /** An ACL's first sequence number, and the step between two, as EOS numbers a list entered without them. */
-    private static readonly ACL_STEP = 10;
-
     /** The VLAN a port is in when nothing says otherwise: the native VLAN of a trunk. */
     static readonly DEFAULT_VLAN = 1;
 
     /** VLAN 1's name from the factory default. */
     static readonly DEFAULT_VLAN_NAME = "default";
-
-    /** The least severe message sent to collectors when `logging trap` is not set. */
-    static readonly DEFAULT_TRAP_LEVEL: Severity = "info";
 
     /** A port's spanning-tree priority when not set, which EOS doesn't print. */
     static readonly DEFAULT_PORT_PRIORITY = 128;
@@ -88,14 +63,14 @@ export class EosRender {
     static of(device: Device): string {
         const render = new EosRender(device);
         render.system();
-        render.monitoring();
         render.switching();
         render.vrfs();
-        render.management();
         render.interfaces();
         render.routing();
         // A route-map exists before a routing protocol takes it.
         render.lines.push(...EosPolicies.lines(device), ...EosIgp.lines(device), ...EosBgp.lines(device));
+        // These name interfaces and VRFs, which exist by now.
+        render.lines.push(...EosDhcpServer.lines(device), ...EosMonitoring.lines(device), ...EosAccess.lines(device));
         return `${render.lines.join("\n")}\n`;
     }
 
@@ -117,15 +92,6 @@ export class EosRender {
         return parts.join(",");
     }
 
-    /** The sources a service takes: its own `allow`, or `management.allow`. Undefined when every source may use it. */
-    static sources(device: Device, own: readonly string[] | undefined): readonly string[] | undefined {
-        if (own) return own;
-
-        const shared = device.management?.allow;
-        if (shared === undefined) return undefined;
-        return typeof shared === "string" ? Derive.addressSet(device, shared) : shared;
-    }
-
     private line(text: string): void {
         this.lines.push(text);
     }
@@ -142,39 +108,6 @@ export class EosRender {
         this.line(`hostname ${this.device.name}`);
         if (system?.timezone) this.line(`clock timezone ${system.timezone}`);
         if (system?.banner !== undefined) this.lines.push("banner login", ...system.banner.split("\n"), EosRender.BANNER_END);
-
-        // Every user is an admin: the unsupported check refuses the other roles.
-        const users = Object.entries(system?.users ?? {});
-        for (const [name, user] of users)
-            if (user) this.line(`username ${name} ${EosRender.ADMIN} secret sha512 ${Secrets.marker(user.password)}`);
-        if (!users.some(([name]) => name === EosRender.BUILT_IN_USER)) this.line(`no username ${EosRender.BUILT_IN_USER}`);
-
-        for (const server of system?.dns?.servers ?? []) this.line(`ip name-server vrf default ${Address.canonical(server)}`);
-
-        // EOS has no order of preference, only one server it prefers: the first.
-        const ntp = system?.ntp?.servers ?? [];
-        ntp.forEach((server, index) => {
-            const host = Address.isValid(Address.host(server)) ? Address.canonical(Address.host(server)) : server;
-            this.line(`ntp server ${host}${index === 0 && ntp.length > 1 ? " prefer" : ""}`);
-        });
-    }
-
-    private monitoring(): void {
-        const monitoring = this.device.monitoring;
-        const syslog = monitoring?.syslog ?? [];
-
-        // One level for every collector: the unsupported check refuses collectors that differ. EOS's own level, informational, doesn't print.
-        const level = syslog[0]?.level;
-        if (level && level !== EosRender.DEFAULT_TRAP_LEVEL) this.line(`logging trap ${EosRender.SEVERITIES[level]}`);
-        for (const collector of syslog) {
-            const port = collector.port === undefined ? "" : ` ${collector.port}`;
-            this.line(`logging host ${Address.canonical(collector.address)}${port}`);
-        }
-
-        const snmp = monitoring?.snmp;
-        if (snmp?.contact !== undefined) this.line(`snmp-server contact ${snmp.contact}`);
-        if (snmp?.location !== undefined) this.line(`snmp-server location ${snmp.location}`);
-        if (snmp?.community) this.line(`snmp-server community ${Secrets.marker(snmp.community)} ro`);
     }
 
     private switching(): void {
@@ -197,39 +130,6 @@ export class EosRender {
         }
     }
 
-    /** SSH answers only its sources: a service ACL for each family, each denying what it doesn't permit. Without SSH, the server is shut. */
-    private management(): void {
-        const ssh = this.device.management?.ssh;
-        if (!ssh) {
-            this.block("management ssh", ["shutdown"]);
-            return;
-        }
-
-        const sources = EosRender.sources(this.device, ssh.allow);
-        if (sources) {
-            for (const family of ["ipv4", "ipv6"] as const) {
-                const own = sources.filter((prefix) => Address.family(prefix) === family);
-                const keyword = family === "ipv4" ? "ip" : "ipv6";
-                this.block(
-                    `${keyword} access-list standard ${EosRender.SSH_ACL[family]}`,
-                    own.map((prefix, index) => `${(index + 1) * EosRender.ACL_STEP} permit ${EosRender.aclSource(prefix)}`)
-                );
-            }
-        }
-
-        const body: string[] = [];
-        if (ssh.port !== undefined) body.push(`server-port ${ssh.port}`);
-        if (ssh.auth_timeout !== undefined) body.push(`login timeout ${ssh.auth_timeout}`);
-        if (sources) body.push(`ip access-group ${EosRender.SSH_ACL.ipv4} in`, `ipv6 access-group ${EosRender.SSH_ACL.ipv6} in`);
-        this.block("management ssh", body);
-    }
-
-    /** One address is `host` and the address, as EOS prints it. */
-    private static aclSource(prefix: string): string {
-        const { addr, len, family } = Address.split(Address.withLength(prefix));
-        return len === Address.bits(family) ? `host ${Address.canonical(addr)}` : Address.prefixOf(`${addr}/${len}`);
-    }
-
     /** Every port of the model, in order: a port the config doesn't list is shut down. Then LAGs, loopbacks, and VLAN interfaces. */
     private interfaces(): void {
         const listed = new Map(Derive.ports(this.device));
@@ -240,7 +140,7 @@ export class EosRender {
             const lldp = settings && !this.lldp.has(port) ? lldpOff : [];
             this.block(
                 `interface ${EosNames.port(this.device, port)}`,
-                settings ? [...this.port(port, settings), ...lldp, ...EosIgp.interfaceLines(this.device, port)] : ["shutdown"]
+                settings ? [...this.port(port, settings), ...lldp, ...this.extras(port)] : ["shutdown"]
             );
         }
 
@@ -249,7 +149,7 @@ export class EosRender {
                 this.block(`interface ${EosNames.lag(this.device, name)}`, [
                     ...EosRender.description(lag.description),
                     ...this.carries(name, lag),
-                    ...EosIgp.interfaceLines(this.device, name),
+                    ...this.extras(name),
                 ]);
         }
 
@@ -268,11 +168,20 @@ export class EosRender {
                 ...EosRender.description(iface.description),
                 ...(iface.mtu === undefined ? [] : [`mtu ${iface.mtu}`]),
                 ...this.routed(name, iface, true),
-                ...EosIgp.interfaceLines(this.device, name),
+                ...this.extras(name),
             ]);
         }
 
         this.lines.push(...EosTunnels.lines(this.device));
+    }
+
+    /** What the routing protocols, sFlow, and the DHCP server put in the block of a port, a LAG, or a VLAN interface. Each gives nothing where it has nothing. */
+    private extras(name: string): string[] {
+        return [
+            ...EosIgp.interfaceLines(this.device, name),
+            ...EosMonitoring.interfaceLines(this.device, name),
+            ...EosDhcpServer.interfaceLines(this.device, name),
+        ];
     }
 
     /** What routes on a port, a LAG, or an interface. Its VRF comes first, as EOS prints it, then its addresses, uRPF, router advertisements where the link has hosts, VRRP, and DHCP relay. */

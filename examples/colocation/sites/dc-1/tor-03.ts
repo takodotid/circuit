@@ -17,6 +17,10 @@ export default as64500.device({
         users: { netops: { role: "admin", password: secret("TOR_03_PASSWORD") } },
     },
     management: { allow: [dc_1.addresses.management], ssh: {} },
+    monitoring: {
+        // One packet in 16384 goes to the collector, which shows each tenant's traffic.
+        flow_export: { protocol: "sflow", collectors: [{ address: "10.0.0.31", port: 6343 }], sampling: 16_384 },
+    },
 
     interfaces: {
         ethernet: {

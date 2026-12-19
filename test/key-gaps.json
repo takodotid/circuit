@@ -47,8 +47,6 @@
         "monitoring.snmp.traps[].community",
         "monitoring.syslog[].port",
         "monitoring.syslog[].transport_security",
-        "monitoring.flow_export.collectors[].port",
-        "monitoring.flow_export.sampling",
         "monitoring.transceivers",
         "interfaces.ethernet.*.addresses[].address",
         "interfaces.ethernet.*.addresses[].peer_address",
@@ -196,7 +194,7 @@
         },
         "vrp": {
             "silent": [],
-            "untried": ["monitoring.flow_export.collectors[].port"]
+            "untried": []
         },
         "raisecom-ros": {
             "silent": [],

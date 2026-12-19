@@ -87,17 +87,6 @@ test("a trunk that carries VLAN 1 keeps its frames tagged", () => {
     );
 });
 
-test("only the admin role is built: EOS's network-operator also reloads the switch and sees its secrets", () => {
-    const readOnly = {
-        ...lab,
-        system: { ...lab.system, users: { ...lab.system!.users, noc: { role: "read-only", password: { secret: "LAB_NOC_PASSWORD" } } } },
-    } as Device;
-
-    expect(adapter.unsupported(readOnly)).toContain(
-        "system.users.noc.role read-only, which Circuit doesn't build on EOS yet: EOS's own roles are admin or run every EXEC command"
-    );
-});
-
 const withLag = {
     ...lab,
     switching: { ...lab.switching, lldp: { interfaces: ["core"] } },
