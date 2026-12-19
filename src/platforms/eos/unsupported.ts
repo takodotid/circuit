@@ -4,6 +4,7 @@ import { DEVICE } from "../../config/keys";
 import type { Shape } from "../../config/keys";
 import type { Device } from "../../model";
 import { EosAccess } from "./access";
+import { EosAcls } from "./acls";
 import { EosBgp } from "./bgp";
 import { EosDhcpServer } from "./dhcp-server";
 import { EosIgp } from "./igp";
@@ -12,6 +13,7 @@ import { EosNames } from "./names";
 import { EosPolicies } from "./policies";
 import { EosQos } from "./qos";
 import { EosRender } from "./render";
+import { EosSwitching } from "./switching";
 import { EosTunnels } from "./tunnels";
 
 type ShapeMap = Readonly<Record<string, Shape>>;
@@ -53,6 +55,9 @@ export class EosUnsupported {
         ...EosMonitoring.RENDERED,
         ...EosDhcpServer.RENDERED,
         ...EosQos.RENDERED,
+        ...EosSwitching.RENDERED,
+        ...EosAcls.RENDERED,
+        ...EosAcls.REFUSED_KEYS,
         ...EosTunnels.RENDERED,
     ]);
 
@@ -108,6 +113,8 @@ export class EosUnsupported {
             ...EosMonitoring.refused(device),
             ...EosDhcpServer.refused(device),
             ...EosQos.refused(device),
+            ...EosSwitching.refused(device),
+            ...EosAcls.refused(device),
             ...EosTunnels.refused(device),
         ];
     }

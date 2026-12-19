@@ -53,8 +53,8 @@ export class EosNames {
         return port.startsWith(`${EosNames.MANAGEMENT_CLASS}-`);
     }
 
-    /** Whether the port or LAG switches: it is in a VLAN. */
+    /** Whether the port or LAG switches: it is in a VLAN, or a QinQ port's outer one. */
     static isSwitched(settings: Port | Lag): boolean {
-        return settings.access_vlan !== undefined || settings.trunk_vlans !== undefined;
+        return settings.access_vlan !== undefined || settings.trunk_vlans !== undefined || settings.qinq_vlan !== undefined;
     }
 }

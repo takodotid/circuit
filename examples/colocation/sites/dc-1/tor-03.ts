@@ -21,6 +21,18 @@ export default as64500.device({
         // One packet in 16384 goes to the collector, which shows each tenant's traffic.
         flow_export: { protocol: "sflow", collectors: [{ address: "10.0.0.31", port: 6343 }], sampling: 16_384 },
     },
+    firewall: {
+        filter: {
+            // The switch itself answers SSH from the management network, and ping.
+            input: {
+                default_action: "drop",
+                rules: [
+                    { description: "SSH", if: { src: dc_1.addresses.management, protocol: "tcp", dst_port: 22 }, then: "accept" },
+                    { description: "Ping", if: { protocol: "icmp" }, then: "accept" },
+                ],
+            },
+        },
+    },
 
     interfaces: {
         ethernet: {
