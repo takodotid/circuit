@@ -7,6 +7,7 @@ import { EosIgp } from "./igp";
 import { EosMonitoring } from "./monitoring";
 import { EosNames } from "./names";
 import { EosPolicies } from "./policies";
+import { EosQos } from "./qos";
 import { EosTunnels } from "./tunnels";
 import { portsOf } from "../../config/models";
 import type { Device, Lag, Port, Routed, Vrrp } from "../../model";
@@ -65,6 +66,8 @@ export class EosRender {
         render.system();
         render.switching();
         render.vrfs();
+        // Class maps and policy maps exist before an interface takes them.
+        render.lines.push(...EosQos.lines(device));
         render.interfaces();
         render.routing();
         // A route-map exists before a routing protocol takes it.
@@ -175,11 +178,12 @@ export class EosRender {
         this.lines.push(...EosTunnels.lines(this.device));
     }
 
-    /** What the routing protocols, sFlow, and the DHCP server put in the block of a port, a LAG, or a VLAN interface. Each gives nothing where it has nothing. */
+    /** What the routing protocols, sFlow, QoS, and the DHCP server put in the block of a port, a LAG, or a VLAN interface. Each gives nothing where it has nothing. */
     private extras(name: string): string[] {
         return [
             ...EosIgp.interfaceLines(this.device, name),
             ...EosMonitoring.interfaceLines(this.device, name),
+            ...EosQos.interfaceLines(this.device, name),
             ...EosDhcpServer.interfaceLines(this.device, name),
         ];
     }

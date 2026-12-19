@@ -40,6 +40,7 @@ Seen on a DCS-7060CX-32S running EOS 4.29.7M, through its serial console at 9600
 
 - `service routing protocols model multi-agent` takes effect at the next reload: `show ip route summary` says `Operating routing protocol model: ribd` and `Configured routing protocol model: multi-agent (will apply after next reboot)` until then. Every routing form above printed the same after the switch moved to multi-agent.
 - `show bgp neighbors X` is `% Not supported` under `ribd`, and works under multi-agent. `show ip bgp summary vrf all | json` works under both. `show logging ... | json` is `This is an unconverted command`.
+- A port's transmit queues are `tx-queue 0` to `tx-queue 7`. `uc-tx-queue` is `% Unavailable command (not supported on this hardware platform)`. Queue 6 takes `no priority` and `bandwidth percent`. A port and a queue both print `shape rate 10000000 kbps` as `shape rate 10000000`.
 - `management ssh` prints no `cipher` line at the switch's own list, which holds only AES-GCM and AES-CTR. It prints `mac` and `key-exchange` when they differ from the switch's own.
 - `management api http-commands` serves the main table only while no `vrf` block opens another, so a `vrf default` block with `shutdown` doesn't print there. `management ssh` and `management telnet` print it.
 - The first SNMPv3 user adds `snmp-server engineID local <id>`, which the switch makes itself.
