@@ -353,7 +353,7 @@ Syslog over TLS is built on FortiOS only. RouterOS 7.24 sends syslog over TLS an
 | `diff`, `apply`                                                | ✅       | ✅  | ✅           | ✅    | ✅      | ✅         |
 | Serial console (`access-console`)                              | ✅       | ✅  | ✅           | ✅    | ✅      | ✅         |
 | LLDP check while connected                                     | ✅       | ✅  | ✅           | ✅    | ✅      | ❌ not yet |
-| `circuit bgp`, live BGP sessions                               | ✅       | 🧪  | 🧪           | 🧪    | 🧪      | ❌ not yet |
-| [Health check](/guide/apply#checking-afterwards) after `apply` | ✅       | 🧪  | 🧪           | 🧪    | 🧪      | ❌ not yet |
+| `circuit bgp`, live BGP sessions                               | ✅       | 🧪  | 🧪           | 🧪    | 🧪      | 🧪         |
+| [Health check](/guide/apply#checking-afterwards) after `apply` | ✅       | 🧪  | 🧪           | 🧪    | 🧪      | 🧪         |
 
 If your device can do something that this table doesn't show, see [Contributing](/contributing).
