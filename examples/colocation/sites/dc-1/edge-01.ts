@@ -69,6 +69,12 @@ export default as64500.device({
                 trunk_vlans: ["mgmt", "shared"],
                 link: { device: "tor-02", port: "10g-48" },
             },
+            "25g-8": {
+                description: "tor-03 Ethernet33",
+                speed: "10g",
+                addresses: ["198.51.100.112/31", "2001:db8:100:4::1/64"],
+                link: { device: "tor-03", port: "10g-1" },
+            },
             // A small tenant's server on the router itself. It may send only from its own MAC and addresses, so it can't pose as a neighbor.
             "25g-6": {
                 description: "Server of a small tenant",
@@ -132,6 +138,8 @@ export default as64500.device({
             { prefix: as64500.prefixes.ours.v4, blackhole: true, description: "Originate" },
             { prefix: as64500.prefixes.ours.v6, blackhole: true, description: "Originate" },
             { prefix: "198.51.100.66/32", next_hop: "198.51.100.10", description: "Terramix server, moved from the shared VLAN" },
+            { prefix: "198.51.100.96/28", next_hop: "198.51.100.113", description: "Routed tenants on tor-03" },
+            { prefix: "2001:db8:100:10::/60", next_hop: "2001:db8:100:4::2", description: "Routed tenants on tor-03" },
         ],
         bgp: {
             originated_prefixes: [as64500.prefixes.ours.v4, as64500.prefixes.ours.v6],

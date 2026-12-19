@@ -126,7 +126,7 @@ The first hall of a data center, on private IPv4 addresses and the data center's
 
 ## Colocation with tenants
 
-A router, two top-of-rack switches, the meet-me room's switch, and the router of hall 2, a VRP switch the router reflects routes to, whose transit customer announces its own block over BGP, and may send only from its own addresses. The router is managed in a VRF of its own, and reaches its time, name, and monitoring servers in another. Each tenant, here Terramix, has its own file with its VLANs, gateway, ports, and rules, and a VRF that keeps its private network apart, with a BGP session over its private circuit. Devices pull them in with `include`. See [Parts and merge](/guide/parts). Small tenants share a subnet on the second switch, in a private VLAN that keeps their servers apart, and its port guards keep each tenant from harming the others. A tenant's own VLANs reach its racks in another hall inside one VLAN, with QinQ. Carriers hand off on the meet-me room's Raisecom switch: each port toward another network stays out of the spanning tree or its root, limits what it floods, and a tenant's transit is held to the rate the tenant pays for.
+A router, three top-of-rack switches, the meet-me room's switch, and the router of hall 2, a VRP switch the router reflects routes to, whose transit customer announces its own block over BGP, and may send only from its own addresses. The router is managed in a VRF of its own, and reaches its time, name, and monitoring servers in another. Each tenant, here Terramix, has its own file with its VLANs, gateway, ports, and rules, and a VRF that keeps its private network apart, with a BGP session over its private circuit. Devices pull them in with `include`. See [Parts and merge](/guide/parts). Small tenants share a subnet on the second switch, in a private VLAN that keeps their servers apart, and its port guards keep each tenant from harming the others. A tenant's own VLANs reach its racks in another hall inside one VLAN, with QinQ. Tenants who rent a routed port are on the third switch, an Arista: each server has a /31 and a /64 of its own. Carriers hand off on the meet-me room's Raisecom switch: each port toward another network stays out of the spanning tree or its root, limits what it floods, and a tenant's transit is held to the rate the tenant pays for.
 
 ::: code-group
 
@@ -143,6 +143,8 @@ A router, two top-of-rack switches, the meet-me room's switch, and the router of
 <<< @/../examples/colocation/sites/dc-1/tor-01.ts
 
 <<< @/../examples/colocation/sites/dc-1/tor-02.ts
+
+<<< @/../examples/colocation/sites/dc-1/tor-03.ts
 
 <<< @/../examples/colocation/sites/dc-1/mmr-01.ts
 

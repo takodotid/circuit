@@ -2,7 +2,7 @@ import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
 import { Secrets } from "../../core/secrets";
 import { portsOf, spell } from "../../config/models";
-import type { Device, Lag, Port, Severity } from "../../model";
+import type { Device, Lag, Port, Routed, Severity, Vrrp } from "../../model";
 
 /** The whole configuration, in the form `show running-config` prints it: blocks indented three spaces, lines in the order a session takes them. */
 export class EosRender {
@@ -65,6 +65,15 @@ export class EosRender {
     /** A storm-control threshold that holds nothing back. */
     static readonly FULL_PERCENT = 100;
 
+    /** EOS's own router advertisements: the most seconds between two, and how long hosts use the router as their gateway. */
+    static readonly RA_INTERVAL = 200;
+    static readonly RA_LIFETIME = 1800;
+    static readonly MS_PER_SECOND = 1000;
+
+    /** EOS's own VRRP priority and seconds between advertisements, as RFC 5798 has them. */
+    static readonly VRRP_PRIORITY = 100;
+    static readonly VRRP_INTERVAL = 1;
+
     private readonly lines: string[] = [];
 
     /** The ports LLDP runs on. */
@@ -79,6 +88,7 @@ export class EosRender {
         render.system();
         render.monitoring();
         render.switching();
+        render.vrfs();
         render.management();
         render.interfaces();
         render.routing();
@@ -262,7 +272,7 @@ export class EosRender {
             if (lag)
                 this.block(`interface ${EosRender.lagName(this.device, name)}`, [
                     ...EosRender.description(lag.description),
-                    ...this.carries(lag),
+                    ...this.carries(name, lag),
                 ]);
         }
 
@@ -270,18 +280,92 @@ export class EosRender {
             if (!loopback) continue;
             this.block(`interface ${EosRender.loopbackName(this.device, name)}`, [
                 ...EosRender.description(loopback.description),
-                ...EosRender.addresses(loopback.addresses),
+                ...this.routed(name, loopback, false),
             ]);
         }
 
-        for (const [, iface] of Object.entries(this.device.interfaces?.vlan_interface ?? {})) {
+        for (const [name, iface] of Object.entries(this.device.interfaces?.vlan_interface ?? {})) {
             if (!iface) continue;
             this.block(`interface ${EosRender.vlanInterfaceName(this.device, iface.vlan)}`, [
                 ...EosRender.description(iface.description),
                 ...(iface.mtu === undefined ? [] : [`mtu ${iface.mtu}`]),
-                ...EosRender.addresses(iface.addresses),
+                ...this.routed(name, iface, true),
             ]);
         }
+    }
+
+    /** What EOS calls a port or an interface, by its name in the config. */
+    private interfaceName(name: string): string {
+        const interfaces = this.device.interfaces;
+        if (interfaces?.lag?.[name]) return EosRender.lagName(this.device, name);
+        if (interfaces?.loopback?.[name]) return EosRender.loopbackName(this.device, name);
+        const vlanInterface = interfaces?.vlan_interface?.[name];
+        return vlanInterface ? EosRender.vlanInterfaceName(this.device, vlanInterface.vlan) : EosRender.portName(this.device, name);
+    }
+
+    /** What routes on a port, a LAG, or an interface. Its VRF comes first, as EOS prints it, then its addresses, uRPF, router advertisements where the link has hosts, VRRP, and DHCP relay. */
+    private routed(name: string, settings: Routed, onLink: boolean): string[] {
+        const lines = [...(settings.vrf ? [`vrf ${settings.vrf}`] : []), ...EosRender.addresses(settings.addresses)];
+
+        for (const family of ["ipv4", "ipv6"] as const) {
+            const mode = settings.urpf?.[family];
+            if (mode)
+                lines.push(`${family === "ipv4" ? "ip" : "ipv6"} verify unicast source reachable-via ${mode === "strict" ? "rx" : "any"}`);
+        }
+
+        // EOS advertises on every link with an IPv6 address until told not to.
+        if (onLink && Derive.hasFamily(settings, "ipv6")) lines.push(...EosRender.routerAdvertisement(settings.ipv6_ra));
+        for (const vrrp of settings.vrrp ?? []) lines.push(...EosRender.vrrp(vrrp));
+
+        for (const relay of Object.values(this.device.services?.dhcp_relay ?? {})) {
+            if (relay?.interface !== name) continue;
+            for (const server of relay.servers)
+                lines.push(
+                    Address.family(server) === "ipv4"
+                        ? `ip helper-address ${server}`
+                        : `ipv6 dhcp relay destination ${Address.canonical(server)}`
+                );
+        }
+
+        return lines;
+    }
+
+    /** Router advertisements as EOS prints them: a value at EOS's own default doesn't print. */
+    private static routerAdvertisement(ra: Routed["ipv6_ra"]): string[] {
+        if (!ra) return ["ipv6 nd ra disabled"];
+        if (ra === true) return [];
+
+        const lines: string[] = [];
+        if (ra.interval !== undefined && ra.interval !== EosRender.RA_INTERVAL)
+            lines.push(`ipv6 nd ra interval msec ${ra.interval * EosRender.MS_PER_SECOND}`);
+        if (ra.lifetime !== undefined && ra.lifetime !== EosRender.RA_LIFETIME) lines.push(`ipv6 nd ra lifetime ${ra.lifetime}`);
+        if (ra.managed) lines.push("ipv6 nd managed-config-flag");
+        if (ra.other_config) lines.push("ipv6 nd other-config-flag");
+
+        for (const prefix of ra.prefixes ?? []) {
+            // EOS takes both lifetimes or neither: the unsupported check refuses one alone.
+            const lifetimes = prefix.valid_lifetime === undefined ? "" : ` ${prefix.valid_lifetime} ${prefix.preferred_lifetime}`;
+            lines.push(
+                `ipv6 nd prefix ${Address.canonical(prefix.prefix)}${lifetimes}${prefix.disable_autoconfiguration ? " no-autoconfig" : ""}`
+            );
+        }
+
+        for (const server of ra.dns_servers ?? []) lines.push(`ipv6 nd ra dns-server ${Address.canonical(server)}`);
+        for (const domain of ra.dns_search_list ?? []) lines.push(`ipv6 nd ra dns-suffix ${domain}`);
+        return lines;
+    }
+
+    /** A VRRP group. EOS preempts unless told not to, and prints `no vrrp N peer authentication` for each group. */
+    private static vrrp(vrrp: Vrrp): string[] {
+        const { id } = vrrp;
+        const lines: string[] = [];
+        if (vrrp.priority !== undefined && vrrp.priority !== EosRender.VRRP_PRIORITY)
+            lines.push(`vrrp ${id} priority-level ${vrrp.priority}`);
+        if (vrrp.interval !== undefined && vrrp.interval !== EosRender.VRRP_INTERVAL)
+            lines.push(`vrrp ${id} advertisement interval ${vrrp.interval}`);
+        if (!vrrp.preempt) lines.push(`no vrrp ${id} preempt`);
+        lines.push(`no vrrp ${id} peer authentication`, `vrrp ${id} ${Address.family(vrrp.address)} ${Address.canonical(vrrp.address)}`);
+        return lines;
     }
 
     /** A port's lines. A LAG's member takes its LAG and nothing it carries: the LAG carries it. */
@@ -293,18 +377,14 @@ export class EosRender {
             const mode = this.device.interfaces!.lag![settings.in_lag]!.mode === "static" ? "on" : "active";
             return [...lines, `channel-group ${Derive.lagIds(this.device).get(settings.in_lag)} mode ${mode}`];
         }
-        if (EosRender.isManagement(port)) return [...lines, ...EosRender.addresses(settings.addresses)];
-        return [...lines, ...this.carries(settings)];
+        if (EosRender.isManagement(port)) return [...lines, ...this.routed(port, settings, true)];
+        return [...lines, ...this.carries(port, settings)];
     }
 
-    /** What a port or a LAG carries: its MTU and addresses when it routes, or its VLANs, spanning tree, storm control, and MAC limit when it switches. A port or LAG that switches nothing is routed. */
-    private carries(settings: Port | Lag): string[] {
+    /** What a port or a LAG carries: its MTU and what routes on it when it routes, or its VLANs, spanning tree, storm control, and MAC limit when it switches. A port or LAG that switches nothing is routed. */
+    private carries(name: string, settings: Port | Lag): string[] {
         if (!EosRender.isSwitched(settings))
-            return [
-                ...(settings.mtu === undefined ? [] : [`mtu ${settings.mtu}`]),
-                "no switchport",
-                ...EosRender.addresses(settings.addresses),
-            ];
+            return [...(settings.mtu === undefined ? [] : [`mtu ${settings.mtu}`]), "no switchport", ...this.routed(name, settings, true)];
 
         return [
             ...this.vlans(settings),
@@ -399,24 +479,49 @@ export class EosRender {
         ];
     }
 
-    /** IP routing is on once an interface other than the management port has an address of the family, or a static route is for it. */
+    /** Each VRF, which exists before an interface is put in it. */
+    private vrfs(): void {
+        for (const [name, vrf] of Object.entries(this.device.routing?.vrfs ?? {})) {
+            if (vrf) this.block(`vrf instance ${name}`, EosRender.description(vrf.description));
+        }
+    }
+
+    /** IP routing is on in a table once an interface there other than the management port has an address of the family, or a static route there is for it. Then the static routes, and the relay's Option 82, which is one setting for every relay. */
     private routing(): void {
         const routes = this.device.routing?.static_routes ?? [];
+        const holders = Derive.holders(this.device).filter(({ kind, name }) => !(kind === "ethernet" && EosRender.isManagement(name)));
 
-        for (const family of ["ipv4", "ipv6"] as const) {
-            const routed =
-                Derive.holders(this.device).some(
-                    ({ kind, name, settings }) =>
-                        !(kind === "ethernet" && EosRender.isManagement(name)) && Derive.hasFamily(settings, family)
-                ) || routes.some((route) => Address.family(route.prefix) === family);
-            if (routed) this.line(family === "ipv4" ? "ip routing" : "ipv6 unicast-routing");
+        for (const vrf of [undefined, ...Object.keys(this.device.routing?.vrfs ?? {})]) {
+            const table = vrf === undefined ? "" : ` vrf ${vrf}`;
+            for (const family of ["ipv4", "ipv6"] as const) {
+                const routed =
+                    holders.some(({ settings }) => settings.vrf === vrf && Derive.hasFamily(settings, family)) ||
+                    routes.some((route) => route.vrf === vrf && Address.family(route.prefix) === family);
+                if (routed) this.line(`${family === "ipv4" ? "ip routing" : "ipv6 unicast-routing"}${table}`);
+            }
         }
 
         for (const route of routes) {
             const family = Address.family(route.prefix);
-            const target = route.blackhole ? "Null0" : Address.canonical(Address.host(route.next_hop!));
-            const distance = route.distance === undefined ? "" : ` ${route.distance}`;
-            this.line(`${family === "ipv4" ? "ip" : "ipv6"} route ${Address.prefixOf(route.prefix)} ${target}${distance}`);
+            const table = route.vrf === undefined ? "" : ` vrf ${route.vrf}`;
+            const through = route.interface === undefined ? [] : [this.interfaceName(route.interface)];
+            const hop = route.blackhole ? ["Null0"] : route.next_hop ? [Address.canonical(Address.host(route.next_hop))] : [];
+            const distance = route.distance === undefined ? [] : [String(route.distance)];
+            // A route's name is one word: the unsupported check refuses a description with a space.
+            const name = route.description === undefined ? [] : ["name", route.description];
+            this.line(
+                [
+                    `${family === "ipv4" ? "ip" : "ipv6"} route${table}`,
+                    Address.prefixOf(route.prefix),
+                    ...through,
+                    ...hop,
+                    ...distance,
+                    ...name,
+                ].join(" ")
+            );
         }
+
+        if (Object.values(this.device.services?.dhcp_relay ?? {}).some((relay) => relay?.relay_agent_information))
+            this.line("ip dhcp relay information option");
     }
 }

@@ -23,6 +23,10 @@ test("the space the network owns comes from circuit.ts and from what it originat
         // A Terramix server holds .10, which edge-01 routes .66 to, and answers ARP for in the shared VLAN.
         ["198.51.100.8/29", "4", "198.51.100.11"],
         ["198.51.100.64/27", "3", "198.51.100.67"],
+        // Two routed tenants' servers on tor-03, and its link to edge-01.
+        ["198.51.100.96/31", "1", "198.51.100.97"],
+        ["198.51.100.98/31", "1", "198.51.100.99"],
+        ["198.51.100.112/31", "0", undefined],
         // hall-2's link to Aluxis, with no address left.
         ["198.51.100.248/30", "0", undefined],
     ]);
@@ -30,7 +34,11 @@ test("the space the network owns comes from circuit.ts and from what it originat
         "198.51.100.0/29",
         "198.51.100.16/28",
         "198.51.100.32/27",
-        "198.51.100.96/27",
+        "198.51.100.100/30",
+        "198.51.100.104/29",
+        "198.51.100.114/31",
+        "198.51.100.116/30",
+        "198.51.100.120/29",
         "198.51.100.128/26",
         "198.51.100.192/27",
         "198.51.100.224/28",
@@ -61,7 +69,7 @@ test("a prefix asked for is the one space, and free prefixes of one length can b
 
     const [space] = report.spaces;
     expect(AddressSpace.text(report, 26)).toContain("  free /26: 198.51.100.128/26\n");
-    expect(AddressSpace.freeOfLength(space?.free ?? [], 28, 2)).toEqual({ prefixes: ["198.51.100.16/28", "198.51.100.32/28"], total: 12n });
+    expect(AddressSpace.freeOfLength(space?.free ?? [], 28, 2)).toEqual({ prefixes: ["198.51.100.16/28", "198.51.100.32/28"], total: 10n });
 });
 
 // A copy: a project is read once for each folder in a process, and another test reads the example itself.

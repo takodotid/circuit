@@ -22,4 +22,9 @@ Seen on a DCS-7060CX-32S running EOS 4.29.7M, through its serial console at 9600
 - Port security's own mode is shutdown: a MAC address past the limit takes the port down. `switchport port-security violation protect` drops its frames instead, with an ACL, and prints in place of `switchport port-security`. A maximum of 1 doesn't print.
 - A port is an edge port when it sees no BPDU (`spanning-tree portfast auto`, which doesn't print). `no spanning-tree portfast auto` makes it a plain port, and `spanning-tree portfast network` prints that line too. A port priority of 128 doesn't print.
 - LLDP runs on every port from the factory default. `no lldp run` turns it off on the whole switch, and a port turns it off on itself with `no lldp transmit` and `no lldp receive`. So the render writes `no lldp run` only when LLDP runs on no port.
-- Twice, a console login got no answer for 30 seconds: the first after another program let go of the port, the second in the same run as a read that had just logged out. Each next run logged in at once, and it didn't happen on demand.
+- EOS sends router advertisements on every link with an IPv6 address until told `ipv6 nd ra disabled`. Its own interval is 200 seconds and lifetime 1800, which don't print, and an interval prints in milliseconds: `ipv6 nd ra interval 30` is `ipv6 nd ra interval msec 30000`.
+- A VRRP group preempts unless told `no vrrp N preempt`, and prints `no vrrp N peer authentication`. The render leaves out priority 100 and an advertisement every second, RFC 5798's own.
+- An interface prints its `vrf` before its addresses.
+- Option 82 on a DHCP relay is `ip dhcp relay information option`, one setting for every relay.
+- A static route's `name` is one word: `name to lab` is `% Invalid input`.
+- Three times, a console login got no answer for 30 seconds, each time in the first run after another program let go of the port. Each next run logged in at once.
