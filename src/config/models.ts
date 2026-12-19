@@ -92,5 +92,5 @@ export function spell(platform: string, model: string, port: string): string {
     return pattern ? pattern.replace(/\{n([+-]\d+)?\}/g, (_, shift: string | undefined) => String(Number(n) + Number(shift ?? 0))) : port;
 }
 
-/** The platforms where a VLAN is only its number: no name, no description. A VLAN interface holds its own. Circuit drops a VLAN's `description` there, as their renderers do. */
-export const NUMBERED_VLANS: readonly Platform[] = ["raisecom-ros", "fortios"];
+/** The platforms where a VLAN has no description: on Raisecom ROS and FortiOS it is only its number, and on EOS its number and its name. A VLAN interface holds its own. Circuit drops a VLAN's `description` there, as their renderers do. */
+export const VLANS_WITHOUT_DESCRIPTION: readonly Platform[] = ["raisecom-ros", "fortios", "eos"];

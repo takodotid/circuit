@@ -37,7 +37,7 @@ export type Vpls = {
 export type Vlan<Untrusted extends boolean = true, V extends string = string> = {
     /** The VLAN ID on the wire, 1 to 4094. Two VLANs on a device can't share an ID. */
     id: number;
-    /** What the VLAN is for. On a platform where a VLAN is only its number (Raisecom, FortiOS), Circuit doesn't write it, so the same VLAN works on every platform. */
+    /** What the VLAN is for. On a platform where a VLAN has no description (Raisecom, FortiOS, EOS), Circuit doesn't write it, so the same VLAN works on every platform. */
     description?: string;
     /**
      * The VLAN carries traffic straight from outside, such as a transit, an exchange, an ISP handoff, or the native VLAN of one of these. The check `untrusted_vlans` uses it, and the device never gets it. Write it on every device that declares the VLAN. Allowed only when the network's `circuit()` turns on `untrusted_vlans`. Otherwise the editor shows an error and `circuit validate` stops.
