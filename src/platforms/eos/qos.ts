@@ -1,8 +1,7 @@
-// Classes, schedulers, marking, and rate limits on Arista EOS. A DCS-7060CX-32S has a Tomahawk chip, which Arista's chipset table maps to its Trident and Tomahawk QoS pages. Forms are from the manual of EOS 4.37, the newest online.
+// Classes, schedulers, and rate limits on Arista EOS. A DCS-7060CX-32S has a Tomahawk chip, which Arista's chipset table maps to its Trident and Tomahawk QoS pages. Forms are from the manual of EOS 4.37, the newest online.
 
-import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
-import type { Device, Dscp, Family, Lag, Limit, MarkingRule, Port, Ports, Rate, TwoRateLimit } from "../../model";
+import type { Device, Lag, Limit, Port, Rate, TwoRateLimit } from "../../model";
 import { EosNames } from "./names";
 
 /** A port or a LAG that carries QoS settings: a port in a LAG leaves them to its LAG, and the management port has none. */
@@ -10,9 +9,6 @@ type Holder = { where: string; kind: "ethernet" | "lag"; name: string; settings:
 
 /** An input policer shared by every interface with the same limit. */
 type Policer = { name: string; police: string; holders: string[] };
-
-/** What a rule's ACL entries hold, by family. */
-type Entries = Record<Family, string[]>;
 
 export class EosQos {
     /** Key patterns this file renders, in the form `EosUnsupported.RENDERED` takes. Rule `description` and `in_interface` are left out: the allowlist refuses them. */
@@ -22,11 +18,7 @@ export class EosQos {
         ...["rate", "queues[].class", "queues[].priority", "queues[].share", "queues[].max", "queues[].depth_packets", "queues[].red"].map(
             (key) => `qos.schedulers.*.${key}`
         ),
-        ...["family", "protocol", "src", "dst", "src_address_set", "dst_address_set", "src_port", "dst_port", "dscp"].map(
-            (key) => `qos.marking[].if.${key}`
-        ),
-        ...["out_interface", "out_interface_set"].map((key) => `qos.marking[].if.${key}`),
-        ...["dscp", "pcp", "class"].map((key) => `qos.marking[].then.${key}`),
+        "qos.marking",
         ...(["ethernet", "lag", "vlan_interface"] as const).flatMap((kind) => [
             ...["scheduler", "qos_trust", "shaping.algorithm", "shaping.mbps"].map((key) => `interfaces.${kind}.*.${key}`),
             ...["input", "output"].flatMap((direction) =>
@@ -56,42 +48,7 @@ export class EosQos {
     /** The burst a refusal suggests for a policer, in seconds at its rate. */
     private static readonly SUGGESTED_BURST_SECONDS = 0.01;
 
-    /** The protocols whose ACL entries are built, and the ones that have ports. */
-    private static readonly PROTOCOLS = ["tcp", "udp", "icmp"] as const;
-    private static readonly PORTED = ["tcp", "udp"] as const;
-
-    /** The step between two ACL entries, as EOS numbers a list entered without numbers. */
-    private static readonly ACL_STEP = 10;
-
-    private static readonly MARKING = "circuit-marking";
-
     private static readonly INPUT = "circuit-input";
-
-    private static readonly NOT_BUILT = "which Circuit doesn't build on EOS yet";
-
-    /** The ways EOS spells a DSCP in an ACL. The others print as numbers. */
-    private static readonly DSCP_KEYWORD: Readonly<Partial<Record<Dscp, string>>> = {
-        cs1: "cs1",
-        cs2: "cs2",
-        cs3: "cs3",
-        cs4: "cs4",
-        cs5: "cs5",
-        cs6: "cs6",
-        cs7: "cs7",
-        af11: "af11",
-        af12: "af12",
-        af13: "af13",
-        af21: "af21",
-        af22: "af22",
-        af23: "af23",
-        af31: "af31",
-        af32: "af32",
-        af33: "af33",
-        af41: "af41",
-        af42: "af42",
-        af43: "af43",
-        ef: "ef",
-    };
 
     /** The traffic class of each class: the default class first, then the others as `qos.classes` lists them. Empty without a default class. */
     private static traffic(device: Device): Map<string, number> {
@@ -178,17 +135,12 @@ export class EosQos {
         return EosQos.holders(device).some(({ settings }) => EosQos.trusted(settings) !== "cos") ? ["no qos rewrite cos"] : [];
     }
 
-    /** The top-level lines: the maps from DSCP and CoS to a traffic class, then what marking and input limits are made of. */
+    /** The top-level lines: the maps from DSCP and CoS to a traffic class, then the policers of input limits. */
     static lines(device: Device): string[] {
-        const marking = EosQos.marking(device);
-        const policers = EosQos.policers(device);
         return [
             ...EosQos.maps(device),
             ...EosQos.rewrite(device),
-            ...marking.acls,
-            ...marking.classMaps,
-            ...marking.policy,
-            ...policers.flatMap(({ name, police }) => [
+            ...EosQos.policers(device).flatMap(({ name, police }) => [
                 `policy-map type quality-of-service ${name}`,
                 `${EosNames.INDENT}class class-default`,
                 `${EosNames.INDENT}${EosNames.INDENT}${police}`,
@@ -265,12 +217,10 @@ export class EosQos {
             .flatMap(({ tc, body }) => [`tx-queue ${tc}`, ...body.map((line) => `${EosNames.INDENT}${line}`)]);
     }
 
-    /** The one input policy a port or LAG takes: its own limit, else the marking policy on a routed one. */
+    /** The input policy of a port's or LAG's own limit. */
     private static policy(device: Device, holder: Holder): string[] {
         const limit = EosQos.policers(device).find(({ holders }) => holders.includes(holder.name));
-        if (limit) return [`service-policy type qos input ${limit.name}`];
-        if (EosNames.isSwitched(holder.settings) || !EosQos.marking(device).policy.length) return [];
-        return [`service-policy type qos input ${EosQos.MARKING}`];
+        return limit ? [`service-policy type qos input ${limit.name}`] : [];
     }
 
     /** What EOS needs for an input limit: a policer in the one class of a policy, which each interface with the same limit shares. */
@@ -303,128 +253,6 @@ export class EosQos {
         return peak === undefined
             ? undefined
             : `${first} action set dscp ${Derive.DSCP[limit.exceed.dscp]} rate ${peak} bps burst-size ${limit.be} bytes`;
-    }
-
-    /** The ACLs, class maps, and the policy of the marking rules. */
-    private static marking(device: Device): { acls: string[]; classMaps: string[]; policy: string[] } {
-        const acls: string[] = [];
-        const classMaps: string[] = [];
-        const classes: string[][] = [];
-
-        (device.qos?.marking ?? []).forEach((rule, index) => {
-            const entries = EosQos.entries(device, rule);
-            for (const family of ["ipv4", "ipv6"] as const) {
-                if (!entries[family].length) continue;
-
-                const name = `${EosQos.MARKING}-${index + 1}${family === "ipv6" ? "-v6" : ""}`;
-                const keyword = family === "ipv4" ? "ip" : "ipv6";
-                acls.push(
-                    `${keyword} access-list ${name}`,
-                    ...entries[family].map((entry, at) => `${EosNames.INDENT}${(at + 1) * EosQos.ACL_STEP} ${entry}`)
-                );
-                classMaps.push(`class-map type qos match-any ${name}`, `${EosNames.INDENT}match ${keyword} access-group ${name}`);
-                classes.push([
-                    `${EosNames.INDENT}class ${name}`,
-                    ...EosQos.actions(device, rule).map((line) => `${EosNames.INDENT}${EosNames.INDENT}${line}`),
-                ]);
-            }
-        });
-
-        if (!classes.length) return { acls, classMaps, policy: [] };
-
-        // A class typed without a place goes to the top of the policy, so the last rule is typed first and the first rule ends up first.
-        const policy = [
-            `policy-map type quality-of-service ${EosQos.MARKING}`,
-            ...classes.reverse().flat(),
-            `${EosNames.INDENT}class class-default`,
-        ];
-        return { acls, classMaps, policy };
-    }
-
-    /** What a marking rule writes: the DSCP, the CoS, and the traffic class, which a rule that writes a DSCP also gives the class of that DSCP. */
-    private static actions(device: Device, rule: MarkingRule): string[] {
-        const { dscp, pcp, class: named } = rule.then;
-        const classes = EosQos.traffic(device);
-        const tc =
-            named !== undefined
-                ? classes.get(named)
-                : dscp !== undefined && classes.size
-                  ? EosQos.codes(device, "dscp")[Derive.DSCP[dscp]]
-                  : undefined;
-
-        return [
-            ...(dscp === undefined ? [] : [`set dscp ${Derive.DSCP[dscp]}`]),
-            ...(pcp === undefined ? [] : [`set cos ${pcp}`]),
-            ...(tc === undefined ? [] : [`set traffic-class ${tc}`]),
-        ];
-    }
-
-    /** The ACL entries of a rule, without their numbers: one for each combination of protocol, address, port, and DSCP. */
-    private static entries(device: Device, rule: MarkingRule): Entries {
-        const match = rule.if ?? {};
-        const ported = match.src_port !== undefined || match.dst_port !== undefined;
-        const dscps =
-            match.dscp === undefined ? [""] : [match.dscp].flat().map((dscp) => `dscp ${EosQos.DSCP_KEYWORD[dscp] ?? Derive.DSCP[dscp]}`);
-        const found: Entries = { ipv4: [], ipv6: [] };
-
-        for (const family of ["ipv4", "ipv6"] as const) {
-            if (match.family && match.family !== family) continue;
-
-            const src = EosQos.addresses(device, match.src, match.src_address_set, family);
-            const dst = EosQos.addresses(device, match.dst, match.dst_address_set, family);
-            if (src?.length === 0 || dst?.length === 0) continue;
-
-            const plain = family === "ipv4" ? "ip" : "ipv6";
-            const protocols = (match.protocol !== undefined ? [match.protocol] : ported ? [...EosQos.PORTED] : [plain]).map((protocol) =>
-                protocol === "icmp" && family === "ipv6" ? "icmpv6" : String(protocol)
-            );
-            const rows = EosQos.product([
-                protocols,
-                src ?? ["any"],
-                EosQos.eachPort(match.src_port),
-                dst ?? ["any"],
-                EosQos.eachPort(match.dst_port),
-                dscps,
-            ]);
-            for (const [protocol, from, sport, to, dport, dscp] of rows)
-                found[family].push(["permit", protocol, from, sport, to, dport, dscp].filter((word) => word !== "").join(" "));
-        }
-
-        return found;
-    }
-
-    /** Every way to take one item from each list, in order. */
-    private static product(lists: readonly (readonly string[])[]): string[][] {
-        return lists.reduce<string[][]>((rows, list) => rows.flatMap((row) => list.map((item) => [...row, item])), [[]]);
-    }
-
-    /** A side's prefixes of the family as an ACL writes them, or undefined when the rule matches any address. An empty list matches no packet of the family. */
-    private static addresses(
-        device: Device,
-        prefixes: string | readonly string[] | undefined,
-        set: string | undefined,
-        family: Family
-    ): string[] | undefined {
-        const listed = set ? Derive.addressSet(device, set) : prefixes === undefined ? undefined : [prefixes].flat();
-        if (listed === undefined) return undefined;
-
-        return listed
-            .map((entry) => Address.canonical(entry))
-            .filter((entry) => Address.family(Address.host(entry)) === family)
-            .map((entry) => {
-                const { addr, len } = Address.split(Address.withLength(entry));
-                if (len === 0) return "any";
-                return len === Address.bits(family) ? `host ${addr}` : Address.prefixOf(`${addr}/${len}`);
-            });
-    }
-
-    /** Each port or range as an ACL entry writes it, `eq 80` or `range 1000 2000`. One empty word when the rule names none. */
-    private static eachPort(ports: Ports | undefined): string[] {
-        if (ports === undefined) return [""];
-        return [ports].flat().map((port) => {
-            if (typeof port === "number") return `eq ${port}`;
-            return port.min === port.max ? `eq ${port.min}` : `range ${port.min} ${port.max}`;
-        });
     }
 
     /** What EOS can't take, or that Circuit doesn't build on it yet, each with what to write instead. */
@@ -609,41 +437,11 @@ export class EosQos {
         return `${where} ${rate}, EOS's police command takes a burst with the rate: write { cir: "${rate}", bc: ${burst} }, 10 ms at the rate, or a burst of your own`;
     }
 
+    /** A DCS-7060CX-32S took the marking policy, then logged `%QOS-3-POLICY_HW_RESOURCE_FULL`: its TCAM profile has no room for a policy that matches lists. */
     private static markingRefusals(device: Device): string[] {
-        const found: string[] = [];
-        const rules = device.qos?.marking ?? [];
-        if (!rules.length) return found;
-
-        if (Object.keys(device.interfaces?.vlan_interface ?? {}).length)
-            found.push(
-                "qos.marking, beside VLAN interfaces: EOS marks with an input policy on a port, which marks what the port switches too, and Arista lists QoS policies on an SVI for the DCS-7500E, 7280E, 7010, 7050X, 7250X, 7300X, and 7020TR, not the 7060X"
-            );
-
-        rules.forEach((rule, index) => {
-            const where = `qos.marking[${index}]`;
-            for (const key of ["out_interface", "out_interface_set"] as const)
-                if (rule.if?.[key] !== undefined)
-                    found.push(
-                        `${where}.if.${key}, which an input policy can't see: it runs where the packet arrives, before EOS picks the port it leaves through`
-                    );
-
-            const protocol = rule.if?.protocol;
-            const known = (EosQos.PROTOCOLS as readonly (string | number)[]).includes(protocol ?? "tcp");
-            if (protocol !== undefined && !known)
-                found.push(`${where}.if.protocol ${protocol}, ${EosQos.NOT_BUILT}: write tcp, udp, or icmp`);
-            const ported = rule.if?.src_port !== undefined || rule.if?.dst_port !== undefined;
-            if (ported && protocol !== undefined && !(EosQos.PORTED as readonly (string | number)[]).includes(protocol))
-                found.push(`${where}.if, ports with protocol ${protocol}: only TCP and UDP have ports`);
-        });
-
-        for (const holder of EosQos.holders(device)) {
-            if (EosNames.isSwitched(holder.settings)) continue;
-            if (holder.settings.rate_limit?.input !== undefined)
-                found.push(
-                    `${holder.where}.rate_limit.input beside qos.marking: a port takes one input policy, and the policer of each class is a bucket of its own, so one rate can't hold across them`
-                );
-        }
-
-        return found;
+        if (!device.qos?.marking?.length) return [];
+        return [
+            "qos.marking, the switch has no room in its TCAM for an input policy that matches packets, and changing the TCAM profile is not built on EOS: remove it",
+        ];
     }
 }

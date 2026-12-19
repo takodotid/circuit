@@ -45,3 +45,4 @@ Seen on a DCS-7060CX-32S running EOS 4.29.7M, through its serial console at 9600
 - `management api http-commands` serves the main table only while no `vrf` block opens another, so a `vrf default` block with `shutdown` doesn't print there. `management ssh` and `management telnet` print it.
 - The first SNMPv3 user adds `snmp-server engineID local <id>`, which the switch makes itself.
 - `interface Tunnel1` with `tunnel mode gre`, `tunnel source`, and `tunnel destination` is taken and printed as typed. Whether the switch forwards GRE in hardware was not tried, as nothing crossed the tunnel.
+- The switch takes a policy-map that matches lists, and its running config prints it, but `show policy-map interface` says `programming: Failed` and the log says `%QOS-3-POLICY_HW_RESOURCE_FULL: Insufficient hardware resources to program the input policy-map`. An empty diff doesn't show it. A policy whose one class is `class-default`, a policer alone, programmed.
