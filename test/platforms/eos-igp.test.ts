@@ -136,7 +136,7 @@ test("OSPFv3 starts only with a router ID, and OSPF's is an IPv4 address", () =>
         "routing.ospf.address_families ipv6, EOS starts OSPFv3 only with a router ID: write routing.router_id",
     ]);
     expect(EosIgp.refused(withRouting({ ...routing, router_id: "2001:db8::1" }))).toEqual([
-        "routing.router_id 2001:db8::1, OSPF's router ID is a 32-bit number: write an IPv4 address, such as the loopback's",
+        "routing.router_id 2001:db8::1, OSPF and BGP take a router ID of 32 bits: write an IPv4 address, such as the loopback's",
     ]);
 });
 

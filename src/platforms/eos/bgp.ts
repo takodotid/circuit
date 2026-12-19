@@ -126,7 +126,7 @@ export class EosBgp {
 
     /** Values of keys in `RENDERED` that EOS can't take, or that are not built. */
     static refused(device: Device): string[] {
-        const found = EosBgp.routerIdGaps(device);
+        const found: string[] = [];
         const bgp = device.routing?.bgp;
         if (!bgp) return found;
 
@@ -149,21 +149,6 @@ export class EosBgp {
         }
 
         return [...new Set(found)];
-    }
-
-    /** The router ID is IPv4, and something has to use it: BGP, OSPF, or IS-IS. */
-    private static routerIdGaps(device: Device): string[] {
-        const routing = device.routing;
-        const routerId = routing?.router_id;
-        if (routerId === undefined) return [];
-
-        if (Address.family(routerId) === "ipv6")
-            return [`routing.router_id ${routerId}, IPv6: EOS takes a router ID of 32 bits, written as an IPv4 address`];
-        if (!routing?.bgp && !routing?.ospf && !routing?.isis)
-            return [
-                `routing.router_id, EOS keeps a router ID in each routing protocol and none runs here: remove it, or write the protocol`,
-            ];
-        return [];
     }
 
     /** Each neighbor, with the settings of its group beneath its own. */

@@ -232,7 +232,6 @@ test("what EOS can't take is refused with what to write instead", () => {
     );
 
     expect(EosBgp.refused(device)).toEqual([
-        "routing.router_id 2001:db8::1, IPv6: EOS takes a router ID of 32 bits, written as an IPv4 address",
         "routing.bgp.neighbor_groups.transit.address_families l2vpn-evpn, EVPN and VPN routes are not built on EOS yet: remove l2vpn-evpn",
         "routing.bgp.neighbors.provider.role provider, EOS has no BGP roles (RFC 9234): remove role, and keep a route leak out in the import_policy and export_policy",
         "routing.bgp.neighbors.provider.passive false, its group transit writes true: EOS keeps what a group sets, and an override is not built yet. Remove passive from the group, and write it on the neighbors that need it",
