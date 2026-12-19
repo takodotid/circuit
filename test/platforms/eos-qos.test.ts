@@ -201,115 +201,6 @@ test("two rates are one policer that writes the DSCP of what passes between them
     expect(EosQos.refused(device)).toEqual([]);
 });
 
-const rules = [
-    { if: { protocol: "udp", dst_port: 5060, src: ["192.0.2.0/24", "2001:db8::/32"] }, then: { dscp: "ef", pcp: 5 } },
-    { if: { dscp: ["cs1", "le"], dst_port: [80, { min: 1000, max: 2000 }] }, then: { class: "scavenger" } },
-    { then: { dscp: "af41" } },
-] as const;
-
-const marked = (marking: object, extra: Partial<Device> = {}): Device =>
-    withPorts({ "100g-1": { addresses: ["198.51.100.1/31"] }, "100g-2": { trunk_vlans: ["servers"] } }, {
-        qos: { ...qos, marking },
-        ...extra,
-    } as Partial<Device>);
-
-test("a marking rule is an ACL for each family, a class map for each ACL, and a class of the policy", () => {
-    const lines = EosQos.lines(marked(rules.slice(0, 1)));
-    expect(lines.slice(lines.indexOf("ip access-list circuit-marking-1"))).toEqual([
-        "ip access-list circuit-marking-1",
-        "   10 permit udp 192.0.2.0/24 any eq 5060",
-        "ipv6 access-list circuit-marking-1-v6",
-        "   10 permit udp 2001:db8::/32 any eq 5060",
-        "class-map type qos match-any circuit-marking-1",
-        "   match ip access-group circuit-marking-1",
-        "class-map type qos match-any circuit-marking-1-v6",
-        "   match ipv6 access-group circuit-marking-1-v6",
-        "policy-map type quality-of-service circuit-marking",
-        "   class circuit-marking-1-v6",
-        "      set dscp 46",
-        "      set cos 5",
-        "      set traffic-class 3",
-        "   class circuit-marking-1",
-        "      set dscp 46",
-        "      set cos 5",
-        "      set traffic-class 3",
-        "   class class-default",
-    ]);
-});
-
-test("a rule that writes a DSCP also gives the class that lists it, and a rule's own class wins", () => {
-    const lines = EosQos.lines(marked(rules));
-    // `af41` is video, traffic class 2. A rule with class `scavenger` writes no DSCP and takes class 1.
-    expect(lines).toContain("      set dscp 34");
-    expect(lines.slice(lines.indexOf("policy-map type quality-of-service circuit-marking"))).toContain("      set traffic-class 1");
-});
-
-test("the rules are typed last first, as a class typed without a place goes to the top of the policy", () => {
-    const lines = EosQos.lines(marked(rules));
-    const policy = lines.slice(lines.indexOf("policy-map type quality-of-service circuit-marking"));
-    expect(policy.filter((line) => line.startsWith("   class "))).toEqual([
-        "   class circuit-marking-3-v6",
-        "   class circuit-marking-3",
-        "   class circuit-marking-2-v6",
-        "   class circuit-marking-2",
-        "   class circuit-marking-1-v6",
-        "   class circuit-marking-1",
-        "   class class-default",
-    ]);
-});
-
-test("one entry for each protocol, address, port, and DSCP a rule lists, and a rule with no match is every IP packet", () => {
-    const lines = EosQos.lines(marked(rules));
-    expect(lines.slice(lines.indexOf("ip access-list circuit-marking-2"), lines.indexOf("ipv6 access-list circuit-marking-2-v6"))).toEqual([
-        "ip access-list circuit-marking-2",
-        "   10 permit tcp any any eq 80 dscp cs1",
-        "   20 permit tcp any any eq 80 dscp 1",
-        "   30 permit tcp any any range 1000 2000 dscp cs1",
-        "   40 permit tcp any any range 1000 2000 dscp 1",
-        "   50 permit udp any any eq 80 dscp cs1",
-        "   60 permit udp any any eq 80 dscp 1",
-        "   70 permit udp any any range 1000 2000 dscp cs1",
-        "   80 permit udp any any range 1000 2000 dscp 1",
-    ]);
-    expect(lines).toContain("   10 permit ip any any");
-    expect(lines).toContain("   10 permit ipv6 any any");
-});
-
-test("addresses come from a set, one address is a host, a rule of one family writes only that family's ACL, and ICMP is ICMPv6 in IPv6", () => {
-    const device = marked(
-        [
-            { if: { family: "ipv4", src_address_set: "terramix", dst: "198.51.100.7", protocol: "icmp" }, then: { dscp: "cs6" } },
-            { if: { family: "ipv6", protocol: "icmp", dst: "2001:db8::/32" }, then: { dscp: "cs6" } },
-        ],
-        { firewall: { address_sets: { terramix: ["203.0.113.0/25", "2001:db8:1::/48"] } } } as Partial<Device>
-    );
-    const lines = EosQos.lines(device);
-    expect(lines.filter((line) => /^(ip|ipv6) access-list|permit/.test(line))).toEqual([
-        "ip access-list circuit-marking-1",
-        "   10 permit icmp 203.0.113.0/25 host 198.51.100.7",
-        "ipv6 access-list circuit-marking-2-v6",
-        "   10 permit icmpv6 any 2001:db8::/32",
-    ]);
-});
-
-test("a routed port and a routed LAG take the marking policy, and a port that switches takes none", () => {
-    const device = marked(rules, {
-        interfaces: {
-            ethernet: {
-                "100g-1": { addresses: ["198.51.100.1/31"] },
-                "100g-2": { trunk_vlans: ["servers"] },
-                "100g-4": { in_lag: "to-novaram" },
-            },
-            lag: { "to-novaram": { id: 1, mode: "lacp", addresses: ["203.0.113.1/31"] } },
-        },
-    } as Partial<Device>);
-    expect(EosQos.interfaceLines(device, "100g-1")).toContain("service-policy type qos input circuit-marking");
-    expect(EosQos.interfaceLines(device, "to-novaram")).toContain("service-policy type qos input circuit-marking");
-    expect(EosQos.interfaceLines(device, "100g-2")).not.toContain("service-policy type qos input circuit-marking");
-    expect(EosQos.interfaceLines(device, "100g-4")).toEqual([]);
-    expect(EosQos.refused(device)).toEqual([]);
-});
-
 test("the classes, schedulers, and the limits and rules that EOS can't hold are each refused with what to write", () => {
     const names = ["best-effort", "network-control", "voice", "video", "signaling", "streaming", "oam", "scavenger", "bulk"];
     const many = Object.fromEntries(names.map((name) => [name, { dscp: [] }]));
@@ -456,28 +347,15 @@ test("two rates with a peak below the committed rate are refused", () => {
     ]);
 });
 
-test("marking that EOS can't keep is refused: beside a VLAN interface, by the port it leaves through, with a protocol not built, and beside an input limit", () => {
-    const device = marked(
-        [
-            { if: { out_interface: "100g-2", out_interface_set: "uplinks" }, then: { dscp: "cs6" } },
-            { if: { protocol: "gre" }, then: { dscp: "cs6" } },
-            { if: { protocol: "icmp", dst_port: 53 }, then: { dscp: "cs6" } },
-        ],
-        {
-            interfaces: {
-                ethernet: { "100g-1": { addresses: ["198.51.100.1/31"], rate_limit: { input: { cir: "10M", bc: 12_500 } } } },
-                vlan_interface: { servers: { vlan: "servers" } },
-            },
-        } as Partial<Device>
-    );
+test("marking is refused: the switch has no room in its TCAM for the policy, and renders nothing for it", () => {
+    const device = withPorts({ "100g-1": { addresses: ["198.51.100.1/31"] } }, {
+        qos: { ...qos, marking: [{ if: { protocol: "udp", dst_port: 5060 }, then: { dscp: "ef" } }] },
+    } as Partial<Device>);
+
     expect(EosQos.refused(device)).toEqual([
-        "qos.marking, beside VLAN interfaces: EOS marks with an input policy on a port, which marks what the port switches too, and Arista lists QoS policies on an SVI for the DCS-7500E, 7280E, 7010, 7050X, 7250X, 7300X, and 7020TR, not the 7060X",
-        "qos.marking[0].if.out_interface, which an input policy can't see: it runs where the packet arrives, before EOS picks the port it leaves through",
-        "qos.marking[0].if.out_interface_set, which an input policy can't see: it runs where the packet arrives, before EOS picks the port it leaves through",
-        "qos.marking[1].if.protocol gre, which Circuit doesn't build on EOS yet: write tcp, udp, or icmp",
-        "qos.marking[2].if, ports with protocol icmp: only TCP and UDP have ports",
-        "interfaces.ethernet.100g-1.rate_limit.input beside qos.marking: a port takes one input policy, and the policer of each class is a bucket of its own, so one rate can't hold across them",
+        "qos.marking, the switch has no room in its TCAM for an input policy that matches packets, and changing the TCAM profile is not built on EOS: remove it",
     ]);
+    expect(EosQos.lines(device).some((line) => line.includes("circuit-marking"))).toBe(false);
 });
 
 /** Follows a key pattern through the shape of a device's keys: a name is `*`, and a list's item is `[]`. */
