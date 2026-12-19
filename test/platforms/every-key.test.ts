@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import { DEVICE } from "../../src/config/keys";
 import type { Shape } from "../../src/config/keys";
-import { MODELS, NUMBERED_VLANS, portsOf } from "../../src/config/models";
+import { MODELS, portsOf, VLANS_WITHOUT_DESCRIPTION } from "../../src/config/models";
 import type { Platform as PlatformName } from "../../src/config/models";
 import { Utils } from "../../src/core/utils";
 import type { Device } from "../../src/model";
@@ -48,7 +48,7 @@ const WRITTEN_OUT: Record<string, string> = {
 
 /** Keys `Project.read` takes out on some platforms. */
 const TAKEN_OUT: Record<string, readonly string[]> = Object.fromEntries(
-    NUMBERED_VLANS.map((platform) => [platform, ["switching.vlans.*.description"]])
+    VLANS_WITHOUT_DESCRIPTION.map((platform) => [platform, ["switching.vlans.*.description"]])
 );
 
 /** Keys a platform has no place for, each with why. There they are documentation only, as their doc comments say: Studio and the NetBox integration show them, and the platform neither renders nor refuses them. */

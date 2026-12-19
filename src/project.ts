@@ -9,7 +9,7 @@ import type { Community, Finding, ResolvedNetwork } from "./config/network";
 import * as globals from "./config/index";
 import { ACTIONS, CHECKS, DEVICE, NETWORK, POLICY_RULE, closest, plainSecrets, unknownKeyHelp, unknownKeys } from "./config/keys";
 import { isOrdered, lineOf, source, userFrames, writtenAt } from "./config/merge";
-import { isPort, NUMBERED_VLANS, spell } from "./config/models";
+import { isPort, spell, VLANS_WITHOUT_DESCRIPTION } from "./config/models";
 import { policyRuleProblem } from "./config/routing";
 import { Address } from "./core/address";
 import { Secrets } from "./core/secrets";
@@ -823,12 +823,13 @@ export class Project {
     }
 
     /**
-     * Where the model differs from what a device writes. On a platform that numbers its VLANs (`NUMBERED_VLANS`), a VLAN has no description, so a VLAN written whole once serves every platform. A field that takes one host (`HostAddress`) holds the address without its length. No default is written.
+     * Where the model differs from what a device writes. On a platform where a VLAN has no description (`VLANS_WITHOUT_DESCRIPTION`), Circuit drops it, so a VLAN written whole once serves every platform. A field that takes one host (`HostAddress`) holds the address without its length. No default is written.
      */
     private static rewrite(d: Json, network: Json): void {
         // `management.allow` written as an address set's name is that set's addresses.
         if (typeof d.management?.allow === "string") d.management.allow = Project.members(d, d.management.allow);
-        if (NUMBERED_VLANS.includes(d.platform)) for (const vlan of Object.values<Json>(d.switching?.vlans ?? {})) delete vlan.description;
+        if (VLANS_WITHOUT_DESCRIPTION.includes(d.platform))
+            for (const vlan of Object.values<Json>(d.switching?.vlans ?? {})) delete vlan.description;
 
         if (d.system?.ntp?.servers) d.system.ntp.servers = d.system.ntp.servers.map(Project.alone);
         for (const tunnel of [
