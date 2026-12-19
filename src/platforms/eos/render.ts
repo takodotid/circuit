@@ -1,6 +1,7 @@
 import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
 import { EosAccess } from "./access";
+import { EosAcls } from "./acls";
 import { EosBgp } from "./bgp";
 import { EosDhcpServer } from "./dhcp-server";
 import { EosIgp } from "./igp";
@@ -8,6 +9,7 @@ import { EosMonitoring } from "./monitoring";
 import { EosNames } from "./names";
 import { EosPolicies } from "./policies";
 import { EosQos } from "./qos";
+import { EosSwitching } from "./switching";
 import { EosTunnels } from "./tunnels";
 import { portsOf } from "../../config/models";
 import type { Device, Lag, Port, Routed, Vrrp } from "../../model";
@@ -66,8 +68,8 @@ export class EosRender {
         render.system();
         render.switching();
         render.vrfs();
-        // Class maps and policy maps exist before an interface takes them.
-        render.lines.push(...EosQos.lines(device));
+        // Lists, class maps, and policy maps exist before an interface takes them, and VRFs before the control plane's list names them.
+        render.lines.push(...EosAcls.lines(device), ...EosQos.lines(device));
         render.interfaces();
         render.routing();
         // A route-map exists before a routing protocol takes it.
@@ -126,10 +128,14 @@ export class EosRender {
         // LLDP runs on every port unless it is turned off: off when it runs on none.
         if (!EosRender.lldpRuns(this.device)) this.line("no lldp run");
 
+        // A VLAN range for routed ports comes before any VLAN or routed port takes an ID from it.
+        this.lines.push(...EosSwitching.lines(this.device));
+
         // VLAN 1 is there from the factory default, named `default`, and doesn't print until it is named otherwise.
-        for (const [name, vlan] of Object.entries(switching?.vlans ?? {})) {
-            if (vlan && !(vlan.id === EosRender.DEFAULT_VLAN && name === EosRender.DEFAULT_VLAN_NAME))
-                this.block(`vlan ${vlan.id}`, [`name ${name}`]);
+        for (const name of EosSwitching.vlanOrder(this.device)) {
+            const vlan = switching!.vlans![name]!;
+            if (!(vlan.id === EosRender.DEFAULT_VLAN && name === EosRender.DEFAULT_VLAN_NAME))
+                this.block(`vlan ${vlan.id}`, [`name ${name}`, ...EosSwitching.vlanLines(this.device, name)]);
         }
     }
 
@@ -171,6 +177,7 @@ export class EosRender {
                 ...EosRender.description(iface.description),
                 ...(iface.mtu === undefined ? [] : [`mtu ${iface.mtu}`]),
                 ...this.routed(name, iface, true),
+                ...EosSwitching.interfaceLines(this.device, name),
                 ...this.extras(name),
             ]);
         }
@@ -178,12 +185,13 @@ export class EosRender {
         this.lines.push(...EosTunnels.lines(this.device));
     }
 
-    /** What the routing protocols, sFlow, QoS, and the DHCP server put in the block of a port, a LAG, or a VLAN interface. Each gives nothing where it has nothing. */
+    /** What the routing protocols, sFlow, QoS, lists, and the DHCP server put in the block of a port, a LAG, or a VLAN interface. Each gives nothing where it has nothing. */
     private extras(name: string): string[] {
         return [
             ...EosIgp.interfaceLines(this.device, name),
             ...EosMonitoring.interfaceLines(this.device, name),
             ...EosQos.interfaceLines(this.device, name),
+            ...EosAcls.interfaceLines(this.device, name),
             ...EosDhcpServer.interfaceLines(this.device, name),
         ];
     }
@@ -272,7 +280,9 @@ export class EosRender {
             return [...(settings.mtu === undefined ? [] : [`mtu ${settings.mtu}`]), "no switchport", ...this.routed(name, settings, true)];
 
         return [
-            ...this.vlans(settings),
+            // A QinQ port's VLAN lines are its tunnel's: EosSwitching writes them, and a trunk's translations after the trunk.
+            ...(settings.qinq_vlan === undefined ? this.vlans(settings) : []),
+            ...EosSwitching.interfaceLines(this.device, name),
             ...EosRender.stp(settings.stp),
             ...EosRender.stormControl(settings.storm_control),
             ...(settings.mac_limit === undefined ? [] : EosRender.macLimit(settings.mac_limit)),
