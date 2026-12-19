@@ -10,6 +10,7 @@ import { EosIgp } from "./igp";
 import { EosMonitoring } from "./monitoring";
 import { EosNames } from "./names";
 import { EosPolicies } from "./policies";
+import { EosQos } from "./qos";
 import { EosRender } from "./render";
 import { EosTunnels } from "./tunnels";
 
@@ -51,6 +52,7 @@ export class EosUnsupported {
         ...EosAccess.RENDERED,
         ...EosMonitoring.RENDERED,
         ...EosDhcpServer.RENDERED,
+        ...EosQos.RENDERED,
         ...EosTunnels.RENDERED,
     ]);
 
@@ -105,6 +107,7 @@ export class EosUnsupported {
             ...EosAccess.refused(device),
             ...EosMonitoring.refused(device),
             ...EosDhcpServer.refused(device),
+            ...EosQos.refused(device),
             ...EosTunnels.refused(device),
         ];
     }
