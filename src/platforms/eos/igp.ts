@@ -312,15 +312,15 @@ export class EosIgp {
         return found;
     }
 
-    /** EOS takes a router ID inside a protocol, and a 32-bit one. */
+    /** EOS takes a router ID inside OSPF and BGP, IS-IS has none, and both take a 32-bit one. */
     private static routerIdRefusals(device: Device): string[] {
         const { router_id: id, ospf, bgp } = device.routing ?? {};
         if (id === undefined) return [];
 
         if (!ospf && !bgp)
             return [`routing.router_id ${id}, EOS takes a router ID inside OSPF or BGP, and this device runs neither: remove it`];
-        if (ospf && Address.family(id) !== "ipv4")
-            return [`routing.router_id ${id}, OSPF's router ID is a 32-bit number: write an IPv4 address, such as the loopback's`];
+        if (Address.family(id) !== "ipv4")
+            return [`routing.router_id ${id}, OSPF and BGP take a router ID of 32 bits: write an IPv4 address, such as the loopback's`];
         return [];
     }
 
