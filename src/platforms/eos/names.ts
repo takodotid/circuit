@@ -10,6 +10,9 @@ export class EosNames {
     /** The class of the out-of-band management port, which routes and switches nothing. */
     static readonly MANAGEMENT_CLASS = "1g";
 
+    /** The number of the first GRE interface. */
+    private static readonly FIRST_TUNNEL = 1;
+
     /** What EOS calls a port, from the model's spelling: `100g-3` is `Ethernet3/1`. */
     static port(device: Device, port: string): string {
         return spell(device.platform, device.model, port);
@@ -30,11 +33,17 @@ export class EosNames {
         return `Vlan${device.switching!.vlans![vlan]!.id}`;
     }
 
+    /** What EOS calls a GRE interface: `Tunnel` and its number, from 1 in the order the config lists them. */
+    static gre(device: Device, name: string): string {
+        return `Tunnel${Object.keys(device.interfaces?.gre ?? {}).indexOf(name) + EosNames.FIRST_TUNNEL}`;
+    }
+
     /** What EOS calls a port or an interface, by its name in the config. */
     static of(device: Device, name: string): string {
         const interfaces = device.interfaces;
         if (interfaces?.lag?.[name]) return EosNames.lag(device, name);
         if (interfaces?.loopback?.[name]) return EosNames.loopback(device, name);
+        if (interfaces?.gre?.[name]) return EosNames.gre(device, name);
         const vlanInterface = interfaces?.vlan_interface?.[name];
         return vlanInterface ? EosNames.vlanInterface(device, vlanInterface.vlan) : EosNames.port(device, name);
     }

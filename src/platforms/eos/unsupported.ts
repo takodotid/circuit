@@ -8,6 +8,7 @@ import { EosIgp } from "./igp";
 import { EosNames } from "./names";
 import { EosPolicies } from "./policies";
 import { EosRender } from "./render";
+import { EosTunnels } from "./tunnels";
 
 type ShapeMap = Readonly<Record<string, Shape>>;
 
@@ -58,6 +59,7 @@ export class EosUnsupported {
         ...EosIgp.RENDERED,
         ...EosBgp.RENDERED,
         ...EosPolicies.RENDERED,
+        ...EosTunnels.RENDERED,
     ]);
 
     /** What a port or a LAG carries, which both render alike: an MTU and addresses when it routes, its VLANs, spanning tree, storm control, and MAC limit when it switches. */
@@ -108,6 +110,7 @@ export class EosUnsupported {
             ...EosIgp.refused(device),
             ...EosBgp.refused(device),
             ...EosPolicies.refused(device),
+            ...EosTunnels.refused(device),
         ];
     }
 

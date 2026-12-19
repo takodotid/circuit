@@ -48,6 +48,9 @@ export class Eos extends Platform {
     /** A secret sent as one word, an SNMP community, may hold no space. */
     private static readonly ONE_WORD = /^snmp-server community /;
 
+    /** What `show ip route summary` says of the routing model that runs, which changes only at a reload. */
+    private static readonly OPERATING_MODEL = /Operating routing protocol model: (\S+)/;
+
     private static readonly MINUTES_PER_HOUR = 60;
 
     private static readonly LOGIN_TIMEOUT_MS = 30_000;
@@ -129,6 +132,13 @@ export class Eos extends Platform {
         let shell = new ConsoleShell(session.channel, Eos.CONSOLE);
 
         try {
+            await Eos.checkModel(device, shell);
+        } catch (error) {
+            session.close();
+            throw error;
+        }
+
+        try {
             await Eos.configure(session.channel, shell, name, lines);
             await Eos.expectAccepted(shell, `commit timer ${Eos.timer(options.rollback)}`, Eos.COMMIT_TIMEOUT_MS);
         } catch (error) {
@@ -155,6 +165,16 @@ export class Eos extends Platform {
         }
 
         console.log("  applied, logged in again, confirmed, written");
+    }
+
+    /** The render is written for the multi-agent routing model, and a switch takes another model only at its next reload, so an apply waits for that. */
+    private static async checkModel(device: Device, shell: ConsoleShell): Promise<void> {
+        const summary = await shell.run("show ip route summary", Eos.COMMAND_TIMEOUT_MS);
+        const model = Eos.OPERATING_MODEL.exec(summary)?.[1];
+        if (model !== EosRender.ROUTING_MODEL)
+            throw new Error(
+                `${device.name} runs the ${model ?? "unknown"} routing model, and Circuit writes for ${EosRender.ROUTING_MODEL}: configure \`service routing protocols model ${EosRender.ROUTING_MODEL}\`, run \`write memory\`, reload the switch, and apply again`
+            );
     }
 
     /** Enters a session that starts from the factory default and sends the configuration into it. A block's lines are indented, and a line followed by deeper ones opens a block. Each block is left before a line at a shallower level, so no line lands in the block above it. */

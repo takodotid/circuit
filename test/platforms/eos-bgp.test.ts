@@ -213,7 +213,7 @@ test("what EOS can't take is refused with what to write instead", () => {
         {
             asn: 64500,
             originated_prefixes: ["198.51.100.0/24"],
-            neighbor_groups: { transit: { remote_as: 64496, passive: true, address_families: ["ipv4", "l2vpn-evpn"] } },
+            neighbor_groups: { transit: { remote_as: 64496, passive: true, address_families: ["ipv4", "vpnv4"] } },
             neighbors: {
                 provider: { address: "192.0.2.0", neighbor_group: "transit", role: "provider", passive: false },
                 "stub-v6": { address: "2001:db8::1", remote_as: 64497, address_families: ["ipv4"], local_address: "203.0.113.77" },
@@ -232,7 +232,7 @@ test("what EOS can't take is refused with what to write instead", () => {
     );
 
     expect(EosBgp.refused(device)).toEqual([
-        "routing.bgp.neighbor_groups.transit.address_families l2vpn-evpn, EVPN and VPN routes are not built on EOS yet: remove l2vpn-evpn",
+        "routing.bgp.neighbor_groups.transit.address_families vpnv4, VPN routes are not built on EOS yet: remove vpnv4",
         "routing.bgp.neighbors.provider.role provider, EOS has no BGP roles (RFC 9234): remove role, and keep a route leak out in the import_policy and export_policy",
         "routing.bgp.neighbors.provider.passive false, its group transit writes true: EOS keeps what a group sets, and an override is not built yet. Remove passive from the group, and write it on the neighbors that need it",
         "routing.bgp.neighbors.stub-v6.local_address 203.0.113.77, no port or interface of this device holds it: EOS takes an interface as the source of a session, so write an address of one",
@@ -249,5 +249,72 @@ test("a timer written alone is refused, since EOS takes keepalive and hold time 
 
     expect(EosBgp.refused(device)).toEqual([
         "routing.bgp.neighbors.terramix.hold_time, EOS sets both timers in one line: write keepalive and hold_time",
+    ]);
+});
+
+test("an EVPN session is activated in the EVPN family, and one that carries no IPv4 routes is taken out of the IPv4 family", () => {
+    const device = switchWith({
+        asn: 64500,
+        neighbors: {
+            "novaram-rr": {
+                address: "192.0.2.2",
+                remote_as: 64500,
+                address_families: ["l2vpn-evpn"],
+                import_policy: "in",
+                export_policy: "out",
+            },
+            "novaram-both": {
+                address: "192.0.2.3",
+                remote_as: 64500,
+                address_families: ["ipv4", "l2vpn-evpn"],
+                import_policy: "in",
+                export_policy: "out",
+            },
+            "novaram-v6": {
+                address: "2001:db8::1",
+                remote_as: 64500,
+                address_families: ["l2vpn-evpn"],
+                import_policy: "in",
+                export_policy: "out",
+            },
+        },
+    });
+    const lines = EosBgp.lines(device);
+
+    expect(lines.slice(lines.indexOf("   address-family evpn"))).toEqual([
+        "   address-family evpn",
+        "      neighbor 192.0.2.2 activate",
+        "      neighbor 192.0.2.3 activate",
+        "      neighbor 2001:db8::1 activate",
+        "   address-family ipv4",
+        "      no neighbor 192.0.2.2 activate",
+    ]);
+    expect(EosBgp.refused(device)).toEqual([]);
+});
+
+test("a session of EVPN alone gets no route map that denies all, which would deny its EVPN routes too", () => {
+    const device = switchWith({
+        asn: 64500,
+        neighbors: {
+            "novaram-rr": { address: "192.0.2.2", remote_as: 64500, address_families: ["l2vpn-evpn"] },
+            "novaram-both": { address: "192.0.2.3", remote_as: 64500, address_families: ["ipv4", "l2vpn-evpn"] },
+        },
+    });
+    const maps = EosBgp.lines(device).filter((line) => line.includes(" route-map "));
+
+    expect(maps).toEqual([
+        "   neighbor 192.0.2.3 route-map circuit-reject-all in",
+        "   neighbor 192.0.2.3 route-map circuit-reject-all out",
+    ]);
+});
+
+test("EVPN routes in a VRF's session are refused, since EOS carries them in the default table's BGP", () => {
+    const device = switchWith({
+        asn: 64500,
+        neighbors: { aluxis: { address: "192.0.2.10", remote_as: 64498, vrf: "aluxis", address_families: ["l2vpn-evpn"] } },
+    });
+
+    expect(EosBgp.refused(device)).toEqual([
+        "routing.bgp.neighbors.aluxis.address_families l2vpn-evpn, in VRF aluxis: EOS carries EVPN routes in the default table's BGP only",
     ]);
 });

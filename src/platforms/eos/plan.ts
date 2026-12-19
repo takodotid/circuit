@@ -9,7 +9,7 @@ export class EosPlan {
     private static readonly REPLACE = "the whole configuration, in a session from the factory default";
 
     /** Lines a switch prints from its factory default whatever the render holds, which an apply that starts from the factory default keeps. */
-    private static readonly FACTORY = ["no aaa root", "service routing protocols model ribd", "spanning-tree mode mstp", "no ip routing"];
+    private static readonly FACTORY = ["no aaa root", "spanning-tree mode mstp", "no ip routing"];
 
     /** The line a fold gives a banner. */
     private static readonly BANNER = "banner login";

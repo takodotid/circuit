@@ -37,15 +37,7 @@ function printed(device: Device): string {
                 .replace(/^snmp-server community \S+/, "snmp-server community <redacted>")
         )
         .flatMap((line) => (line.startsWith("interface ") ? ["!", line] : [line]));
-    return [
-        "! Command: show running-config",
-        "no aaa root",
-        "service routing protocols model ribd",
-        "spanning-tree mode mstp",
-        "no ip routing",
-        ...body,
-        "end",
-    ].join("\n");
+    return ["! Command: show running-config", "no aaa root", "spanning-tree mode mstp", "no ip routing", ...body, "end"].join("\n");
 }
 
 test("the switch as it prints the config after an apply plans nothing", () => {
