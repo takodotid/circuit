@@ -65,6 +65,7 @@ After every change, Circuit logs in again in a new session. The change stays onl
 | `raisecom-ros` | command by command              | Nothing was saved. A restart brings back the saved config.                                 |
 | `junos`        | all at once, `commit confirmed` | Circuit rolls back. If it can't, the device does after `--rollback` minutes.               |
 | `fortios`      | line by line                    | Circuit reloads the saved config. If it can't, the device does after `--rollback` minutes. |
+| `eos`          | all at once, a session's commit | The device rolls back after `--rollback` minutes (10).                                     |
 
 ## Checking afterwards
 

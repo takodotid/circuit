@@ -218,7 +218,7 @@ One device per file: `export default <network>.device({...})`.
 | `include`    | Where it takes [parts](/guide/parts) from. Right after `name`.                                                                      |
 | `site`       | One of your sites. The editor suggests them.                                                                                        |
 | `role`       | Free text, like `Router`.                                                                                                           |
-| `platform`   | `routeros`, `vrp`, `raisecom-ros`, `junos`, or `fortios`.                                                                           |
+| `platform`   | `routeros`, `vrp`, `raisecom-ros`, `junos`, `fortios`, or `eos`.                                                                    |
 | `model`      | The hardware. It decides the port names.                                                                                            |
 | `connection` | How Circuit logs in: `host` and `user`.                                                                                             |
 | the rest     | `system`, `management`, `monitoring`, `interfaces`, `switching`, `services`, `routing`, `firewall`. Hover a field to read about it. |

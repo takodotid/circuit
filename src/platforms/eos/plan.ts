@@ -1,0 +1,74 @@
+import { LineDiff } from "../line-diff";
+import type { Dialect } from "../line-diff";
+import type { ApplyOptions, Plan } from "../platform";
+import { EosRender } from "./render";
+
+/** What changes, shown line by line as a diff, and sent as the whole configuration: an apply replaces it in a session. */
+export class EosPlan {
+    /** The step that holds the configuration an apply sends. */
+    private static readonly REPLACE = "the whole configuration, in a session from the factory default";
+
+    /** Lines a switch prints from its factory default whatever the render holds, which an apply that starts from the factory default keeps. */
+    private static readonly FACTORY = ["no aaa root", "service routing protocols model ribd", "spanning-tree mode mstp", "no ip routing"];
+
+    /** The line a fold gives a banner. */
+    private static readonly BANNER = "banner login";
+
+    private static readonly DIALECT: Dialect = {
+        // Every block is indented, so a line followed by deeper lines opens one.
+        block: /$^/,
+        indented: true,
+        terminator: "!",
+        ignore: (line) => line.startsWith("!") || line === "end" || EosPlan.FACTORY.includes(line),
+        // Nothing is undone line by line: the session starts from the factory default.
+        undo: (line) => `no ${line}`,
+        leave: "exit",
+        // A password prints as its hash with a salt of its own, and an SNMP community in clear, which the read hides.
+        canon: (line) =>
+            line
+                .replace(/ secret sha512 \S+$/, " secret sha512 <secret>")
+                .replace(/^snmp-server community \S+/, "snmp-server community <secret>"),
+    };
+
+    static of(desired: string, current: string, options: Pick<ApplyOptions, "secrets">): Plan {
+        const wanted = EosPlan.fold(desired);
+        const compared = LineDiff.compare(wanted, EosPlan.fold(current), EosPlan.DIALECT);
+        const groups = options.secrets ? LineDiff.withSecrets(compared, wanted, EosPlan.DIALECT) : compared;
+        if (!groups.length) return { steps: [], problems: [] };
+
+        const config = desired.split("\n").filter((line) => line !== "");
+        const shown = groups.map((group) => ({
+            title: group.path.join(" > ") || "(top level)",
+            show: [...group.remove.map((line) => `- ${line}`), ...group.add.map((line) => `+ ${line}`)],
+            send: [],
+        }));
+
+        return {
+            steps: [
+                ...shown,
+                {
+                    title: EosPlan.REPLACE,
+                    show: [`= ${config.length} lines, committed with a timer, confirmed after a fresh login, then written`],
+                    send: config,
+                },
+            ],
+            problems: [],
+        };
+    }
+
+    /** The configuration a plan sends, or nothing when it sends nothing. */
+    static configOf(plan: Plan): readonly string[] | undefined {
+        return plan.steps.find((step) => step.title === EosPlan.REPLACE)?.send;
+    }
+
+    /** A banner's text on one line, so its lines compare as one setting and none is taken for a line at the top level. */
+    private static fold(config: string): string {
+        const lines = config.replace(/\r/g, "").split("\n");
+        const start = lines.indexOf(EosPlan.BANNER);
+        const end = lines.indexOf(EosRender.BANNER_END, start);
+        if (start === -1 || end === -1) return config;
+
+        const text = JSON.stringify(lines.slice(start + 1, end).join("\n"));
+        return [...lines.slice(0, start), `${EosPlan.BANNER} ${text}`, ...lines.slice(end + 1)].join("\n");
+    }
+}

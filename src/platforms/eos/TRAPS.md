@@ -1,0 +1,20 @@
+# Arista EOS traps
+
+Seen on a DCS-7060CX-32S running EOS 4.29.7M, through its serial console at 9600 baud.
+
+- A configuration session (`configure session <name>`) takes lines without applying them. `rollback clean-config` resets it to the factory default, `show session-config diffs` shows what a commit would change, and `abort` drops it. `commit timer hh:mm:ss` commits at once and rolls back when the time runs out, logging `%SYS-3-CONFIG_SESSION_COMMIT_TIMER_TIMEDOUT`, unless `configure session <name> commit` confirms it first, from any login. So `commit timer` is not a way to try syntax: try it in a session and `abort`.
+- A session keeps taking lines after one is refused, and a commit then applies the rest. The apply checks every answer for `% ` and aborts the session on the first one. A line starting with `! ` is a warning, such as `! Transceiver for interface Et5/1 is not present`.
+- A `?` anywhere in a line opens the CLI's help at once, and the line goes on without it: a password with a `?` is set to another value without an error. A user's password is sent as its SHA-512 crypt hash, and any other secret holding a `?` or a line break stops the apply before anything is sent.
+- The factory default has a user `admin` with no password, which logs in on the console with no password prompt. It is not printed, not even after `rollback clean-config`, and comes back with a session that lists no `admin`. `no username admin` removes it and prints as `no username admin`, so the render writes it when the config has no user `admin`.
+- A login starts at the unprivileged prompt, `>`, whatever the user's privilege, unless `aaa authorization exec` is set. `enable` without an enable password moves any user to privilege 15.
+- Roles are enforced only with `aaa authorization commands all default local`, and never on the console unless `aaa authorization serial-console` is set. Even then the built-in `network-operator` runs every EXEC command, `reload` and `clear` among them, and `show running-config` shows the hashes and the SNMP community. A user `noc` with that role ran `enable` and `configure` on the console. Circuit builds only the `admin` role on EOS for now.
+- The console is 80 columns wide and wraps a long line's echo with a space in it. `terminal width 32767` turns wrapping off.
+- `show running-config` prints a password as `secret sha512 <hash>` with a salt of its own, so the same password prints differently after each apply, and an SNMP community in clear.
+- EOS doesn't print a setting at its default: `logging trap informational`, `vlan 1` while its name is `default`, `switchport access vlan 1`, a native VLAN of 1, and `privilege 1`. The render leaves each out.
+- A forced speed prints in its long form: `speed 40g` prints as `speed forced 40gfull`, `10g` as `10000full`, and `1g` as `1000full`. The render writes the long form.
+- A standard ACL prints a sequence number on each entry, from 10 in steps of 10, and one address as `host <address>`.
+- An SNMP community takes one family's ACL: `snmp-server community X ro ipv6 <acl>` replaces `snmp-server community X ro <acl>`, and both in one line is `% Invalid input`.
+- An address that overlaps another interface's subnet is refused as the line is typed: `% Subnet 192.0.2.0 overlaps with existing subnet ...`.
+- A QSFP100 port not broken out is named by its first lane, `Ethernet1/1`. The two SFP+ ports are `Ethernet33` and `Ethernet34`, and the management port is `Management1`.
+- A switch with no startup-config starts in Zero Touch Provisioning and retries forever. `zerotouch cancel` stops it and reloads. Once a startup-config is saved, it doesn't start again.
+- Once, the first console login after another program let go of the port got no answer for 30 seconds. The next run logged in at once.

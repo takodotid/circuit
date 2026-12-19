@@ -1,3 +1,4 @@
+import { Eos } from "./eos";
 import { FortiOs } from "./fortios";
 import { Junos } from "./junos";
 import type { Platform } from "./platform";
@@ -7,7 +8,7 @@ import { Vrp } from "./vrp";
 
 export class Platforms {
     private static readonly BY_NAME: ReadonlyMap<string, Platform> = new Map(
-        [new RouterOs(), new Vrp(), new RaisecomRos(), new Junos(), new FortiOs()].map((platform) => [platform.name, platform])
+        [new RouterOs(), new Vrp(), new RaisecomRos(), new Junos(), new FortiOs(), new Eos()].map((platform) => [platform.name, platform])
     );
 
     static find(name: string): Platform | undefined {

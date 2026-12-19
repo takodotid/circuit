@@ -111,6 +111,7 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         "raisecom-ros": "Raisecom",
         junos: "Juniper",
         fortios: "Fortinet",
+        eos: "Arista",
     };
 
     /** NetBox's type for a port, by the speed in Circuit's port name. */
