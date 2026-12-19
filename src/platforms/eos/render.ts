@@ -2,7 +2,7 @@ import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
 import { Secrets } from "../../core/secrets";
 import { portsOf, spell } from "../../config/models";
-import type { Device, Port, Severity } from "../../model";
+import type { Device, Lag, Port, Severity } from "../../model";
 
 /** The whole configuration, in the form `show running-config` prints it: blocks indented three spaces, lines in the order a session takes them. */
 export class EosRender {
@@ -59,9 +59,20 @@ export class EosRender {
     /** The least severe message sent to collectors when `logging trap` is not set. */
     static readonly DEFAULT_TRAP_LEVEL: Severity = "info";
 
+    /** A port's spanning-tree priority when not set, which EOS doesn't print. */
+    static readonly DEFAULT_PORT_PRIORITY = 128;
+
+    /** A storm-control threshold that holds nothing back. */
+    static readonly FULL_PERCENT = 100;
+
     private readonly lines: string[] = [];
 
-    private constructor(private readonly device: Device) {}
+    /** The ports LLDP runs on. */
+    private readonly lldp: Set<string>;
+
+    private constructor(private readonly device: Device) {
+        this.lldp = EosRender.lldpPorts(device);
+    }
 
     static of(device: Device): string {
         const render = new EosRender(device);
@@ -82,6 +93,11 @@ export class EosRender {
     /** What EOS calls a loopback: `Loopback0` and on, numbered in the order the config lists them. */
     static loopbackName(device: Device, name: string): string {
         return `Loopback${Object.keys(device.interfaces?.loopback ?? {}).indexOf(name)}`;
+    }
+
+    /** What EOS calls a LAG: `Port-Channel` and its number. */
+    static lagName(device: Device, name: string): string {
+        return `Port-Channel${Derive.lagIds(device).get(name)}`;
     }
 
     /** The VLAN interface of a VLAN: `Vlan` and the VLAN's ID. */
@@ -122,8 +138,8 @@ export class EosRender {
     }
 
     /** Whether the port or LAG switches: it is in a VLAN. */
-    static isSwitched(port: Port): boolean {
-        return port.access_vlan !== undefined || port.trunk_vlans !== undefined;
+    static isSwitched(settings: Port | Lag): boolean {
+        return settings.access_vlan !== undefined || settings.trunk_vlans !== undefined;
     }
 
     private line(text: string): void {
@@ -185,8 +201,8 @@ export class EosRender {
             this.line(`spanning-tree ${instance}priority ${switching.stp.priority}`);
         }
 
-        // LLDP runs on every port unless it is turned off.
-        if (!switching?.lldp) this.line("no lldp run");
+        // LLDP runs on every port unless it is turned off: off when it runs on none.
+        if (!EosRender.lldpRuns(this.device)) this.line("no lldp run");
 
         // VLAN 1 is there from the factory default, named `default`, and doesn't print until it is named otherwise.
         for (const [name, vlan] of Object.entries(switching?.vlans ?? {})) {
@@ -228,13 +244,26 @@ export class EosRender {
         return len === Address.bits(family) ? `host ${Address.canonical(addr)}` : Address.prefixOf(`${addr}/${len}`);
     }
 
-    /** Every port of the model, in order: a port the config doesn't list is shut down. Then loopbacks and VLAN interfaces. */
+    /** Every port of the model, in order: a port the config doesn't list is shut down. Then LAGs, loopbacks, and VLAN interfaces. */
     private interfaces(): void {
         const listed = new Map(Derive.ports(this.device));
+        const lldpOff = EosRender.lldpRuns(this.device) ? ["no lldp transmit", "no lldp receive"] : [];
 
         for (const port of portsOf(this.device.platform, this.device.model)) {
             const settings = listed.get(port);
-            this.block(`interface ${EosRender.portName(this.device, port)}`, settings ? this.port(port, settings) : ["shutdown"]);
+            const lldp = settings && !this.lldp.has(port) ? lldpOff : [];
+            this.block(
+                `interface ${EosRender.portName(this.device, port)}`,
+                settings ? [...this.port(port, settings), ...lldp] : ["shutdown"]
+            );
+        }
+
+        for (const [name, lag] of Object.entries(this.device.interfaces?.lag ?? {})) {
+            if (lag)
+                this.block(`interface ${EosRender.lagName(this.device, name)}`, [
+                    ...EosRender.description(lag.description),
+                    ...this.carries(lag),
+                ]);
         }
 
         for (const [name, loopback] of Object.entries(this.device.interfaces?.loopback ?? {})) {
@@ -255,24 +284,47 @@ export class EosRender {
         }
     }
 
-    /** A port's lines in the order EOS prints them. A port that switches nothing is routed. */
+    /** A port's lines. A LAG's member takes its LAG and nothing it carries: the LAG carries it. */
     private port(port: string, settings: Port): string[] {
         const lines = [...EosRender.description(settings.description)];
-        if (settings.mtu !== undefined) lines.push(`mtu ${settings.mtu}`);
         if (settings.speed) lines.push(`speed forced ${EosRender.SPEEDS[settings.speed]}`);
 
+        if (settings.in_lag) {
+            const mode = this.device.interfaces!.lag![settings.in_lag]!.mode === "static" ? "on" : "active";
+            return [...lines, `channel-group ${Derive.lagIds(this.device).get(settings.in_lag)} mode ${mode}`];
+        }
         if (EosRender.isManagement(port)) return [...lines, ...EosRender.addresses(settings.addresses)];
-        if (!EosRender.isSwitched(settings)) return [...lines, "no switchport", ...EosRender.addresses(settings.addresses)];
+        return [...lines, ...this.carries(settings)];
+    }
 
+    /** What a port or a LAG carries: its MTU and addresses when it routes, or its VLANs, spanning tree, storm control, and MAC limit when it switches. A port or LAG that switches nothing is routed. */
+    private carries(settings: Port | Lag): string[] {
+        if (!EosRender.isSwitched(settings))
+            return [
+                ...(settings.mtu === undefined ? [] : [`mtu ${settings.mtu}`]),
+                "no switchport",
+                ...EosRender.addresses(settings.addresses),
+            ];
+
+        return [
+            ...this.vlans(settings),
+            ...EosRender.stp(settings.stp),
+            ...EosRender.stormControl(settings.storm_control),
+            ...(settings.mac_limit === undefined ? [] : EosRender.macLimit(settings.mac_limit)),
+        ];
+    }
+
+    private vlans(settings: Port | Lag): string[] {
         const vlans = this.device.switching?.vlans ?? {};
         const idOf = (vlan: string) => vlans[vlan]!.id;
 
         if (settings.access_vlan !== undefined) {
             // VLAN 1 is every port's own: EOS doesn't print it.
             const id = idOf(settings.access_vlan);
-            return id === EosRender.DEFAULT_VLAN ? lines : [...lines, `switchport access vlan ${id}`];
+            return id === EosRender.DEFAULT_VLAN ? [] : [`switchport access vlan ${id}`];
         }
 
+        const lines: string[] = [];
         const trunk = (settings.trunk_vlans ?? []).map(idOf);
         const native = settings.native_vlan === undefined ? undefined : idOf(settings.native_vlan);
         // Untagged frames are in the native VLAN, VLAN 1 when none is set. When VLAN 1 is carried tagged, its frames stay tagged.
@@ -280,6 +332,55 @@ export class EosRender {
         if (native === undefined && trunk.includes(EosRender.DEFAULT_VLAN)) lines.push("switchport trunk native vlan tag");
         lines.push(`switchport trunk allowed vlan ${trunk.length ? EosRender.vlanList(trunk) : "none"}`, "switchport mode trunk");
         return lines;
+    }
+
+    /** A port's own spanning tree. `false` sends no BPDU and drops those that arrive. A port is an edge port when EOS finds no BPDU on it, unless `edge` says. */
+    private static stp(stp: Port["stp"]): string[] {
+        if (stp === false) return ["spanning-tree bpdufilter enable"];
+        if (stp === undefined || stp === true) return [];
+
+        const lines: string[] = [];
+        if (stp.edge !== undefined) lines.push(stp.edge ? "spanning-tree portfast" : "no spanning-tree portfast auto");
+        if (stp.bpdu_guard) lines.push("spanning-tree bpduguard enable");
+        if (stp.cost !== undefined) lines.push(`spanning-tree cost ${stp.cost}`);
+        if (stp.priority !== undefined && stp.priority !== EosRender.DEFAULT_PORT_PRIORITY)
+            lines.push(`spanning-tree port-priority ${stp.priority}`);
+        if (stp.guard === "root") lines.push("spanning-tree guard root");
+        return lines;
+    }
+
+    /** A threshold in percent or in packets per second. At 100 percent nothing is held back, and EOS doesn't print it. */
+    private static stormControl(storm: Port["storm_control"]): string[] {
+        return (["broadcast", "multicast", "unknown_unicast"] as const).flatMap((kind) => {
+            const threshold = storm?.[kind];
+            const keyword = `storm-control ${kind.replace("_", "-")} level`;
+            if (!threshold) return [];
+            if ("pps" in threshold) return [`${keyword} pps ${threshold.pps}`];
+            return threshold.percent === EosRender.FULL_PERCENT ? [] : [`${keyword} ${threshold.percent}`];
+        });
+    }
+
+    /** Port security in protect mode: frames from a MAC address past the limit are dropped, and the port stays up. EOS's own mode, shutdown, takes the port down. One address when no maximum is set. */
+    private static macLimit(limit: number): string[] {
+        return [
+            "switchport port-security violation protect",
+            ...(limit === 1 ? [] : [`switchport port-security mac-address maximum ${limit}`]),
+        ];
+    }
+
+    /** The ports LLDP runs on: a port's own `lldp`, or else `switching.lldp`, where a LAG stands for its members. */
+    private static lldpPorts(device: Device): Set<string> {
+        const lldp = device.switching?.lldp;
+        const listed = new Set(lldp === true || lldp === undefined ? [] : lldp.interfaces);
+        const ports = Derive.ports(device).filter(
+            ([name, port]) => port.lldp ?? (lldp === true || listed.has(name) || (port.in_lag !== undefined && listed.has(port.in_lag)))
+        );
+        return new Set(ports.map(([name]) => name));
+    }
+
+    /** LLDP runs on the switch while it runs on any port. */
+    private static lldpRuns(device: Device): boolean {
+        return device.switching?.lldp === true || EosRender.lldpPorts(device).size > 0;
     }
 
     private static description(text: string | undefined): string[] {

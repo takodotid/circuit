@@ -50,13 +50,13 @@ A note in a cell means "works, with this limit".
 | Feature             | RouterOS                                  | VRP                           | Raisecom ROS                          | Junos                   | FortiOS             | EOS                          |
 | ------------------- | ----------------------------------------- | ----------------------------- | ------------------------------------- | ----------------------- | ------------------- | ---------------------------- |
 | VLANs, access/trunk | ✅                                        | ✅                            | ✅                                    | ✅                      | ✅ VLAN interfaces  | ✅                           |
-| LAG                 | ✅                                        | ✅                            | ✅                                    | ✅                      | ✅                  | ❌ not yet                   |
-| STP                 | ✅                                        | ✅                            | MSTP, no port cost                    | ✅                      | ❌ ports are routed | RSTP, MSTP; no port settings |
-| Storm control       | ✅ in percent                             | ✅ in percent                 | broadcast and unknown unicast, in pps | ✅                      | ❌                  | ❌ not yet                   |
-| MAC limit           | ❌ none for a port                        | ✅ ports                      | ✅ ports                              | ✅                      | ❌                  | ❌ not yet                   |
+| LAG                 | ✅                                        | ✅                            | ✅                                    | ✅                      | ✅                  | ✅                           |
+| STP                 | ✅                                        | ✅                            | MSTP, no port cost                    | ✅                      | ❌ ports are routed | RSTP, MSTP                   |
+| Storm control       | ✅ in percent                             | ✅ in percent                 | broadcast and unknown unicast, in pps | ✅                      | ❌                  | ✅ two decimals of a percent |
+| MAC limit           | ❌ none for a port                        | ✅ ports                      | ✅ ports                              | ✅                      | ❌                  | ✅ ports and LAGs            |
 | Ethertype filter    | ✅ ports                                  | ✅ ports                      | ✅ ports                              | ✅                      | ❌                  | ❌ not yet                   |
 | Port bound to hosts | ✅ ports, switched by the CPU             | 🧪 IPv6 for one host          | ❌ one source guard for the switch    | ✅                      | ❌                  | ❌ not yet                   |
-| BPDU and root guard | ✅ ports                                  | 🧪                            | root guard; 🧪 BPDU guard             | ✅                      | ❌                  | ❌ not yet                   |
+| BPDU and root guard | ✅ ports                                  | 🧪                            | root guard; 🧪 BPDU guard             | ✅                      | ❌                  | ✅                           |
 | DHCP snooping       | ✅                                        | 🧪                            | 🧪                                    | ✅                      | ❌                  | ❌ not yet                   |
 | ARP inspection      | ❌ none in 7.24                           | 🧪                            | 🧪                                    | ✅                      | ❌                  | ❌ not yet                   |
 | Private VLANs       | isolated only, switched by the CPU        | 🧪 access ports               | 🧪                                    | ✅                      | ❌                  | ❌ not yet                   |
@@ -65,7 +65,7 @@ A note in a cell means "works, with this limit".
 | 802.1ad service tag | ✅ on every switched port at once         | 🧪 not on a QinQ port         | ✅ ports                              | ❌ needs 22.4           | ❌                  | ❌ not yet                   |
 | RA guard            | ✅                                        | ❌ none in V200R005           | ❌ none in ROS 6.5.2                  | ✅                      | ❌                  | ❌ not yet                   |
 | Hardware ACLs       | ✅                                        | ✅ no rate, no VLAN           | ✅ switched ports, no rate, no VLAN   | ✅ a rate needs a burst | ✅ drop rules only  | ❌ not yet                   |
-| LLDP                | ✅                                        | ✅                            | ✅                                    | ✅                      | ✅                  | on every port or none        |
+| LLDP                | ✅                                        | ✅                            | ✅                                    | ✅                      | ✅                  | ✅                           |
 | Bridge interface    | ❌                                        | ❌ one VLAN per bridge domain | ❌ none on the switch                 | ❌                      | ✅                  | ❌                           |
 | Reserved VLANs      | ❌ not needed                             | ✅                            | ❌ not needed                         | ❌ not needed           | ❌ not needed       | ❌ not yet                   |
 
