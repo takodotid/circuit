@@ -3,6 +3,10 @@ import { Derive } from "../../core/derive";
 import { DEVICE } from "../../config/keys";
 import type { Shape } from "../../config/keys";
 import type { Device } from "../../model";
+import { EosBgp } from "./bgp";
+import { EosIgp } from "./igp";
+import { EosNames } from "./names";
+import { EosPolicies } from "./policies";
 import { EosRender } from "./render";
 
 type ShapeMap = Readonly<Record<string, Shape>>;
@@ -51,6 +55,9 @@ export class EosUnsupported {
             (key) => `routing.static_routes[].${key}`
         ),
         ...["interface", "servers", "relay_agent_information"].map((key) => `services.dhcp_relay.*.${key}`),
+        ...EosIgp.RENDERED,
+        ...EosBgp.RENDERED,
+        ...EosPolicies.RENDERED,
     ]);
 
     /** What a port or a LAG carries, which both render alike: an MTU and addresses when it routes, its VLANs, spanning tree, storm control, and MAC limit when it switches. */
@@ -95,7 +102,13 @@ export class EosUnsupported {
             if (value !== undefined) EosUnsupported.walk(value, (DEVICE as ShapeMap)[group]!, group, group, found);
         }
 
-        return [...found, ...EosUnsupported.values(device)];
+        return [
+            ...found,
+            ...EosUnsupported.values(device),
+            ...EosIgp.refused(device),
+            ...EosBgp.refused(device),
+            ...EosPolicies.refused(device),
+        ];
     }
 
     /** Refuses each key `value` holds that the adapter doesn't render, by the path a refusal names: `firewall.nat.source[0].to_port`. */
@@ -160,7 +173,7 @@ export class EosUnsupported {
 
         for (const [name, lag] of Object.entries(lags)) {
             if (lag?.mode === "round_robin") found.push(`interfaces.lag.${name}.mode round_robin, EOS sends each flow over one member`);
-            if (lag?.mtu !== undefined && EosRender.isSwitched(lag))
+            if (lag?.mtu !== undefined && EosNames.isSwitched(lag))
                 found.push(`interfaces.lag.${name}.mtu, an IP MTU, which a switched LAG has none of`);
         }
 
@@ -168,7 +181,7 @@ export class EosUnsupported {
             const where = `interfaces.ethernet.${name}`;
             const kind = name.split("-")[0]!;
 
-            if (EosRender.isManagement(name)) {
+            if (EosNames.isManagement(name)) {
                 for (const key of [
                     "mtu",
                     "speed",
@@ -186,7 +199,7 @@ export class EosUnsupported {
                     found.push(
                         `${where}.speed ${port.speed}, this port runs ${EosUnsupported.SPEEDS[kind]!.join(" or ")} without a breakout`
                     );
-                if (port.mtu !== undefined && EosRender.isSwitched(port))
+                if (port.mtu !== undefined && EosNames.isSwitched(port))
                     found.push(`${where}.mtu, an IP MTU, which a switched port has none of`);
             }
         }
@@ -219,7 +232,7 @@ export class EosUnsupported {
         for (const [name, relay] of relays) {
             if (!relay) continue;
             const switching = device.interfaces?.ethernet?.[relay.interface] ?? device.interfaces?.lag?.[relay.interface];
-            if (switching && EosRender.isSwitched(switching))
+            if (switching && EosNames.isSwitched(switching))
                 found.push(
                     `services.dhcp_relay.${name}.interface, ${relay.interface} switches: a relay hears requests on a routed port or interface`
                 );

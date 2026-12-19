@@ -23,11 +23,14 @@ export class EosPlan {
         // Nothing is undone line by line: the session starts from the factory default.
         undo: (line) => `no ${line}`,
         leave: "exit",
-        // A password prints as its hash with a salt of its own, and an SNMP community in clear, which the read hides.
+        // A password prints as its hash with a salt of its own, an SNMP community in clear, and a routing protocol's key as a cipher, which the read hides.
         canon: (line) =>
             line
                 .replace(/ secret sha512 \S+$/, " secret sha512 <secret>")
-                .replace(/^snmp-server community \S+/, "snmp-server community <secret>"),
+                .replace(/^snmp-server community \S+/, "snmp-server community <secret>")
+                .replace(/^(ip ospf message-digest-key \d+ md5) \d+ \S+$/, "$1 <secret>")
+                .replace(/^((?:isis )?authentication key) \d+ \S+/, "$1 <secret>")
+                .replace(/^(neighbor \S+ password) (?:\d+ )?\S+$/, "$1 <secret>"),
     };
 
     static of(desired: string, current: string, options: Pick<ApplyOptions, "secrets">): Plan {
