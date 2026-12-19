@@ -4,7 +4,7 @@ import { Secrets } from "../../core/secrets";
 import type { Device, Family, Isis, Ospf, OspfArea, OspfInterface } from "../../model";
 import { EosNames } from "./names";
 
-/** OSPF, IS-IS, and the BFD timers on EOS 4.29 with the ribd routing model, which the switch can't leave without a reload. Both protocols are in the manual's ribd commands: `router ospf`, `ipv6 router ospf`, and `router isis`. */
+/** OSPF, IS-IS, and the BFD timers on EOS 4.29 with the multi-agent routing model: `router ospf`, `ipv6 router ospf`, and `router isis`. The switch printed each form the same under ribd. */
 export class EosIgp {
     /** The ID of the OSPFv2 and of the OSPFv3 instance. Circuit runs one OSPF in one table, and an ID is local to the router. */
     private static readonly PROCESS = 1;

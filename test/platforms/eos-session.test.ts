@@ -16,6 +16,7 @@ function eos(refused?: string): FakeSshDevice {
         "admin",
         (command) => {
             if (command === "show version") return "Arista DCS-7060CX-32S-R\r\nSoftware image version: 4.29.7M\r\n";
+            if (command === "show ip route summary") return "Operating routing protocol model: multi-agent\r\n";
             if (command === refused) return "% Invalid input\r\n";
             if (/^configure session \S+$/.test(command)) inSession = true;
             if (command.startsWith("commit timer ") || command === "abort") inSession = false;
@@ -70,7 +71,7 @@ test("an apply sends the whole config into a session from the factory default, t
     const session = lines.find((line) => /^configure session circuit-\d+$/.test(line))!;
     const login = ["enable", "terminal length 0", "terminal width 32767", "show version"];
 
-    expect(lines.slice(0, 6)).toEqual([...login, session, "rollback clean-config"]);
+    expect(lines.slice(0, 7)).toEqual([...login, "show ip route summary", session, "rollback clean-config"]);
     // A block is left before the next one, so its lines never land in another.
     expect(lines.join("\n")).toContain(
         "ip address 198.51.100.1/31\nexit\ninterface Ethernet2/1\nswitchport access vlan 10\nexit\ninterface Ethernet3/1"

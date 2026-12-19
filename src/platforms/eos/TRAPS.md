@@ -35,3 +35,9 @@ Seen on a DCS-7060CX-32S running EOS 4.29.7M, through its serial console at 9600
 - `match as-path length` takes 0 to 4000. `>= 101` prints as `>= 101 and <= 4000`, and `>= 6 and <= 6` as `= 6`.
 - An IS-IS key on each level prints one `authentication mode md5` without a level, beside a key for each level.
 - Inside a configuration session, `show session-config section X` is `% Invalid input`. `show session-config | section X` works.
+
+## On the multi-agent routing model
+
+- `service routing protocols model multi-agent` takes effect at the next reload: `show ip route summary` says `Operating routing protocol model: ribd` and `Configured routing protocol model: multi-agent (will apply after next reboot)` until then. Every routing form above printed the same after the switch moved to multi-agent.
+- `show bgp neighbors X` is `% Not supported` under `ribd`, and works under multi-agent. `show ip bgp summary vrf all | json` works under both. `show logging ... | json` is `This is an unconverted command`.
+- `interface Tunnel1` with `tunnel mode gre`, `tunnel source`, and `tunnel destination` is taken and printed as typed. Whether the switch forwards GRE in hardware was not tried, as nothing crossed the tunnel.

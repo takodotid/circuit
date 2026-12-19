@@ -5,6 +5,7 @@ import { EosBgp } from "./bgp";
 import { EosIgp } from "./igp";
 import { EosNames } from "./names";
 import { EosPolicies } from "./policies";
+import { EosTunnels } from "./tunnels";
 import { portsOf } from "../../config/models";
 import type { Device, Lag, Port, Routed, Severity, Vrrp } from "../../model";
 
@@ -15,6 +16,9 @@ export class EosRender {
 
     /** Circuit's `admin` role: EOS's `network-admin`, at the privilege level that runs every command. */
     static readonly ADMIN = "privilege 15 role network-admin";
+
+    /** The routing model the render is written for. */
+    static readonly ROUTING_MODEL = "multi-agent";
 
     /** The account EOS has from its factory default, without a password, which logs in on the console. A config without it removes it. */
     static readonly BUILT_IN_USER = "admin";
@@ -133,6 +137,8 @@ export class EosRender {
     private system(): void {
         const system = this.device.system;
 
+        // EVPN runs only under multi-agent, the only model from EOS 4.32. A switch on another model takes it at its next reload.
+        this.line(`service routing protocols model ${EosRender.ROUTING_MODEL}`);
         this.line(`hostname ${this.device.name}`);
         if (system?.timezone) this.line(`clock timezone ${system.timezone}`);
         if (system?.banner !== undefined) this.lines.push("banner login", ...system.banner.split("\n"), EosRender.BANNER_END);
@@ -265,6 +271,8 @@ export class EosRender {
                 ...EosIgp.interfaceLines(this.device, name),
             ]);
         }
+
+        this.lines.push(...EosTunnels.lines(this.device));
     }
 
     /** What routes on a port, a LAG, or an interface. Its VRF comes first, as EOS prints it, then its addresses, uRPF, router advertisements where the link has hosts, VRRP, and DHCP relay. */

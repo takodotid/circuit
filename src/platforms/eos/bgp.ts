@@ -1,10 +1,11 @@
-// BGP on Arista EOS under the ribd model, in one `router bgp` block. A neighbor group that a neighbor in the main table uses is a peer group, and a VRF's neighbors are in its `vrf` block.
+// BGP on Arista EOS, in one `router bgp` block. A neighbor group that a neighbor in the main table uses is a peer group, and a VRF's neighbors are in its `vrf` block. EVPN needs the multi-agent routing model.
 
 import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
 import { Secrets } from "../../core/secrets";
 import type { Device, InterfaceKind, Neighbor, NeighborSettings } from "../../model";
 import { EosNames } from "./names";
+import { EosTunnels } from "./tunnels";
 
 /** A BGP session with the settings its neighbor group gives it beneath its own. */
 type Session = {
@@ -101,6 +102,13 @@ export class EosBgp {
 
         const graceful = mainTable.some((session) => session.settings.graceful_restart);
         const activated = EosBgp.activated(mainTable);
+        const evpn = mainTable
+            .filter((session) => Derive.carriesEvpn(session.settings))
+            .map((session) => `neighbor ${session.address} activate`);
+        // EOS activates every IPv4 neighbor for IPv4 routes, so a session that carries no IPv4 routes is told not to.
+        const deactivated = mainTable
+            .filter((session) => Address.family(session.address) === "ipv4" && !EosBgp.carries(session, "ipv4"))
+            .map((session) => `no neighbor ${session.address} activate`);
         const v4 = EosBgp.networks(bgp.originated_prefixes, "ipv4");
         const v6 = EosBgp.networks(bgp.originated_prefixes, "ipv6");
         // EOS prints a network inside its family's block once an address family has one, and at the top otherwise.
@@ -115,7 +123,11 @@ export class EosBgp {
             ...(bgp.aggregates ?? []).map(
                 ({ prefix, summary_only }) => `aggregate-address ${Address.prefixOf(prefix)}${summary_only ? " summary-only" : ""}`
             ),
-            ...(families && v4.length ? EosBgp.block("address-family ipv4", v4) : []),
+            ...EosTunnels.bgpLines(device),
+            ...(evpn.length ? EosBgp.block("address-family evpn", evpn) : []),
+            ...(deactivated.length || (families && v4.length)
+                ? EosBgp.block("address-family ipv4", [...deactivated, ...(families ? v4 : [])])
+                : []),
             ...(families ? EosBgp.block("address-family ipv6", [...activated, ...v6]) : []),
             ...EosBgp.vrfs(device, sessions),
         ];
@@ -257,9 +269,12 @@ export class EosBgp {
         if (limit) lines.push(`${neighbor} maximum-routes ${limit.limit}${limit.warn_only ? " warning-only" : ""}`);
         else if (whole) lines.push(`${neighbor} maximum-routes ${EosBgp.NO_LIMIT}`);
 
-        const importPolicy = own.import_policy ?? (whole ? EosBgp.REJECT_ALL : undefined);
+        // A session of EVPN alone takes routes by their route targets, and a route map that denies all would deny those too.
+        const unicast = effective.address_families?.some((family) => family === "ipv4" || family === "ipv6") ?? true;
+        const reject = whole && unicast ? EosBgp.REJECT_ALL : undefined;
+        const importPolicy = own.import_policy ?? reject;
         if (importPolicy !== undefined) lines.push(`${neighbor} route-map ${importPolicy} in`);
-        const exportPolicy = own.export_policy ?? (whole ? EosBgp.REJECT_ALL : undefined);
+        const exportPolicy = own.export_policy ?? reject;
         if (exportPolicy !== undefined) lines.push(`${neighbor} route-map ${exportPolicy} out`);
 
         // Policies set communities, and EOS sends none unless told to.
@@ -274,10 +289,15 @@ export class EosBgp {
             .map((prefix) => `network ${Address.prefixOf(prefix)}`);
     }
 
+    /** Whether the session carries a family's routes: the family of its address when it says none. */
+    private static carries(session: Session, family: "ipv4" | "ipv6"): boolean {
+        return (session.settings.address_families ?? [Address.family(session.address)]).includes(family);
+    }
+
     /** EOS activates IPv4 sessions by default, and IPv6 ones one by one. */
     private static activated(sessions: readonly Session[]): string[] {
         return sessions
-            .filter((session) => Address.family(session.address) === "ipv6")
+            .filter((session) => Address.family(session.address) === "ipv6" && EosBgp.carries(session, "ipv6"))
             .map((session) => `neighbor ${session.address} activate`);
     }
 
@@ -332,8 +352,8 @@ export class EosBgp {
             );
 
         for (const family of settings.address_families ?? [])
-            if (family !== "ipv4" && family !== "ipv6")
-                found.push(`${where}.address_families ${family}, EVPN and VPN routes are not built on EOS yet: remove ${family}`);
+            if (family !== "ipv4" && family !== "ipv6" && family !== "l2vpn-evpn")
+                found.push(`${where}.address_families ${family}, VPN routes are not built on EOS yet: remove ${family}`);
 
         const limit = Derive.prefixLimit(settings);
         if (limit?.restart_after !== undefined)
@@ -368,6 +388,11 @@ export class EosBgp {
 
         if (session.address.includes("%"))
             found.push(`${where}.address ${own.address}, with a scope: EOS names the interface in another way, not built yet`);
+
+        if (session.vrf !== undefined && Derive.carriesEvpn(settings))
+            found.push(
+                `${at("address_families")} l2vpn-evpn, in VRF ${session.vrf}: EOS carries EVPN routes in the default table's BGP only`
+            );
 
         const family = Address.family(session.address);
         for (const other of settings.address_families ?? [])
