@@ -8,10 +8,23 @@ import { ConsoleShell, SerialConsole } from "../../transport/console";
 import type { ConsoleDialect } from "../../transport/console";
 import { Ssh } from "../../transport/ssh";
 import { Platform } from "../platform";
-import type { ApplyOptions, OsSupport, Plan, ReadOptions, ReadSession } from "../platform";
+import type {
+    ApplyOptions,
+    BgpLogLine,
+    BgpSession,
+    HealthCheck,
+    HealthOptions,
+    OsSupport,
+    Plan,
+    ReadOptions,
+    ReadSession,
+    Tool,
+} from "../platform";
+import { BgpHealth } from "../bgp-health";
 import { EosNames } from "./names";
 import { EosPlan } from "./plan";
 import { EosRender } from "./render";
+import { EosTools } from "./tools";
 import { EosUnsupported } from "./unsupported";
 
 /** A login to the CLI. `fresh` logs in again, as a new SSH connection or a new login on the console, and returns the new login. */
@@ -73,6 +86,9 @@ export class Eos extends Platform {
     };
 
     override readonly extension = ".cfg";
+
+    /** Built from Arista's documentation: no peer was at hand to prove a session's state, its route limit, the log, or `clear`. */
+    override readonly experimentalTools: readonly Tool[] = ["bgp", "health"];
 
     override readonly console = Eos.CONSOLE;
 
@@ -252,6 +268,23 @@ export class Eos extends Platform {
     override async session(device: Device, options: ReadOptions = {}): Promise<ReadSession> {
         const session = await Eos.open(device, options);
         return { run: (command, timeout) => session.shell.run(command, timeout), close: session.close };
+    }
+
+    override bgpSessions(device: Device, session: ReadSession): Promise<BgpSession[]> {
+        return EosTools.bgpSessions(device, session);
+    }
+
+    override bgpLog(session: ReadSession, minutes: number): Promise<BgpLogLine[]> {
+        return EosTools.bgpLog(session, minutes);
+    }
+
+    override bgpClearLimit(session: ReadSession, sessions: readonly BgpSession[]): Promise<void> {
+        return EosTools.bgpClearLimit(session, sessions);
+    }
+
+    /** Each BGP session established before the apply must be established again. */
+    override health(device: Device, _plan: Plan, options: HealthOptions = {}): Promise<HealthCheck> {
+        return BgpHealth.check(this, device, options);
     }
 
     /** Logs in, moves to the privileged prompt, turns paging and wrapping off, and refuses a device that doesn't run EOS at the release the adapter renders for. */
