@@ -3,8 +3,11 @@ import { Derive } from "../../core/derive";
 import { DEVICE } from "../../config/keys";
 import type { Shape } from "../../config/keys";
 import type { Device } from "../../model";
+import { EosAccess } from "./access";
 import { EosBgp } from "./bgp";
+import { EosDhcpServer } from "./dhcp-server";
 import { EosIgp } from "./igp";
+import { EosMonitoring } from "./monitoring";
 import { EosNames } from "./names";
 import { EosPolicies } from "./policies";
 import { EosRender } from "./render";
@@ -23,20 +26,6 @@ export class EosUnsupported {
     private static readonly RENDERED = new Set([
         "system.timezone",
         "system.banner",
-        "system.dns.servers",
-        "system.ntp.servers",
-        "system.users.*.role",
-        "system.users.*.password",
-        "management.allow",
-        "management.ssh.allow",
-        "management.ssh.port",
-        "management.ssh.auth_timeout",
-        "monitoring.snmp.community",
-        "monitoring.snmp.contact",
-        "monitoring.snmp.location",
-        "monitoring.syslog[].address",
-        "monitoring.syslog[].port",
-        "monitoring.syslog[].level",
         "switching.vlans.*.id",
         "switching.vlans.*.untrusted",
         "switching.stp.mode",
@@ -59,6 +48,9 @@ export class EosUnsupported {
         ...EosIgp.RENDERED,
         ...EosBgp.RENDERED,
         ...EosPolicies.RENDERED,
+        ...EosAccess.RENDERED,
+        ...EosMonitoring.RENDERED,
+        ...EosDhcpServer.RENDERED,
         ...EosTunnels.RENDERED,
     ]);
 
@@ -110,6 +102,9 @@ export class EosUnsupported {
             ...EosIgp.refused(device),
             ...EosBgp.refused(device),
             ...EosPolicies.refused(device),
+            ...EosAccess.refused(device),
+            ...EosMonitoring.refused(device),
+            ...EosDhcpServer.refused(device),
             ...EosTunnels.refused(device),
         ];
     }
@@ -143,27 +138,10 @@ export class EosUnsupported {
     /** Values of rendered keys that EOS can't take, or that Circuit doesn't build there yet. */
     private static values(device: Device): string[] {
         const found: string[] = [];
-        const { system, monitoring, switching } = device;
-
-        // EOS's `network-operator` runs every EXEC command, `reload` and `clear` too, and sees the configuration's secrets: it is not `read-only`.
-        for (const [name, user] of Object.entries(system?.users ?? {})) {
-            if (user && user.role !== "admin")
-                found.push(
-                    `system.users.${name}.role ${user.role}, ${EosUnsupported.NOT_BUILT}: EOS's own roles are admin or run every EXEC command`
-                );
-        }
+        const { system, switching } = device;
 
         if (system?.banner?.split("\n").includes(EosRender.BANNER_END))
             found.push(`system.banner, a line of its own that is ${EosRender.BANNER_END} ends a banner on EOS: write it otherwise`);
-
-        const levels = new Set((monitoring?.syslog ?? []).map((collector) => collector.level));
-        if (levels.size > 1) found.push("monitoring.syslog, EOS sends every collector the same levels: give each the same `level`");
-
-        const snmp = monitoring?.snmp;
-        if (snmp && EosRender.sources(device, undefined))
-            found.push(
-                "monitoring.snmp, with management.allow: EOS limits a community to one family's sources, so Circuit doesn't build it yet"
-            );
 
         if (switching?.stp?.mode === "stp") found.push("switching.stp.mode stp, EOS runs RSTP or MSTP: write rstp, which talks to STP");
 

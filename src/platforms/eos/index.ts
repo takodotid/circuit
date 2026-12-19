@@ -39,14 +39,14 @@ export class Eos extends Platform {
     /** Lines inside a session apply only once committed. A session left pending is dropped when the switch restarts. */
     private static readonly SESSION_PREFIX = "circuit-";
 
-    /** A secret's marker on a user's line, which the switch takes as a SHA-512 crypt hash so the password never crosses the wire. */
-    private static readonly USER_SECRET = /(secret sha512 )<secret:([A-Za-z0-9_./:-]+)>/;
+    /** A secret's marker on a user's line or the enable password, which the switch takes as a SHA-512 crypt hash so the password never crosses the wire. */
+    private static readonly USER_SECRET = /((?:secret|enable password) sha512 )<secret:([A-Za-z0-9_./:-]+)>/;
 
     /** What a secret sent as text may not hold: a `?` opens the CLI's help and a line break ends the line, and both change the value without an error. */
     private static readonly UNSENDABLE = /[?\r\n]/;
 
-    /** A secret sent as one word, an SNMP community, may hold no space. */
-    private static readonly ONE_WORD = /^snmp-server community /;
+    /** A secret sent as one word, an SNMP community or a server's key, may hold no space. */
+    private static readonly ONE_WORD = /^(snmp-server community |(tacacs|radius)-server host )/;
 
     /** What `show ip route summary` says of the routing model that runs, which changes only at a reload. */
     private static readonly OPERATING_MODEL = /Operating routing protocol model: (\S+)/;
@@ -112,7 +112,8 @@ export class Eos extends Platform {
             .replace(/(?<![\w-])(secret|password|key)( (?:0|5|7|8a|sha512|md5))? \S+/g, "$1$2 <redacted>")
             .replace(/(message-digest-key \d+ md5 \d+) \S+/g, "$1 <redacted>")
             .replace(/^(snmp-server community) \S+/gm, "$1 <redacted>")
-            .replace(/\b(auth|priv) (\S+) \S+/g, "$1 $2 <redacted>");
+            .replace(/^(snmp-server host \S+(?: vrf \S+)? version 2c) \S+/gm, "$1 <redacted>")
+            .replace(/^snmp-server user .*$/gm, (line) => line.replace(/\b(auth|priv) (\S+) \S+/g, "$1 $2 <redacted>"));
     }
 
     override plan(desired: string, current: string, options: Pick<ApplyOptions, "secrets">): Plan {
@@ -258,7 +259,7 @@ export class Eos extends Platform {
         const session = options.console ? await Eos.openConsole(device) : await Eos.openSsh(device);
 
         try {
-            await Eos.prepare(session.shell);
+            await Eos.prepare(session, device);
             const version = await session.shell.run("show version", Eos.COMMAND_TIMEOUT_MS);
             const release = /Software image version: (\d+\.\d+)\.\S+/.exec(version);
             if (!release) throw new Error(`${device.name} did not answer as EOS`);
@@ -272,9 +273,18 @@ export class Eos extends Platform {
         return session;
     }
 
-    /** A login starts at the unprivileged prompt unless AAA authorizes the user's privilege, so `enable` moves it on. A terminal 80 columns wide wraps a long line's echo with a space in it, so wrapping is turned off. */
-    private static async prepare(shell: ConsoleShell): Promise<void> {
-        for (const command of ["enable", "terminal length 0", "terminal width 32767"]) await shell.run(command, Eos.COMMAND_TIMEOUT_MS);
+    /** A login starts at the unprivileged prompt unless AAA authorizes the user's privilege, so `enable` moves it on, with the enable password when the switch asks. A terminal 80 columns wide wraps a long line's echo with a space in it, so wrapping is turned off. */
+    private static async prepare(session: Session, device: Device): Promise<void> {
+        const prompts = [Eos.CONSOLE.prompt, Eos.CONSOLE.password];
+        const asked = await SerialConsole.expect(session.channel, "enable\n", prompts, Eos.COMMAND_TIMEOUT_MS);
+        if (asked.index === 1) {
+            const password = device.management?.privilege_password;
+            if (!password) throw new Error(`${device.name} asks for an enable password: write management.privilege_password`);
+            const answer = await SerialConsole.expect(session.channel, `${Secrets.reveal(password)}\n`, prompts, Eos.COMMAND_TIMEOUT_MS);
+            if (!/#\s*$/.test(answer.text)) throw new Error(`${device.name} refused management.privilege_password at enable`);
+        }
+
+        for (const command of ["terminal length 0", "terminal width 32767"]) await session.shell.run(command, Eos.COMMAND_TIMEOUT_MS);
     }
 
     private static async openSsh(device: Device): Promise<Session> {
@@ -325,7 +335,7 @@ export class Eos extends Platform {
             // Logging in again on the console logs the session out first, then proves the login still works.
             fresh: async () => {
                 await login();
-                await Eos.prepare(session.shell);
+                await Eos.prepare(session, device);
                 return session;
             },
         };

@@ -19,15 +19,24 @@ export class EosPlan {
         block: /$^/,
         indented: true,
         terminator: "!",
-        ignore: (line) => line.startsWith("!") || line === "end" || EosPlan.FACTORY.includes(line),
+        // An SNMPv3 user's engine ID line is the switch's own, written when the first user is.
+        ignore: (line) =>
+            line.startsWith("!") || line === "end" || EosPlan.FACTORY.includes(line) || line.startsWith("snmp-server engineID local "),
         // Nothing is undone line by line: the session starts from the factory default.
         undo: (line) => `no ${line}`,
         leave: "exit",
-        // A password prints as its hash with a salt of its own, an SNMP community in clear, and a routing protocol's key as a cipher, which the read hides.
+        // A password prints as its hash with a salt of its own, an SNMP community in clear, and the other keys as ciphers or localized keys, which the read hides.
         canon: (line) =>
             line
                 .replace(/ secret sha512 \S+$/, " secret sha512 <secret>")
+                .replace(/^(enable password sha512) \S+$/, "$1 <secret>")
                 .replace(/^snmp-server community \S+/, "snmp-server community <secret>")
+                .replace(/^(snmp-server host \S+(?: vrf \S+)? version 2c) \S+/, "$1 <secret>")
+                .replace(
+                    /^(snmp-server user \S+ \S+ v3)(?: localized \S+)? auth (\S+) \S+ priv (\S+) \S+$/,
+                    "$1 auth $2 <secret> priv $3 <secret>"
+                )
+                .replace(/^((?:tacacs|radius)-server host .*) key \d+ \S+$/, "$1 key <secret>")
                 .replace(/^(ip ospf message-digest-key \d+ md5) \d+ \S+$/, "$1 <secret>")
                 .replace(/^((?:isis )?authentication key) \d+ \S+/, "$1 <secret>")
                 .replace(/^(neighbor \S+ password) (?:\d+ )?\S+$/, "$1 <secret>"),
