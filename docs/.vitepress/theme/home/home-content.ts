@@ -59,12 +59,14 @@ export class HomeContent {
         },
     ].map((pattern) => ({ ...pattern, files: exampleFiles[pattern.id] ?? [] }));
 
+    // Each vendor's logo is its own wordmark, drawn in the page's ink like the users' logos. Its size is the logo's viewBox.
     static readonly PLATFORMS = [
-        { name: "MikroTik RouterOS 7", platform: "routeros" },
-        { name: "Huawei VRP", platform: "vrp" },
-        { name: "Raisecom ROS", platform: "raisecom-ros" },
-        { name: "Juniper Junos", platform: "junos" },
-        { name: "Fortinet FortiOS", platform: "fortios" },
+        { name: "MikroTik RouterOS 7", platform: "routeros", logo: "/vendors/mikrotik.svg", width: 258.95, height: 44.62 },
+        { name: "Huawei VRP", platform: "vrp", logo: "/vendors/huawei.svg", width: 57.582, height: 9.842 },
+        { name: "Raisecom ROS", platform: "raisecom-ros", logo: "/vendors/raisecom.svg", width: 391, height: 64 },
+        { name: "Juniper Junos", platform: "junos", logo: "/vendors/juniper.svg", width: 718.2, height: 196.3 },
+        { name: "Fortinet FortiOS", platform: "fortios", logo: "/vendors/fortinet.svg", width: 487.6, height: 55 },
+        { name: "Arista EOS", platform: "eos", logo: "/vendors/arista.svg", width: 1115, height: 175 },
     ].map((entry) => ({ ...entry, models: Object.keys(MODELS[entry.platform as keyof typeof MODELS]) }));
 
     /** How many of a level's lessons the home page lists by name. */

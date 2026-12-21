@@ -1,17 +1,34 @@
 <script setup lang="ts">
-// The opening: the title, the drawing of a change traveling from the file to the network, its legend, and the two ways to start.
+// The opening: the title, the drawing of a change traveling from the file to the network, its legend, the two ways to start, and the vendors it works with.
 
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { withBase } from "vitepress";
 import { useCopy } from "./copy";
 import { HomeDrawing } from "./home-drawing";
 import { Install } from "../install";
+import { HomeContent } from "./home-content";
 
 const { copied, copy } = useCopy();
 const { on, box, tokens, planLine } = HomeDrawing;
 
 // The install command, one tab per system. The tab open first is the visitor's own system, once the page is in the browser.
 const systems = Install.SYSTEMS;
+
+// Wordmarks differ in shape, so each takes the height that gives it the area of one as wide as six times its height.
+const LOGO_SHAPE = 6;
+const vendors = HomeContent.PLATFORMS.map((entry) => {
+    const shape = entry.width / entry.height;
+    return {
+        ...entry,
+        style: {
+            "--scale": String(Math.sqrt(LOGO_SHAPE / shape)),
+            aspectRatio: `${entry.width} / ${entry.height}`,
+            maskImage: `url(${withBase(entry.logo)})`,
+            WebkitMaskImage: `url(${withBase(entry.logo)})`,
+        },
+    };
+});
+const worksWith = `Works with ${HomeContent.PLATFORMS.map((entry) => entry.name).join(", ")}. See what works on each.`;
 const chosen = ref(systems.findIndex((system) => system.id === "unix"));
 const install = computed(() => systems[chosen.value]!.command);
 const arts = HomeDrawing.ARTS;
@@ -225,6 +242,19 @@ function nextChange() {
                 </button>
             </div>
         </div>
+
+        <a class="vendors" :href="withBase('/reference/platforms')" :aria-label="worksWith">
+            <span class="works">Works with</span>
+            <span class="logos" aria-hidden="true">
+                <span
+                    v-for="(entry, index) in vendors"
+                    :key="entry.platform"
+                    class="logo"
+                    :title="entry.name"
+                    :style="{ ...entry.style, '--i': index }"
+                />
+            </span>
+        </a>
     </header>
 </template>
 
@@ -801,6 +831,16 @@ h1 {
         animation-delay: 0.2s;
     }
 
+    .works,
+    .logo {
+        animation: home-rise 0.6s var(--ease) backwards;
+        animation-delay: 0.3s;
+    }
+
+    .logo {
+        animation-delay: calc(0.36s + var(--i) * 0.06s);
+    }
+
     .idle .caret,
     .idle .ping {
         animation-play-state: paused;
@@ -857,6 +897,62 @@ h1 {
     }
 }
 
+/* The vendors whose devices Circuit runs, each as its own wordmark in white, under the same thin rule as the legend. */
+
+.vendors {
+    display: flex;
+    align-items: center;
+    gap: calc(40 * var(--px));
+    margin: calc(30 * var(--px)) var(--gutter) 0;
+    padding-top: calc(22 * var(--px));
+    border-top: 1px solid rgba(201, 215, 245, 0.7);
+    color: var(--circuit-on-cobalt-soft);
+    text-decoration: none;
+}
+
+.works {
+    flex: none;
+    font-size: max(11px, calc(13 * var(--px)));
+    font-weight: 700;
+    font-stretch: 118%;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.vendors:hover .works,
+.vendors:focus-visible .works {
+    color: #ffffff;
+    text-decoration: underline dotted 2px;
+    text-underline-offset: 6px;
+}
+
+.logos {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(20 * var(--px)) calc(36 * var(--px));
+}
+
+.logo {
+    display: block;
+    height: calc(max(20px, calc(26 * var(--px))) * var(--scale));
+    background-color: #ffffff;
+    opacity: 0.9;
+    -webkit-mask-size: contain;
+    mask-size: contain;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+    transition: opacity 0.2s;
+}
+
+.vendors:hover .logo {
+    opacity: 1;
+}
+
 /* Narrow windows: the opening stacks, and the drawing keeps its scale and scrolls sideways in its own frame. */
 @media (max-width: 1100px) {
     .start {
@@ -867,6 +963,26 @@ h1 {
         grid-template-columns: repeat(3, auto);
         justify-content: start;
         column-gap: 40px;
+    }
+
+    /* Six logos don't fit beside the label: the label goes above, and the logos three to a row. */
+    .vendors {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 16px;
+    }
+
+    .logos {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 20px 24px;
+        width: 100%;
+    }
+
+    .logo {
+        max-width: 100%;
+        -webkit-mask-position: left center;
+        mask-position: left center;
     }
 }
 
@@ -927,6 +1043,15 @@ h1 {
     .lead {
         max-width: none;
         font-size: 22px;
+    }
+
+    .vendors {
+        margin-top: 28px;
+        padding-top: 18px;
+    }
+
+    .logo {
+        height: calc(20px * var(--scale));
     }
 }
 

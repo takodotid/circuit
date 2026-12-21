@@ -30,6 +30,7 @@ import { HomeContent } from "./home-content";
                     </tr>
                 </tbody>
             </table>
+            <p class="marks">Each vendor's name and logo is its own trademark. No vendor sponsors or endorses Circuit.</p>
 
             <div class="users">
                 <p>In production at</p>
@@ -56,7 +57,7 @@ import { HomeContent } from "./home-content";
 <style scoped>
 .proved {
     width: 100%;
-    margin: calc(6 * var(--px)) 0 calc(28 * var(--px));
+    margin: calc(6 * var(--px)) 0 calc(12 * var(--px));
     border: 2px solid var(--circuit-ink);
     border-collapse: collapse;
     font-size: max(16px, calc(17 * var(--px)));
@@ -97,6 +98,12 @@ import { HomeContent } from "./home-content";
 .proved td code {
     display: inline-block;
     margin: 0 6px 4px 0;
+}
+
+.marks {
+    margin: 0 0 calc(28 * var(--px)) !important;
+    color: var(--circuit-soft);
+    font-size: max(13px, calc(14 * var(--px))) !important;
 }
 
 .users {
