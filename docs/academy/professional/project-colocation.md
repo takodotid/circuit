@@ -25,11 +25,14 @@ A data center rents out room in its racks, measured in <Term means="The height o
 ```text
 my-network/
   circuit.ts             your AS, your prefixes, communities, and checks
-  sites/dc-1/site.ts     what both devices share
+  sites/dc-1/site.ts     what the site's devices share
   sites/dc-1/edge-01.ts  the router
   sites/dc-1/tor-01.ts   the top-of-rack switch
   sites/dc-1/tor-02.ts   the switch for small tenants
-  tenants/terramix.ts       one file per tenant
+  sites/dc-1/tor-03.ts   the routed top-of-rack switch
+  sites/dc-1/mmr-01.ts   the meet-me room's switch
+  sites/dc-1/hall-2.ts   the router of hall 2
+  tenants/terramix.ts    one file per tenant
   tenants/index.ts       every tenant, merged
   lib/checks.ts          a check of your own
 ```
