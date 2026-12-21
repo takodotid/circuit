@@ -290,6 +290,11 @@ export class EosIgp {
 
         if (port && EosNames.isManagement(name)) return `${name} is the management port, which routes no protocol: write a routed port`;
         if (port?.in_lag) return `${name} is in LAG ${port.in_lag}, which carries the routing: write ${port.in_lag}`;
+        // No switch has printed OSPF or IS-IS on a Tunnel interface, so the render writes none there.
+        if (device.interfaces?.gre?.[name])
+            return `${name} is a GRE tunnel, where OSPF and IS-IS are not built on EOS yet: remove ${name} here, and route through the tunnel with routing.static_routes`;
+        if (device.interfaces?.vxlan?.[name])
+            return `${name} is a VXLAN segment, which bridges a VLAN and routes nothing on EOS: write the VLAN interface of its access_vlan`;
         if ((port && EosNames.isSwitched(port)) || (lag && EosNames.isSwitched(lag)))
             return `${name} switches, and a protocol runs on a routed port, a LAG, or a VLAN interface: remove its VLANs, or write the VLAN interface`;
         return undefined;

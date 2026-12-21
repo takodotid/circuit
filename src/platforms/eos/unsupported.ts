@@ -93,6 +93,23 @@ export class EosUnsupported {
         "qos",
     ];
 
+    /** What a LAG's member can't hold for itself: its block holds its description, speed, LLDP, and LAG, and the LAG carries the rest. */
+    private static readonly MEMBER_KEYS = [
+        "mtu",
+        "stp",
+        "storm_control",
+        "mac_limit",
+        "vrf",
+        "urpf",
+        "ipv6_ra",
+        "vrrp",
+        "bound_to",
+        "vlan_translation",
+    ] as const;
+
+    /** The interfaces whose description the render writes. */
+    private static readonly DESCRIBED = ["ethernet", "lag", "loopback", "vlan_interface", "gre"] as const;
+
     /** The speeds each class of port takes without a breakout: a QSFP100 cage runs 100G or 40G on its four lanes, an SFP+ cage 10G or 1G. */
     private static readonly SPEEDS: Readonly<Record<string, readonly string[]>> = { "100g": ["100g", "40g"], "10g": ["10g", "1g"] };
 
@@ -106,6 +123,7 @@ export class EosUnsupported {
         return [
             ...found,
             ...EosUnsupported.values(device),
+            ...EosUnsupported.typed(device),
             ...EosIgp.refused(device),
             ...EosBgp.refused(device),
             ...EosPolicies.refused(device),
@@ -117,6 +135,50 @@ export class EosUnsupported {
             ...EosAcls.refused(device),
             ...EosTunnels.refused(device),
         ];
+    }
+
+    /** Text the render writes as typed, by where it is written: descriptions, the SNMP contact and location, and the names of DHCP subnets and probes. */
+    private static texts(device: Device): [string, string | undefined][] {
+        const { interfaces, routing, monitoring, services } = device;
+        const described = (where: string, items: Readonly<Record<string, { description?: string } | undefined>> | undefined) =>
+            Object.entries(items ?? {}).map(([name, item]): [string, string | undefined] => [
+                `${where}.${name}.description`,
+                item?.description,
+            ]);
+        const named = (where: string, items: object | undefined) =>
+            Object.keys(items ?? {}).map((name): [string, string] => [`${where}.${name}`, name]);
+
+        return [
+            ...EosUnsupported.DESCRIBED.flatMap((kind) => described(`interfaces.${kind}`, interfaces?.[kind])),
+            ...described("routing.vrfs", routing?.vrfs),
+            ...described("routing.bgp.neighbor_groups", routing?.bgp?.neighbor_groups),
+            ...described("routing.bgp.neighbors", routing?.bgp?.neighbors),
+            ...(routing?.static_routes ?? []).map((route, index): [string, string | undefined] => [
+                `routing.static_routes[${index}].description`,
+                route.description,
+            ]),
+            ["monitoring.snmp.contact", monitoring?.snmp?.contact],
+            ["monitoring.snmp.location", monitoring?.snmp?.location],
+            ...named("monitoring.probes", monitoring?.probes),
+            ...named("services.dhcp_server", services?.dhcp_server),
+            ...named("services.dhcpv6_server", services?.dhcpv6_server),
+        ];
+    }
+
+    /** A `?` anywhere in a line opens the CLI's help, and the line goes on without it (TRAPS.md), so the text the switch keeps is not the text written. A line break ends the line. */
+    private static typed(device: Device): string[] {
+        const found = EosUnsupported.texts(device).flatMap(([where, text]) =>
+            text !== undefined && /[?\r\n]/.test(text)
+                ? [
+                      `${where}, a "?" or a line break, which the EOS CLI takes as help or as the end of the line: write it on one line without "?"`,
+                  ]
+                : []
+        );
+
+        // A banner's lines are typed too, and no switch has been shown one with a `?`.
+        if (device.system?.banner?.includes("?"))
+            found.push('system.banner, a "?", which the EOS CLI may take as help: write it without one');
+        return found;
     }
 
     /** Refuses each key `value` holds that the adapter doesn't render, by the path a refusal names: `firewall.nat.source[0].to_port`. */
@@ -154,6 +216,13 @@ export class EosUnsupported {
             found.push(`system.banner, a line of its own that is ${EosRender.BANNER_END} ends a banner on EOS: write it otherwise`);
 
         if (switching?.stp?.mode === "stp") found.push("switching.stp.mode stp, EOS runs RSTP or MSTP: write rstp, which talks to STP");
+
+        // Without switching.stp, spanning tree is off, but EOS keeps its factory MSTP, and no switch has printed it turned off.
+        const switched = Derive.switchedHolders(device).find(({ settings }) => EosNames.isSwitched(settings));
+        if (!switching?.stp && switched)
+            found.push(
+                `switching.stp, absent while ${switched.where} switches: that means spanning tree is off, which Circuit doesn't build on EOS yet. Write stp: {} to keep EOS's own MSTP, or stp: { mode: "rstp" }`
+            );
 
         // A LAG in the list stands for its member ports: LLDP runs on ports.
         const lldp = switching?.lldp;
@@ -193,6 +262,13 @@ export class EosUnsupported {
                 if (port.mtu !== undefined && EosNames.isSwitched(port))
                     found.push(`${where}.mtu, an IP MTU, which a switched port has none of`);
             }
+
+            // The checks of every platform name a member's own addresses, VLANs, guards, and trust.
+            const lag = port.in_lag;
+            const guarded = typeof port.stp === "object" && (port.stp.bpdu_guard || port.stp.guard);
+            for (const key of EosUnsupported.MEMBER_KEYS)
+                if (lag !== undefined && port[key] !== undefined && !(key === "stp" && guarded))
+                    found.push(`${where}.${key}, ${name} is in LAG ${lag}, which carries it on EOS: write it on the LAG`);
         }
 
         // EOS keeps a percent to two decimals: 0.125 prints as 0.13.
@@ -222,15 +298,19 @@ export class EosUnsupported {
             found.push("services.dhcp_relay, EOS adds Option 82 on every relay or on none: give each the same relay_agent_information");
         for (const [name, relay] of relays) {
             if (!relay) continue;
+            const where = `services.dhcp_relay.${name}.interface`;
+            const member = device.interfaces?.ethernet?.[relay.interface]?.in_lag;
+            if (member !== undefined) found.push(`${where}, ${relay.interface} is in LAG ${member}, which routes for it: write ${member}`);
+            if (device.interfaces?.gre?.[relay.interface])
+                found.push(
+                    `${where}, ${relay.interface} is a GRE tunnel, and Circuit doesn't build a relay there on EOS yet: write a routed port, a LAG, or a VLAN interface`
+                );
+
             const switching = device.interfaces?.ethernet?.[relay.interface] ?? device.interfaces?.lag?.[relay.interface];
             if (switching && EosNames.isSwitched(switching))
-                found.push(
-                    `services.dhcp_relay.${name}.interface, ${relay.interface} switches: a relay hears requests on a routed port or interface`
-                );
+                found.push(`${where}, ${relay.interface} switches: a relay hears requests on a routed port or interface`);
             if (Derive.holders(device).find((holder) => holder.name === relay.interface)?.settings.vrf)
-                found.push(
-                    `services.dhcp_relay.${name}.interface, ${relay.interface} is in a VRF: a relay there is ${EosUnsupported.NOT_BUILT}`
-                );
+                found.push(`${where}, ${relay.interface} is in a VRF, and Circuit doesn't build a relay there on EOS yet`);
         }
 
         (device.routing?.static_routes ?? []).forEach((route, index) => {

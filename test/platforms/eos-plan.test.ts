@@ -16,7 +16,7 @@ const lab = {
     },
     monitoring: { snmp: { community: { secret: "LAB_SNMP_COMMUNITY" } }, syslog: [{ address: "192.0.2.10", level: "info" }] },
     management: { ssh: {} },
-    switching: { vlans: { default: { id: 1 }, servers: { id: 10 } }, lldp: true },
+    switching: { vlans: { default: { id: 1 }, servers: { id: 10 } }, stp: {}, lldp: true },
     interfaces: {
         ethernet: {
             "100g-1": { description: "uplink", addresses: ["198.51.100.1/31"] },
@@ -25,24 +25,37 @@ const lab = {
     },
 } as Device;
 
-// The config as the DCS-7060CX-32S printed it after an apply. It has a header, a `!` before each block, and the factory lines. The password is hashed with a salt of its own, and the read hides the community.
+// The config as the DCS-7060CX-32S printed it after an apply, with its secrets hidden as a read hides them. It has a header, a `!` before each block, and the factory lines. The password is hashed with a salt of its own, and the community is in clear.
 function printed(device: Device): string {
     const body = adapter
         .render(device)
         .trim()
         .split("\n")
-        .map((line) =>
-            line
-                .replace(/secret sha512 \S+/, "secret sha512 <redacted>")
-                .replace(/^snmp-server community \S+/, "snmp-server community <redacted>")
-        )
+        // A replacer function, as a replacement string would take `$6` for a group.
+        .map((line) => line.replace(/secret sha512 \S+/, () => "secret sha512 $6$Lab$Hash").replace(/<secret:\w+>/, "lab-community"))
         .flatMap((line) => (line.startsWith("interface ") ? ["!", line] : [line]));
-    return ["! Command: show running-config", "no aaa root", "spanning-tree mode mstp", "no ip routing", ...body, "end"].join("\n");
+    const shown = ["! Command: show running-config", "no aaa root", "spanning-tree mode mstp", "no ip routing", ...body, "end"].join("\n");
+    return adapter.scrubOutput!(shown);
 }
 
 test("the switch as it prints the config after an apply plans nothing", () => {
     const plan = adapter.plan(adapter.render(lab), printed(lab), { secrets: false, rollback: 10 });
     expect(plan.steps).toEqual([]);
+});
+
+test("a password, a key, or a secret named in free text stays as the switch prints it, so the plan empties", () => {
+    const worded = {
+        ...lab,
+        system: { ...lab.system, banner: "Lab switch\nYour password and activity are logged" },
+        monitoring: { ...lab.monitoring, snmp: { ...lab.monitoring!.snmp, location: "Rack 4, key room" } },
+        interfaces: {
+            ethernet: { ...lab.interfaces!.ethernet, "100g-1": { description: "to the key server", addresses: ["198.51.100.1/31"] } },
+        },
+    } as Device;
+
+    expect(printed(worded)).toContain("   description to the key server\n");
+    expect(printed(worded)).not.toContain("lab-community");
+    expect(adapter.plan(adapter.render(worded), printed(worded), { secrets: false, rollback: 10 }).steps).toEqual([]);
 });
 
 test("a change shows only the lines that differ, and sends the whole config", () => {
@@ -136,6 +149,85 @@ test("a storm-control percent EOS would round is refused, with what to write", (
         "interfaces.ethernet.100g-3.storm_control.broadcast 0.125, EOS keeps 2 decimals of a percent: write 0.13"
     );
     expect(adapter.unsupported(withLag)).toEqual([]);
+});
+
+test("a switch without spanning tree is refused, as EOS keeps its own MSTP, and no switch has printed it off", () => {
+    const { stp: _stp, ...withoutStp } = withLag.switching!;
+
+    expect(adapter.unsupported({ ...withLag, switching: withoutStp } as Device)).toEqual([
+        "switching.stp, absent while interfaces.ethernet.100g-3 switches: that means spanning tree is off, which Circuit doesn't build on EOS yet. Write stp: {} to keep EOS's own MSTP, or stp: { mode: \"rstp\" }",
+    ]);
+    // A routed switch runs no spanning tree on any port, so it needs none.
+    expect(adapter.unsupported({ ...routed, switching: undefined } as Device)).toEqual([]);
+});
+
+test('a "?" or a line break in text EOS takes as typed is refused, as the CLI opens its help at a "?"', () => {
+    const asked = {
+        ...lab,
+        system: { ...lab.system, banner: "Lab switch\nQuestions? Call the NOC" },
+        routing: {
+            vrfs: { novaram: { description: "Which tenant?" } },
+            static_routes: [{ prefix: "203.0.113.0/24", next_hop: "198.51.100.0", description: "lab?" }],
+        },
+        monitoring: { ...lab.monitoring, snmp: { ...lab.monitoring!.snmp, contact: "NOC\nfloor 2", location: "Rack 4?" } },
+        interfaces: {
+            ethernet: { ...lab.interfaces!.ethernet, "100g-1": { description: "Uplink to core?", addresses: ["198.51.100.1/31"] } },
+        },
+    } as Device;
+    const refused = (where: string) =>
+        `${where}, a "?" or a line break, which the EOS CLI takes as help or as the end of the line: write it on one line without "?"`;
+
+    expect(adapter.unsupported(asked)).toEqual([
+        refused("interfaces.ethernet.100g-1.description"),
+        refused("routing.vrfs.novaram.description"),
+        refused("routing.static_routes[0].description"),
+        refused("monitoring.snmp.contact"),
+        refused("monitoring.snmp.location"),
+        'system.banner, a "?", which the EOS CLI may take as help: write it without one',
+    ]);
+});
+
+test("a LAG's member holds only its description, speed, LLDP, and LAG, so each of its own settings is refused", () => {
+    const member = {
+        ...withLag,
+        routing: { vrfs: { novaram: {} } },
+        interfaces: {
+            ...withLag.interfaces,
+            ethernet: {
+                "100g-1": { in_lag: "core", mtu: 9000, stp: { edge: true }, storm_control: { broadcast: { percent: 5 } }, mac_limit: 2 },
+                "100g-2": { in_lag: "core", vrf: "novaram", urpf: { ipv4: "loose" }, ipv6_ra: true, stp: false },
+            },
+        },
+    } as Device;
+    const refused = (port: string, key: string) =>
+        `interfaces.ethernet.${port}.${key}, ${port} is in LAG core, which carries it on EOS: write it on the LAG`;
+
+    expect(adapter.unsupported(member)).toEqual([
+        ...["mtu", "stp", "storm_control", "mac_limit"].map((key) => refused("100g-1", key)),
+        ...["stp", "vrf", "urpf", "ipv6_ra"].map((key) => refused("100g-2", key)),
+    ]);
+});
+
+test("a DHCP relay on a LAG's member or on a GRE tunnel is refused, as neither block takes the relay", () => {
+    const relayed = {
+        ...withLag,
+        interfaces: {
+            ...withLag.interfaces,
+            ethernet: { ...withLag.interfaces!.ethernet, "100g-4": { addresses: ["198.51.100.1/31"] } },
+            gre: { "novaram-office": { local_address: "198.51.100.1", remote_address: "203.0.113.20", addresses: ["198.51.100.9/30"] } },
+        },
+        services: {
+            dhcp_relay: {
+                member: { interface: "100g-1", servers: ["192.0.2.53"] },
+                office: { interface: "novaram-office", servers: ["192.0.2.53"] },
+            },
+        },
+    } as Device;
+
+    expect(adapter.unsupported(relayed)).toEqual([
+        "services.dhcp_relay.member.interface, 100g-1 is in LAG core, which routes for it: write core",
+        "services.dhcp_relay.office.interface, novaram-office is a GRE tunnel, and Circuit doesn't build a relay there on EOS yet: write a routed port, a LAG, or a VLAN interface",
+    ]);
 });
 
 const routed = {

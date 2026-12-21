@@ -32,21 +32,32 @@ export class KeyPaths {
         "interfaces.lag.*.vlan_translation": "Junos only, where only `commit check` ran on a QFX5100",
         "services.dns64": "FortiOS only, where no host asked its DNS server on the FG-3700D",
         "firewall.malformed": "FortiOS only, where one of its anomaly checks was set to drop and back on the FG-3700D",
-        "system.cpu_protection": "FortiOS only, where no flood reached the FG-3700D's host protection engine",
+        // EOS builds the ARP limit, which an example writes.
+        ...Object.fromEntries(
+            Object.keys(DEVICE.system.cpu_protection)
+                .filter((kind) => kind !== "arp")
+                .map((kind) => [
+                    `system.cpu_protection.${kind}`,
+                    "FortiOS only, where no flood reached the FG-3700D's host protection engine",
+                ])
+        ),
         ...Object.fromEntries(
             Object.keys(DEVICE.firewall.flood_limits[0].limits).map((limit) => [
                 `firewall.flood_limits[].limits.${limit}.block_source_minutes`,
                 "FortiOS only, where a quarantine took in a test VDOM on the FG-3700D but no source was seen blocked",
             ])
         ),
+        // EOS polices two rates on a port's input, which an example writes.
         ...Object.fromEntries(
-            ["ethernet", "vlan_interface"].flatMap((kind) =>
-                ["input", "output"].flatMap((direction) =>
-                    ["pir", "be", "exceed"].map((key) => [
-                        `interfaces.${kind}.*.rate_limit.${direction}.${key}`,
-                        "on no platform yet: RouterOS has no policer with two rates, and a QFX5100, a FortiGate, and a CE6855 can't write the DSCP of what exceeds",
-                    ])
-                )
+            [
+                "interfaces.ethernet.*.rate_limit.output",
+                "interfaces.vlan_interface.*.rate_limit.input",
+                "interfaces.vlan_interface.*.rate_limit.output",
+            ].flatMap((limit) =>
+                ["pir", "be", "exceed"].map((key) => [
+                    `${limit}.${key}`,
+                    "on no platform yet: EOS polices two rates on a port's input alone, RouterOS has no policer with two rates, and a QFX5100, a FortiGate, and a CE6855 can't write the DSCP of what exceeds",
+                ])
             )
         ),
     };

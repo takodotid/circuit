@@ -57,6 +57,6 @@ export type Management<I extends string, C extends string, AS extends string = s
         /** The console password. */
         password: Secret;
     };
-    /** Password for privileged mode, on platforms that have one. */
+    /** Password for privileged mode, on platforms that have one. On EOS, Circuit answers `enable` with it at each login, so an apply can't change it: set a new one on the switch by hand first. */
     privilege_password?: Secret;
 };

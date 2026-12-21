@@ -11,7 +11,7 @@ export type AlarmSeverity = "critical" | "major" | "minor" | "warning";
 /** A login on the device. */
 export type User = {
     /**
-     * What the user may do. `read-only` reads the configuration and the device's state, and runs ping and traceroute, which change nothing. `operator` also changes the configuration and reboots the device. Neither sees secrets, manages users, changes its own password, or captures traffic. `admin` may do everything. `management` decides which services answer. On FortiOS and VRP a role gives more or less, as the [platform reference](https://circuit.tako.id/reference/platforms#management-and-monitoring) says. On VRP, a `read-only` or `operator` user moves some commands to another level for the whole switch.
+     * What the user may do. `read-only` reads the configuration and the device's state, and runs ping and traceroute, which change nothing. `operator` also changes the configuration and reboots the device. Neither sees secrets, manages users, changes its own password, or captures traffic. `admin` may do everything. `management` decides which services answer. On FortiOS, VRP, and EOS a role gives more or less, as the [platform reference](https://circuit.tako.id/reference/platforms#management-and-monitoring) says. On VRP, a `read-only` or `operator` user moves some commands to another level for the whole switch. On EOS, both see the configuration only as `show running-config sanitized`, and no user of either has logged in on a switch yet.
      */
     role: "admin" | "operator" | "read-only";
     /** The login password. */
@@ -29,7 +29,7 @@ export type TacacsServer = {
     address: IP;
     /** The key the device and the server share. */
     secret_key: Secret;
-    /** The device's own address it sends from. On FortiOS, every server's is the same, on an interface of the VDOM `root`. On VRP, every TACACS+ server's is the same. */
+    /** The device's own address it sends from. On FortiOS, every server's is the same, on an interface of the VDOM `root`. On VRP, every TACACS+ server's is the same. On EOS, every server's in a VRF is the same: the first IPv4 address, or the only IPv6 address, of an interface there. */
     source_address?: IP;
 };
 
