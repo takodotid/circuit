@@ -169,6 +169,13 @@ export class EosUnsupported {
 
         if (switching?.stp?.mode === "stp") found.push("switching.stp.mode stp, EOS runs RSTP or MSTP: write rstp, which talks to STP");
 
+        // Without switching.stp, spanning tree is off, but EOS keeps its factory MSTP, and no switch has printed it turned off.
+        const switched = Derive.switchedHolders(device).find(({ settings }) => EosNames.isSwitched(settings));
+        if (!switching?.stp && switched)
+            found.push(
+                `switching.stp, absent while ${switched.where} switches: that means spanning tree is off, which Circuit doesn't build on EOS yet. Write stp: {} to keep EOS's own MSTP, or stp: { mode: "rstp" }`
+            );
+
         // A LAG in the list stands for its member ports: LLDP runs on ports.
         const lldp = switching?.lldp;
         const lags = device.interfaces?.lag ?? {};

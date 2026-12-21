@@ -51,7 +51,7 @@ A note in a cell means "works, with this limit".
 | ------------------- | ----------------------------------------- | ----------------------------- | ------------------------------------- | ----------------------- | ------------------- | ---------------------------- |
 | VLANs, access/trunk | ✅                                        | ✅                            | ✅                                    | ✅                      | ✅ VLAN interfaces  | ✅                           |
 | LAG                 | ✅                                        | ✅                            | ✅                                    | ✅                      | ✅                  | ✅                           |
-| STP                 | ✅                                        | ✅                            | MSTP, no port cost                    | ✅                      | ❌ ports are routed | RSTP, MSTP                   |
+| STP                 | ✅                                        | ✅                            | MSTP, no port cost                    | ✅                      | ❌ ports are routed | RSTP, MSTP; never off        |
 | Storm control       | ✅ in percent                             | ✅ in percent                 | broadcast and unknown unicast, in pps | ✅                      | ❌                  | ✅ two decimals of a percent |
 | MAC limit           | ❌ none for a port                        | ✅ ports                      | ✅ ports                              | ✅                      | ❌                  | ✅ ports and LAGs            |
 | Ethertype filter    | ✅ ports                                  | ✅ ports                      | ✅ ports                              | ✅                      | ❌                  | ✅                           |

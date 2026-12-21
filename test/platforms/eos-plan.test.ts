@@ -16,7 +16,7 @@ const lab = {
     },
     monitoring: { snmp: { community: { secret: "LAB_SNMP_COMMUNITY" } }, syslog: [{ address: "192.0.2.10", level: "info" }] },
     management: { ssh: {} },
-    switching: { vlans: { default: { id: 1 }, servers: { id: 10 } }, lldp: true },
+    switching: { vlans: { default: { id: 1 }, servers: { id: 10 } }, stp: {}, lldp: true },
     interfaces: {
         ethernet: {
             "100g-1": { description: "uplink", addresses: ["198.51.100.1/31"] },
@@ -136,6 +136,16 @@ test("a storm-control percent EOS would round is refused, with what to write", (
         "interfaces.ethernet.100g-3.storm_control.broadcast 0.125, EOS keeps 2 decimals of a percent: write 0.13"
     );
     expect(adapter.unsupported(withLag)).toEqual([]);
+});
+
+test("a switch without spanning tree is refused, as EOS keeps its own MSTP, and no switch has printed it off", () => {
+    const { stp: _stp, ...withoutStp } = withLag.switching!;
+
+    expect(adapter.unsupported({ ...withLag, switching: withoutStp } as Device)).toEqual([
+        "switching.stp, absent while interfaces.ethernet.100g-3 switches: that means spanning tree is off, which Circuit doesn't build on EOS yet. Write stp: {} to keep EOS's own MSTP, or stp: { mode: \"rstp\" }",
+    ]);
+    // A routed switch runs no spanning tree on any port, so it needs none.
+    expect(adapter.unsupported({ ...routed, switching: undefined } as Device)).toEqual([]);
 });
 
 test("a LAG's member holds only its description, speed, LLDP, and LAG, so each of its own settings is refused", () => {
