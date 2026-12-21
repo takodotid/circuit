@@ -58,6 +58,27 @@ export class Eos extends Platform {
     /** What a secret sent as text may not hold: a `?` opens the CLI's help and a line break ends the line, and both change the value without an error. */
     private static readonly UNSENDABLE = /[?\r\n]/;
 
+    /** A secret's type, as EOS prints it before the secret: in clear, a type 5 or SHA-512 hash, a type 7 cipher, or an AES cipher. */
+    private static readonly TYPE = "(?: (?:0|5|7|8a|sha512))?";
+
+    /**
+     * The lines that hold a secret, each with the secret after its first group: a password's hash, a key in clear or as a cipher, and an SNMP community. Only these lines are touched, so a description, a banner, or an SNMP location that says "password" or "key" stays as it is. A user's public key, `ssh-key`, stays too.
+     */
+    private static readonly SECRETS: readonly RegExp[] = [
+        new RegExp(`^(username \\S+ (?!ssh-key )(?:\\S+ )*?secret${Eos.TYPE}) \\S+`, "gm"),
+        new RegExp(`^(enable (?:password|secret)${Eos.TYPE}) \\S+`, "gm"),
+        new RegExp(`^(aaa root secret${Eos.TYPE}) \\S+`, "gm"),
+        new RegExp(`^((?:tacacs|radius)-server (?:\\S+ )*?key${Eos.TYPE}) \\S+`, "gm"),
+        new RegExp(`^(ntp authentication-key \\d+ \\S+${Eos.TYPE}) \\S+`, "gm"),
+        new RegExp(`^( *ip ospf message-digest-key \\d+ md5${Eos.TYPE}) \\S+`, "gm"),
+        new RegExp(`^( *ip ospf authentication-key${Eos.TYPE}) \\S+`, "gm"),
+        new RegExp(`^( *(?:isis )?authentication key${Eos.TYPE}) \\S+`, "gm"),
+        new RegExp(`^( *neighbor \\S+ password${Eos.TYPE}) \\S+`, "gm"),
+        new RegExp(`^( *vrrp \\d+ peer authentication (?:text|ietf-md5 key-string)${Eos.TYPE}) \\S+`, "gm"),
+        /^(snmp-server community) \S+/gm,
+        /^(snmp-server host \S+(?: vrf \S+)? version 2c) \S+/gm,
+    ];
+
     /** A secret sent as one word, an SNMP community or a server's key, may hold no space. */
     private static readonly ONE_WORD = /^(snmp-server community |(tacacs|radius)-server host )/;
 
@@ -122,14 +143,12 @@ export class Eos extends Platform {
         return Eos.hideKeys(text);
     }
 
-    /** What the switch prints of a secret: a password's hash, a key or password in clear or as a cipher, an SNMP community, and an SNMPv3 user's keys. A public key, `ssh-key`, stays. */
+    /** What the switch prints of a secret: a password's hash, a key or password in clear or as a cipher, an SNMP community, and an SNMPv3 user's keys. */
     private static hideKeys(text: string): string {
-        return text
-            .replace(/(?<![\w-])(secret|password|key)( (?:0|5|7|8a|sha512|md5))? \S+/g, "$1$2 <redacted>")
-            .replace(/(message-digest-key \d+ md5 \d+) \S+/g, "$1 <redacted>")
-            .replace(/^(snmp-server community) \S+/gm, "$1 <redacted>")
-            .replace(/^(snmp-server host \S+(?: vrf \S+)? version 2c) \S+/gm, "$1 <redacted>")
-            .replace(/^snmp-server user .*$/gm, (line) => line.replace(/\b(auth|priv) (\S+) \S+/g, "$1 $2 <redacted>"));
+        return Eos.SECRETS.reduce((hidden, pattern) => hidden.replace(pattern, "$1 <redacted>"), text).replace(
+            /^snmp-server user .*$/gm,
+            (line) => line.replace(/\b(auth|priv) (\S+) \S+/g, "$1 $2 <redacted>")
+        );
     }
 
     override plan(desired: string, current: string, options: Pick<ApplyOptions, "secrets">): Plan {

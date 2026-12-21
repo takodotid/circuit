@@ -82,3 +82,38 @@ test("Raisecom ROS hides an SNMPv3 user's localized keys", () => {
     expect(shown).not.toContain("0a1b2c3d");
     expect(shown).not.toContain("4e5f6a7b");
 });
+
+test("EOS hides each key the switch prints, and leaves a word such as password or key in free text", () => {
+    const eos = Platforms.get("eos");
+    // Each line with the secret it holds.
+    const secrets = [
+        ["username netops privilege 15 role network-admin secret sha512 $6$salt$hash", "$6$salt$hash"],
+        ["enable password sha512 $6$enable$hash", "$6$enable$hash"],
+        ["tacacs-server host 192.0.2.5 key 7 0207165218120E", "0207165218120E"],
+        ["radius-server host 192.0.2.6 vrf mgmt auth-port 1645 key 7 0207165218120F", "0207165218120F"],
+        ["ntp authentication-key 1 sha1 7 02071652181210", "02071652181210"],
+        ["   ip ospf authentication-key 7 094F471A1A0A", "094F471A1A0A"],
+        ["   ip ospf message-digest-key 1 md5 7 094F471A1A0B", "094F471A1A0B"],
+        ["   isis authentication key 7 094F471A1A0C level-2", "094F471A1A0C"],
+        ["   vrrp 1 peer authentication text Sup3rS3cret", "Sup3rS3cret"],
+        ["   vrrp 2 peer authentication ietf-md5 key-string 7 070C285F4D06", "070C285F4D06"],
+        ["   neighbor 192.0.2.1 password 7 0A1B2C3D", "0A1B2C3D"],
+        ["snmp-server community lab-community ro", "lab-community"],
+        ["snmp-server host 192.0.2.50 version 2c lab-traps", "lab-traps"],
+        ["snmp-server user nms circuit v3 localized 80001234 auth sha256 0xaaaa priv aes 0xbbbb", "0xaaaa"],
+    ] as const;
+    const kept = [
+        "username netops ssh-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA alice key",
+        "   description to the key server",
+        "   neighbor 192.0.2.1 description password reset desk",
+        "   10 remark the secret lab",
+        "snmp-server location Rack 4, key room",
+        "Your password and activity are logged.",
+    ];
+
+    const shown = eos.scrubOutput!([...secrets.map(([line]) => line), ...kept].join("\n"));
+    for (const [, secret] of secrets) expect(shown).not.toContain(secret);
+    expect(shown).toContain("   isis authentication key 7 <redacted> level-2\n");
+    expect(shown).toContain("snmp-server community <redacted> ro\n");
+    for (const line of kept) expect(shown).toContain(line);
+});

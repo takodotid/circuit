@@ -25,24 +25,37 @@ const lab = {
     },
 } as Device;
 
-// The config as the DCS-7060CX-32S printed it after an apply. It has a header, a `!` before each block, and the factory lines. The password is hashed with a salt of its own, and the read hides the community.
+// The config as the DCS-7060CX-32S printed it after an apply, with its secrets hidden as a read hides them. It has a header, a `!` before each block, and the factory lines. The password is hashed with a salt of its own, and the community is in clear.
 function printed(device: Device): string {
     const body = adapter
         .render(device)
         .trim()
         .split("\n")
-        .map((line) =>
-            line
-                .replace(/secret sha512 \S+/, "secret sha512 <redacted>")
-                .replace(/^snmp-server community \S+/, "snmp-server community <redacted>")
-        )
+        // A replacer function, as a replacement string would take `$6` for a group.
+        .map((line) => line.replace(/secret sha512 \S+/, () => "secret sha512 $6$Lab$Hash").replace(/<secret:\w+>/, "lab-community"))
         .flatMap((line) => (line.startsWith("interface ") ? ["!", line] : [line]));
-    return ["! Command: show running-config", "no aaa root", "spanning-tree mode mstp", "no ip routing", ...body, "end"].join("\n");
+    const shown = ["! Command: show running-config", "no aaa root", "spanning-tree mode mstp", "no ip routing", ...body, "end"].join("\n");
+    return adapter.scrubOutput!(shown);
 }
 
 test("the switch as it prints the config after an apply plans nothing", () => {
     const plan = adapter.plan(adapter.render(lab), printed(lab), { secrets: false, rollback: 10 });
     expect(plan.steps).toEqual([]);
+});
+
+test("a password, a key, or a secret named in free text stays as the switch prints it, so the plan empties", () => {
+    const worded = {
+        ...lab,
+        system: { ...lab.system, banner: "Lab switch\nYour password and activity are logged" },
+        monitoring: { ...lab.monitoring, snmp: { ...lab.monitoring!.snmp, location: "Rack 4, key room" } },
+        interfaces: {
+            ethernet: { ...lab.interfaces!.ethernet, "100g-1": { description: "to the key server", addresses: ["198.51.100.1/31"] } },
+        },
+    } as Device;
+
+    expect(printed(worded)).toContain("   description to the key server\n");
+    expect(printed(worded)).not.toContain("lab-community");
+    expect(adapter.plan(adapter.render(worded), printed(worded), { secrets: false, rollback: 10 }).steps).toEqual([]);
 });
 
 test("a change shows only the lines that differ, and sends the whole config", () => {
