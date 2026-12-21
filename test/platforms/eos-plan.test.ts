@@ -161,6 +161,32 @@ test("a switch without spanning tree is refused, as EOS keeps its own MSTP, and 
     expect(adapter.unsupported({ ...routed, switching: undefined } as Device)).toEqual([]);
 });
 
+test('a "?" or a line break in text EOS takes as typed is refused, as the CLI opens its help at a "?"', () => {
+    const asked = {
+        ...lab,
+        system: { ...lab.system, banner: "Lab switch\nQuestions? Call the NOC" },
+        routing: {
+            vrfs: { novaram: { description: "Which tenant?" } },
+            static_routes: [{ prefix: "203.0.113.0/24", next_hop: "198.51.100.0", description: "lab?" }],
+        },
+        monitoring: { ...lab.monitoring, snmp: { ...lab.monitoring!.snmp, contact: "NOC\nfloor 2", location: "Rack 4?" } },
+        interfaces: {
+            ethernet: { ...lab.interfaces!.ethernet, "100g-1": { description: "Uplink to core?", addresses: ["198.51.100.1/31"] } },
+        },
+    } as Device;
+    const refused = (where: string) =>
+        `${where}, a "?" or a line break, which the EOS CLI takes as help or as the end of the line: write it on one line without "?"`;
+
+    expect(adapter.unsupported(asked)).toEqual([
+        refused("interfaces.ethernet.100g-1.description"),
+        refused("routing.vrfs.novaram.description"),
+        refused("routing.static_routes[0].description"),
+        refused("monitoring.snmp.contact"),
+        refused("monitoring.snmp.location"),
+        'system.banner, a "?", which the EOS CLI may take as help: write it without one',
+    ]);
+});
+
 test("a LAG's member holds only its description, speed, LLDP, and LAG, so each of its own settings is refused", () => {
     const member = {
         ...withLag,
