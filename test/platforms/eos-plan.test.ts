@@ -138,6 +138,49 @@ test("a storm-control percent EOS would round is refused, with what to write", (
     expect(adapter.unsupported(withLag)).toEqual([]);
 });
 
+test("a LAG's member holds only its description, speed, LLDP, and LAG, so each of its own settings is refused", () => {
+    const member = {
+        ...withLag,
+        routing: { vrfs: { novaram: {} } },
+        interfaces: {
+            ...withLag.interfaces,
+            ethernet: {
+                "100g-1": { in_lag: "core", mtu: 9000, stp: { edge: true }, storm_control: { broadcast: { percent: 5 } }, mac_limit: 2 },
+                "100g-2": { in_lag: "core", vrf: "novaram", urpf: { ipv4: "loose" }, ipv6_ra: true, stp: false },
+            },
+        },
+    } as Device;
+    const refused = (port: string, key: string) =>
+        `interfaces.ethernet.${port}.${key}, ${port} is in LAG core, which carries it on EOS: write it on the LAG`;
+
+    expect(adapter.unsupported(member)).toEqual([
+        ...["mtu", "stp", "storm_control", "mac_limit"].map((key) => refused("100g-1", key)),
+        ...["stp", "vrf", "urpf", "ipv6_ra"].map((key) => refused("100g-2", key)),
+    ]);
+});
+
+test("a DHCP relay on a LAG's member or on a GRE tunnel is refused, as neither block takes the relay", () => {
+    const relayed = {
+        ...withLag,
+        interfaces: {
+            ...withLag.interfaces,
+            ethernet: { ...withLag.interfaces!.ethernet, "100g-4": { addresses: ["198.51.100.1/31"] } },
+            gre: { "novaram-office": { local_address: "198.51.100.1", remote_address: "203.0.113.20", addresses: ["198.51.100.9/30"] } },
+        },
+        services: {
+            dhcp_relay: {
+                member: { interface: "100g-1", servers: ["192.0.2.53"] },
+                office: { interface: "novaram-office", servers: ["192.0.2.53"] },
+            },
+        },
+    } as Device;
+
+    expect(adapter.unsupported(relayed)).toEqual([
+        "services.dhcp_relay.member.interface, 100g-1 is in LAG core, which routes for it: write core",
+        "services.dhcp_relay.office.interface, novaram-office is a GRE tunnel, and Circuit doesn't build a relay there on EOS yet: write a routed port, a LAG, or a VLAN interface",
+    ]);
+});
+
 const routed = {
     ...lab,
     routing: {

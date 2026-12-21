@@ -93,6 +93,20 @@ export class EosUnsupported {
         "qos",
     ];
 
+    /** What a LAG's member can't hold for itself: its block holds its description, speed, LLDP, and LAG, and the LAG carries the rest. */
+    private static readonly MEMBER_KEYS = [
+        "mtu",
+        "stp",
+        "storm_control",
+        "mac_limit",
+        "vrf",
+        "urpf",
+        "ipv6_ra",
+        "vrrp",
+        "bound_to",
+        "vlan_translation",
+    ] as const;
+
     /** The speeds each class of port takes without a breakout: a QSFP100 cage runs 100G or 40G on its four lanes, an SFP+ cage 10G or 1G. */
     private static readonly SPEEDS: Readonly<Record<string, readonly string[]>> = { "100g": ["100g", "40g"], "10g": ["10g", "1g"] };
 
@@ -193,6 +207,13 @@ export class EosUnsupported {
                 if (port.mtu !== undefined && EosNames.isSwitched(port))
                     found.push(`${where}.mtu, an IP MTU, which a switched port has none of`);
             }
+
+            // The checks of every platform name a member's own addresses, VLANs, guards, and trust.
+            const lag = port.in_lag;
+            const guarded = typeof port.stp === "object" && (port.stp.bpdu_guard || port.stp.guard);
+            for (const key of EosUnsupported.MEMBER_KEYS)
+                if (lag !== undefined && port[key] !== undefined && !(key === "stp" && guarded))
+                    found.push(`${where}.${key}, ${name} is in LAG ${lag}, which carries it on EOS: write it on the LAG`);
         }
 
         // EOS keeps a percent to two decimals: 0.125 prints as 0.13.
@@ -222,15 +243,19 @@ export class EosUnsupported {
             found.push("services.dhcp_relay, EOS adds Option 82 on every relay or on none: give each the same relay_agent_information");
         for (const [name, relay] of relays) {
             if (!relay) continue;
+            const where = `services.dhcp_relay.${name}.interface`;
+            const member = device.interfaces?.ethernet?.[relay.interface]?.in_lag;
+            if (member !== undefined) found.push(`${where}, ${relay.interface} is in LAG ${member}, which routes for it: write ${member}`);
+            if (device.interfaces?.gre?.[relay.interface])
+                found.push(
+                    `${where}, ${relay.interface} is a GRE tunnel, and Circuit doesn't build a relay there on EOS yet: write a routed port, a LAG, or a VLAN interface`
+                );
+
             const switching = device.interfaces?.ethernet?.[relay.interface] ?? device.interfaces?.lag?.[relay.interface];
             if (switching && EosNames.isSwitched(switching))
-                found.push(
-                    `services.dhcp_relay.${name}.interface, ${relay.interface} switches: a relay hears requests on a routed port or interface`
-                );
+                found.push(`${where}, ${relay.interface} switches: a relay hears requests on a routed port or interface`);
             if (Derive.holders(device).find((holder) => holder.name === relay.interface)?.settings.vrf)
-                found.push(
-                    `services.dhcp_relay.${name}.interface, ${relay.interface} is in a VRF: a relay there is ${EosUnsupported.NOT_BUILT}`
-                );
+                found.push(`${where}, ${relay.interface} is in a VRF, and Circuit doesn't build a relay there on EOS yet`);
         }
 
         (device.routing?.static_routes ?? []).forEach((route, index) => {

@@ -7,8 +7,6 @@ import { EosNames } from "./names";
  * The DHCP servers on EOS 4.29: `dhcp server` with a `subnet` for each Circuit server, and `dhcp server ipv4` or `ipv6` on the interface it answers on. EOS picks the subnet of a request by the interface's own address.
  */
 export class EosDhcpServer {
-    private static readonly NOT_BUILT = "which Circuit doesn't build on EOS yet";
-
     /** EOS takes two DNS servers for each subnet. */
     private static readonly MAX_DNS = 2;
 
@@ -217,6 +215,11 @@ export class EosDhcpServer {
 
         if (device.interfaces?.loopback?.[name])
             found.push(`${at}, a loopback hears no clients: write a routed port, a LAG, or a VLAN interface`);
+        // A Tunnel interface's block takes no `dhcp server` line from the render.
+        if (device.interfaces?.gre?.[name])
+            found.push(
+                `${at}, a GRE tunnel, and Circuit doesn't serve DHCP there on EOS yet: write a routed port, a LAG, or a VLAN interface`
+            );
 
         const port = device.interfaces?.ethernet?.[name] ?? device.interfaces?.lag?.[name];
         if (port && EosNames.isSwitched(port)) found.push(`${at}, switches: write the VLAN interface of its VLAN, or a routed port`);
@@ -224,7 +227,7 @@ export class EosDhcpServer {
             found.push(`${at}, the management port: EOS serves DHCP on routed ports, LAGs, and VLAN interfaces`);
 
         if (Derive.holders(device).find((holder) => holder.name === name)?.settings.vrf)
-            found.push(`${at}, routes in a VRF: a DHCP server there is ${EosDhcpServer.NOT_BUILT}`);
+            found.push(`${at}, routes in a VRF, and Circuit doesn't serve DHCP there on EOS yet`);
 
         if (Object.values(device.services?.dhcp_relay ?? {}).some((relay) => relay.interface === name))
             found.push(`${at}, also has a DHCP relay: EOS serves no client on an interface that relays`);

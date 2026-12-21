@@ -249,7 +249,15 @@ test("an interface must be a routed port, a LAG, or a VLAN interface in the defa
     expect(on("100g-2")).toContain(`${at("100g-2")}, switches: write the VLAN interface of its VLAN, or a routed port`);
     expect(on("uplink")).toContain(`${at("uplink")}, switches: write the VLAN interface of its VLAN, or a routed port`);
     expect(on("1g-1")).toContain(`${at("1g-1")}, the management port: EOS serves DHCP on routed ports, LAGs, and VLAN interfaces`);
-    expect(on("100g-3")).toContain(`${at("100g-3")}, routes in a VRF: a DHCP server there is which Circuit doesn't build on EOS yet`);
+    expect(on("100g-3")).toContain(`${at("100g-3")}, routes in a VRF, and Circuit doesn't serve DHCP there on EOS yet`);
+
+    const tunnel = { local_address: "192.0.2.1", remote_address: "203.0.113.20", addresses: ["192.0.2.2/24"] };
+    const overGre = { ...edge, interfaces: { ...edge.interfaces, gre: { "terramix-office": tunnel } } } as Device;
+    expect(
+        EosDhcpServer.refused({ ...overGre, services: { dhcp_server: { terramix: { ...terramix, interface: "terramix-office" } } } })
+    ).toEqual([
+        `${at("terramix-office")}, a GRE tunnel, and Circuit doesn't serve DHCP there on EOS yet: write a routed port, a LAG, or a VLAN interface`,
+    ]);
 
     const relayed = serving({
         dhcp_server: { terramix },
@@ -261,7 +269,7 @@ test("an interface must be a routed port, a LAG, or a VLAN interface in the defa
 
     const inVrf = serving({ dhcpv6_server: { novaram: { interface: "100g-3", dns: ["2001:db8:20::53"] } } });
     expect(EosDhcpServer.refused(inVrf)).toEqual([
-        "services.dhcpv6_server.novaram.interface 100g-3, routes in a VRF: a DHCP server there is which Circuit doesn't build on EOS yet",
+        "services.dhcpv6_server.novaram.interface 100g-3, routes in a VRF, and Circuit doesn't serve DHCP there on EOS yet",
     ]);
 });
 
