@@ -295,24 +295,24 @@ A port, a LAG, or a VLAN interface trusts what its `qos_trust` lists, and nothin
 
 ### Management and monitoring
 
-| Feature                           | RouterOS                        | VRP                             | Raisecom ROS      | Junos                      | FortiOS                           | EOS                              |
-| --------------------------------- | ------------------------------- | ------------------------------- | ----------------- | -------------------------- | --------------------------------- | -------------------------------- |
-| Users                             | ✅                              | ✅ roles differ, see below      | `admin` role only | ✅ role classes, see below | ✅ roles differ, see below        | roles of its own, see below      |
-| SSH keys                          | ✅                              | one RSA key per user            | ❌                | ✅                         | ✅                                | ✅ two per user                  |
-| Logins through servers            | RADIUS, no command accounting   | no command accounting on RADIUS | ❌                | ✅                         | ✅ up to 3 servers, no accounting | ✅                               |
-| SNMP v2c and v3                   | ✅ v3 SHA1 only                 | ✅                              | ✅ v3 SHA1 only   | ✅                         | ✅ v3 SHA1 only                   | v2c, not beside management.allow |
-| SNMP traps                        | one community or user, port 162 | users, not communities          | ✅                | ✅                         | ✅                                | ✅                               |
-| Syslog                            | ✅                              | ✅                              | ✅                | ✅                         | ✅ up to 4                        | one level for every collector    |
-| Syslog over TLS                   | ❌                              | ❌ no certificates              | ❌                | ❌ no certificates         | 🧪                                | ❌ not yet                       |
-| Flow export                       | NetFlow 9, IPFIX                | sFlow; 🧪 NetFlow 9             | ❌ none           | sFlow                      | sFlow, NetFlow 9                  | sFlow                            |
-| Flow timeouts                     | ✅                              | 🧪 NetFlow 9                    | ❌                | ❌ sFlow only              | 🧪                                | ❌ none in sFlow                 |
-| ICMP probes                       | ✅                              | ✅                              | ❌ no ICMP probe  | 🧪                         | ✅ not in a VRF                   | ✅                               |
-| Web, API, certificates            | ✅                              | ❌ no web interface or PKI      | ❌ none           | web, API                   | ✅                                | API, no source list              |
-| Revoked certificates (CRL)        | ✅ on each CA, once on one      | ❌ no certificates              | ❌                | ❌ no certificates         | ✅                                | ❌                               |
-| Management in a VRF               | ✅ not FTP                      | ❌ by interface, not VRF        | ❌                | 🧪 the REST API only       | ✅                                | ✅                               |
-| SNMP in a VRF                     | ✅                              | 🧪                              | ❌                | ❌ another community       | 🧪 no traps                       | ✅                               |
-| NTP, DNS, syslog, RADIUS in a VRF | ✅                              | ✅                              | ❌                | syslog; 🧪 NTP, RADIUS     | ❌ needs 7.6.1                    | ✅                               |
-| Management VDOM                   | ❌                              | ❌                              | ❌                | ❌                         | ✅                                | ❌                               |
+| Feature                           | RouterOS                        | VRP                             | Raisecom ROS      | Junos                      | FortiOS                           | EOS                           |
+| --------------------------------- | ------------------------------- | ------------------------------- | ----------------- | -------------------------- | --------------------------------- | ----------------------------- |
+| Users                             | ✅                              | ✅ roles differ, see below      | `admin` role only | ✅ role classes, see below | ✅ roles differ, see below        | roles of its own, see below   |
+| SSH keys                          | ✅                              | one RSA key per user            | ❌                | ✅                         | ✅                                | ✅ two per user               |
+| Logins through servers            | RADIUS, no command accounting   | no command accounting on RADIUS | ❌                | ✅                         | ✅ up to 3 servers, no accounting | ✅                            |
+| SNMP v2c and v3                   | ✅ v3 SHA1 only                 | ✅                              | ✅ v3 SHA1 only   | ✅                         | ✅ v3 SHA1 only                   | ✅                            |
+| SNMP traps                        | one community or user, port 162 | users, not communities          | ✅                | ✅                         | ✅                                | ✅                            |
+| Syslog                            | ✅                              | ✅                              | ✅                | ✅                         | ✅ up to 4                        | one level for every collector |
+| Syslog over TLS                   | ❌                              | ❌ no certificates              | ❌                | ❌ no certificates         | 🧪                                | ❌ not yet                    |
+| Flow export                       | NetFlow 9, IPFIX                | sFlow; 🧪 NetFlow 9             | ❌ none           | sFlow                      | sFlow, NetFlow 9                  | sFlow                         |
+| Flow timeouts                     | ✅                              | 🧪 NetFlow 9                    | ❌                | ❌ sFlow only              | 🧪                                | ❌ none in sFlow              |
+| ICMP probes                       | ✅                              | ✅                              | ❌ no ICMP probe  | 🧪                         | ✅ not in a VRF                   | ✅                            |
+| Web, API, certificates            | ✅                              | ❌ no web interface or PKI      | ❌ none           | web, API                   | ✅                                | API, no source list           |
+| Revoked certificates (CRL)        | ✅ on each CA, once on one      | ❌ no certificates              | ❌                | ❌ no certificates         | ✅                                | ❌                            |
+| Management in a VRF               | ✅ not FTP                      | ❌ by interface, not VRF        | ❌                | 🧪 the REST API only       | ✅                                | ✅                            |
+| SNMP in a VRF                     | ✅                              | 🧪                              | ❌                | ❌ another community       | 🧪 no traps                       | ✅                            |
+| NTP, DNS, syslog, RADIUS in a VRF | ✅                              | ✅                              | ❌                | syslog; 🧪 NTP, RADIUS     | ❌ needs 7.6.1                    | ✅                            |
+| Management VDOM                   | ❌                              | ❌                              | ❌                | ❌                         | ✅                                | ❌                            |
 
 `role` says what a user may do: `read-only` reads the configuration and the state, and runs ping and traceroute, and `operator` also changes the configuration and reboots. RouterOS writes a group for each, `circuit-read-only` and `circuit-operator`, proven on a CHR. Junos writes a login class and FortiOS a profile of the same names, and VRP gives the roles levels 1 and 2 and sets the level of some commands for the whole switch, see below.
 
