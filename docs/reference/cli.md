@@ -62,6 +62,7 @@ Circuit refuses any command that could change the device, and any command of mor
 | Raisecom ROS | `show ...`                                                                       |
 | Junos        | `show ...`                                                                       |
 | FortiOS      | `show ...`, `get ...`, and read-only `diagnose` / `execute`, like `execute ping` |
+| EOS          | `show ...`, with filters that only print, like `\| include` and `\| json`        |
 
 | Option                | Does                                                                                     |
 | --------------------- | ---------------------------------------------------------------------------------------- |
@@ -77,7 +78,7 @@ Secrets in the output show as `<redacted>`. In Git Bash on Windows, set `MSYS_NO
 
 ### `bgp`
 
-Works on RouterOS. On VRP, Junos, and FortiOS it is 🧪: add `--experimental`, and compare what it shows with the device.
+Works on RouterOS. On the other platforms it is 🧪: add `--experimental`, and compare what it shows with the device.
 
 ```sh
 circuit bgp edge-01
@@ -95,14 +96,14 @@ circuit bgp edge-01 --log 10                       # plus 10 minutes of BGP log
 1/2 up
 ```
 
-| Option                | Does                                                                                                                             |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `--neighbors <regex>` | Shows only the neighbors whose name matches this regular expression.                                                             |
-| `--wait [count]`      | Reads again every 15 seconds until every neighbor shown is up, or `count` of them. Exits 1 if time runs out.                     |
-| `--max <seconds>`     | How long `--wait` waits at most. Default 600.                                                                                    |
-| `--log [minutes]`     | Also prints the device's BGP log of the last minutes. Default 5. RouterOS only.                                                  |
-| `--clear-limit`       | Clears the sessions that closed on their prefix limit. If several closed at once, look for a leak upstream first. RouterOS only. |
-| `--experimental`      | Reads a platform where `circuit bgp` is 🧪 in the [feature matrix](/reference/platforms#feature-matrix).                         |
+| Option                | Does                                                                                                                                     |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `--neighbors <regex>` | Shows only the neighbors whose name matches this regular expression.                                                                     |
+| `--wait [count]`      | Reads again every 15 seconds until every neighbor shown is up, or `count` of them. Exits 1 if time runs out.                             |
+| `--max <seconds>`     | How long `--wait` waits at most. Default 600.                                                                                            |
+| `--log [minutes]`     | Also prints the device's BGP log of the last minutes. Default 5. RouterOS and EOS only.                                                  |
+| `--clear-limit`       | Clears the sessions that closed on their prefix limit. If several closed at once, look for a leak upstream first. RouterOS and EOS only. |
+| `--experimental`      | Reads a platform where `circuit bgp` is 🧪 in the [feature matrix](/reference/platforms#feature-matrix).                                 |
 
 ### `access-console`
 

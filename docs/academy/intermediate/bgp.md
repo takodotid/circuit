@@ -131,6 +131,6 @@ routing: {
 { description: "BGP", if: { protocol: "tcp", dst_port: presets.ports.bgp, src: "203.0.113.1/32" }, then: "accept" },
 ```
 
-::: warning Not every platform runs BGP
-RouterOS, Junos, FortiOS, and VRP run BGP. Raisecom ROS reports `routing.bgp` as an error. Only RouterOS has BGP roles, so the others report `role` as an error. FortiOS and VRP have no RPKI, so they refuse the RPKI rule in `presets.bgp_sanity`. See [Platforms](/reference/platforms).
+::: warning Not every platform runs all of BGP
+RouterOS, VRP, Junos, FortiOS, and EOS run BGP. Raisecom ROS runs it for IPv4 as an experiment, so it needs `--experimental`. Only RouterOS has BGP roles, so the others report `role` as an error. Only RouterOS and Junos have RPKI, so the others refuse the RPKI rule in `presets.bgp_sanity`. See [Platforms](/reference/platforms).
 :::

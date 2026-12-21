@@ -148,5 +148,5 @@ A DHCPv6 server gives what router advertisements don't: an address the network k
 <<< @/../examples/edge-router/sites/pop-2/edge-02.ts#dhcpv6
 
 ::: warning Not every platform takes IPv6
-Raisecom ROS takes no IPv6 addresses or routes, and VRP sends no router advertisements and has no DHCPv6 server. `circuit validate` reports each as an error. See [Platforms](/reference/platforms).
+Raisecom ROS takes no IPv6 addresses or routes. On VRP, router advertisements carry no DNS servers. VRP and EOS delegate no prefixes from a DHCPv6 server, and FortiOS does it only as an experiment. `circuit validate` reports each as an error. See [Platforms](/reference/platforms).
 :::

@@ -9,6 +9,7 @@ exceptions:
     - Actions
     - AGENTS.md
     - API
+    - Arista
     - AS
     - ASN
     - BFD
@@ -23,6 +24,7 @@ exceptions:
     - DHCP
     - DNS
     - Docker
+    - EOS
     - FortiOS
     - GitHub
     - I

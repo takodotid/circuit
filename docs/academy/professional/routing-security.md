@@ -149,7 +149,7 @@ Circuit doesn't do three things:
 
 - **It doesn't publish your ROAs.** You create them at your RIR.
 - **It doesn't read the IRR.** You check each customer's route objects and ROAs, then write its prefixes yourself.
-- **It runs RPKI on `routeros` and `junos` only.** `fortios` runs BGP without RPKI. So it refuses `routing.rpki` and any rule that matches `rpki`, including the last rule of `presets.bgp_sanity`. [Platforms](/reference/platforms) has the details.
+- **It runs RPKI on `routeros` and `junos` only.** The other platforms run BGP without RPKI. So they refuse `routing.rpki` and any rule that matches `rpki`, including the last rule of `presets.bgp_sanity`. [Platforms](/reference/platforms) has the details.
 
 ## Norms for routing security
 
