@@ -32,6 +32,41 @@ const refusing = eos("switchport access vlan 10");
 let device: Device;
 let refusingPort = 0;
 
+/** The release the reading switch answers `show version` with. */
+let release = "4.29.7M";
+
+/** The device the reading switch holds, with words in its text that a secret's line also has. */
+let reader: Device;
+
+/** The config as the switch prints it after an apply: a header, the password as its hash, and the community in clear. */
+function printed(target: Device): string {
+    const header = [
+        "! Command: show running-config",
+        "! device: lab-7060 (DCS-7060CX-32S-R, EOS-4.29.7M)",
+        "!",
+        "! boot system flash:/EOS-4.29.7M.swi",
+        "!",
+        "no aaa root",
+    ];
+    // A replacer function, as a replacement string would take `$6` for a group.
+    const body = platform
+        .render(target)
+        .trim()
+        .split("\n")
+        .map((line) => line.replace(/secret sha512 \S+/, () => "secret sha512 $6$Lab$Hash").replace(/<secret:\w+>/, "lab-community"));
+    return `${[...header, ...body, "end"].join("\r\n")}\r\n`;
+}
+
+const reading = new FakeSshDevice(
+    "admin",
+    (command) => {
+        if (command === "show version") return `Arista DCS-7060CX-32S-R\r\nSoftware image version: ${release}\r\n`;
+        if (command === "show running-config") return printed(reader);
+        return "";
+    },
+    { banner: "\r\nlab-7060>", prompt: () => "\r\nlab-7060#" }
+);
+
 beforeAll(async () => {
     process.env.LAB_ADMIN_PASSWORD = FakeSshDevice.PASSWORD;
     process.env.LAB_SNMP_COMMUNITY = "community?";
@@ -52,6 +87,12 @@ beforeAll(async () => {
         },
     } as Device;
     refusingPort = await refusing.listen();
+    reader = {
+        ...device,
+        connection: { ...device.connection, port: await reading.listen() },
+        system: { ...device.system, banner: "Lab switch\nYour password and activity are logged" },
+        monitoring: { snmp: { community: { secret: "LAB_SNMP_COMMUNITY" }, location: "Rack 4, key room" } },
+    } as Device;
 });
 
 afterAll(() => {
@@ -59,6 +100,7 @@ afterAll(() => {
     delete process.env.LAB_SNMP_COMMUNITY;
     accepting.close();
     refusing.close();
+    reading.close();
 });
 
 const options = { secrets: false, rollback: 10 };
@@ -139,4 +181,27 @@ test("an enable password the switch refuses stops the login, with how to change 
         delete process.env.LAB_ENABLE_PASSWORD;
         enabling.close();
     }
+}, 30_000);
+
+test("a read drops the header, hides the secrets, keeps the words around them, and plans nothing against the render", async () => {
+    const current = await platform.read(reader, [reader]);
+
+    expect(reading.shellLines).toEqual(["enable", "terminal length 0", "terminal width 32767", "show version", "show running-config"]);
+    expect(current).not.toContain("! Command");
+    expect(current).not.toContain("EOS-4.29.7M.swi");
+    expect(current).not.toContain("$6$Lab$Hash");
+    expect(current).not.toContain("lab-community");
+    expect(current).toContain("\nYour password and activity are logged\n");
+    expect(current).toContain("\nsnmp-server location Rack 4, key room\n");
+    expect(platform.plan(platform.render(reader), current, options).steps).toEqual([]);
+}, 30_000);
+
+test("a switch on another release is refused before its configuration is read", async () => {
+    release = "4.30.1F";
+    const count = reading.shellLines.length;
+
+    await expect(platform.read(reader, [reader])).rejects.toThrow("lab-7060 runs EOS 4.30; this adapter renders for EOS 4.29");
+    expect(reading.shellLines.slice(count)).toEqual(["enable", "terminal length 0", "terminal width 32767", "show version"]);
+
+    release = "4.29.7M";
 }, 30_000);
