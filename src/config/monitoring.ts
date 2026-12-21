@@ -99,7 +99,7 @@ export type Monitoring<I extends string, C extends string = string, F extends st
     /** Read the optics' temperature, power, and voltage. */
     transceivers?: boolean;
     /**
-     * ICMP echo probes, by the name the device shows each under. Circuit only sets them up: nothing acts on a result. Read them on RouterOS with `/tool netwatch print`, on Junos with `show services rpm probe-results` or SNMP's DISMAN-PING-MIB (owner `circuit`, the name as test), and on FortiOS with `diagnose sys link-monitor status`.
+     * ICMP echo probes, by the name the device shows each under. Circuit only sets them up: nothing acts on a result. Read them on RouterOS with `/tool netwatch print`, on Junos with `show services rpm probe-results` or SNMP's DISMAN-PING-MIB (owner `circuit`, the name as test), and on FortiOS with `diagnose sys link-monitor status`. VRP shows them with `display nqa results test-instance circuit <name>`, and EOS with `show monitor connectivity`.
      */
     probes?: Record<string, Probe<F>>;
 };
