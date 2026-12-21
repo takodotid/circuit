@@ -337,6 +337,25 @@ test("OSPF and IS-IS on a GRE tunnel are refused, as no switch has printed them 
     ]);
 });
 
+test("OSPF and IS-IS on a VXLAN segment are refused, as the segment bridges a VLAN", () => {
+    const segment = {
+        vni: 10100,
+        local_address: "192.0.2.1",
+        access_vlan: "servers",
+        evpn: { route_distinguisher: "192.0.2.1:10100", route_targets: { import: ["64500:10100"], export: ["64500:10100"] } },
+    };
+    const bridged = {
+        ...core,
+        switching: { vlans: { servers: { id: 10 } } },
+        interfaces: { ...core.interfaces, vxlan: { "servers-segment": segment } },
+        routing: { router_id: "192.0.2.1", ospf: { areas: { "0.0.0.0": { interfaces: { "servers-segment": { passive: true } } } } } },
+    } as Device;
+
+    expect(EosIgp.refused(bridged)).toEqual([
+        "routing.ospf.areas.0.0.0.0.interfaces.servers-segment, servers-segment is a VXLAN segment, which bridges a VLAN and routes nothing on EOS: write the VLAN interface of its access_vlan",
+    ]);
+});
+
 test("BFD's timers are one default for the device, and one for its multihop sessions, and nothing at EOS's own", () => {
     const bfd = withRouting({ bfd: { interval: 100, multiplier: 5 } });
 
