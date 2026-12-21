@@ -142,6 +142,24 @@ test("an IPv6 session is activated in the IPv6 address family, and each family's
     ]);
 });
 
+test("a session of EVPN alone opens the IPv4 block, so the IPv4 networks print there", () => {
+    const device = switchWith({
+        asn: 64500,
+        originated_prefixes: ["198.51.100.0/24"],
+        neighbors: { "novaram-rr": { address: "192.0.2.2", remote_as: 64500, address_families: ["l2vpn-evpn"] } },
+    });
+    const lines = EosBgp.lines(device);
+
+    expect(lines.slice(lines.indexOf("   address-family evpn"))).toEqual([
+        "   address-family evpn",
+        "      neighbor 192.0.2.2 activate",
+        "   address-family ipv4",
+        "      no neighbor 192.0.2.2 activate",
+        "      network 198.51.100.0/24",
+    ]);
+    expect(lines).not.toContain("   network 198.51.100.0/24");
+});
+
 test("a session in a VRF is written whole inside the VRF's block, and its group is no peer group", () => {
     const device = switchWith(
         {

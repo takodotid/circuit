@@ -111,8 +111,8 @@ export class EosBgp {
             .map((session) => `no neighbor ${session.address} activate`);
         const v4 = EosBgp.networks(bgp.originated_prefixes, "ipv4");
         const v6 = EosBgp.networks(bgp.originated_prefixes, "ipv6");
-        // EOS prints a network inside its family's block once an address family has one, and at the top otherwise.
-        const families = activated.length > 0;
+        // EOS prints a network inside its family's block once there is an IPv4 or IPv6 block, and at the top otherwise (TRAPS.md). A session that carries no IPv4 routes opens the IPv4 block.
+        const families = activated.length > 0 || deactivated.length > 0;
 
         const body = [
             ...EosBgp.process(device),
@@ -128,7 +128,7 @@ export class EosBgp {
             ...(deactivated.length || (families && v4.length)
                 ? EosBgp.block("address-family ipv4", [...deactivated, ...(families ? v4 : [])])
                 : []),
-            ...(families ? EosBgp.block("address-family ipv6", [...activated, ...v6]) : []),
+            ...(activated.length || (families && v6.length) ? EosBgp.block("address-family ipv6", [...activated, ...v6]) : []),
             ...EosBgp.vrfs(device, sessions),
         ];
 
