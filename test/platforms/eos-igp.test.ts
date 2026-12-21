@@ -310,6 +310,33 @@ test("IS-IS refuses a key EOS doesn't take, BFD without IPv4, and a port that sw
     ]);
 });
 
+test("OSPF and IS-IS on a GRE tunnel are refused, as no switch has printed them on a Tunnel interface", () => {
+    const tunneled = {
+        ...core,
+        interfaces: {
+            ...core.interfaces,
+            gre: { "novaram-office": { addresses: ["198.51.100.9/30"], local_address: "198.51.100.1", remote_address: "203.0.113.20" } },
+        },
+        routing: {
+            router_id: "192.0.2.1",
+            ospf: { areas: { "0.0.0.0": { interfaces: { "novaram-office": { cost: 20 } } } } },
+            isis: {
+                net: "49.0001.0102.5500.1001.00",
+                level_capability: "level-2",
+                address_families: ["ipv4"],
+                interfaces: { "novaram-office": {} },
+            },
+        },
+    } as Device;
+    const reason =
+        "novaram-office is a GRE tunnel, where OSPF and IS-IS are not built on EOS yet: remove novaram-office here, and route through the tunnel with routing.static_routes";
+
+    expect(EosIgp.refused(tunneled)).toEqual([
+        `routing.ospf.areas.0.0.0.0.interfaces.novaram-office, ${reason}`,
+        `routing.isis.interfaces.novaram-office, ${reason}`,
+    ]);
+});
+
 test("BFD's timers are one default for the device, and one for its multihop sessions, and nothing at EOS's own", () => {
     const bfd = withRouting({ bfd: { interval: 100, multiplier: 5 } });
 

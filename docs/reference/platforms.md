@@ -114,7 +114,7 @@ RouterOS refuses a route-based tunnel. 7.24 has no XFRM interface. On 7.25.2, th
 | BGP in a VRF                 | ✅                          | IPv4                        | ❌ not yet                        | ✅                    | ❌ needs 6.4     | ✅                      |
 | Routes taken between VRFs    | ✅ not with main            | ❌ BGP's routes only        | ❌                                | 🧪                    | ❌ needs 6.4     | ❌ not yet              |
 | Policy routing, more tables  | ✅                          | ❌ not yet                  | ❌ not yet                        | 🧪 no BGP             | ❌ no tables     | ❌ not yet              |
-| OSPF                         | ✅                          | IPv4                        | IPv4                              | ✅                    | ✅               | ✅                      |
+| OSPF                         | ✅                          | IPv4                        | IPv4                              | ✅                    | ✅               | ✅ not on GRE           |
 | OSPF in a VRF                | ✅                          | ✅                          | ❌                                | ✅                    | ✅ OSPFv2        | ✅                      |
 | OSPF stub and NSSA areas     | ✅                          | 🧪                          | 🧪                                | ✅                    | ✅               | ✅                      |
 | OSPF hello and dead timers   | ✅                          | 🧪                          | 🧪                                | ✅                    | ✅               | ✅                      |
@@ -125,7 +125,7 @@ RouterOS refuses a route-based tunnel. 7.24 has no XFRM interface. On 7.25.2, th
 | OSPF NBMA and P2MP links     | ✅ OSPFv2                   | ✅ no P2MP neighbors        | 🧪 NBMA                           | 🧪 OSPFv2             | ✅ OSPFv2        | ❌ none on EOS          |
 | OSPF virtual links           | ✅ one family               | ✅                          | ❌ none on the switch             | 🧪                    | ✅               | ❌ not yet              |
 | OSPF traffic engineering     | ✅ one area                 | ❌ none on a CE6855         | ❌ not yet                        | ❌ not yet            | ❌ not yet       | ❌ not yet              |
-| IS-IS                        | ✅ no passive metric        | ✅ no loopback, no tunnel   | IPv4                              | ✅                    | ✅ no passive    | ✅                      |
+| IS-IS                        | ✅ no passive metric        | ✅ no loopback, no tunnel   | IPv4                              | ✅                    | ✅ no passive    | ✅ not on GRE           |
 | IS-IS multi-topology         | ❌ one topology             | ✅                          | ❌ none on the switch             | 🧪                    | ❌               | ✅                      |
 | IS-IS authentication         | ❌                          | MD5, HMAC-SHA-256           | MD5, one key                      | MD5; 🧪 HMAC-SHA-1    | MD5              | MD5                     |
 | IS-IS overload bit           | ❌                          | ✅                          | ✅                                | ✅                    | ✅               | ✅                      |
