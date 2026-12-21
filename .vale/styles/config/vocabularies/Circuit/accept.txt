@@ -56,6 +56,7 @@
 (?i)typecheck
 APs
 AS(N|e)?s
+Arista('s)?
 (?i)BFD('s)?
 (?i)BGP('s)?
 BGPsec
@@ -63,6 +64,7 @@ Cascadia
 Consolas
 Cuan
 Cytoscape('s)?
+EOS('s)?
 Esc
 Fortinet
 Gbps

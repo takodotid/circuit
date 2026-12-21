@@ -89,4 +89,4 @@ A rate limit's `input` or `output` can police with two rates, RFC 2698's two-rat
 },
 ```
 
-No platform builds it yet: [Platforms](/reference/platforms#firewall-and-services) says why for each.
+EOS builds it for `input`, and the other platforms refuse it: [Platforms](/reference/platforms#firewall-and-services) says why for each.

@@ -44,13 +44,14 @@ If more than 5% are lost, or the average is over 300 ms, `apply` stops. Often th
 
 Before it changes anything, Circuit tests the plan where the platform allows it:
 
-| Platform     | Dry run                                                                         |
-| ------------ | ------------------------------------------------------------------------------- |
-| RouterOS     | Compiles every command without running it, and checks a switch rule's protocol. |
-| VRP          | Loads the plan as a candidate config. If one line is refused, nothing is kept.  |
-| Junos        | Loads the plan into a locked candidate and runs `commit check`.                 |
-| Raisecom ROS | None. Runs each command and stops at the first one refused.                     |
-| FortiOS      | None. Runs each line. If one is refused, it reloads the saved config.           |
+| Platform     | Dry run                                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| RouterOS     | Compiles every command without running it, and checks a switch rule's protocol.                                   |
+| VRP          | Loads the plan as a candidate config. If one line is refused, nothing is kept.                                    |
+| Junos        | Loads the plan into a locked candidate and runs `commit check`.                                                   |
+| Raisecom ROS | None. Runs each command and stops at the first one refused.                                                       |
+| FortiOS      | None. Runs each line. If one is refused, it reloads the saved config.                                             |
+| EOS          | Loads the whole config, not only the plan, into a configuration session. If one line is refused, nothing is kept. |
 
 On RouterOS, a command can pass the dry run and still be refused when it runs. Circuit then loads the backup it made first, which restarts the router. Once the router runs it again, Circuit removes the backup, as it holds every credential.
 
@@ -69,10 +70,10 @@ After every change, Circuit logs in again in a new session. The change stays onl
 
 ## Checking afterwards
 
-On RouterOS, `apply` checks three things after it sends. On VRP, Junos, and FortiOS it checks the second, the BGP sessions, and only with `--experimental`: there the check is not tested on a device with BGP sessions yet.
+On RouterOS, `apply` checks three things after it sends. On the other platforms it checks the second, the BGP sessions, and only with `--experimental`: there the check is not tested on a device with BGP sessions yet.
 
 1. **Switch rules.** If the plan changed switch rules, none may be invalid. A rule that doesn't fit the switch chip stops working without a word, and so does every rule after it.
-2. **BGP sessions.** Every session that was up before must be up again within 180 seconds. If one closed on its prefix limit, Circuit tells you to clear it once you know why. On RouterOS it prints the `circuit bgp ... --clear-limit` command for it.
+2. **BGP sessions.** Every session that was up before must be up again within 180 seconds. If one closed on its prefix limit, Circuit tells you to clear it once you know why. On RouterOS and EOS it prints the `circuit bgp ... --clear-limit` command for it.
 3. **Announcements.** A session can stay up and still stop announcing. So each session must announce again what it announced before, if the config still announces it there: a default route with `send_default_route`, and each prefix of `originated_prefixes` its export policy accepts. A prefix the export decides by its AS path or RPKI state is not checked.
 
 If a check fails, `apply` fails, but the change stays on the device. Fix the problem and apply again.

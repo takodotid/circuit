@@ -138,5 +138,5 @@ routing: {
 The list is the whole truth. When you apply it, Circuit removes every static route on the device that the file doesn't have.
 
 ::: warning Not every platform takes every field
-For example, Raisecom ROS takes only IPv4 routes with a `next_hop`, so it can't have a blackhole route. `circuit validate` reports each field a platform refuses. See [Platforms](/reference/platforms).
+For example, Raisecom ROS takes only IPv4 routes with a `next_hop` or `blackhole`, so it can't send a route out of an `interface` alone. `circuit validate` reports each field a platform refuses. See [Platforms](/reference/platforms).
 :::

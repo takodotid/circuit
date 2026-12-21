@@ -30,6 +30,6 @@ You keep one TypeScript file per device in a git repository. If you know Terrafo
 
 ## Which devices
 
-Circuit works with MikroTik RouterOS, Huawei VRP, Raisecom ROS, Juniper Junos, and Fortinet FortiOS. See [Platforms](/reference/platforms) for the versions and what works on each.
+Circuit works with MikroTik RouterOS, Huawei VRP, Raisecom ROS, Juniper Junos, Fortinet FortiOS, and Arista EOS. See [Platforms](/reference/platforms) for the versions and what works on each.
 
 If some words are new to you, see the [Glossary](/reference/glossary).

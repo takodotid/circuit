@@ -17,7 +17,7 @@ RFC 7454 sets the limit by who the neighbor is. For a peer, keep it lower than a
 
 ## In Circuit
 
-`max_prefixes` goes on each neighbor, or on its group. When the neighbor sends more, the session closes, and it stays closed until you clear it. On RouterOS, `circuit bgp` shows why each session is down, and `circuit bgp --clear-limit` opens the closed ones again. If several closed at once, look for a leak upstream before you raise a limit.
+`max_prefixes` goes on each neighbor, or on its group. When the neighbor sends more, the session closes, and it stays closed until you clear it. On RouterOS, and on EOS as an experiment, `circuit bgp` shows why each session is down, and `circuit bgp --clear-limit` opens the closed ones again. If several closed at once, look for a leak upstream before you raise a limit.
 
 Some platforms can also open the session again by itself after some seconds, with `{ limit, restart_after }`, or keep it up and only log a message, with `{ limit, warn_only: true }`. The [feature matrix](/reference/platforms#routing) says which. The example's second router does both:
 

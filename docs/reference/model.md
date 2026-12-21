@@ -55,7 +55,7 @@ The model keeps each rule in the shape it is written in, and each [ordered list]
 
 Nothing else is filled in: no default, no main table, no description. If the model leaves something out, the platform removes it from the device or resets it.
 
-A platform may drop what it can't hold, and says so. For example, a VLAN on Raisecom and FortiOS is only a number, so they drop its description. A field that a platform can't express at all is an error before anything is sent. `untrusted: true` on a VLAN is only for its check, so no platform writes it.
+A platform may drop what it can't hold, and says so. For example, a VLAN on Raisecom ROS, FortiOS, and EOS has no description, so they drop it. A field that a platform can't express at all is an error before anything is sent. `untrusted: true` on a VLAN is only for its check, so no platform writes it.
 
 ## Checks
 

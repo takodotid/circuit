@@ -77,7 +77,7 @@ pe-01: routing.static_routes[3].vrf: no VRF shop
 
 The same idea keeps a network's own management apart. Give each edge router a VRF such as `oob` for its out-of-band port, with a default route of its own. Then the operators' way in never mixes with customer or internet traffic.
 
-Most platforms run VRFs, but Raisecom ROS doesn't, and some platforms have limits. [Platforms](/reference/platforms) lists them. A VRF can also learn its routes: a BGP neighbor or OSPF with `vrf` runs in it, and `routing.vrf_imports` takes routes from one VRF into another through a policy.
+Every platform runs VRFs, and some have limits. [Platforms](/reference/platforms) lists them. A VRF can also learn its routes: a BGP neighbor or OSPF with `vrf` runs in it, and `routing.vrf_imports` takes routes from one VRF into another through a policy.
 
 ## Carrying a customer across the core
 

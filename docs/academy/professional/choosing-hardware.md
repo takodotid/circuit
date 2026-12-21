@@ -173,7 +173,7 @@ When an optic is slower than its cage, Circuit's `speed` says so. If both ends o
   error  edge-02: interfaces.ethernet.100g-1.link: speed 100g, and edge-01 interfaces.ethernet.100g-1 is 40g
 ```
 
-On Raisecom switches, `monitoring.transceivers` turns on reading each optic's temperature, power, and voltage, so you can watch its light levels. RouterOS, Junos, and FortiOS always read them.
+On Raisecom switches, `monitoring.transceivers` turns on reading each optic's temperature, power, and voltage, so you can watch its light levels. RouterOS, Junos, FortiOS, and EOS always read them.
 
 <Quiz
   question="Two buildings 2 km apart are joined by single-mode fiber. Both routers have SFP28 cages. Which optic goes in each?"

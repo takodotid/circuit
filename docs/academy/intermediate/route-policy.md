@@ -98,7 +98,7 @@ Three things guard against a leak, and the example uses all of them:
 
 - **The export ends in a reject.** The example turns on `exports_end_in_reject: true` in `checks`. So `circuit validate` fails on an export that doesn't end in a reject, as the widget's terminal showed. `diff` and `apply` stop too, until you fix it.
 - **`role`** says what each neighbor is to you: `provider`, `customer`, `peer`, or an exchange's route server, `rs`. It turns on RFC 9234, so both sides reject a leaked route by themselves. Of the platforms Circuit supports, only RouterOS has BGP roles.
-- **`max_prefixes`** is a fuse. When a neighbor sends more prefixes than this, the session closes, and it stays closed until you clear it. On RouterOS, [`circuit bgp`](/reference/cli#bgp) with `--clear-limit` opens it again. Set the limit a little higher than what each neighbor should send. Your providers set one for you on their side, as the limit in the widget showed.
+- **`max_prefixes`** is a fuse. When a neighbor sends more prefixes than this, the session closes, and it stays closed until you clear it. On RouterOS, and on EOS as an experiment, [`circuit bgp`](/reference/cli#bgp) with `--clear-limit` opens it again. Set the limit a little higher than what each neighbor should send. Your providers set one for you on their side, as the limit in the widget showed.
 
 <Quiz
   question="You announce every route you learn from Hurricane Electric to AS64510. What happens?"
