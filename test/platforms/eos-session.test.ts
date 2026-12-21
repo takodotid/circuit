@@ -102,3 +102,41 @@ test("a secret the CLI would change, such as one with a ?, stops the apply befor
     await expect(platform.apply(withCommunity, [withCommunity], plan, options)).rejects.toThrow("LAB_SNMP_COMMUNITY");
     expect(accepting.shellLines.length).toBe(before);
 }, 60_000);
+
+test("an enable password the switch refuses stops the login, with how to change it on EOS", async () => {
+    // The switch holds the old enable password, and the config the new one.
+    let asked = false;
+    let privileged = false;
+    const enabling = new FakeSshDevice(
+        "admin",
+        (command) => {
+            if (command === "enable") {
+                asked = true;
+                return "";
+            }
+            if (asked) {
+                asked = false;
+                privileged = command === "old-enable";
+                return privileged ? "" : "% Access denied\r\n";
+            }
+            return "";
+        },
+        { banner: "\r\nlab-7060>", prompt: () => (asked ? "Password: " : privileged ? "\r\nlab-7060#" : "\r\nlab-7060>") }
+    );
+    process.env.LAB_ENABLE_PASSWORD = "new-enable";
+    const target = {
+        ...device,
+        connection: { ...device.connection, port: await enabling.listen() },
+        management: { ...device.management, privilege_password: { secret: "LAB_ENABLE_PASSWORD" } },
+    } as Device;
+
+    try {
+        await expect(platform.read(target, [target])).rejects.toThrow(
+            "lab-7060 refused management.privilege_password at enable. Circuit answers enable with the config's password, so it can't change it on EOS"
+        );
+        expect(enabling.shellLines).toEqual(["enable", "new-enable"]);
+    } finally {
+        delete process.env.LAB_ENABLE_PASSWORD;
+        enabling.close();
+    }
+}, 30_000);

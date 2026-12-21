@@ -333,7 +333,11 @@ export class Eos extends Platform {
             const password = device.management?.privilege_password;
             if (!password) throw new Error(`${device.name} asks for an enable password: write management.privilege_password`);
             const answer = await SerialConsole.expect(session.channel, `${Secrets.reveal(password)}\n`, prompts, Eos.COMMAND_TIMEOUT_MS);
-            if (!/#\s*$/.test(answer.text)) throw new Error(`${device.name} refused management.privilege_password at enable`);
+            // The switch keeps only the password's hash, so Circuit has no other value to answer with.
+            if (!/#\s*$/.test(answer.text))
+                throw new Error(
+                    `${device.name} refused management.privilege_password at enable. Circuit answers enable with the config's password, so it can't change it on EOS: set the new one on the switch by hand, with enable password in configure, then plan again`
+                );
         }
 
         for (const command of ["terminal length 0", "terminal width 32767"]) await session.shell.run(command, Eos.COMMAND_TIMEOUT_MS);
