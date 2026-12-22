@@ -69,17 +69,17 @@ test("on RouterOS the fetched prefixes are entries of the list, which the plan a
 
 test("nothing to go on stops before anything is sent: no answer, an empty one, or too many prefixes", async () => {
     ripeStat([], 200);
-    expect(Registries.resolve(device)).rejects.toThrow(
+    await expect(Registries.resolve(device)).rejects.toThrow(
         "routing.prefix_sets.as64501-v4: ripe-stat gave no ipv4 prefix for AS64501, so nothing was sent"
     );
 
     ripeStat([], 503);
-    expect(Registries.resolve(device)).rejects.toThrow("routing.prefix_sets.as64501-v4: ripe-stat AS64501: ripe-stat answered 503");
+    await expect(Registries.resolve(device)).rejects.toThrow("routing.prefix_sets.as64501-v4: ripe-stat AS64501: ripe-stat answered 503");
 
     ripeStat(
         Array.from({ length: Registries.MAX_PREFIXES + 1 }, (_, index) => `10.${index >> 16}.${(index >> 8) & 255}.${index & 255}/32`)
     );
-    expect(Registries.resolve(device)).rejects.toThrow(`more than ${Registries.MAX_PREFIXES}: check the query`);
+    await expect(Registries.resolve(device)).rejects.toThrow(`more than ${Registries.MAX_PREFIXES}: check the query`);
 });
 
 test("a device with no such set is left as it is, without asking any registry", async () => {
