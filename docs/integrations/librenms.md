@@ -4,7 +4,28 @@ description: Keep every device monitored in LibreNMS, with its name, SNMP settin
 
 # LibreNMS
 
-`circuit sync librenms` adds each device that [LibreNMS](https://www.librenms.org) doesn't monitor yet. It changes a device whose name, SNMP credentials, or location differ. [How sync works](/integrations/) explains the plan, CI, and several networks.
+`circuit sync librenms` keeps your devices monitored in [LibreNMS](https://www.librenms.org). [How sync works](/integrations/) explains the plan, CI, and several networks.
+
+## What it syncs
+
+| In LibreNMS      | From your project                                                 |
+| ---------------- | ----------------------------------------------------------------- |
+| Address          | `connection.host`. Circuit finds the device in LibreNMS by it     |
+| Name             | `name`                                                            |
+| SNMP credentials | The first SNMP version 3 user, or else the version 2c community   |
+| Location         | `monitoring.snmp.location`, if it has one                         |
+| Device group     | The device's `site`. The group is static, and has the site's name |
+
+## What it changes and deletes
+
+- **Adds** each device LibreNMS doesn't monitor yet, and each missing group.
+- **Changes** a device whose name, SNMP credentials, or location differ.
+- **Moves** a device to its site's group, and out of any other site's group.
+- **Deletes no device and no group.** The plan lists a device that is not in your project under **Left alone**, and it stays in its group.
+
+A group with the site's name that is dynamic, with rules instead of a list of devices, is left alone too.
+
+If a device moves to a new address, the plan adds it as a new device and lists the old address under Left alone. Remove the old one by hand.
 
 ## Before you start
 
@@ -47,22 +68,6 @@ Left alone:
   console-01 has no connection.host, so LibreNMS has nothing to poll.
 ```
 
-For each device, Circuit sends:
-
-- **The address**, from `connection.host`. Circuit also finds the device in LibreNMS by this address. If a device moves to a new address, the plan adds it as a new device and lists the old address under Left alone.
-- **The name**, from `name`.
-- **The credentials** of its first SNMP version 3 user, or else its version 2c community.
-- **The location**, from `monitoring.snmp.location`, if it has one.
+LibreNMS checks that it can reach a device over SNMP before it adds it. If it can't, it refuses, and Circuit shows LibreNMS's reason.
 
 If you change an SNMP password, apply it to the device first. Then run `circuit sync librenms`, so LibreNMS polls with the new one.
-
-LibreNMS checks that it can reach a device over SNMP before it adds it. If it can't, it refuses, and Circuit shows LibreNMS's reason. Circuit never deletes a device from LibreNMS.
-
-## A group for each site
-
-Circuit keeps a static device group in LibreNMS for each site, with the site's name:
-
-- If the group is missing, Circuit makes it.
-- Circuit adds a device that is missing from its site's group, and takes it out of any other site's group.
-- Devices that are not in your project stay in their group. Circuit never deletes a group.
-- If a group with that name is dynamic, with rules instead of a list of devices, Circuit leaves it alone.

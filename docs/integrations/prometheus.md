@@ -4,16 +4,24 @@ description: Write a targets file for Prometheus and a credentials file for the 
 
 # Prometheus
 
-`circuit sync prometheus` writes two files in your project, from its devices:
+`circuit sync prometheus` writes two files in your project, and you deploy them to the monitoring host. [How sync works](/integrations/) explains the plan, CI, and several networks.
 
-1. **The targets file**, the list of devices for [Prometheus](https://prometheus.io).
-2. **The `auths` file**, the credentials for the [SNMP exporter](https://github.com/prometheus/snmp_exporter).
+## What it syncs
 
-Neither file holds a secret, so you commit them. Deploy them to the monitoring host as you deploy anything else. [How sync works](/integrations/) explains the plan, CI, and several networks.
+| File                           | What it holds                          | Who reads it                                                     |
+| ------------------------------ | -------------------------------------- | ---------------------------------------------------------------- |
+| [`targets`](#the-targets-file) | The devices to monitor                 | [Prometheus](https://prometheus.io)                              |
+| [`auths`](#the-auths-file)     | How to log in to each device over SNMP | The [SNMP exporter](https://github.com/prometheus/snmp_exporter) |
+
+Both hold each device with `monitoring.snmp` and a `connection.host`. The plan lists the others under **Left alone**. Neither file holds a secret, so commit them.
+
+## What it changes and deletes
+
+Circuit writes each file whole, so a line you add by hand is lost at the next sync. It touches nothing outside these two files.
 
 ## Before you start
 
-1. **Turn SNMP on** in each device's file, with `monitoring.snmp`. Give it a version 3 user. Circuit leaves out a device without SNMP, and the plan says so.
+1. **Turn SNMP on** in each device's file, with `monitoring.snmp`. Give it a version 3 user.
 2. **Let the SNMP exporter reach SNMP.** Put its address in `management.allow`, or in `monitoring.snmp.allow` for SNMP only.
 
 ## Set it up
@@ -35,7 +43,7 @@ You can leave out `auths` if you write the SNMP exporter's credentials yourself.
 
 ## The targets file
 
-It has one entry for each device with SNMP and a `connection.host`, in the format Prometheus reads with `file_sd_configs`:
+It has one entry for each device, in the format Prometheus reads with `file_sd_configs`:
 
 ```json
 [
@@ -101,9 +109,18 @@ snmp_exporter \
     --config.expand-environment-variables
 ```
 
-The monitoring host needs the values in its environment. There are two ways to put them there:
+### Give the exporter the passwords
 
-1. **From your secrets, when you deploy.** `circuit secrets get EDGE_01_SNMP_AUTH` prints one value. Your deploy step writes each value into an environment file that only the exporter's user can read, such as systemd's `EnvironmentFile=`.
-2. **From 1Password.** If the values are in [1Password](/integrations/1password), write an environment file of references, such as `EDGE_01_SNMP_AUTH=op://Network/edge-01/snmp-auth`. Then start the exporter with `op run --env-file=<that file> -- snmp_exporter ...`.
+The monitoring host needs the values in its environment. Put them there in one of two ways:
 
-A device with only an SNMP version 2c community gets `community: FILL_IN`, and the plan says so, because the SNMP exporter can't read a community from its environment. Write the community in where you deploy the file, or better, give the device a version 3 user. The same goes for a password kept in a file with `secretFile()`.
+- **From your secrets, when you deploy.** `circuit secrets get EDGE_01_SNMP_AUTH` prints one value. Your deploy step writes each value into an environment file, such as systemd's `EnvironmentFile=`. Let only the exporter's user read it.
+- **From [1Password](/integrations/1password), if the values are there.** Write an environment file of references, such as `EDGE_01_SNMP_AUTH=op://Network/edge-01/snmp-auth`. Then start the exporter with `op run --env-file=<that file> -- snmp_exporter ...`.
+
+### Replace `FILL_IN`
+
+The SNMP exporter can't read two kinds of secret from its environment. Circuit writes `FILL_IN` for them, and the plan says so:
+
+- The community of a device with only SNMP version 2c. Better, give the device a version 3 user.
+- A password kept in a file with `secretFile()`.
+
+Write the value in place of `FILL_IN` where you deploy the file, not in the project.

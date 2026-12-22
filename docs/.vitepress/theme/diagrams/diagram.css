@@ -135,3 +135,9 @@
 .circuit-diagram .ink-fill {
     fill: var(--circuit-ink);
 }
+
+/* A map of an example project, framed like the maps on the home page. */
+.vp-doc .map {
+    margin: 20px 0;
+    border: 2px solid var(--circuit-ink);
+}

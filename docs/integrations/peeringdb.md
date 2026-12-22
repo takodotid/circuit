@@ -4,39 +4,42 @@ description: Keep your network's presence at each internet exchange on PeeringDB
 
 # PeeringDB
 
-`circuit sync peeringdb` keeps your presence at each exchange on [PeeringDB](https://www.peeringdb.com) in sync with your project: the speed, the IPv4 and IPv6 addresses, and whether you peer with the route servers. [How sync works](/integrations/) explains the plan, CI, and several networks.
+`circuit sync peeringdb` keeps your presence at each exchange on [PeeringDB](https://www.peeringdb.com) in sync with your project. [How sync works](/integrations/) explains the plan, CI, and several networks.
 
-## What it reads
+## What it syncs
 
-- `asn` in `circuit.ts`.
-- The `name`, `speed`, and addresses of each port or interface with an `exchange` that has a `peeringdb_ixlan`.
-- Whether the device has a BGP neighbor with `role: "rs"` on that interface's subnet, set on the neighbor or its group. That is the route server flag.
-- Your presences on PeeringDB, from its public API, which needs no key.
+Circuit syncs each port or interface whose `exchange` has a `peeringdb_ixlan`:
 
-## What it sends
+| On PeeringDB          | From your project                                                               |
+| --------------------- | ------------------------------------------------------------------------------- |
+| Speed                 | `exchange.speed`, in Mbit/s                                                     |
+| IPv4 and IPv6 address | The interface's first global address of each kind                               |
+| Route server peer     | Yes if a BGP neighbor on the interface's subnet, or its group, has `role: "rs"` |
 
-With your API key, Circuit adds each new presence and changes each one that differs. It never deletes a presence, and never changes `operational`. If PeeringDB has a presence that the project doesn't, the plan lists it under **Left alone**, so you can remove it by hand.
+## What it changes and deletes
+
+- **Adds** each presence PeeringDB doesn't have.
+- **Changes** each one that differs, but never its `operational` flag.
+- **Deletes nothing.** The plan lists a presence your project doesn't have under **Left alone**, so you can remove it by hand.
 
 Circuit publishes only global addresses. The plan lists a private or shared address under Left alone, and Circuit doesn't send a presence without a global address.
 
 ## Before you start
 
-1. **Your network has a record on PeeringDB.** Circuit adds presences to it, but doesn't make the record.
+1. **Check that your network has a record on PeeringDB.** Circuit adds presences to it, but doesn't make the record.
 2. **Make an API key** on PeeringDB, under your profile, with write access to your network.
 3. **Find the ID of each exchange LAN** on the exchange's page on PeeringDB. It is the `ixlan_id`.
 
 ## Set it up
 
-In `circuit.ts`:
+PeeringDB needs your network's `asn`:
 
 ```ts
-export const as64500 = circuit({
-    asn: 64500,
-    sites: { "dc-1": {} },
-    integrations: {
-        peeringdb: { api_key: secret("PEERINGDB_API_KEY") },
-    },
-});
+// circuit.ts
+asn: 64500,
+integrations: {
+    peeringdb: { api_key: secret("PEERINGDB_API_KEY") },
+},
 ```
 
 On the interface that faces the exchange:
@@ -52,7 +55,7 @@ vlan_interface: {
 },
 ```
 
-Write your real, global addresses: Circuit publishes no other kind. On this page, documentation addresses stand in for them.
+Write your real addresses. The ones on this page are for documentation, and Circuit doesn't publish them.
 
 Then set the key:
 

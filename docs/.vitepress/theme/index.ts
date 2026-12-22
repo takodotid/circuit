@@ -17,6 +17,7 @@ import TryIt from "./academy/TryIt.vue";
 import FlowDiagram from "./diagrams/FlowDiagram.vue";
 import InstallTabs from "./diagrams/InstallTabs.vue";
 import MenuDiagram from "./diagrams/MenuDiagram.vue";
+import ProjectMap from "./diagrams/ProjectMap.vue";
 import SecretsDiagram from "./diagrams/SecretsDiagram.vue";
 import Home from "./home/Home.vue";
 import "./style.css";
@@ -31,6 +32,7 @@ const SHARED = {
     Graduates,
     InstallTabs,
     MenuDiagram,
+    ProjectMap,
     SecretsDiagram,
     LevelCheck,
     Quiz,

@@ -1,84 +1,173 @@
 ---
-description: Sort the packets an interface sends into classes by the DSCP or PCP their port trusts, and send each class from its own queue, strict queues first and the others by share, each queue as deep as you set it. Give each customer a rate of its own.
+description: Sort the packets an interface sends into classes, send each class from its own queue, and give each customer a rate of its own.
 ---
 
 # Quality of service
 
-A device tells traffic apart by the DSCP each packet carries (RFC 2474). [Marking](/guide/rules#marking) sets the DSCP. Classes sort packets by it where their port trusts it, and a scheduler sends each class from its own queue, so calls go out first and backups wait.
+When a link is full, quality of service decides what goes first. You put traffic in **classes**, say which ports' marks you **trust**, and send each class from its own queue with a **scheduler**.
+
+This router sends to a radio link of 95 Mbit/s. Calls go first, and backups wait:
+
+```ts
+// edge-01.ts
+interfaces: {
+    ethernet: {
+        "1g-1": {
+            description: "Radio to the next site",
+            addresses: ["192.0.2.1/30"],
+            qos_trust: ["dscp"],
+            scheduler: "radio",
+        },
+    },
+},
+qos: {
+    classes: {
+        voice: { dscp: ["ef"] },
+        "best-effort": { dscp: ["cs0"] },
+        bulk: { dscp: ["cs1", "le"] },
+    },
+    default_class: "best-effort",
+    schedulers: {
+        radio: {
+            rate: "95M",
+            queues: [
+                { class: "voice", priority: "strict", max: "20M" },
+                { class: "best-effort", share: 80 },
+                { class: "bulk", share: 20 },
+            ],
+        },
+    },
+},
+```
+
+| To                                             | Write                                                            |
+| ---------------------------------------------- | ---------------------------------------------------------------- |
+| Set the DSCP a packet leaves with              | [`qos.marking`](/guide/rules#marking)                            |
+| Sort packets into classes                      | [`qos.classes`](#classes)                                        |
+| Let the marks that arrive pick the class       | [`qos_trust`](#what-a-port-trusts), on an interface              |
+| Send each class from its own queue             | [`qos.schedulers`](#schedulers), and `scheduler` on an interface |
+| Hold an interface, or each customer, to a rate | [`rate_limit`](#a-rate-for-each-customer), on an interface       |
+
+An interface here is a port, a LAG, or a VLAN interface. For what each platform builds, see [Platforms](/reference/platforms#firewall-and-services).
 
 ## Classes
 
-`qos.classes` sorts packets into classes by their DSCP, RFC 2475's behavior aggregates, where their port trusts it. A DSCP is in one class at most. `default_class` takes every packet that no other class takes, and it is needed with `classes`. RFC 4594 says which DSCP each kind of traffic takes, such as `ef` for calls and `cs6` for routing protocols.
+A class lists the DSCPs of its packets (RFC 2474), and a DSCP is in one class at most. `default_class` takes every packet that no other class takes, and `classes` needs it. RFC 4594 says which DSCP each kind of traffic takes, such as `ef` for calls and `cs6` for routing protocols.
 
-The routers of one network sort traffic alike, so the campus example writes its classes once, beside the network, and each router takes them:
+The routers of one network sort traffic alike. So the campus example writes its classes once:
 
 <<< @/../examples/campus/circuit.ts#classes
 
-A packet's class is decided after `qos.marking`, so a packet that a marking rule marks lands in its new class, whatever its port trusts. To sort packets by their address or port, mark their DSCP, or give them a class in the marking rule:
+### Which class a packet takes
 
-<<< @/../examples/campus/sites/library/library-01.ts#class
-
-A packet a marking rule gives a `class` takes that class's queue on this device, whatever its DSCP. It leaves with its DSCP unchanged, unless the rule also sets `dscp`, so the next device sorts it by its DSCP.
-
-A class can also list PCPs: the priority in the VLAN tag a packet arrives with (IEEE 802.1Q). Use it for devices that set a PCP and no DSCP, such as a switch that tags the calls of older phones. The library's router adds PCP 5 to the campus's voice class:
-
-<<< @/../examples/campus/sites/library/library-01.ts#pcp
-
-A packet's class is the first of these:
+The first of these that fits:
 
 1. the class a marking rule gives it: its `class`, or the class that lists the DSCP it writes
 2. where its port trusts the DSCP, the class that lists the DSCP it leaves with
 3. where its port trusts the PCP, the class that lists the PCP it arrives with
 4. `default_class`
 
-So a DSCP that a class lists goes before the PCP, where a port trusts both. What `default_class` lists only shows what it holds. A packet that arrives without a tag has PCP 0, as IEEE 802.1Q gives it its port's default priority. A marking rule's `pcp` changes the PCP a packet leaves with, not its class.
+What `default_class` lists only shows what it holds.
 
-FortiOS sorts sessions, not packets. The first packet of a session picks the class of every packet of it, both ways, and a marking rule marks the packets that go the way of that first packet. So a reply takes the class of its request, whatever DSCP it carries. The firewall's own traffic takes `default_class`.
+::: warning FortiOS sorts sessions, not packets
+The first packet of a session picks the class of every packet of it, both ways. So a reply takes the class of its request, whatever DSCP it carries. A marking rule marks only the packets that go the way of the first one.
+:::
+
+### By address or port
+
+To sort packets by their address or port, write a marking rule. It can write a DSCP, or give the packet a class:
+
+<<< @/../examples/campus/sites/library/library-01.ts#class
+
+`class` picks the queue on this device only. The packet leaves with its DSCP unchanged, unless the rule also sets `dscp`, so the next device sorts it by its DSCP.
+
+### By the priority in the VLAN tag
+
+A class can also list PCPs, the priority in the VLAN tag a packet arrives with (IEEE 802.1Q). Use it for devices that set a PCP and no DSCP, such as a switch that tags the calls of older phones:
+
+<<< @/../examples/campus/sites/library/library-01.ts#pcp
+
+A packet that arrives without a tag has PCP 0. A marking rule's `pcp` changes the PCP a packet leaves with, not its class.
 
 ## What a port trusts
 
-A port, a LAG, or a VLAN interface trusts nothing unless its `qos_trust` says so. A packet that arrives on it then takes `default_class` unless a marking rule gives it a class: its DSCP and PCP pick no class there. So a customer that marks everything EF doesn't jump the queue. `qos_trust` lists what it trusts: `["dscp"]`, `["pcp"]`, or both, the DSCP first. The library's router trusts the DSCP its own network's routers set, and the PCP the library switch sets, but no DSCP a laptop sets:
+A port trusts nothing unless its `qos_trust` says so. What arrives on it takes `default_class`, unless a marking rule gives it a class. So a customer that marks everything EF doesn't jump the queue.
+
+| `qos_trust`       | What picks the class         |
+| ----------------- | ---------------------------- |
+| Not written       | Marking rules only           |
+| `["dscp"]`        | The DSCP                     |
+| `["pcp"]`         | The PCP                      |
+| `["dscp", "pcp"]` | The DSCP first, then the PCP |
+
+The library's router trusts the DSCP its own network's routers set, but no DSCP a laptop sets:
 
 <<< @/../examples/campus/sites/library/library-01.ts#trust
 
-Trust only picks the class. A packet leaves with the DSCP and PCP it arrived with, trusted or not, as RFC 2474 forwards a packet whose DSCP it doesn't act on without changing it. To overwrite what a port lets in, write a [marking](/guide/rules#marking) rule with `in_interface` that sets the DSCP you want. A VLAN tag ends at the router, so a routed packet leaves with the PCP a marking rule sets.
+- **Trust changes no packet.** Trusted or not, a packet leaves with the DSCP it arrived with. To overwrite it, write a [marking](/guide/rules#marking) rule with `in_interface`.
+- **A VLAN tag ends at the router.** So a routed packet leaves with the PCP a marking rule sets.
+- **What the device sends itself** arrives on no port, so trust doesn't change its class.
 
-`validate` warns when the classes list DSCPs or PCPs that no port trusts: then only marking rules give those classes. Packets the device sends itself arrive on no port, so trust doesn't change their class. Where each platform trusts, and how, is on [Platforms](/reference/platforms#firewall-and-services).
+`validate` warns when the classes list DSCPs or PCPs that no port trusts, because then only marking rules give those classes.
 
 ## Schedulers
 
-A scheduler sends what leaves an interface: one queue for each class. A port, a LAG, or a VLAN interface takes one with `scheduler`:
+A scheduler has one queue for each class, and `validate` names any class without one. This is the field station's:
 
 <<< @/../examples/campus/sites/field-station/field-01.ts#queues
 
-- `rate` is the rate of everything the interface sends, the parent of its queues (hierarchical shaping). Set it below the interface's speed, or below the slowest link after it, such as a radio. Packets wait in their queues only when more comes than the rate.
-- A **strict** queue is sent before every weighted queue. `max` caps it, so it can't starve the others: what comes faster is dropped. Several strict queues take turns.
-- A **weighted** queue's `share` is its part of what the strict queues leave, in percent. The shares of a scheduler add up to 100. When a queue sends less than its share, the others take the rest.
-- Each scheduler has one queue for each class, so no class is left out. `validate` says which class has none.
+| Field                | What it does                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `rate`               | The rate of everything the interface sends.                                                                   |
+| `priority: "strict"` | Sends the queue before every weighted queue. Several strict queues take turns.                                |
+| `max`                | Caps a strict queue, so it can't starve the others. What comes faster is dropped.                             |
+| `share`              | A weighted queue's part of what the strict queues leave, in percent. The shares of a scheduler add up to 100. |
+| `depth_packets`      | The most packets the queue holds. See [Queue depth and RED](#queue-depth-and-red).                            |
+| `red`                | Drops some packets before the queue is full.                                                                  |
 
-A scheduler shapes what leaves the interface, so it is not written beside `shaping` or `rate_limit.output` on the same interface: write its `rate` instead. Packets the device sends itself go into their class's queue too, except on FortiOS, where they take `default_class`.
-
-Which platforms build schedulers, and what each needs, is on [Platforms](/reference/platforms). On a switch such as a CloudEngine, a port has 8 queues and a scheduler has one strict queue.
+- **Set `rate` below the slowest link** on the way, such as a radio, or below the interface's own speed. Packets wait in their queues only when more comes than the rate.
+- **A share is not a cap.** When a queue sends less than its share, the others take the rest.
+- **Don't write `shaping` or `rate_limit.output` on the same interface.** Write the scheduler's `rate` instead.
+- **What the device sends itself** goes into its class's queue too. On FortiOS it takes `default_class`.
+- **On a switch** such as a CloudEngine, a port has 8 queues, and a scheduler has one strict queue.
 
 ## Queue depth and RED
 
-A queue holds the packets that wait to be sent. `depth_packets` is the most it holds: what comes while it is full is dropped, which is called tail drop. A deeper queue drops less in a burst, but a packet at its end waits longer. Without `depth_packets`, the queue keeps the platform's own depth.
+`depth_packets` is the most packets a queue holds. What comes while it is full is dropped, which is called tail drop. A deeper queue drops less in a burst, but a packet at its end waits longer. Without `depth_packets`, the queue keeps the platform's own depth.
 
-`red` drops packets at random before the queue is full: random early detection (RED, RFC 2309). Below `min_threshold_percent` of the depth, on average, no packet is dropped early. Above `max_threshold_percent`, every packet that comes is dropped. Between them, a packet is dropped at random, more often as the queue fills. A TCP sender slows down when it loses a packet, so it slows down before the queue is full, and the queue stays short. `red` needs `depth_packets`. The field station's best-effort queue uses it, in the scheduler above.
+`red` drops packets at random before the queue is full: random early detection (RFC 2309). A TCP sender slows down when it loses a packet, so the queue stays short. `red` needs `depth_packets`.
 
-RFC 7567 asks every device to manage its queues, and no longer asks for RED by default. The thresholds of RED need tuning for each link. Every packet of a queue meets the same thresholds, whatever its drop precedence: `af41`, `af42`, and `af43` are dropped alike (RFC 2597). WRED, with thresholds for each drop precedence, is not built yet ([#215](https://github.com/takodotid/circuit/issues/215)).
+| The queue is, on average      | What RED does                                  |
+| ----------------------------- | ---------------------------------------------- |
+| Below `min_threshold_percent` | Drops nothing early                            |
+| Between the two               | Drops at random, more often as the queue fills |
+| Above `max_threshold_percent` | Drops every packet that comes                  |
+
+The thresholds need tuning for each link, and RFC 7567 no longer asks for RED by default. They are the same for every packet of a queue: `af41`, `af42`, and `af43` are dropped alike. Thresholds for each drop precedence (WRED) are not built yet ([#215](https://github.com/takodotid/circuit/issues/215)).
 
 ## A rate for each customer
 
-`rate_limit` holds a port, a LAG, or a VLAN interface to a rate as a whole. `per_prefix` gives each customer on it a rate of its own instead, or as well. Each prefix of the lengths you write gets `input` and `output`: `ipv4: 32` and `ipv6: 128` limit each address, and `ipv6: 56` each customer's /56. What arrives is counted by its source, and what leaves by its destination, so write it on the interface toward the customers. The library's guest Wi-Fi:
+`rate_limit` holds an interface to a rate as a whole, with `input` and `output`. Its `per_prefix` gives each customer on the interface a rate of its own. Write either, or both. The library's guest Wi-Fi uses both:
 
 <<< @/../examples/campus/sites/library/library-01.ts#per-prefix
 
-Beside the interface's own `input` and `output`, the customers share those rates, each up to its own. A customer's IPv4 and IPv6 traffic each get the rates. Hosts that make their IPv6 addresses in one /64 need `ipv6: 128`, and then each address a host makes gets the rates. [Platforms](/reference/platforms#interfaces) says where it works.
+| `per_prefix`      | What gets the rates               |
+| ----------------- | --------------------------------- |
+| `ipv4: 32`        | Each IPv4 address                 |
+| `ipv6: 128`       | Each IPv6 address                 |
+| `ipv6: 56`        | Each customer's /56               |
+| `input`, `output` | The rate each one sends, and gets |
+
+- Write it on the interface toward the customers. What arrives is counted by its source, and what leaves by its destination.
+- Beside the interface's own `input` and `output`, the customers share those rates, each up to its own.
+- A customer's IPv4 and IPv6 traffic each get the rates.
+- Hosts that make their IPv6 addresses in one /64 need `ipv6: 128`. Each address a host makes then gets the rates.
+
+[Platforms](/reference/platforms#interfaces) says where it works.
 
 ## Two rates
 
-A rate limit's `input` or `output` can police with two rates, RFC 2698's two-rate three-color marker, with OpenConfig's names. What comes within `cir` passes unchanged. What comes above it, but within `pir`, passes with the DSCP of `exceed`, so the devices after it drop it first. What comes above `pir` is dropped. Each rate has its burst, in bytes: `bc` for `cir` and `be` for `pir`. It doesn't look at the DSCP a packet arrives with: RFC 2698 calls that color-blind.
+`input` or `output` can take two rates, as RFC 2698 describes. What comes above the first rate is marked, so the devices after it drop it first:
 
 ```ts
 // edge-01.ts, in interfaces.ethernet
@@ -89,4 +178,12 @@ A rate limit's `input` or `output` can police with two rates, RFC 2698's two-rat
 },
 ```
 
-EOS builds it for `input`, and the other platforms refuse it: [Platforms](/reference/platforms#firewall-and-services) says why for each.
+| Traffic                 | What happens                     |
+| ----------------------- | -------------------------------- |
+| Within `cir`            | Passes unchanged                 |
+| Between `cir` and `pir` | Passes with the DSCP of `exceed` |
+| Above `pir`             | Dropped                          |
+
+`bc` is the burst of `cir`, and `be` the burst of `pir`, in bytes. The DSCP a packet arrives with doesn't matter (RFC 2698 calls that color-blind).
+
+EOS builds it for `input`, and the other platforms refuse it. The page of each [platform](/reference/platforms) says why.

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// How: the four steps of a change, each with what you type for it.
+// How: one change as a terminal shows it, with a numbered note beside each step.
 
 import { withBase } from "vitepress";
 import { HomeContent } from "./home-content";
@@ -7,19 +7,20 @@ import { HomeContent } from "./home-content";
 
 <template>
     <section class="chapter how" aria-labelledby="how">
-        <h2 id="how" data-reveal><span>How</span></h2>
-        <div class="body">
-            <ol class="steps" data-reveal>
-                <li v-for="(step, index) in HomeContent.STEPS" :key="step.title" :style="{ '--i': index }">
+        <h2 id="how" data-reveal><span>Read it before it runs</span></h2>
+        <ol class="session" data-reveal>
+            <li v-for="(step, index) in HomeContent.STEPS" :key="step.title" :style="{ '--i': index }">
+                <pre
+                    class="screen"
+                ><span v-if="step.command" class="typed">{{ step.command }}</span><span v-for="line in step.output" :key="line.text" :class="line.mark">{{ line.text }}</span></pre>
+                <div class="note">
                     <span class="dot" aria-hidden="true">{{ index + 1 }}</span>
-                    <p>
-                        <strong>{{ step.title }}</strong> {{ step.text }}
-                    </p>
-                    <code :class="{ file: step.file }">{{ step.command }}</code>
-                </li>
-            </ol>
-            <a class="onward" :href="withBase('/guide/install')">Install Circuit</a>
-        </div>
+                    <h3>{{ step.title }}</h3>
+                    <p>{{ step.text }}</p>
+                </div>
+            </li>
+        </ol>
+        <a class="onward" :href="withBase('/guide/apply')">How a change is made</a>
     </section>
 </template>
 
@@ -28,87 +29,166 @@ import { HomeContent } from "./home-content";
     background: var(--circuit-mist);
 }
 
-.steps {
-    margin: 0 0 calc(28 * var(--px));
+.session {
+    margin: 0 0 calc(36 * var(--px));
     padding: 0;
     list-style: none;
-    border-top: 2px solid var(--circuit-ink);
 }
 
-.steps li {
+/* Each step is a row: its part of the terminal, and its note. The terminal's parts touch, so they read as one screen. */
+.session li {
     display: grid;
-    grid-template-columns: calc(52 * var(--px)) minmax(0, 1fr);
-    gap: calc(6 * var(--px)) calc(18 * var(--px));
-    padding: calc(22 * var(--px)) 0;
-    border-bottom: 1px solid var(--circuit-line);
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
 }
 
-.steps .dot {
-    grid-row: span 2;
-    display: grid;
-    place-items: center;
-    width: max(30px, calc(40 * var(--px)));
-    height: max(30px, calc(40 * var(--px)));
-    border-radius: 50%;
-    background: var(--circuit-cobalt);
-    color: #ffffff;
-    font-size: max(15px, calc(19 * var(--px)));
-    font-weight: 700;
-}
-
-.steps p {
+.screen {
     margin: 0;
-}
-
-.steps strong {
-    font-weight: 700;
-}
-
-.steps code {
-    justify-self: start;
-    padding: 4px 10px;
-    border-radius: 2px;
+    padding: calc(24 * var(--px)) calc(32 * var(--px));
+    overflow-x: auto;
     background: var(--circuit-navy);
     color: #e6ecfa;
-    font-size: max(13px, calc(15 * var(--px)));
+    font: max(14px, calc(17 * var(--px))) / 1.75 var(--circuit-mono);
 }
 
-.steps code::before {
+.dark .screen {
+    background: #060c1a;
+}
+
+.session li + li .screen {
+    border-top: 1px solid #1f3561;
+}
+
+.screen span {
+    display: block;
+    width: max-content;
+}
+
+.typed {
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.typed::before {
     content: "$ ";
     color: var(--circuit-yellow);
 }
 
-.steps code.file::before {
-    content: none;
+.screen .added,
+.screen .done {
+    color: #7fe0a6;
 }
 
-.dark .steps code {
-    background: #050a16;
-    box-shadow: inset 0 0 0 1px var(--circuit-line);
+.screen .removed {
+    color: #ff9da1;
 }
 
-/* Lists arrive in their order; a step's number comes first. */
+.screen .strong {
+    color: #ffffff;
+    font-weight: 600;
+}
+
+/* The note's leader line runs from its dot to the screen. */
+.note {
+    position: relative;
+    padding: calc(20 * var(--px)) 0 calc(28 * var(--px)) calc(116 * var(--px));
+}
+
+.note::before {
+    content: "";
+    position: absolute;
+    top: calc(40 * var(--px));
+    left: calc(-14 * var(--px));
+    width: calc(80 * var(--px));
+    border-top: 2px solid var(--circuit-link);
+}
+
+.note::after {
+    content: "";
+    position: absolute;
+    top: calc(40 * var(--px) + 1px);
+    left: calc(-14 * var(--px));
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--circuit-navy);
+    border-radius: 50%;
+    background: #ffffff;
+    transform: translate(-50%, -50%);
+}
+
+.note .dot {
+    position: absolute;
+    top: calc(20 * var(--px));
+    left: calc(56 * var(--px));
+    display: grid;
+    place-items: center;
+    width: calc(40 * var(--px));
+    height: calc(40 * var(--px));
+    border-radius: 50%;
+    background: var(--circuit-cobalt);
+    color: #ffffff;
+    font-size: max(14px, calc(19 * var(--px)));
+    font-weight: 700;
+}
+
+.note h3 {
+    margin: 0 0 calc(6 * var(--px));
+    font-size: max(20px, calc(27 * var(--px)));
+    font-weight: 700;
+    line-height: calc(40 * var(--px));
+    letter-spacing: -0.02em;
+}
+
+.note p {
+    max-width: 46ch;
+    margin: 0;
+    font-size: max(16px, calc(18 * var(--px)));
+    line-height: 1.55;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-    .steps.shown li {
-        animation: home-rise 0.65s var(--ease) backwards;
-        animation-delay: calc(var(--i) * 0.12s);
+    .session.shown .screen > span {
+        animation: home-fade 0.4s backwards;
+        animation-delay: calc(0.1s + var(--i) * 0.3s);
     }
 
-    .steps.shown .dot {
-        animation: home-pop 0.5s var(--ease) backwards;
-        animation-delay: calc(0.1s + var(--i) * 0.12s);
+    .session.shown .note {
+        animation: home-fade 0.5s var(--ease) backwards;
+        animation-delay: calc(0.25s + var(--i) * 0.3s);
     }
 }
 
-@media (max-width: 760px) {
-    .steps li {
-        grid-template-columns: 40px minmax(0, 1fr);
-        padding: 18px 0;
+@media (max-width: 900px) {
+    .session li {
+        grid-template-columns: minmax(0, 1fr);
     }
 
-    .steps code {
-        max-width: 100%;
-        overflow-x: auto;
+    .screen {
+        padding: 16px;
+        font-size: 13px;
+    }
+
+    .session li + li .screen {
+        border-top: 0;
+    }
+
+    .note {
+        padding: 16px 0 32px 48px;
+    }
+
+    .note::before,
+    .note::after {
+        display: none;
+    }
+
+    .note .dot {
+        top: 16px;
+        left: 0;
+        width: 34px;
+        height: 34px;
+    }
+
+    .note h3 {
+        line-height: 34px;
     }
 }
 </style>

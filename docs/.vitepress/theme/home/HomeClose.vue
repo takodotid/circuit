@@ -1,75 +1,122 @@
 <script setup lang="ts">
-// The close: one yellow field to start from, with the install command for each system. The visitor's own system is the tab open first.
+// The close: one yellow field to start from, with the install command for each system. The visitor's own system is the one chosen first.
 
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { withBase } from "vitepress";
 import { Install } from "../install";
-import { useCopy } from "./copy";
+import type { System } from "../install";
+import CommandCopy from "./CommandCopy.vue";
 
-const { copied, copy } = useCopy();
+const chosen = ref<System>("unix");
+const system = computed(() => Install.SYSTEMS.find((entry) => entry.id === chosen.value)!);
 
-const systems = Install.SYSTEMS;
-const chosen = ref(systems.findIndex((system) => system.id === "unix"));
-
-onMounted(() => (chosen.value = systems.findIndex((system) => system.id === Install.detect())));
+onMounted(() => (chosen.value = Install.detect()));
 </script>
 
 <template>
     <section class="close" aria-labelledby="close">
         <h2 id="close" data-reveal>Write down your first device.</h2>
-        <p>One command installs Circuit. Then <code>circuit new</code> writes your first project.</p>
-        <div class="starter" data-reveal>
-            <div class="managers" role="tablist" aria-label="Your system">
-                <button
-                    v-for="(entry, index) in systems"
-                    :key="entry.id"
-                    type="button"
-                    role="tab"
-                    :aria-selected="chosen === index"
-                    @click="chosen = index"
-                >
-                    {{ entry.name }}
-                </button>
-            </div>
-            <button type="button" class="command" @click="copy(systems[chosen]!.command)" :aria-label="`Copy ${systems[chosen]!.command}`">
-                <code>{{ systems[chosen]!.command }}</code>
-                <span class="copied" aria-live="polite">{{ copied === systems[chosen]!.command ? "Copied" : "" }}</span>
-                <svg v-if="copied !== systems[chosen]!.command" viewBox="0 0 24 24" aria-hidden="true">
-                    <rect x="8" y="8" width="12" height="12" rx="1" />
-                    <path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
-                </svg>
+        <div class="systems" role="group" aria-label="Your system">
+            <button
+                v-for="entry in Install.SYSTEMS"
+                :key="entry.id"
+                type="button"
+                :aria-pressed="chosen === entry.id"
+                @click="chosen = entry.id"
+            >
+                {{ entry.name }}
             </button>
         </div>
-        <p class="more">
-            Run it in {{ systems[chosen]!.shell }}. Or read <a :href="withBase('/guide/introduction')">what Circuit is</a> first, and
-            <a :href="withBase('/guide/install#start-a-project')">how a project starts</a>.
-        </p>
+        <CommandCopy :command="system.command" />
+        <div class="after">
+            <p>Run it in {{ system.shell }}. Then <code>circuit new</code> writes your first project.</p>
+            <p>
+                Or read <a :href="withBase('/guide/introduction')">what Circuit is</a> first, and
+                <a :href="withBase('/guide/install#start-a-project')">how a project starts</a>.
+            </p>
+        </div>
     </section>
 </template>
 
 <style scoped>
 .close {
-    padding: calc(110 * var(--px)) var(--gutter) calc(120 * var(--px));
+    padding: calc(100 * var(--px)) var(--gutter) calc(100 * var(--px));
     background: var(--circuit-yellow);
     color: #0a1a36;
 }
 
+/* One line across the whole field. */
 .close h2 {
-    max-width: calc(980 * var(--px));
-    margin: 0 0 calc(20 * var(--px));
+    margin: 0 0 calc(56 * var(--px));
     padding: 0;
     border: 0;
-    font-size: calc(96 * var(--px));
+    font-size: calc(114 * var(--px));
     font-weight: 700;
+    font-stretch: 94%;
     line-height: 0.95;
     letter-spacing: -0.04em;
 }
 
-.close > p {
-    max-width: 60ch;
-    margin: 0 0 calc(32 * var(--px));
+.systems {
+    display: flex;
+    width: max-content;
+    max-width: 100%;
+    border: 2px solid #0a1a36;
+    border-bottom: 0;
+}
+
+.systems button {
+    padding: calc(12 * var(--px)) max(14px, calc(26 * var(--px)));
+    color: #0a1a36;
+    font-size: max(15px, calc(18 * var(--px)));
+    font-weight: 700;
+}
+
+.systems button + button {
+    border-left: 2px solid #0a1a36;
+}
+
+.systems button[aria-pressed="true"] {
+    background: #0a1a36;
+    color: var(--circuit-yellow);
+}
+
+/* The command's own look is in home.css, shared with the opening. Here it is the width of the field. */
+.home .close .command {
+    width: 100%;
+    height: max(72px, calc(120 * var(--px)));
+    padding-inline: max(16px, calc(36 * var(--px)));
+    border-color: #0a1a36;
+    border-radius: 0;
+    background: #0a1a36;
+}
+
+.home .close .command :deep(code) {
+    font-size: max(13px, calc(30 * var(--px)));
+}
+
+.close :focus-visible {
+    outline-color: #0a1a36;
+}
+
+.after {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 10px calc(40 * var(--px));
+    margin-top: calc(28 * var(--px));
     font-size: max(17px, calc(20 * var(--px)));
     line-height: 1.55;
+}
+
+.after p {
+    margin: 0;
+}
+
+.after code {
+    font-family: var(--circuit-mono);
+    font-size: 0.9em;
+    font-weight: 600;
 }
 
 .close a {
@@ -83,81 +130,32 @@ onMounted(() => (chosen.value = systems.findIndex((system) => system.id === Inst
     text-decoration-style: solid;
 }
 
-.starter {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: stretch;
-    gap: 10px;
-    margin-bottom: calc(28 * var(--px));
-}
-
-.managers {
-    display: flex;
-    border: 2px solid #0a1a36;
-    border-radius: 2px;
-}
-
-.managers button {
-    padding: 0 max(14px, calc(20 * var(--px)));
-    color: #0a1a36;
-    font-size: max(15px, calc(17 * var(--px)));
-    font-weight: 700;
-}
-
-.managers button + button {
-    border-left: 2px solid #0a1a36;
-}
-
-.managers button[aria-selected="true"] {
-    background: #0a1a36;
-    color: var(--circuit-yellow);
-}
-
-/* The command's own look is in home.css, shared with the opening; here it sits dark on the yellow. */
-.close .command {
-    min-width: min(100%, calc(560 * var(--px)));
-    height: auto;
-    min-height: 56px;
-    border-color: #0a1a36;
-    background: #0a1a36;
-}
-
-.close .command code {
-    font-size: max(16px, calc(20 * var(--px)));
-}
-
-.close .more {
-    margin: 0;
-    font-size: max(16px, calc(18 * var(--px)));
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    .starter.shown {
-        animation: home-rise 0.7s var(--ease) 0.15s backwards;
-    }
-}
-
 @media (max-width: 760px) {
     .close {
-        padding: 64px var(--gutter) 72px;
+        padding-block: 64px 72px;
     }
 
     .close h2 {
-        font-size: 46px;
+        margin-bottom: 32px;
+        font-size: 52px;
     }
 
-    .starter,
-    .managers {
+    .home .close .command :deep(code) {
+        font-size: 11.5px;
+    }
+
+    .after {
+        margin-top: 20px;
+    }
+
+    .systems {
         width: 100%;
     }
 
-    .managers button {
+    .systems button {
         flex: 1;
         min-height: 44px;
-    }
-
-    .close .command code {
-        font-size: 14px;
+        padding-inline: 6px;
     }
 }
 </style>

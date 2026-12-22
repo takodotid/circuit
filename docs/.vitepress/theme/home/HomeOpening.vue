@@ -1,18 +1,19 @@
 <script setup lang="ts">
-// The opening: the title, the drawing of a change traveling from the file to the network, its legend, the two ways to start, and the vendors it works with.
+// The opening: the title and the two ways to start, beside an exploded view of a change on its way from the file to the device. Then the vendors it works with.
 
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { withBase } from "vitepress";
-import { useCopy } from "./copy";
-import { HomeDrawing } from "./home-drawing";
 import { Install } from "../install";
+import CommandCopy from "./CommandCopy.vue";
 import { HomeContent } from "./home-content";
+import { HomeDrawing } from "./home-drawing";
 
-const { copied, copy } = useCopy();
-const { on, box, tokens, planLine } = HomeDrawing;
+const { SHEET, LAYERS, STACK, PARTS, CHANGES } = HomeDrawing;
 
-// The install command, one tab per system. The tab open first is the visitor's own system, once the page is in the browser.
-const systems = Install.SYSTEMS;
+// The visitor's own system, once the page is in the browser.
+const system = ref(Install.SYSTEMS.find((entry) => entry.id === "unix")!);
+
+onMounted(() => (system.value = Install.SYSTEMS.find((entry) => entry.id === Install.detect())!));
 
 // Wordmarks differ in shape, so each takes the height that gives it the area of one as wide as six times its height.
 const LOGO_SHAPE = 6;
@@ -29,700 +30,242 @@ const vendors = HomeContent.PLATFORMS.map((entry) => {
     };
 });
 const worksWith = `Works with ${HomeContent.PLATFORMS.map((entry) => entry.name).join(", ")}. See what works on each.`;
-const chosen = ref(systems.findIndex((system) => system.id === "unix"));
-const install = computed(() => systems[chosen.value]!.command);
-const arts = HomeDrawing.ARTS;
-const parts = HomeDrawing.PARTS;
-const nodes = HomeDrawing.NODES;
-const changes = HomeDrawing.CHANGES;
 
-// The part a visitor points at, by number: its callout and its legend entry light up together.
+const layers = STACK.map((name) => ({ name, ...LAYERS[name], faces: HomeDrawing.faces(name), struts: HomeDrawing.struts(name) }));
+
+const chosen = ref(0);
+const change = computed(() => CHANGES[chosen.value]!);
+
+// The part a visitor points at, by number: its layer, its callout, and its legend entry light up together.
 const active = ref(0);
-
-const stage = ref<HTMLElement>();
-const windowStyle = ref<Record<string, string>>({ visibility: "hidden" });
-
-/** Bend the editor's words onto the drawing at the width the drawing has now. */
-function fitWindow() {
-    if (!stage.value) return;
-
-    windowStyle.value = HomeDrawing.editorStyle(stage.value.clientWidth);
-}
-
-let watcher: ResizeObserver | undefined;
-
-const hero = ref<HTMLElement>();
-
-// The opening's looping marks rest while it is out of sight.
-const idle = ref(false);
-let sight: IntersectionObserver | undefined;
-
-onMounted(() => {
-    chosen.value = systems.findIndex((system) => system.id === Install.detect());
-    fitWindow();
-    watcher = new ResizeObserver(fitWindow);
-    if (stage.value) watcher.observe(stage.value);
-
-    sight = new IntersectionObserver(([entry]) => (idle.value = !entry?.isIntersecting));
-    if (hero.value) sight.observe(hero.value);
-
-    // A new change is written every few seconds, as if the network were being worked on. Reduced motion keeps the first.
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) cycle = setInterval(nextChange, CHANGE_TIME);
-});
-
-onBeforeUnmount(() => {
-    watcher?.disconnect();
-    sight?.disconnect();
-    clearInterval(cycle);
-});
-
-// The change shown now, and whether the drawing has moved on from the first, so its parts come in without the opening's delays.
-const step = ref(0);
-const again = ref(false);
-const change = computed(() => changes[step.value % changes.length]!);
-
-// The git history under the drawing: each change shown is committed, and the oldest commit moves out of view.
-const history = ref([...HomeDrawing.HISTORY]);
-
-const commits = computed(() => history.value.map((commit, index) => ({ ...commit, x: HomeDrawing.STATIONS[index]! })));
-
-let cycle: ReturnType<typeof setInterval> | undefined;
-const CHANGE_TIME = 7500;
-
-/** Move on to the next change, unless the opening is out of sight or the page is hidden. */
-function nextChange() {
-    if (idle.value || document.hidden) return;
-
-    step.value += 1;
-    again.value = true;
-    history.value = [...history.value.slice(1), change.value.commit];
-}
+const isLit = (layer: string) => PARTS[active.value - 1]?.layer === layer;
 </script>
 
 <template>
-    <header ref="hero" class="hero" :class="{ idle }">
-        <h1><span class="written">Your network, written down.</span></h1>
-
-        <figure class="plate" aria-labelledby="plate-caption">
-            <div ref="stage" class="stage" @mouseleave="active = 0">
-                <img
-                    v-for="(art, index) in arts"
-                    :key="art.plate"
-                    class="art"
-                    :style="{ ...box(art.plate), '--i': index }"
-                    :src="withBase(art.src)"
-                    alt=""
-                    width="1152"
-                    height="768"
-                    :fetchpriority="index === 0 ? 'high' : undefined"
-                />
-
-                <div class="set" aria-hidden="true">
-                    <div class="window" :class="{ again }" :style="windowStyle">
-                        <span class="tab">edge-b1.ts</span>
-                        <pre
-                            :key="step"
-                            class="code"
-                            :style="{ '--lines': change.code.length }"
-                        ><template v-for="(line, row) in change.code" :key="row"><span v-for="(part, index) in tokens(line)" :key="index" :class="part.kind">{{ part.text }}</span>{{ row < change.code.length - 1 ? "\n" : "" }}</template><span class="caret" /></pre>
-                    </div>
-
-                    <div
-                        :key="step"
-                        class="sheet"
-                        :class="{ again }"
-                        :style="{ ...on('plan', 306, 108), '--lines': change.lines.length + 1 }"
-                    >
-                        <b>{{ change.plan }}</b>
-                        <span v-for="(line, row) in change.lines.map(planLine)" :key="row" :class="line.kind">{{ line.text }}</span>
-                    </div>
-
-                    <span :key="step" class="apply" :class="{ again }" :style="on('plan', 1300, 282)">Apply</span>
-
-                    <span class="board-title" :style="on('network', 349, 112)">Network</span>
-                    <span class="ping" :style="on('network', 455, 408)" />
-                    <span
-                        v-for="node in nodes"
-                        :key="node.name"
-                        class="node"
-                        :class="{ changed: node.changed }"
-                        :style="on('network', node.x, node.y)"
-                    >
-                        {{ node.name }}
-                    </span>
-
-                    <span class="card-title" :style="on('network', 1088, 304)">Live read</span>
-                    <span class="card-name" :style="on('network', 1181, 420)">edge-b1</span>
-                    <span class="card-date" :style="on('network', 1181, 462)">read now</span>
-
-                    <span
-                        v-for="(commit, index) in commits"
-                        :key="commit.hash"
-                        class="commit"
-                        :class="{ again }"
-                        :style="{ ...on('network', commit.x, 772), '--i': index }"
-                    >
-                        <code>{{ commit.hash }}</code>
-                        {{ commit.message }}
-                    </span>
+    <header class="hero">
+        <div class="field">
+            <div class="say">
+                <h1><span>Your</span> <span>network,</span> <span>written</span> <span>down.</span></h1>
+                <p class="lead">Before anything reaches a device, Circuit shows you exactly what would change.</p>
+                <div class="start">
+                    <a class="cta" :href="withBase('/guide/install')">
+                        Get started
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" /></svg>
+                    </a>
+                    <CommandCopy :command="system.command" />
                 </div>
-
-                <a
-                    v-for="part in parts"
-                    :key="part.number"
-                    class="callout"
-                    :class="{ lit: active === part.number }"
-                    :href="withBase(part.link)"
-                    :style="part.style"
-                    :aria-label="`${part.number}: ${part.name}`"
-                    @mouseenter="active = part.number"
-                    @focus="active = part.number"
-                    @blur="active = 0"
-                >
-                    <span class="leader" aria-hidden="true" />
-                    <span class="dot">{{ part.number }}</span>
-                    <span class="tag" role="tooltip">
-                        <strong>{{ part.name }}</strong>
-                        {{ part.meaning }}
-                    </span>
-                </a>
             </div>
 
-            <p class="swipe onward" aria-hidden="true">Swipe the drawing to see all six parts</p>
-
-            <figcaption id="plate-caption" class="visually-hidden">
-                How a change travels. An engineer writes a device file, and a teammate reads the plan it makes. Apply sends it, and the
-                network drawing shows the changed device. Circuit reads the device again to check it, and the git history records the
-                change.
-            </figcaption>
-        </figure>
-
-        <ol class="legend" @mouseleave="active = 0">
-            <li v-for="part in parts" :key="part.number" :style="{ '--i': part.number - 1 }">
-                <a
-                    :href="withBase(part.link)"
-                    :class="{ lit: active === part.number }"
-                    :title="part.meaning"
-                    @mouseenter="active = part.number"
-                    @focus="active = part.number"
-                    @blur="active = 0"
-                >
-                    <span class="dot" aria-hidden="true">{{ part.number }}</span>
-                    {{ part.name }}
-                </a>
-            </li>
-        </ol>
-
-        <div class="start">
-            <p class="lead">Before anything reaches a device, Circuit shows you exactly what would change.</p>
-            <a class="cta" :href="withBase('/guide/install')">
-                Get started
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" /></svg>
-            </a>
-            <div class="install">
-                <div class="systems" role="tablist" aria-label="Your system">
+            <figure class="view" @mouseleave="active = 0">
+                <div class="changes" role="group" aria-label="Send a change through the drawing">
                     <button
-                        v-for="(entry, index) in systems"
-                        :key="entry.id"
+                        v-for="(entry, index) in CHANGES"
+                        :key="entry.name"
                         type="button"
-                        role="tab"
-                        :aria-selected="chosen === index"
+                        :aria-pressed="chosen === index"
                         @click="chosen = index"
                     >
                         {{ entry.name }}
                     </button>
                 </div>
-                <button type="button" class="command" @click="copy(install)" :aria-label="`Copy ${install}`" :title="install">
-                    <code>{{ install }}</code>
-                    <span class="copied" aria-live="polite">{{ copied === install ? "Copied" : "" }}</span>
-                    <svg v-if="copied !== install" viewBox="0 0 24 24" aria-hidden="true">
-                        <rect x="8" y="8" width="12" height="12" rx="1" />
-                        <path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
-                    </svg>
-                </button>
-            </div>
+
+                <svg class="sheet" :viewBox="`0 0 ${SHEET.width} ${SHEET.height}`" aria-hidden="true">
+                    <g
+                        v-for="(layer, place) in layers"
+                        :key="layer.name"
+                        class="layer"
+                        :class="[layer.name, { lit: isLit(layer.name) }]"
+                        :style="{ '--i': layers.length - 1 - place }"
+                    >
+                        <line
+                            v-for="(strut, index) in layer.struts"
+                            :key="index"
+                            class="strut"
+                            :x1="strut.x"
+                            :x2="strut.x"
+                            :y1="strut.from"
+                            :y2="strut.to"
+                        />
+
+                        <g class="slab">
+                            <rect class="side" :transform="layer.faces.side" :width="layer.d" :height="layer.h" />
+                            <rect class="front" :transform="layer.faces.front" :width="layer.w" :height="layer.h" />
+                            <rect class="top" :transform="layer.faces.top" :width="layer.w" :height="layer.d" />
+
+                            <g :key="chosen" class="words" :transform="layer.faces.top">
+                                <template v-if="layer.name === 'file'">
+                                    <rect class="bar" :width="layer.w" height="36" />
+                                    <circle v-for="dot in 3" :key="dot" class="light" :cx="8 + dot * 16" cy="18" r="4.5" />
+                                    <text class="name" x="80" y="24">{{ change.device }}.ts</text>
+                                    <template v-for="(line, row) in change.file" :key="row">
+                                        <rect
+                                            v-if="line.mark"
+                                            class="band"
+                                            :class="line.mark"
+                                            x="8"
+                                            :y="44 + row * 25"
+                                            :width="layer.w - 16"
+                                            height="25"
+                                        />
+                                        <text class="code" :class="line.mark" x="22" :y="62 + row * 25">
+                                            <tspan v-for="(part, index) in HomeDrawing.tokens(line.text)" :key="index" :class="part.kind">
+                                                {{ part.text }}
+                                            </tspan>
+                                        </text>
+                                    </template>
+                                </template>
+
+                                <template v-else-if="layer.name === 'check'">
+                                    <path class="tick" d="M22 24l7 8 14-18" />
+                                    <text class="verdict" x="56" y="30">5 device(s), no errors.</text>
+                                </template>
+
+                                <template v-else-if="layer.name === 'plan'">
+                                    <text class="title" x="22" y="30">{{ change.plan.title }}</text>
+                                    <template v-for="(line, row) in change.plan.lines" :key="row">
+                                        <rect
+                                            v-if="line.mark !== 'section'"
+                                            class="band"
+                                            :class="line.mark"
+                                            x="14"
+                                            :y="42 + row * 25"
+                                            :width="layer.w - 28"
+                                            height="25"
+                                        />
+                                        <text class="code" :class="line.mark" x="22" :y="60 + row * 25">{{ line.text }}</text>
+                                    </template>
+                                </template>
+
+                                <template v-else>
+                                    <text class="device-name" x="24" y="66">{{ change.device }}</text>
+                                    <rect class="result-tag" x="430" y="34" width="212" height="46" rx="2" />
+                                    <text class="result" x="536" y="64" text-anchor="middle">{{ change.result }}</text>
+                                </template>
+                            </g>
+
+                            <g v-if="layer.name === 'device'" :key="chosen" class="words" :transform="layer.faces.front">
+                                <text class="model" x="24" y="48">{{ change.model }}</text>
+                                <rect
+                                    v-for="(port, index) in change.ports"
+                                    :key="index"
+                                    class="port"
+                                    :class="{ lit: change.lit.includes(index) }"
+                                    :x="port.x"
+                                    :y="port.y"
+                                    :width="port.w"
+                                    :height="port.h"
+                                />
+                            </g>
+                        </g>
+                    </g>
+
+                    <g
+                        v-for="part in PARTS"
+                        :key="part.number"
+                        class="callout"
+                        :class="{ lit: active === part.number }"
+                        :style="{ '--i': part.number - 1 }"
+                        @mouseenter="active = part.number"
+                    >
+                        <line :x1="part.from[0]" :y1="part.from[1]" :x2="part.dot[0]" :y2="part.dot[1]" />
+                        <circle class="end" :cx="part.from[0]" :cy="part.from[1]" r="5" />
+                        <g class="dot">
+                            <circle :cx="part.dot[0]" :cy="part.dot[1]" r="19" />
+                            <text :x="part.dot[0]" :y="part.dot[1] + 6" text-anchor="middle">{{ part.number }}</text>
+                        </g>
+                    </g>
+                </svg>
+
+                <figcaption class="visually-hidden" aria-live="polite">
+                    {{ change.name }} on {{ change.device }}, a {{ change.model }}. The file changes, the check passes, and the plan reads:
+                    {{ change.plan.lines.map((line) => line.text).join("; ") }}. Once applied: {{ change.result }}.
+                </figcaption>
+            </figure>
         </div>
+
+        <ol class="legend" @mouseleave="active = 0">
+            <li v-for="part in PARTS" :key="part.number" :class="{ lit: active === part.number }" @mouseenter="active = part.number">
+                <span class="dot" aria-hidden="true">{{ part.number }}</span>
+                <div>
+                    <a :href="withBase(part.link)" @focus="active = part.number" @blur="active = 0">{{ part.name }}</a>
+                    <p>{{ part.meaning }}</p>
+                </div>
+            </li>
+        </ol>
 
         <a class="vendors" :href="withBase('/reference/platforms')" :aria-label="worksWith">
             <span class="works">Works with</span>
             <span class="logos" aria-hidden="true">
-                <span
-                    v-for="(entry, index) in vendors"
-                    :key="entry.platform"
-                    class="logo"
-                    :title="entry.name"
-                    :style="{ ...entry.style, '--i': index }"
-                />
+                <span v-for="entry in vendors" :key="entry.platform" class="logo" :title="entry.name" :style="entry.style" />
             </span>
         </a>
     </header>
 </template>
 
 <style scoped>
-.hero :focus-visible {
-    outline-color: #ffffff;
-}
-
 .hero {
-    padding: calc(34 * var(--px)) 0 calc(31 * var(--px));
+    padding: calc(20 * var(--px)) var(--gutter) calc(34 * var(--px));
     background: var(--circuit-cobalt);
     color: var(--circuit-on-cobalt);
 }
 
+.hero :focus-visible {
+    outline-color: #ffffff;
+}
+
+.field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) calc(840 * var(--px));
+    gap: calc(20 * var(--px));
+    align-items: center;
+}
+
 h1 {
     margin: 0;
-    padding: 0 var(--gutter);
     font-family: var(--circuit-font);
-    font-size: calc(124 * var(--px));
+    font-size: calc(146 * var(--px));
     font-weight: 700;
     font-stretch: 94%;
-    line-height: 0.94;
-    letter-spacing: -0.035em;
-    white-space: nowrap;
+    line-height: 0.88;
+    letter-spacing: -0.04em;
 }
 
-.written {
-    display: inline-block;
-}
-
-/* The caret the title is written with: it blinks a few times once the line is down, then leaves. */
-.written::after {
-    content: "";
-    display: inline-block;
-    width: 0.07em;
-    height: 0.78em;
-    margin-left: 0.05em;
-    vertical-align: -0.04em;
-    background: var(--circuit-yellow);
-    opacity: 0;
-}
-
-/* The drawing: three plates on the cobalt, the words set into them, and the numbered callouts over them. */
-
-.plate {
-    margin: 0;
-}
-
-.swipe {
-    display: none;
-}
-
-.stage {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 1536 / 426;
-    container-type: inline-size;
-}
-
-.art {
-    position: absolute;
-    object-fit: contain;
-    pointer-events: none;
-    user-select: none;
-}
-
-.set > * {
-    position: absolute;
-    margin: 0;
-    white-space: pre;
-    pointer-events: none;
-}
-
-.window {
-    left: 0;
-    top: 0;
-    transform-origin: 0 0;
-}
-
-.window > * {
-    position: absolute;
-    margin: 0;
-}
-
-.tab {
-    left: 82px;
-    top: 38px;
-    color: #ffffff;
-    font: 600 18px/1 var(--circuit-mono);
-}
-
-.code {
-    left: 34px;
-    top: 128px;
-    padding: 0;
-    color: #dfe7f8;
-    background: none;
-    font: 30px/1.42 var(--circuit-mono);
-}
-
-.code .k {
-    color: #ff9db0;
-}
-
-.code .f {
-    color: #8fc2ff;
-}
-
-.code .s {
-    color: #f8e347;
-}
-
-.code .n {
-    color: #ffb36b;
-}
-
-/* The editor's caret, still blinking after the file is written. */
-.caret {
-    display: inline-block;
-    width: 14px;
-    height: 34px;
-    margin-left: 6px;
-    vertical-align: -7px;
-    background: var(--circuit-yellow);
-}
-
-/* The changed device keeps sending out a ring, the way the network drawing marks what a plan would touch. */
-.ping {
-    width: 5.2cqw;
-    height: 2.8cqw;
-    margin: -1.4cqw 0 0 -2.6cqw;
-    border: 0.2cqw solid #ffffff;
-    border-radius: 50%;
-    opacity: 0;
-}
-
-.sheet {
-    display: grid;
-    width: 16.2cqw;
-    color: #2a3550;
-    font: 0.78cqw/1.62 var(--circuit-mono);
-}
-
-.sheet b {
-    margin-bottom: 0.25cqw;
-    color: #0a1a36;
-    font: 700 0.95cqw/1.6 var(--circuit-font);
-}
-
-.sheet span {
-    padding-inline: 0.3cqw;
-}
-
-.sheet .removed {
-    color: #9e1c22;
-    background: #fbd9da;
-}
-
-.sheet .added {
-    color: #0d5b2f;
-    background: #d4f0dc;
-}
-
-.sheet .changed {
-    color: #0a1a36;
-    background: #fff7c2;
-}
-
-/* A commit moves along the history as newer ones arrive. */
-.commit {
-    transition: left 0.6s var(--ease);
-}
-
-.apply {
-    color: #0a1a36;
-    font: 700 1.1cqw/1.3 var(--circuit-font);
-}
-
-.board-title {
-    color: #ffffff;
-    font: 700 0.75cqw/1 var(--circuit-font);
-}
-
-.node {
-    transform: translate(-50%, -50%);
-    color: #ffffff;
-    font: 700 0.68cqw/1 var(--circuit-font);
-}
-
-.node.changed {
-    color: #0a1a36;
-    font-size: 0.8cqw;
-}
-
-.card-title {
-    color: #0a1a36;
-    font: 700 0.85cqw/1 var(--circuit-font);
-}
-
-.card-name {
-    color: #0a1a36;
-    font: 700 0.75cqw/1 var(--circuit-mono);
-}
-
-.card-date {
-    color: #49536a;
-    font: 0.62cqw/1 var(--circuit-mono);
-}
-
-.commit {
-    display: grid;
-    justify-items: center;
-    gap: 0.15cqw;
-    transform: translateX(-50%);
-    color: #ffffff;
-    font: 600 0.72cqw/1.1 var(--circuit-font);
-}
-
-.commit code {
-    padding: 0;
-    background: none;
-    color: var(--circuit-on-cobalt-soft);
-    font: 0.62cqw/1 var(--circuit-mono);
-}
-
-.commit:last-child,
-.commit:last-child code {
-    color: var(--circuit-yellow);
-}
-
-/* A callout is a link: a numbered dot with a leader line to its place in the drawing. */
-.callout {
-    position: absolute;
-    left: var(--x);
-    top: var(--y);
-    z-index: 2;
-    width: 0;
-    height: 0;
-    color: var(--circuit-cobalt);
-    text-decoration: none;
-}
-
-.callout .leader {
-    position: absolute;
-    left: 0;
-    top: -0.12cqw;
-    width: var(--length);
-    height: 0.24cqw;
-    background: #ffffff;
-    transform: rotate(var(--angle));
-    transform-origin: 0 50%;
-}
-
-.callout .leader::after {
-    content: "";
-    position: absolute;
-    right: -0.5cqw;
-    top: -0.38cqw;
-    width: 1cqw;
-    height: 1cqw;
-    border-radius: 50%;
-    background: #ffffff;
-}
-
-.callout .dot {
-    position: absolute;
-    left: -1.2cqw;
-    top: -1.2cqw;
-    display: grid;
-    place-items: center;
-    width: 2.4cqw;
-    height: 2.4cqw;
-    border-radius: 50%;
-    background: #ffffff;
-    font: 700 1.1cqw/1 var(--circuit-font);
-    transition:
-        background-color 0.2s,
-        transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.callout.lit .dot,
-.callout:hover .dot,
-.callout:focus-visible .dot {
-    background: var(--circuit-yellow);
-    transform: scale(1.12);
-}
-
-/* On arrival the callouts are drawn in, one after another, in the order the legend reads. */
-@media (prefers-reduced-motion: no-preference) {
-    .callout .leader {
-        animation: draw 0.6s var(--ease) backwards;
-        animation-delay: calc(1.25s + var(--order) * 0.09s);
-    }
-
-    .callout .dot {
-        animation: home-pop 0.5s var(--ease) backwards;
-        animation-delay: calc(1.37s + var(--order) * 0.09s);
-    }
-}
-
-@keyframes draw {
-    from {
-        transform: rotate(var(--angle)) scaleX(0);
-    }
-}
-
-.callout .tag {
-    position: absolute;
-    left: 1.6cqw;
-    top: -1.2cqw;
-    z-index: 3;
-    width: 15cqw;
-    padding: 0.6cqw 0.8cqw;
-    border: 0.13cqw solid #0a1a36;
-    background: #ffffff;
-    color: #11141b;
-    font: 0.82cqw/1.4 var(--circuit-font);
-    opacity: 0;
-    visibility: hidden;
-    transform: translateY(0.4cqw);
-    transition:
-        opacity 0.18s,
-        transform 0.18s,
-        visibility 0.18s;
-}
-
-.callout .tag strong {
+h1 span {
     display: block;
-    color: var(--circuit-cobalt);
-    font-size: 0.95cqw;
-}
-
-.callout:nth-of-type(n + 5) .tag {
-    left: auto;
-    right: 1.6cqw;
-}
-
-/* The callout a reader points at rises above every other, so its tag is never covered by a neighbor's dot. */
-.callout.lit,
-.callout:hover,
-.callout:focus-visible {
-    z-index: 20;
-}
-
-.callout.lit .tag {
-    opacity: 1;
-    visibility: visible;
-    transform: none;
-}
-
-/* The legend: the same numbers, named, under a thin rule. */
-
-.legend {
-    display: grid;
-    grid-template-columns:
-        calc(202 * var(--px)) calc(182 * var(--px)) calc(152 * var(--px)) calc(164 * var(--px)) calc(188 * var(--px))
-        auto;
-    margin: calc(17 * var(--px)) var(--gutter) 0 calc(59 * var(--px));
-    padding: calc(16 * var(--px)) 0 0;
-    border-top: 1px solid rgba(201, 215, 245, 0.7);
-    list-style: none;
-}
-
-.legend a {
-    display: inline-flex;
-    align-items: center;
-    gap: calc(22 * var(--px));
-    color: #ffffff;
-    font-size: max(14px, calc(15.5 * var(--px)));
-    font-weight: 600;
-    line-height: max(28px, calc(32 * var(--px)));
-    text-decoration: none;
-}
-
-.legend .dot {
-    display: grid;
-    place-items: center;
-    width: max(22px, calc(28 * var(--px)));
-    height: max(22px, calc(28 * var(--px)));
-    border-radius: 50%;
-    background: #ffffff;
-    color: var(--circuit-cobalt);
-    font-size: max(12px, calc(14 * var(--px)));
-    font-weight: 700;
-    transition: background-color 0.2s;
-}
-
-.legend a.lit,
-.legend a:hover {
-    text-decoration: underline dotted 2px;
-    text-underline-offset: 6px;
-}
-
-.legend a.lit .dot,
-.legend a:hover .dot {
-    background: var(--circuit-yellow);
-    color: #0a1a36;
-}
-
-/* The promise and the two ways to start. The command's own look is in home.css, shared with the close. */
-
-.start {
-    display: grid;
-    grid-template-columns: calc(650 * var(--px)) calc(262 * var(--px)) calc(480 * var(--px));
-    gap: calc(16 * var(--px));
-    /* The tabs sit above the command, so the button lines up with the command, at the bottom. */
-    align-items: end;
-    margin: calc(33 * var(--px)) var(--gutter) 0;
-}
-
-/* The install command, with a tab per system above it. */
-.install {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 0;
-}
-
-.systems {
-    display: flex;
-    align-self: flex-start;
-    border: 2px solid var(--circuit-on-cobalt-soft);
-    border-radius: 2px;
-}
-
-.systems button {
-    padding: 4px max(12px, calc(16 * var(--px)));
-    color: #ffffff;
-    font-size: max(13px, calc(15 * var(--px)));
-    font-weight: 700;
-}
-
-.systems button + button {
-    border-left: 2px solid var(--circuit-on-cobalt-soft);
-}
-
-.systems button[aria-selected="true"] {
-    background: #ffffff;
-    color: var(--circuit-cobalt);
-}
-
-/* Small enough that Windows' command, the longest, shows whole. */
-.install .command code {
-    font-size: max(12px, calc(14 * var(--px)));
 }
 
 .lead {
-    margin: 0;
-    max-width: calc(602 * var(--px));
-    font-size: max(19px, calc(29 * var(--px)));
+    max-width: calc(500 * var(--px));
+    margin: calc(34 * var(--px)) 0 calc(26 * var(--px));
+    font-size: max(19px, calc(25 * var(--px)));
     font-weight: 700;
-    line-height: 1.2;
+    line-height: 1.25;
     letter-spacing: -0.01em;
+}
+
+.start {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(12 * var(--px));
+    width: calc(500 * var(--px));
+    max-width: 100%;
+}
+
+/* Small enough that Windows' command, the longest, shows whole. */
+.start :deep(.command code) {
+    font-size: max(12px, calc(13.5 * var(--px)));
 }
 
 .cta {
     display: flex;
     align-items: center;
-    height: max(50px, calc(67 * var(--px)));
-    justify-content: center;
-    padding-inline: max(20px, calc(28 * var(--px)));
-    white-space: nowrap;
-    gap: calc(14 * var(--px));
-    border: 2px solid var(--circuit-yellow);
+    justify-content: space-between;
+    height: max(50px, calc(62 * var(--px)));
+    padding-inline: max(18px, calc(24 * var(--px)));
     border-radius: 2px;
     background: var(--circuit-yellow);
     color: #0a1a36;
-    font-size: max(17px, calc(24 * var(--px)));
+    font-size: max(18px, calc(23 * var(--px)));
     font-weight: 700;
     text-decoration: none;
     transition: background-color 0.2s;
@@ -730,181 +273,346 @@ h1 {
 
 .cta:hover {
     background: #ffffff;
-    border-color: #ffffff;
 }
 
 .cta svg {
-    flex: none;
-    width: max(18px, calc(24 * var(--px)));
-    height: max(18px, calc(24 * var(--px)));
+    width: max(20px, calc(26 * var(--px)));
+    height: max(20px, calc(26 * var(--px)));
     fill: none;
     stroke: currentColor;
     stroke-width: 2.4;
     stroke-linecap: round;
     stroke-linejoin: round;
+    transition: transform 0.2s;
 }
 
 .cta:hover svg {
     transform: translateX(3px);
 }
 
-/* The opening is written as the visitor arrives: the title line, then the change traveling through the drawing, left to right. */
-@media (prefers-reduced-motion: no-preference) {
-    .written {
-        animation: write 0.9s cubic-bezier(0.65, 0, 0.35, 1) 0.1s backwards;
-    }
+/* The exploded view. Its colors are the fields' own, so it looks the same in both themes. */
 
-    .written::after {
-        animation: blink 1s steps(1) 0.95s 3;
-    }
-
-    .art {
-        animation: home-rise 0.8s var(--ease) backwards;
-        animation-delay: calc(0.3s + var(--i) * 0.16s);
-    }
-
-    .window {
-        animation: home-fade 0.5s var(--ease) 0.45s backwards;
-    }
-
-    .code {
-        animation: type calc(var(--lines) * 0.09s) steps(var(--lines), end) 0.55s backwards;
-    }
-
-    .sheet {
-        animation: type calc(var(--lines) * 0.09s) steps(var(--lines), end) 0.85s backwards;
-    }
-
-    /* Each change after the first: the code is written, the plan printed from it, Apply pressed, and the commit lands. */
-    .again .code {
-        animation-delay: 0.1s;
-    }
-
-    .sheet.again {
-        animation-delay: 1.4s;
-    }
-
-    .apply.again {
-        animation: press 0.5s var(--ease) 2.4s;
-    }
-
-    .commit.again:last-child {
-        animation: home-rise 0.6s var(--ease) 2.8s backwards;
-    }
-
-    .apply,
-    .board-title,
-    .node,
-    .card-title,
-    .card-name,
-    .card-date {
-        animation: home-fade 0.5s var(--ease) 1s backwards;
-    }
-
-    .commit {
-        animation: home-fade 0.45s var(--ease) backwards;
-        animation-delay: calc(1.05s + var(--i) * 0.1s);
-    }
-
-    .caret {
-        animation: blink 1.1s steps(1) 1.7s infinite;
-    }
-
-    .ping {
-        animation: ping 2.6s var(--ease) 1.5s infinite;
-    }
-
-    .legend li {
-        animation: home-rise 0.6s var(--ease) backwards;
-        animation-delay: calc(1.3s + var(--i) * 0.09s);
-    }
-
-    .start > * {
-        animation: home-rise 0.7s var(--ease) backwards;
-    }
-
-    .start > :nth-child(2) {
-        animation-delay: 0.12s;
-    }
-
-    .start > :nth-child(3) {
-        animation-delay: 0.2s;
-    }
-
-    .works,
-    .logo {
-        animation: home-rise 0.6s var(--ease) backwards;
-        animation-delay: 0.3s;
-    }
-
-    .logo {
-        animation-delay: calc(0.36s + var(--i) * 0.06s);
-    }
-
-    .idle .caret,
-    .idle .ping {
-        animation-play-state: paused;
-    }
+.view {
+    position: relative;
+    margin: 0;
 }
 
-@keyframes press {
-    40% {
-        transform: scale(0.88);
-    }
+.sheet {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
 }
 
-@keyframes write {
-    from {
-        clip-path: inset(-10% 100% -25% 0);
-    }
-
-    to {
-        clip-path: inset(-10% -5% -25% 0);
-    }
+/* Over the free corner above the file's leaning edge. */
+.changes {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 1;
+    display: flex;
+    border: 2px solid var(--circuit-on-cobalt-soft);
+    border-radius: 2px;
 }
 
-@keyframes blink {
-    0%,
-    49% {
-        opacity: 1;
-    }
-
-    50%,
-    100% {
-        opacity: 0;
-    }
+.changes button {
+    padding: 5px max(11px, calc(15 * var(--px)));
+    color: #ffffff;
+    font-size: max(13px, calc(15 * var(--px)));
+    font-weight: 700;
+    transition: background-color 0.2s;
 }
 
-@keyframes type {
-    from {
-        clip-path: inset(0 0 100% 0);
-    }
-
-    to {
-        clip-path: inset(0 0 0 0);
-    }
+.changes button + button {
+    border-left: 2px solid var(--circuit-on-cobalt-soft);
 }
 
-@keyframes ping {
-    from {
-        opacity: 0.95;
-        transform: scale(0.6);
-    }
-
-    to {
-        opacity: 0;
-        transform: scale(1.6);
-    }
+.changes button:hover {
+    background: var(--circuit-cobalt-deep);
 }
 
-/* The vendors whose devices Circuit runs, each as its own wordmark in white, under the same thin rule as the legend. */
+.changes button[aria-pressed="true"] {
+    background: #ffffff;
+    color: var(--circuit-cobalt);
+}
+
+.strut {
+    stroke: #ffffff;
+    stroke-width: 1.6;
+    stroke-dasharray: 5 6;
+}
+
+.slab {
+    transition: transform 0.35s var(--ease);
+}
+
+.layer.lit .slab {
+    transform: translateX(-12px);
+}
+
+.slab > rect {
+    stroke: #0a1a36;
+    stroke-width: 2.4;
+    stroke-linejoin: round;
+}
+
+.top {
+    fill: #ffffff;
+}
+
+.front {
+    fill: #c9d7f5;
+}
+
+.side {
+    fill: #a9bdea;
+}
+
+.file .top {
+    fill: #0a1a36;
+}
+
+.file .front,
+.file .side {
+    fill: #13284f;
+}
+
+.file .slab > rect {
+    stroke: #ffffff;
+}
+
+.device .top {
+    fill: #e4e9f4;
+}
+
+.device .front {
+    fill: #0a1a36;
+}
+
+.device .side {
+    fill: #061127;
+}
+
+.bar {
+    fill: #13284f;
+}
+
+.light {
+    fill: #ffffff;
+}
+
+.words text {
+    white-space: pre;
+}
+
+.name {
+    fill: #ffffff;
+    font: 600 15px var(--circuit-mono);
+}
+
+.code {
+    fill: #0a1a36;
+    font: 15.4px var(--circuit-mono);
+}
+
+.file .code {
+    fill: #e6ecfa;
+}
+
+.file .string {
+    fill: var(--circuit-yellow);
+}
+
+.file .number {
+    fill: #ffb36b;
+}
+
+.file .code.removed,
+.file .code.removed tspan {
+    fill: #ff9da1;
+    text-decoration: line-through;
+}
+
+.code.section {
+    fill: #49536a;
+}
+
+.plan .code.added {
+    fill: #0d5b2f;
+}
+
+.plan .code.removed {
+    fill: #9e1c22;
+}
+
+.plan .band.added {
+    fill: #d4f0dc;
+}
+
+.plan .band.removed {
+    fill: #fbd9da;
+}
+
+.file .band.added {
+    fill: rgba(248, 227, 71, 0.17);
+}
+
+.file .band.removed {
+    fill: rgba(212, 42, 47, 0.3);
+}
+
+.title {
+    fill: #0a1a36;
+    font: 700 20px var(--circuit-font);
+}
+
+.verdict {
+    fill: #0a1a36;
+    font: 600 17px var(--circuit-mono);
+}
+
+.tick {
+    fill: none;
+    stroke: #11733b;
+    stroke-width: 5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.device-name {
+    fill: #0a1a36;
+    font: 700 52px var(--circuit-font);
+    letter-spacing: -0.03em;
+}
+
+.result-tag {
+    fill: var(--circuit-yellow);
+    stroke: #0a1a36;
+    stroke-width: 2;
+}
+
+.result {
+    fill: #0a1a36;
+    font: 700 21px var(--circuit-font);
+}
+
+.model {
+    fill: #ffffff;
+    font: 600 17px var(--circuit-font);
+}
+
+.port {
+    fill: #9db3e0;
+}
+
+.port.lit {
+    fill: var(--circuit-yellow);
+}
+
+.callout line {
+    stroke: #ffffff;
+    stroke-width: 2.4;
+}
+
+.callout circle {
+    fill: #ffffff;
+    transition: fill 0.2s;
+}
+
+.callout .end {
+    stroke: #0a1a36;
+    stroke-width: 1.6;
+}
+
+.callout .dot {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: transform 0.2s var(--ease);
+}
+
+.callout .dot text {
+    fill: var(--circuit-cobalt);
+    font: 700 18px var(--circuit-font);
+}
+
+.callout.lit .dot {
+    transform: scale(1.12);
+}
+
+.callout.lit .dot circle {
+    fill: var(--circuit-yellow);
+}
+
+.callout.lit .dot text {
+    fill: #0a1a36;
+}
+
+/* The legend: the same numbers, each with what the part is. */
+
+.legend {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: calc(32 * var(--px));
+    margin: calc(26 * var(--px)) 0 0;
+    padding: calc(22 * var(--px)) 0 0;
+    border-top: 1px solid rgba(201, 215, 245, 0.7);
+    list-style: none;
+}
+
+.legend li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: max(12px, calc(14 * var(--px)));
+}
+
+.legend .dot {
+    display: grid;
+    place-items: center;
+    width: max(26px, calc(30 * var(--px)));
+    height: max(26px, calc(30 * var(--px)));
+    border-radius: 50%;
+    background: #ffffff;
+    color: var(--circuit-cobalt);
+    font-size: max(13px, calc(15 * var(--px)));
+    font-weight: 700;
+    transition:
+        background-color 0.2s,
+        transform 0.2s var(--ease);
+}
+
+.legend .lit .dot {
+    background: var(--circuit-yellow);
+    color: #0a1a36;
+    transform: scale(1.12);
+}
+
+.legend a {
+    color: #ffffff;
+    font-size: max(17px, calc(19 * var(--px)));
+    font-weight: 700;
+    text-decoration: underline dotted 2px;
+    text-underline-offset: 5px;
+}
+
+.legend a:hover {
+    text-decoration-style: solid;
+}
+
+.legend p {
+    margin: 4px 0 0;
+    color: #e3ebfb;
+    font-size: max(15px, calc(16 * var(--px)));
+    line-height: 1.45;
+}
+
+/* The vendors whose devices Circuit runs, each as its own wordmark in white. */
 
 .vendors {
     display: flex;
     align-items: center;
     gap: calc(40 * var(--px));
-    margin: calc(30 * var(--px)) var(--gutter) 0;
-    padding-top: calc(22 * var(--px));
+    margin-top: calc(28 * var(--px));
+    padding-top: calc(24 * var(--px));
     border-top: 1px solid rgba(201, 215, 245, 0.7);
     color: var(--circuit-on-cobalt-soft);
     text-decoration: none;
@@ -929,47 +637,101 @@ h1 {
 .logos {
     display: flex;
     flex: 1;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: calc(20 * var(--px)) calc(36 * var(--px));
+    gap: calc(36 * var(--px));
 }
 
 .logo {
     display: block;
-    height: calc(max(20px, calc(26 * var(--px))) * var(--scale));
+    height: calc(max(18px, calc(26 * var(--px))) * var(--scale));
     background-color: #ffffff;
-    opacity: 0.9;
     -webkit-mask-size: contain;
     mask-size: contain;
     -webkit-mask-repeat: no-repeat;
     mask-repeat: no-repeat;
-    -webkit-mask-position: center;
-    mask-position: center;
-    transition: opacity 0.2s;
+    -webkit-mask-position: left center;
+    mask-position: left center;
 }
 
-.vendors:hover .logo {
-    opacity: 1;
+/* The layers come apart as the page opens. A change then goes through them from the top: the file, the check, the plan, the device. */
+@media (prefers-reduced-motion: no-preference) {
+    .layer {
+        animation: apart 0.9s var(--ease) backwards;
+    }
+
+    .strut {
+        animation: home-fade 0.5s 0.7s backwards;
+    }
+
+    .words {
+        animation: home-fade 0.35s backwards;
+        animation-delay: calc(0.1s + var(--i) * 0.22s);
+    }
+
+    .callout {
+        animation: home-fade 0.4s backwards;
+        animation-delay: calc(0.8s + var(--i) * 0.1s);
+    }
 }
 
-/* Narrow windows: the opening stacks, and the drawing keeps its scale and scrolls sideways in its own frame. */
-@media (max-width: 1100px) {
+@keyframes apart {
+    from {
+        opacity: 0;
+        transform: translateY(calc((1.5 - var(--i)) * -110px));
+    }
+}
+
+@media (max-width: 1000px) {
+    .hero {
+        padding-top: 28px;
+    }
+
+    .field {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 36px;
+    }
+
+    h1 {
+        font-size: clamp(60px, 18.5vw, 132px);
+    }
+
+    .lead {
+        max-width: 30ch;
+        margin: 22px 0 20px;
+        font-size: 21px;
+    }
+
     .start {
-        grid-template-columns: minmax(0, 1fr) auto auto;
+        gap: 10px;
+        width: 100%;
+        max-width: 520px;
+    }
+
+    .changes {
+        position: static;
+        width: max-content;
+        max-width: 100%;
+        margin-bottom: 14px;
+    }
+
+    .changes button {
+        min-height: 40px;
     }
 
     .legend {
-        grid-template-columns: repeat(3, auto);
-        justify-content: start;
-        column-gap: 40px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 20px 24px;
+        margin-top: 24px;
+        padding-top: 22px;
     }
 
-    /* Six logos don't fit beside the label: the label goes above, and the logos three to a row. */
     .vendors {
         flex-direction: column;
         align-items: flex-start;
-        gap: 16px;
+        gap: 18px;
+        margin-top: 26px;
+        padding-top: 20px;
     }
 
     .logos {
@@ -981,77 +743,17 @@ h1 {
 
     .logo {
         max-width: 100%;
-        -webkit-mask-position: left center;
-        mask-position: left center;
     }
 }
 
-@media (max-width: 760px) {
-    .hero {
-        padding: 28px 0 36px;
-    }
-
-    h1 {
-        font-size: clamp(44px, 13.6vw, 72px);
-        line-height: 0.92;
-        white-space: normal;
-    }
-
-    .plate {
-        margin-top: 12px;
-        overflow-x: auto;
-        overscroll-behavior-x: contain;
-        scrollbar-color: rgba(255, 255, 255, 0.5) transparent;
-    }
-
-    .stage {
-        width: 900px;
-    }
-
-    .swipe {
-        position: sticky;
-        left: 0;
-        display: block;
-        width: max-content;
-        margin: 4px var(--gutter) 0;
-        color: var(--circuit-on-cobalt-soft);
-        font-size: 14px;
-        font-weight: 600;
-    }
-
-    .legend {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 6px 16px;
-        margin: 16px var(--gutter) 0;
-        padding-top: 16px;
-    }
-
-    .start {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 12px;
-        margin-top: 28px;
-    }
-
-    .install .command {
-        padding-inline: 12px;
-    }
-
-    .install .command code {
+@media (max-width: 520px) {
+    .start :deep(.command code) {
         font-size: 11.5px;
     }
 
-    .lead {
-        max-width: none;
-        font-size: 22px;
-    }
-
-    .vendors {
-        margin-top: 28px;
-        padding-top: 18px;
-    }
-
-    .logo {
-        height: calc(20px * var(--scale));
+    .legend {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
     }
 }
 

@@ -19,7 +19,7 @@ In a bug report, give the Circuit version (`circuit --version`) and the device p
 
 Use **Edit this page** at the bottom of a page. To see the site on your computer, run `bun install`, then `bun run docs:dev`.
 
-- Write as [AGENTS.md](https://github.com/takodotid/circuit/blob/main/AGENTS.md#writing) says.
+- Write as [AGENTS.md](https://github.com/takodotid/circuit/blob/main/AGENTS.md#code-and-writing) says.
 - A word a reader may not know is explained where it first appears, or linked to the [Glossary](/reference/glossary).
 - Every code sample works with the current code. A whole project file comes from `examples/`, so a test checks it.
 

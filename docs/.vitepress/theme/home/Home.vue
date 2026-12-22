@@ -50,8 +50,8 @@ onBeforeUnmount(() => revealer?.disconnect());
         <HomeOpening />
         <HomeWhy />
         <HomeHow />
-        <HomeBegin />
         <HomeStudio />
+        <HomeBegin />
         <HomeLearn />
         <HomeRuns />
         <HomeClose />

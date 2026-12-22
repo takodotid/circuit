@@ -15,21 +15,18 @@ The command installs `circuit` like an app and adds it to your `PATH`.
 - On Windows, it goes in `%LOCALAPPDATA%\Programs\Circuit\circuit.exe`, and **Settings > Apps** lists it.
 - On macOS and Linux, it goes in `~/.local/bin/circuit`.
 
-On a first install, it asks whether to install Circuit as an app. Say no for a [full install](#full-install). Then it asks whether to set up a new project in this folder. No is the default, and you can start one later with `circuit new`.
+On a first install, it asks two questions:
+
+| Question                             | Answer                                                          |
+| ------------------------------------ | --------------------------------------------------------------- |
+| Install Circuit as an app?           | Yes, the default. Say no for a [full install](#full-install).   |
+| Set up a new project in this folder? | No is the default. You can [start one](#start-a-project) later. |
 
 Afterwards, open a new terminal and restart VS Code, so both find `circuit`.
 
-To check each download's signature, the command needs `ssh-keygen` from OpenSSH. On a minimal Linux, such as a container image, install `openssh-client` first. For CI, see [Run in CI](/guide/ci).
-
-## With Homebrew
-
-On macOS and Linux, [Homebrew](https://brew.sh) installs Circuit from Tako's tap:
-
-```sh
-brew install takodotid/tap/circuit
-```
-
-Homebrew then owns the `circuit` it installed. Update it with `brew upgrade takodotid/tap/circuit`, and remove it with `brew uninstall takodotid/tap/circuit`. Circuit doesn't update or remove itself there, and tells you the Homebrew command instead. The tap takes each stable release within an hour of it. Start a project with `circuit new`, as below.
+::: tip On a minimal Linux
+The command needs `ssh-keygen` from OpenSSH, to check each download's signature. On a container image, for example, install `openssh-client` first. For CI, see [Run in CI](/guide/ci).
+:::
 
 ## Start a project
 
@@ -47,7 +44,17 @@ Or run `circuit` in an empty folder and pick **Start a new project**. Circuit as
 | Start a git repository?      | Yes.                                                                                |
 | Open the project in VS Code? | Circuit asks only if you have VS Code.                                              |
 
-[Your first project](/guide/project) shows the project's layout.
+Next, write [your first project](/guide/project).
+
+## With Homebrew
+
+On macOS and Linux, [Homebrew](https://brew.sh) installs Circuit from Tako's tap, which takes each stable release within an hour of it. Homebrew then owns that `circuit`, so update and remove it there.
+
+| To      | Run                                    |
+| ------- | -------------------------------------- |
+| Install | `brew install takodotid/tap/circuit`   |
+| Update  | `brew upgrade takodotid/tap/circuit`   |
+| Remove  | `brew uninstall takodotid/tap/circuit` |
 
 ## Run the install command again
 
@@ -96,7 +103,7 @@ In a project, Circuit lists up to five newer versions, newest first. Pick one, t
 
 Circuit also updates itself before each command, so you rarely need `circuit update --app`. Your projects keep their own versions.
 
-A Circuit that a package manager installed never replaces itself. It tells you a newer version is out, and the package manager's command to get it.
+A Circuit that a package manager installed never replaces itself. It tells you when a newer version is out, and the command to get it.
 
 If a [security advisory](https://github.com/takodotid/circuit/security/advisories) affects your project's version, Circuit runs nothing until you move the project to a fixed version. [SECURITY.md](https://github.com/takodotid/circuit/blob/main/SECURITY.md) explains advisories and signed releases.
 

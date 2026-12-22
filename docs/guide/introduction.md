@@ -33,3 +33,9 @@ You keep one TypeScript file per device in a git repository. If you know Terrafo
 Circuit works with MikroTik RouterOS, Huawei VRP, Raisecom ROS, Juniper Junos, Fortinet FortiOS, and Arista EOS. See [Platforms](/reference/platforms) for the versions and what works on each.
 
 If some words are new to you, see the [Glossary](/reference/glossary).
+
+## Where to go next
+
+1. [Install](/guide/install) Circuit and start a project.
+2. Write [your first project](/guide/project).
+3. [Make a change](/guide/apply) on a device.
