@@ -313,6 +313,12 @@ export class StudioServer {
             }, StudioServer.CHANGE_SETTLE_MS);
         });
         server.on("close", () => watcher.close());
+        StudioServer.stops.add(() => {
+            clearTimeout(timer);
+            watcher.close();
+            server.closeAllConnections();
+            server.close();
+        });
 
         await new Promise<void>((done, fail) => {
             server.once("error", (error: NodeJS.ErrnoException) =>
@@ -321,10 +327,15 @@ export class StudioServer {
             server.listen(port, options.host, () => done());
         });
 
-        StudioServer.servers.add(server);
         return local ? `http://127.0.0.1:${port}` : `http://${options.allowHosts[0] ?? options.host}:${port}`;
     }
 
-    /** Every server started, so a test can stop them. */
-    static readonly servers = new Set<ReturnType<typeof createServer>>();
+    /** How to stop each server started: its file watcher, a read it is waiting to make, its connections, and the server. */
+    private static readonly stops = new Set<() => void>();
+
+    /** Stops every server started, at once, so a test leaves no read of a project it deleted. A server's own close waits for its connections and leaves its next read pending. */
+    static stopAll(): void {
+        for (const stop of StudioServer.stops) stop();
+        StudioServer.stops.clear();
+    }
 }

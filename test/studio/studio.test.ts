@@ -46,7 +46,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
-    for (const server of StudioServer.servers) server.close();
+    StudioServer.stopAll();
     rmSync(folder, { recursive: true, force: true });
 });
 
