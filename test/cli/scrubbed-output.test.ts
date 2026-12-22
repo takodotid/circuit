@@ -75,7 +75,7 @@ afterAll(() => {
     mock.restore();
     delete process.env.ROUTER_PASSWORD;
     RouterOsGuard.restoredPollMs = restoredPollMs;
-    for (const server of StudioServer.servers) server.close();
+    StudioServer.stopAll();
     fake.close();
     process.chdir(before);
     for (const copy of [folder, studioFolder]) rmSync(copy, { recursive: true, force: true });
