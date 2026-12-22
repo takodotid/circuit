@@ -4,28 +4,6 @@ description: Quick answers to the questions people ask first.
 
 # Frequently asked questions
 
-## Rename a device
-
-Run `circuit rename <device> <new-name>`, then `circuit apply` the device so it gets its new hostname. See [rename](/reference/cli#rename).
-
-## Rename a site
-
-1. Change its name under `sites` in `circuit.ts`.
-2. Change `site` in each of its devices. The editor marks the ones you missed.
-3. Rename its folder under `sites/`, and fix the imports into it.
-
-Nothing changes on the devices. If you sync NetBox or LibreNMS, run `circuit sync` again.
-
-## More than one AS number
-
-- **Some routers use another AS:** set `routing.bgp.asn` on those routers.
-- **Separate networks, each with its own prefixes and communities:** write one `circuit()` for each in `circuit.ts`. See [The network](/guide/project#the-network).
-- **Networks run by different teams:** use one repository per network, so each team has its own history, secrets, and access.
-
-## Things the device makes by itself
-
-Circuit removes only configuration that your file doesn't have. It leaves alone what the device makes by itself, such as the dynamic fasttrack rule on RouterOS.
-
 ## Start on a device in production
 
 The first plan removes everything that your file doesn't have yet. So:
@@ -38,6 +16,28 @@ The first plan removes everything that your file doesn't have yet. So:
 ## How much TypeScript you need
 
 Very little. A project is plain data, and your editor fills in the fields. Only your own checks in `lib/` need a bit of TypeScript.
+
+## Things the device makes by itself
+
+Circuit removes only configuration that your file doesn't have. It leaves alone what the device makes by itself, such as the dynamic fasttrack rule on RouterOS.
+
+## More than one AS number
+
+- **Some routers use another AS:** set `routing.bgp.asn` on those routers.
+- **Separate networks, each with its own prefixes and communities:** write one `circuit()` for each in `circuit.ts`. See [The network](/guide/project#the-network).
+- **Networks run by different teams:** use one repository per network, so each team has its own history, secrets, and access.
+
+## Rename a device
+
+Run `circuit rename <device> <new-name>`, then `circuit apply` the device so it gets its new hostname. See [rename](/reference/cli#rename).
+
+## Rename a site
+
+1. Change its name under `sites` in `circuit.ts`.
+2. Change `site` in each of its devices. The editor marks the ones you missed.
+3. Rename its folder under `sites/`, and fix the imports into it.
+
+Nothing changes on the devices. If you sync NetBox or LibreNMS, run `circuit sync` again.
 
 ## Other programs you may need
 

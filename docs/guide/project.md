@@ -4,7 +4,7 @@ description: How a Circuit project is laid out, and what a network, a site, and 
 
 # Your first project
 
-This page builds one small project: a router and a switch at one site. It passes `circuit validate` as written. Bigger projects are in [Example projects](/guide/examples).
+This page builds one small project: a router and a switch at one site. It passes `circuit validate` as written. To start the folder, run `circuit new`, as [Install](/guide/install#start-a-project) shows.
 
 ## Layout
 
@@ -21,20 +21,6 @@ lib/                        the network's own checks, if you write any
 - Circuit reads `tenants/` and `lib/` only through the files that import them. Other folders are yours. See [Parts and merge](/guide/parts) and [Checks](/guide/checks).
 
 Write a value in the device first. When a second device needs it, move it to `site.ts` or `circuit.ts`.
-
-### The `.circuit` folder
-
-Circuit writes everything in it, so don't edit it by hand. Use the command that each entry gives.
-
-| Entry                       | What it is                                                                                         | Simple | Full |
-| --------------------------- | -------------------------------------------------------------------------------------------------- | :----: | :--: |
-| `.circuit/version`          | The Circuit version the project runs. `circuit update` changes it. Committed.                      |   ✅   |  ❌  |
-| `.circuit/secrets`          | Your [secrets](/guide/secrets), each one encrypted. Change them with `circuit secrets`. Committed. |   ✅   |  ✅  |
-| `.circuit/types/`           | The editor's types. After `circuit update`, the next run writes them again.                        |   ✅   |  ❌  |
-| `.circuit/hooks/pre-commit` | The [commit check](/guide/secrets#the-commit-check).                                               |   ✅   |  ✅  |
-| `.circuit/cache/`           | Temporary. Git ignores it.                                                                         |   ✅   |  ✅  |
-
-In a [full install](/guide/install#full-install), `package.json` pins the version, and the types come from the Circuit package in `node_modules`.
 
 ## The network
 
@@ -99,6 +85,65 @@ export const site_a = literal({
 - A device takes a VLAN whole: `vlans: { mgmt: site_a.vlans.mgmt }`.
 
 ## A device
+
+One device per file: `export default <network>.device({...})`. This is the switch:
+
+```ts
+// sites/site-a/switch-01.ts
+// switch-01: the management VLAN to the router.
+
+import { as64500 } from "../../circuit";
+import { site_a } from "./site";
+
+export default as64500.device({
+    name: "switch-01",
+    site: "site-a",
+    role: "Switch",
+    platform: "vrp",
+    model: "CE6855-48S6Q-HI",
+    connection: { host: "192.0.2.2", user: "netops" },
+
+    system: {
+        timezone: site_a.timezone,
+        users: { netops: { role: "admin", password: secret("SWITCH_01_ADMIN_PASSWORD") } },
+    },
+    management: { allow: [site_a.addresses.management_lan], ssh: {} },
+
+    interfaces: {
+        ethernet: {
+            "10g-1": { description: "edge-01 sfp28-2", trunk_vlans: ["mgmt"], link: { device: "edge-01", port: "25g-2" } },
+        },
+        vlan_interface: {
+            mgmt: { vlan: "mgmt", addresses: [site_a.addresses.switch] },
+        },
+    },
+    switching: {
+        vlans: { mgmt: site_a.vlans.mgmt },
+        stp: { mode: "rstp" },
+    },
+    routing: {
+        static_routes: [{ prefix: presets.default_routes.ipv4, next_hop: site_a.addresses.gateway }],
+    },
+});
+```
+
+| Field        | Is                                                                                                                                  |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `name`       | The hostname.                                                                                                                       |
+| `include`    | Where it takes [parts](/guide/parts) from. Right after `name`.                                                                      |
+| `site`       | One of your sites. The editor suggests them.                                                                                        |
+| `role`       | Free text, like `Router`.                                                                                                           |
+| `platform`   | `routeros`, `vrp`, `raisecom-ros`, `junos`, `fortios`, or `eos`.                                                                    |
+| `model`      | The hardware. It decides the port names.                                                                                            |
+| `connection` | How Circuit logs in: `host` and `user`.                                                                                             |
+| the rest     | `system`, `management`, `monitoring`, `interfaces`, `switching`, `services`, `routing`, `firewall`. Hover a field to read about it. |
+
+- **Ports** are `<speed>-<position>`, like `25g-1`. Circuit prints them the vendor's way, such as `sfp28-1` on RouterOS or `10GE1/0/1` on VRP. A port the model doesn't have is an error.
+- **Links go both ways.** Write `link` on both ends. The port's `description` should give the far end, like `switch-01 10GE1/0/1`. Circuit warns if it doesn't, but never writes it for you.
+
+The router adds BGP with one transit, a firewall, and NAT:
+
+::: details sites/site-a/edge-01.ts
 
 ```ts
 // sites/site-a/edge-01.ts
@@ -210,62 +255,19 @@ export default as64500.device({
 });
 ```
 
-One device per file: `export default <network>.device({...})`.
+:::
 
-| Field        | Is                                                                                                                                  |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `name`       | The hostname.                                                                                                                       |
-| `include`    | Where it takes [parts](/guide/parts) from. Right after `name`.                                                                      |
-| `site`       | One of your sites. The editor suggests them.                                                                                        |
-| `role`       | Free text, like `Router`.                                                                                                           |
-| `platform`   | `routeros`, `vrp`, `raisecom-ros`, `junos`, `fortios`, or `eos`.                                                                    |
-| `model`      | The hardware. It decides the port names.                                                                                            |
-| `connection` | How Circuit logs in: `host` and `user`.                                                                                             |
-| the rest     | `system`, `management`, `monitoring`, `interfaces`, `switching`, `services`, `routing`, `firewall`. Hover a field to read about it. |
+## Check it
 
-- **Ports** are `<speed>-<position>`, like `25g-1`. Circuit prints them the vendor's way, such as `sfp28-1` on RouterOS or `10GE1/0/1` on VRP. A port the model doesn't have is an error.
-- **Links go both ways.** Write `link` on both ends. The port's `description` should give the far end, like `switch-01 10GE1/0/1`. Circuit warns if it doesn't, but never writes it for you.
-
-The switch is shorter:
-
-```ts
-// sites/site-a/switch-01.ts
-// switch-01: the management VLAN to the router.
-
-import { as64500 } from "../../circuit";
-import { site_a } from "./site";
-
-export default as64500.device({
-    name: "switch-01",
-    site: "site-a",
-    role: "Switch",
-    platform: "vrp",
-    model: "CE6855-48S6Q-HI",
-    connection: { host: "192.0.2.2", user: "netops" },
-
-    system: {
-        timezone: site_a.timezone,
-        users: { netops: { role: "admin", password: secret("SWITCH_01_ADMIN_PASSWORD") } },
-    },
-    management: { allow: [site_a.addresses.management_lan], ssh: {} },
-
-    interfaces: {
-        ethernet: {
-            "10g-1": { description: "edge-01 sfp28-2", trunk_vlans: ["mgmt"], link: { device: "edge-01", port: "25g-2" } },
-        },
-        vlan_interface: {
-            mgmt: { vlan: "mgmt", addresses: [site_a.addresses.switch] },
-        },
-    },
-    switching: {
-        vlans: { mgmt: site_a.vlans.mgmt },
-        stp: { mode: "rstp" },
-    },
-    routing: {
-        static_routes: [{ prefix: presets.default_routes.ipv4, next_hop: site_a.addresses.gateway }],
-    },
-});
+```sh
+circuit validate
 ```
+
+```
+✔ 2 device(s), no errors.
+```
+
+Next, [send it to a device](/guide/apply). For a project closer to your network, copy one of the [example projects](/guide/examples).
 
 ## Globals
 
@@ -283,3 +285,17 @@ These are built in, so a file uses them without an import.
 | `address`                          | IP math for your own checks (RFC 4632, RFC 4291).                                                                                                                        |
 
 Data is `snake_case` (fields, `presets`, your variables). Functions are `camelCase`.
+
+## The `.circuit` folder
+
+Circuit writes everything in it, so don't edit it by hand. Use the command that each entry gives.
+
+| Entry                       | What it is                                                                                         | Simple | Full |
+| --------------------------- | -------------------------------------------------------------------------------------------------- | :----: | :--: |
+| `.circuit/version`          | The Circuit version the project runs. `circuit update` changes it. Committed.                      |   ✅   |  ❌  |
+| `.circuit/secrets`          | Your [secrets](/guide/secrets), each one encrypted. Change them with `circuit secrets`. Committed. |   ✅   |  ✅  |
+| `.circuit/types/`           | The editor's types. After `circuit update`, the next run writes them again.                        |   ✅   |  ❌  |
+| `.circuit/hooks/pre-commit` | The [commit check](/guide/secrets#the-commit-check).                                               |   ✅   |  ✅  |
+| `.circuit/cache/`           | Temporary. Git ignores it.                                                                         |   ✅   |  ✅  |
+
+In a [full install](/guide/install#full-install), `package.json` pins the version, and the types come from the Circuit package in `node_modules`.

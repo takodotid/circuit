@@ -11,6 +11,8 @@ Communities are labels on a route. Circuit uses BGP large communities, `asn:code
 
 ## 1. The scheme, once, in `circuit.ts`
 
+Write only the options you want.
+
 ```ts
 // circuit.ts
 export const as64500 = circuit({
@@ -51,8 +53,6 @@ This scheme gives you communities such as these. A group's `value` and a site's 
 | `64500:202:6939` | request | prepend twice toward AS6939             |
 | `64500:666:0`    | request | blackhole this                          |
 
-Write only the options you want.
-
 ## 2. Each neighbor says which group it's in
 
 ```ts
@@ -92,12 +92,14 @@ policies: {
 },
 ```
 
+A customer's import can let some requests through: `{ communities: "import", accept_requests: ["prepend", "blackhole"] }`.
+
 ## What the rules do
 
 `{ communities: "import" }`:
 
-- Removes every request and every tag of yours that the neighbor sent. `accept_requests` lets some requests through.
-- Adds your tags: the neighbor's groups, the device's site, and the neighbor's AS.
+- Removes every request and every tag of yours that the neighbor sent, except the requests in `accept_requests`.
+- Adds your tags: the neighbor's groups, the device's site, and the neighbor's AS. A customer's routes get no tag for its AS.
 - With `add_tags: false`, routes keep the tags they came with, and Circuit adds none. Use it for iBGP.
 
 `{ communities: "export" }`:
@@ -105,6 +107,7 @@ policies: {
 - Sends routes that ask for a blackhole with the neighbor's `blackhole` community. If the neighbor has none, the routes are dropped.
 - Drops the routes that ask not to go to this AS, to its group, or to anyone.
 - Prepends the routes that ask for it.
+- Skips requests about one AS toward a neighbor whose `role` is `customer`.
 - Removes your own communities. `keep_ours: true` keeps them all, and `send_tags: true` keeps only the tags.
 
 Toward iBGP, `keep_ours` is required. Write `true` to keep your communities on routes inside your network.

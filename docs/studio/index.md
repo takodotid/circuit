@@ -4,9 +4,18 @@ description: Your project in the browser. The network drawn, everything in table
 
 # Circuit Studio
 
-Studio shows your project in the browser: the network as a graph, everything in tables, tools to trace and test, and a compare view.
+Studio shows your network in the browser. You don't need to read TypeScript to use it.
 
-Studio only reads your files. It touches a device only when you press **Read from the device now**, and then it only reads.
+| To find out                                             | Open                                |
+| ------------------------------------------------------- | ----------------------------------- |
+| What is connected to what                               | [Graph](#the-graph)                 |
+| Which device has a name, an address, or any other value | [**Search**](#look-things-up)       |
+| Which ports carry a VLAN, or which address is free      | [VLANs, Addresses](#look-things-up) |
+| What needs fixing                                       | [Problems](#look-things-up)         |
+| Why traffic does or doesn't get through                 | [Tools](/studio/tools)              |
+| What a change does before it goes live                  | [Compare](#review-a-change)         |
+
+Nothing you do in Studio changes a file or a device. It logs in to a device only when you press [**Read from the device now**](#a-device-s-page), and then it only reads.
 
 <img class="screenshot light" src="/screenshots/studio-light.png" alt="Studio's graph of cables between edge-01 and tor-01, with the layer tabs at the top and the legend beside it.">
 <img class="screenshot dark" src="/screenshots/studio-dark.png" alt="Studio's graph of cables between edge-01 and tor-01, with the layer tabs at the top and the legend beside it.">
@@ -41,12 +50,14 @@ The graph draws your network one layer at a time. Pick a layer at the top of the
 | OSPF      | Interfaces in one area and one prefix, where neither side is passive.               |
 | Tunnels   | GRE, VXLAN, and IPsec tunnels, matched by their endpoints, and WireGuard peers.     |
 
-- Click a device or a line to see it in the side panel. Esc clears the selection.
+- Click a device or a line to see what it is. Esc clears the selection.
 - Double-click a device to open its page.
-- Drag a device to move it. Studio remembers where you put it, per layer, after a reload too.
+- Drag a device to move it. Studio remembers the place on each layer.
 - Drag the empty space to move the drawing, and scroll to zoom.
-- Tab reaches the list of devices, for the keyboard.
-- More than 3 lines between two devices are drawn as one, such as "4 cables". Click it for the list.
+- Press Tab to reach the list of devices with the keyboard.
+- Press **Save PNG** or **Save SVG** to keep a picture of the layer.
+
+The legend in the side panel says what each line means, such as a line that only one end declares. More than 3 lines between two devices are drawn as one, such as "4 cables". Click it for the list.
 
 The graph shows what your files say, not what is plugged in. To check the cables, run `circuit diff` on the device: it compares what LLDP sees with each `link`.
 
@@ -69,11 +80,13 @@ The tabs at the top list everything in your files.
 | Cables    | Every cable, with the VLANs it carries.                                                                    |
 | Problems  | What `circuit validate` finds, and every line only one end declares. The count in the top bar is the same. |
 
+**Save as CSV** above a table saves it for a spreadsheet.
+
 **Search** finds a name, an address, or any other value in any device, up to 200 matches.
 
 Point at a field name with a dotted underline, such as `remote_as`, to see what it means.
 
-A secret shows as its name, such as `secret("EDGE_01_PASSWORD")`, never as its value. To see the values, see [Secrets in Studio](/guide/secrets#in-studio).
+A secret shows as its name, such as `secret("EDGE_01_PASSWORD")`. Only the **Secrets** tab can show values, and it asks for the password. See [Secrets in Studio](/guide/secrets#in-studio).
 
 ### A device's page
 
@@ -85,7 +98,9 @@ Most of its tabs follow the groups of the device's file, such as **Interfaces** 
 | On the device now | What the device runs, and what `circuit apply` would send. |
 | History           | The commits that changed the device's file, newest first.  |
 
-**Read from the device now** logs in to the device and reads it, like `circuit diff`. Nothing is sent, and Studio keeps no copy. It needs the device's password, so it works only when the secrets password comes from 1Password, `CIRCUIT_SECRETS_PASSWORD`, or a password Circuit remembers. Otherwise run `circuit diff`, which asks for it.
+**Read from the device now** logs in to the device and reads it, like `circuit diff`. It changes nothing, and Studio keeps no copy.
+
+Studio can't ask for your secrets' password. The button works when the password comes from 1Password, `CIRCUIT_SECRETS_PASSWORD`, or [Circuit's memory](/guide/secrets#remembering-for-a-while). Otherwise, run `circuit diff`, which asks for it.
 
 ## Review a change
 
@@ -93,9 +108,14 @@ Studio compares your files now with a branch, a tag, or a commit. Your project m
 
 1. Open **Compare** in the top bar.
 2. Pick a branch, tag, or recent commit, or type one, such as `main` or `HEAD~3`.
-3. Studio shows the devices added and removed, and the config of each changed device, line by line. It also shows the lines of the graph added and gone, and the findings of `circuit validate` that are new or gone.
-4. **Show in the graph** draws the changes on the graph. **Stop comparing** goes back to the graph as it is.
+3. Press **Compare**.
 
-Before you merge a pull request, compare its branch with `main`. Studio reads both sides with the Circuit you run now, so changes to Circuit itself don't show.
+Studio then shows:
+
+- The devices added and removed, and the config of each changed device, line by line.
+- The lines of the graph added and gone. **Show in the graph** draws them, and **Stop comparing** goes back to the graph as it is.
+- The findings of `circuit validate` that are new or gone.
+
+Before you merge a pull request, check out its branch and compare with `main`. Studio reads both sides with the Circuit you run now, so changes to Circuit itself don't show.
 
 To compare from a commit in a device's **History** tab, press **compare with now**.

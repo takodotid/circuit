@@ -8,7 +8,7 @@ Circuit reads from 1Password. It never creates or changes anything there.
 
 Any value in a secrets file can be a 1Password reference, `op://vault/item/field`. Circuit reads it with the [1Password CLI](https://developer.1password.com/docs/cli/), `op`, by itself, so you don't need `op run`.
 
-You need `op` installed and signed in. It may ask you to unlock 1Password once a session. Circuit can also remember what it read for a while, so 1Password asks less often. See [Remembering for a while](/guide/secrets#remembering-for-a-while).
+You need `op` installed and signed in. If 1Password asks you to unlock it too often, Circuit can [remember what it read for a while](/guide/secrets#remembering-for-a-while).
 
 There are two ways to use 1Password, and you can mix them:
 
@@ -45,8 +45,6 @@ Only a reference may go there. The commit check stops a password written in plai
 
 **To stop using 1Password**, run `circuit secrets password --forget-1password`. Circuit then asks for the password again.
 
-To use 1Password in CI, see [Run in CI](/guide/ci).
-
 ## B. The values in 1Password
 
 A value in the secrets file points to a 1Password field:
@@ -61,3 +59,7 @@ SNMP_COMMUNITY="op://Network/SNMP/password"
 ```
 
 The reference isn't encrypted, because it isn't a secret. It only says where to find one. `circuit secrets list` shows where each value is kept, never the value.
+
+## In CI
+
+The job needs `op` installed, and a [1Password service account](https://www.1password.dev/service-accounts/use-with-1password-cli/) that can read the vault. Give the step the account's token as `OP_SERVICE_ACCOUNT_TOKEN`. For the rest of the job, see [Run in CI](/guide/ci#read-and-change-devices).

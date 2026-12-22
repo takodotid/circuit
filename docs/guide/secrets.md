@@ -19,23 +19,33 @@ The value goes in `.circuit/secrets`, encrypted:
 circuit secrets set EDGE_01_PASSWORD
 ```
 
-Circuit asks for the value without showing it. In all output and in Studio, a secret of 6 characters or more shows as `<redacted>`, also where a device quotes it. Only a console you open in your terminal with `circuit access-console` shows the device's output as it is.
+Circuit asks for the value without showing it. The first time, it also asks you to choose a password of at least 12 characters for the file. If you leave it empty, Circuit makes one and shows it once.
+
+**Save that password in your password manager right away.** If you lose it, you have to set every secret again.
 
 ## How it works
 
 <SecretsDiagram />
 
-- **`.circuit/secrets` is encrypted** value by value, in `NAME="encrypted:..."` lines. It is safe to commit, so your team shares secrets through git.
-- **One password opens the file.** It is never in the file or in `circuit.ts`. Circuit takes the first of:
-    1. `CIRCUIT_SECRETS_PASSWORD` in the environment, such as in CI: the password, or a 1Password reference.
-    2. `CIRCUIT_SECRETS_PASSWORD="op://vault/item/field"` in the secrets file. Only a 1Password reference can go there. See [1Password](/integrations/1password).
-    3. The password Circuit [remembers](#remembering-for-a-while).
-    4. You, when a command needs a secret: `diff`, `apply`, `exec`, `bgp`, `access-console`, `sync`, or `circuit secrets`.
+- **`.circuit/secrets` is safe to commit.** Each value is encrypted, in a `NAME="encrypted:..."` line, so your team shares secrets through git.
+- **One password opens the file.** It is never in the file or in `circuit.ts`.
 - **Any value can be a [1Password](/integrations/1password) reference** (`op://...`).
+- **Output hides secrets.** A secret of 6 characters or more shows as `<redacted>`. That holds in Studio, and where a device quotes it. Only a console you open with `circuit access-console` shows the device's output as it is.
 
-## The first password
+::: details Where Circuit takes the password from
 
-The first `circuit secrets set` asks you to choose a password of 12 characters or more. If you leave it empty, Circuit makes one and shows it once. Save it in your password manager right away. If you lose it, you have to set every secret again.
+Circuit takes the first of these:
+
+| Order | Where                                                                  | Holds                                                                        |
+| ----- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 1     | `CIRCUIT_SECRETS_PASSWORD` in the environment, such as in CI           | The password, or a 1Password reference.                                      |
+| 2     | `CIRCUIT_SECRETS_PASSWORD="op://vault/item/field"` in the secrets file | Only a [1Password](/integrations/1password) reference.                       |
+| 3     | Circuit's memory                                                       | The password you typed, if Circuit [remembers](#remembering-for-a-while) it. |
+| 4     | You                                                                    | Circuit asks when a command needs a secret.                                  |
+
+The commands that can need a secret are `diff`, `apply`, `exec`, `bgp`, `access-console`, `sync`, and `circuit secrets`.
+
+:::
 
 ## Edit secrets
 
@@ -57,9 +67,11 @@ The other `secrets` commands are in [the circuit command](/reference/cli#secrets
 
 Circuit can remember the password you typed and the values it read from 1Password, so the next commands don't ask again. After a command, it asks how long: no, 10 minutes, 30 minutes, or 24 hours.
 
-While Circuit remembers, any program that runs as you on this computer can get those secrets, and 1Password doesn't ask you. Locking 1Password doesn't make Circuit forget them.
+They stay in memory, never in a file, until the time is up, the computer restarts, or you run `circuit secrets forget`.
 
-They are kept in memory, never in a file. They are gone when the time is up, when the computer restarts, or after `circuit secrets forget`.
+::: warning While Circuit remembers
+Any program that runs as you on this computer can get those secrets, and 1Password doesn't ask you. Locking 1Password doesn't make Circuit forget them.
+:::
 
 Scripts never ask for a password. They use secrets Circuit already remembers.
 
@@ -71,7 +83,18 @@ Change it when someone who knows it leaves, or when it may have leaked.
 2. Commit `.circuit/secrets`.
 3. Give the new password to your team. If it is in 1Password, put the new one in the same item.
 
-This password only opens the file. If a device's password leaked, set a new one with `circuit secrets set`, then send it with `circuit apply <device> --secrets`.
+The old password still opens the secrets file in older commits. If someone may misuse it, change the passwords on the devices too.
+
+### If a device's password leaked
+
+Set a new one, then send it:
+
+```sh
+circuit secrets set EDGE_01_PASSWORD
+circuit apply edge-01 --secrets
+```
+
+Do this also if a password in plain text reached a pushed commit. Deleting the commit doesn't help.
 
 ## Lab and staging
 
@@ -87,11 +110,13 @@ export const lab = circuit({ sites: { lab: { description: "Lab rack" } }, secret
 
 ## The commit check
 
-In a git project, Circuit adds a git hook. It stops a commit, from any git program, if:
+In a git project, Circuit adds a git hook. It stops a commit, from any git program, in these cases:
 
-- a secrets file has a value in plain text. To fix it, run `circuit secrets encrypt`, then stage the file again.
-- a secrets file holds its own password. Only `CIRCUIT_SECRETS_PASSWORD="op://..."` can be written there.
-- the project fails `circuit validate`.
+| The commit has                          | To fix it                                                                 |
+| --------------------------------------- | ------------------------------------------------------------------------- |
+| A secret in plain text                  | Run `circuit secrets encrypt`, then stage the file again.                 |
+| A secrets file with its own password    | Delete the line. Only `CIRCUIT_SECRETS_PASSWORD="op://..."` can be there. |
+| A project that fails `circuit validate` | Fix the errors it lists.                                                  |
 
 It also checks each project inside your project's folder, such as `customers/aluxis/`, with that project's Circuit version.
 
@@ -100,8 +125,7 @@ The hook can't catch everything:
 - `git commit --no-verify` skips it.
 - Edits on the GitHub website skip it.
 - On a fresh clone, it works only after Circuit has run there once.
-
-If a password in plain text reached a pushed commit, deleting the commit doesn't help. Change the password on the device.
+- If the repository already sends its hooks elsewhere (`core.hooksPath`), such as to husky, Circuit leaves that alone and its hook doesn't run.
 
 Circuit also refuses a value in plain text when it runs.
 

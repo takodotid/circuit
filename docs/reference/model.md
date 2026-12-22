@@ -24,22 +24,20 @@ integrations   peeringdb, librenms, netbox, prometheus
 
 Each group has one job. A new feature goes in the group whose job it fits.
 
-```
-device
-├─ name, site, role      its hostname, where it is, and its role in NetBox
-├─ platform, model       its OS and hardware. The model decides the port names.
-├─ connection            how Circuit itself logs in
-├─ system                the box itself: banner, time, DNS it uses, users, logins through servers, certificates, logs kept on it, software, hardware
-├─ management            how people and tools log in: ssh, https, api, native_protocol, console
-├─ monitoring            what the box reports to collectors: snmp, syslog, flow export, optics. And the probes it runs.
-├─ interfaces            every port and interface, by kind:
-│                          ethernet, lag, vlan_interface, bridge, loopback, gre, vxlan, ipsec, wireguard, eoip, pseudowire, pppoe_client
-├─ switching             layer 2 shared by ports: vlans, reserved_vlans, stp, dhcp_snooping, arp_inspection, ra_guard, lldp, acls
-├─ services              what the box serves to hosts: dhcp server, dhcpv6 server, dhcp relay, pppoe server, ipsec remote access, dns server, dns64, ntp server
-├─ routing               where packets go: tables, vrfs, policy_routing, static_routes, bgp, ospf, isis, mpls, bfd, rpki, policies, prefix sets
-├─ firewall              which packets pass and how they are rewritten: address sets, filter, nat, tcp_mss, untracked, conntrack_helpers, policy-based ipsec
-└─ qos                   how traffic is told apart by its class, and how each class is sent: marking, classes, schedulers
-```
+| Group                  | Its job                                                        | Holds                                                                                                                                                    |
+| ---------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `site`, `role` | Which device it is                                             | Its hostname, where it is, and its role in NetBox                                                                                                        |
+| `platform`, `model`    | Its OS and hardware                                            | The model decides the port names                                                                                                                         |
+| `connection`           | How Circuit itself logs in                                     |                                                                                                                                                          |
+| `system`               | The box itself                                                 | Banner, time, the DNS it uses, users, logins through servers, certificates, logs kept on it, software, hardware                                          |
+| `management`           | How people and tools log in                                    | `ssh`, `telnet`, `http`, `https`, `api`, `api_tls`, `ftp`, `native_protocol`, `console`                                                                  |
+| `monitoring`           | What the box reports to collectors                             | `snmp`, `syslog`, `flow_export`, `transceivers`, and the `probes` it runs                                                                                |
+| `interfaces`           | Every port and interface, by kind                              | `ethernet`, `lag`, `vlan_interface`, `bridge`, `loopback`, `gre`, `vxlan`, `ipsec`, `wireguard`, `eoip`, `pseudowire`, `pppoe_client`                    |
+| `switching`            | Layer 2 shared by ports                                        | `vlans`, `reserved_vlans`, `stp`, `dhcp_snooping`, `arp_inspection`, `ra_guard`, `lldp`, `acls`                                                          |
+| `services`             | What the box serves to hosts                                   | `dhcp_server`, `dhcpv6_server`, `dhcp_relay`, `pppoe_server`, `ipsec_remote_access`, `dns_server`, `dns64`, `ntp_server`, `upnp`                         |
+| `routing`              | Where packets go                                               | `router_id`, `tables`, `vrfs`, `vrf_imports`, `policy_routing`, `static_routes`, `bgp`, `ospf`, `isis`, `mpls`, `bfd`, `rpki`, `policies`, `prefix_sets` |
+| `firewall`             | Which packets pass, and how they are rewritten                 | `address_sets`, `interface_sets`, `filter`, `nat`, `flood_limits`, `tcp_mss`, `conntrack_helpers`, `untracked`, `malformed`, policy-based `ipsec`        |
+| `qos`                  | How traffic is told apart by class, and how each class is sent | `marking`, `classes`, `default_class`, `schedulers`                                                                                                      |
 
 Each field's doc comment in `src/config/` says what it means.
 

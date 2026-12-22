@@ -55,7 +55,19 @@ const sidebar: DefaultTheme.SidebarItem[] = [
         text: "Reference",
         items: [
             { text: "The circuit command", link: "/reference/cli" },
-            { text: "Platforms", link: "/reference/platforms" },
+            {
+                text: "Platforms",
+                link: "/reference/platforms",
+                collapsed: true,
+                items: [
+                    { text: "RouterOS", link: "/reference/routeros" },
+                    { text: "VRP", link: "/reference/vrp" },
+                    { text: "Raisecom ROS", link: "/reference/raisecom-ros" },
+                    { text: "Junos", link: "/reference/junos" },
+                    { text: "FortiOS", link: "/reference/fortios" },
+                    { text: "EOS", link: "/reference/eos" },
+                ],
+            },
             { text: "Standards", link: "/reference/standards" },
             { text: "Glossary", link: "/reference/glossary" },
             { text: "FAQ", link: "/guide/faq" },

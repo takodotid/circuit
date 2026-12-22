@@ -22,7 +22,7 @@ description: Edit a device's file, read the plan, and send it. What Circuit chec
 
 ## Making the plan
 
-Each time you run `diff` or `apply`, Circuit turns the file into the vendor's commands and reads what the device runs now. The plan removes or resets anything on the device that the file doesn't have.
+Each time you run `diff` or `apply`, Circuit turns the file into the vendor's commands and reads what the device runs now. **The plan removes or resets anything on the device that the file doesn't have.** For a device already in production, see [how to start](/guide/faq#start-on-a-device-in-production).
 
 - **New and changed things go first**, in the order they depend on each other. A VLAN is made before a port joins it.
 - **Removals go last**, in reverse order. A port leaves a VLAN before the VLAN goes.
@@ -38,7 +38,9 @@ A change sent over a bad link can cut the device off halfway. So `apply` first p
 path: 192.0.2.1: 0 of 20 pings lost (0%), 12 ms on average
 ```
 
-If more than 5% are lost, or the average is over 300 ms, `apply` stops. Often the problem is on your side, such as a VPN. `--force` sends anyway. A device that never answers ping is not blocked.
+`apply` stops if more than 5% are lost, or if the average is over 300 ms. Often the problem is on your side, such as a VPN. `--force` sends anyway.
+
+A device that never answers ping is not blocked.
 
 ## The dry run
 
@@ -53,30 +55,46 @@ Before it changes anything, Circuit tests the plan where the platform allows it:
 | FortiOS      | None. Runs each line. If one is refused, it reloads the saved config.                                             |
 | EOS          | Loads the whole config, not only the plan, into a configuration session. If one line is refused, nothing is kept. |
 
-On RouterOS, a command can pass the dry run and still be refused when it runs. Circuit then loads the backup it made first, which restarts the router. Once the router runs it again, Circuit removes the backup, as it holds every credential.
+::: warning RouterOS may restart
+A command can pass the dry run and still be refused when it runs. Circuit then loads the backup it made first, which restarts the router. Once the router runs it again, Circuit removes the backup, as it holds every credential.
+:::
 
 ## Not locking you out
 
-After every change, Circuit logs in again in a new session. The change stays only if that works. If the device resets or closes that login, Circuit tries again, up to 4 times in 30 seconds. It does the same with the first login of each command, which can come seconds after another command's commit.
+After every change, Circuit logs in again in a new session. The change stays only if that works.
 
 | Platform       | Change goes live                | If Circuit can't log back in                                                               |
 | -------------- | ------------------------------- | ------------------------------------------------------------------------------------------ |
-| `routeros`     | command by command              | A backup is made first. The device restores it by itself after `--rollback` minutes (10).  |
+| `routeros`     | command by command              | A backup is made first. The device restores it by itself after `--rollback` minutes.       |
 | `vrp`          | all at once, `commit`           | Nothing was saved. A restart brings back the saved config.                                 |
 | `raisecom-ros` | command by command              | Nothing was saved. A restart brings back the saved config.                                 |
 | `junos`        | all at once, `commit confirmed` | Circuit rolls back. If it can't, the device does after `--rollback` minutes.               |
 | `fortios`      | line by line                    | Circuit reloads the saved config. If it can't, the device does after `--rollback` minutes. |
-| `eos`          | all at once, a session's commit | The device rolls back after `--rollback` minutes (10).                                     |
+| `eos`          | all at once, a session's commit | The device rolls back after `--rollback` minutes.                                          |
+
+`--rollback` is 10 minutes unless you change it. If the device resets or closes a login, Circuit tries up to 4 times in 30 seconds.
 
 ## Checking afterwards
 
-On RouterOS, `apply` checks three things after it sends. On the other platforms it checks the second, the BGP sessions, and only with `--experimental`: there the check is not tested on a device with BGP sessions yet.
+After it sends, `apply` checks that the device still works:
 
-1. **Switch rules.** If the plan changed switch rules, none may be invalid. A rule that doesn't fit the switch chip stops working without a word, and so does every rule after it.
-2. **BGP sessions.** Every session that was up before must be up again within 180 seconds. If one closed on its prefix limit, Circuit tells you to clear it once you know why. On RouterOS and EOS it prints the `circuit bgp ... --clear-limit` command for it.
-3. **Announcements.** A session can stay up and still stop announcing. So each session must announce again what it announced before, if the config still announces it there: a default route with `send_default_route`, and each prefix of `originated_prefixes` its export policy accepts. A prefix the export decides by its AS path or RPKI state is not checked.
+| Check         | Passes when                                                                              | Platforms                               |
+| ------------- | ---------------------------------------------------------------------------------------- | --------------------------------------- |
+| Switch rules  | No switch rule is invalid. Checked if the plan changed one.                              | RouterOS                                |
+| BGP sessions  | Every session that was up before is up again within 180 seconds.                         | RouterOS. Others with `--experimental`. |
+| Announcements | Each session announces again what it did before, if the config still announces it there. | RouterOS                                |
 
-If a check fails, `apply` fails, but the change stays on the device. Fix the problem and apply again.
+On the other platforms, the BGP check is not tested on a device with BGP sessions yet.
+
+**If a check fails, `apply` fails, but the change stays on the device.** Fix the problem and apply again.
+
+::: details What each check looks at
+
+- **Switch rules:** a rule that doesn't fit the switch chip stops working without a word, and so does every rule after it.
+- **BGP sessions:** if one closed on its prefix limit, Circuit tells you to clear it once you know why. On RouterOS and EOS it prints the `circuit bgp ... --clear-limit` command for it.
+- **Announcements:** Circuit checks a default route with `send_default_route`, and each prefix of `originated_prefixes` that the export policy accepts. It doesn't check a prefix that the export decides by its AS path or RPKI state.
+
+:::
 
 ## SSH keys and passwords
 
@@ -104,13 +122,22 @@ The password keeps working beside the keys. On RouterOS, Circuit writes `/ip ssh
 
 ## Host keys
 
-Before it sends a password or a key, Circuit checks the device's SSH host key against `~/.ssh/known_hosts` and `/etc/ssh/ssh_known_hosts`, as OpenSSH does with `StrictHostKeyChecking accept-new`. It checks a console's jump host the same way. The first login to a device adds its key to `~/.ssh/known_hosts` and says so:
+Before it sends a password or a key, Circuit checks the device's SSH host key, as OpenSSH does with `StrictHostKeyChecking accept-new`. It reads `~/.ssh/known_hosts` and `/etc/ssh/ssh_known_hosts`, and checks a console's jump host the same way.
+
+The first login to a device adds its key to `~/.ssh/known_hosts` and says so:
 
 ```text
 First login to 10.99.0.1: its ED25519 key SHA256:JiA4TR3eOWTrYajJppowRhhBnyWefsh7IYZSuRNttCM is now in ~/.ssh/known_hosts.
 ```
 
-After that, Circuit asks the device only for the key types known for it, and refuses a key that matches none of them: someone may be in the middle, posing as the device to take the password. If you replaced or reinstalled the device, remove its old key with `ssh-keygen -R 10.99.0.1`, or `ssh-keygen -R '[10.99.0.1]:2222'` for SSH on another port, and connect again.
+After that, Circuit asks the device only for the key types known for it, and refuses a key that matches none of them. Someone may be in the middle, posing as the device to take the password.
+
+If you replaced or reinstalled the device, remove its old key and connect again:
+
+```sh
+ssh-keygen -R 10.99.0.1
+ssh-keygen -R '[10.99.0.1]:2222'   # for SSH on another port
+```
 
 ## Prefix sets from a registry
 

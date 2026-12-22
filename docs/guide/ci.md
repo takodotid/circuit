@@ -36,11 +36,20 @@ jobs:
 
 ## Read and change devices
 
-`diff`, `apply`, `exec`, and `bgp` log in to the devices over SSH. So the job must run where it can reach them, such as on a self-hosted runner in your management network.
+`diff`, `apply`, `exec`, and `bgp` log in to the devices over SSH. The job needs three things:
 
-These commands need the password that opens your secrets. So does `sync` when the target's token is a secret. Put the password in your CI's secrets, and give it to the step as `CIRCUIT_SECRETS_PASSWORD`.
+1. **A way to the devices**, such as a self-hosted runner in your management network.
+2. **The password that opens your secrets.** Put it in your CI's secrets, and give it to the step as `CIRCUIT_SECRETS_PASSWORD`. `sync` needs it too when the target's token is a secret.
+3. **The devices' [host keys](/guide/apply#host-keys)**, in `~/.ssh/known_hosts`. A self-hosted runner keeps that file from one run to the next.
 
-Circuit checks each device's [host key](/guide/apply#host-keys) against `~/.ssh/known_hosts`. A self-hosted runner keeps that file from one run to the next. A runner that starts empty would take any key the first time it logs in, so write the keys first, in a step such as `mkdir -p ~/.ssh && cat known_hosts >> ~/.ssh/known_hosts`, from a `known_hosts` file you keep in the repository.
+::: warning A runner that starts empty
+It would take any key the first time it logs in. Keep a `known_hosts` file in the repository, and write it first, in a step:
+
+```sh
+mkdir -p ~/.ssh && cat known_hosts >> ~/.ssh/known_hosts
+```
+
+:::
 
 This workflow applies `edge-01` every night, which keeps [prefix sets from a registry](/guide/apply#prefix-sets-from-a-registry) current:
 
