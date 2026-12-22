@@ -175,7 +175,7 @@ The look of the docs site and Circuit Studio. The tokens are in the front matter
 8. **Square shapes.** Controls have a 2px radius, and frames have none.
 9. **Each numbered callout has a legend entry** with the same number, and the two light up together.
 10. **The dotted underline** marks a heading you can read further under. Links are dotted at rest and solid on hover.
-11. **Devices are drawn** with the chassis mark, never shown as a photograph.
+11. **Devices are drawn** flat, with the chassis mark or their row of ports, never shown as a photograph.
 12. **A marketing page opens on a cobalt field** with white type. Paper and mist planes alternate below it.
 
 ## Colors
@@ -202,8 +202,8 @@ Special Gothic is a variable font: weight 400 to 700, width 75% to 125%. Width d
 
 | Style    | Weight | Size                                                                                                   | Line height                           | Tracking and width                  | Used for                                                                                               |
 | -------- | ------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Display  | 700    | About 124px at 1536px wide, scaled with the window. `clamp(44px, 13.6vw, 72px)` under 760px.           | 0.94                                  | -0.035em, width 94%                 | The docs home title line only                                                                          |
-| Headline | 700    | About 96px at 1536px wide, 52px narrow                                                                 | 1.08                                  | -0.04em                             | Docs home chapter headings, each with the dotted underline                                             |
+| Display  | 700    | About 146px at 1536px wide, scaled with the window. `clamp(60px, 18.5vw, 132px)` under 1000px.         | 0.88                                  | -0.04em, width 94%                  | The docs home title only                                                                               |
+| Headline | 700    | About 96px at 1536px wide, 48px narrow                                                                 | 1.2                                   | -0.04em                             | Docs home chapter headings, each with the dotted underline                                             |
 | Title    | 700    | 46px docs h1, 30px docs h2, `clamp(30px, 3.2vw, 44px)` Studio table heading, 26px Studio panel heading | -                                     | -0.015em to -0.03em                 | Page and panel titles                                                                                  |
 | Body     | 400    | 16.5px on docs pages, 17px to 19px on the docs home, 15px in Studio                                    | 1.75 docs pages, 1.6 home, 1.5 Studio | -                                   | All reading text, about 60ch to 720px wide                                                             |
 | Label    | 700    | 11px to 13px, uppercase                                                                                | -                                     | 0.06em to 0.1em, width 112% to 120% | Nav links, Studio view tabs, sidebar group names, table heads, note chips, badges, panel section heads |
@@ -214,11 +214,12 @@ Special Gothic is a variable font: weight 400 to 700, width 75% to 125%. Width d
 
 Docs home, drawn at 1536px wide:
 
-- In the opening, 1px of the drawing is 0.0651vw.
+- 1px of the drawing is 0.0651vw.
 - The side gutter is 3.65vw, or 16px under 760px.
-- A chapter has the heading on the left (about 644 of 1536) and the reading on the right (up to about 720 of 1536). Under 760px it has one column.
-- Chapters alternate paper, mist, and cobalt, and the page ends on a full yellow field.
-- The illustration plate runs edge to edge at 1536:426. Under 760px it keeps a 900px stage and scrolls sideways in its own frame.
+- The opening has the title and the two ways to start on the left, and the exploded view (840 of 1536) on the right. Its legend and the vendors' logos run under both.
+- Each chapter has a layout of its own, built around one drawing across the full width: a file beside its router, a terminal with notes, the Studio screenshot, four maps in one frame, a staircase, and a rack. Its heading is on top, with the first words beside it.
+- Chapters go paper, mist, cobalt, paper, mist, paper, and the page ends on a full yellow field.
+- Under 900px to 1000px a chapter has one column, and sizes no longer follow the window.
 
 Docs pages use VitePress's layout, with a 72px nav. On the home page the nav is 64px to 84px tall, on cobalt.
 
@@ -232,7 +233,7 @@ Studio fills the window: the cobalt rail with 52px tabs, a 38px status rail, a 5
 
 ## Depth
 
-Depth comes from planes and ink frames: 2px around note blocks, tool forms, faceplates, the tested-models table on the docs home, and screenshots, and 1px hairlines between rows. A table's head is a tinted band, not a rule. The only shadow is under Studio's dropdown menus: `box-shadow: 0 8px 20px rgba(10, 26, 54, 0.18)`.
+Depth comes from planes and ink frames: 2px around note blocks, tool forms, faceplates, the drawings of the docs home, and screenshots, and 1px hairlines between rows. A table's head is a tinted band, not a rule. The only shadow is under Studio's dropdown menus: `box-shadow: 0 8px 20px rgba(10, 26, 54, 0.18)`.
 
 ## Motion
 
@@ -314,7 +315,7 @@ A row of round dots in the link color under a heading, drawn as a repeating radi
 
 ### Numbered callouts and legend
 
-White dots with cobalt numbers sit over the illustration plate, each joined to its part by a thin white leader line. A legend below repeats the numbers. Hovering or focusing either side lights both: the dot turns yellow and grows to 1.12 times its size. A list of steps uses the same dot, as a cobalt circle with a white number.
+White dots with cobalt numbers sit beside the exploded view, each joined to its layer by a thin white leader line, and over the Studio screenshot with a navy outline. A legend below repeats the numbers. Hovering or focusing either side lights both: the dot turns yellow and grows to 1.12 times its size. A list of steps uses the same dot, as a cobalt circle with a white number.
 
 ### Status rail (Studio)
 
@@ -336,6 +337,13 @@ Flat paper tags with a 2px ink frame, the chassis mark, and the device name over
 | Added cable   | Green                                                |
 | Removed cable | Red, dashed                                          |
 
-### Illustration plates
+### Drawings of the docs home
 
-Flat illustrations with bold outlines in two or three inks, on the cobalt field as transparent WebP. They show software, never hardware. Words in a plate are live type over the image.
+Drawn in SVG and CSS with live type, never as an image, so they stay sharp and their words can change.
+
+- **Exploded view:** the file, the check, the plan, and the device as slabs on one pair of leaning axes, held apart by dashed white lines. The file is navy. The check and the plan are white, and the device shows its ports. A visitor picks a change, and it goes through the layers from the top. It keeps its colors in the dark theme.
+- **Terminal with notes:** one navy screen, with a numbered cobalt dot and a leader line for each step.
+- **Maps:** a network in the look of Studio's graph: device tags, dotted outside nodes, and yellow-tinted VLANs.
+- **Rack:** a navy frame with rail holes, and one cobalt unit per platform.
+
+The Academy's illustrations are flat, with bold outlines in two or three inks, as transparent WebP.

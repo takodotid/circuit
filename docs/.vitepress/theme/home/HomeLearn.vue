@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// New to networking: the Academy's levels as a parts list, with the first lessons of each.
+// New to networking: the Academy's levels as a staircase, each step taller than the one before by the lessons it names.
 
 import { withBase } from "vitepress";
 import { HomeContent } from "./home-content";
@@ -7,40 +7,34 @@ import { HomeContent } from "./home-content";
 
 <template>
     <section class="chapter learn" aria-labelledby="learn">
-        <div class="learn-head">
+        <div class="intro">
             <h2 id="learn" data-reveal><span>New to networking?</span></h2>
-            <img
-                class="desk"
-                data-reveal
-                :src="withBase('/illustrations/academy/academy-desk.webp')"
-                alt=""
-                width="1100"
-                height="732"
-                loading="lazy"
-            />
-        </div>
-        <div class="body">
             <p>
                 Circuit Academy starts from nothing and gets you to running a provider network, with something to try in your browser in
                 every lesson.
             </p>
-            <ol class="levels" data-reveal>
-                <li v-for="(level, index) in HomeContent.LEVELS" :key="level.slug" :style="{ '--i': index }">
-                    <a :href="withBase(level.link)">{{ level.name }}: {{ level.title }}</a>
-                    <p>{{ level.audience }}</p>
-                    <ul class="files" :aria-label="`First lessons of ${level.name}`">
-                        <li v-for="(title, place) in level.first" :key="title" :style="{ '--j': place }">{{ title }}</li>
-                        <li v-if="level.more" class="more-lessons" :style="{ '--j': level.first.length }">and {{ level.more }} more</li>
-                    </ul>
-                </li>
-            </ol>
-            <p class="certify">
-                <strong>Certification is coming.</strong> You will be given a network to build in Circuit, and once it passes review, you
-                are listed among the <a :href="withBase('/academy/graduates')">graduates</a>.
-                <a :href="withBase('/academy/certification')">How it will work</a>
-            </p>
             <a class="onward" :href="withBase(HomeContent.FIRST_LESSON)">Take the first lesson</a>
         </div>
+        <ol class="stairs" data-reveal>
+            <li v-for="(level, index) in HomeContent.LEVELS" :key="level.slug" :style="{ '--i': index }">
+                <img :src="withBase(level.illustration)" alt="" loading="lazy" />
+                <div class="step">
+                    <p class="level">{{ level.name }}</p>
+                    <h3>
+                        <a :href="withBase(level.link)">{{ level.title }}</a>
+                    </h3>
+                    <ul>
+                        <li v-for="title in level.first" :key="title">{{ title }}</li>
+                        <li v-if="level.more" class="more">and {{ level.more }} more</li>
+                    </ul>
+                </div>
+            </li>
+        </ol>
+        <p class="certify">
+            <strong>Certification is coming.</strong> You will be given a network to build in Circuit, and once it passes review, you are
+            listed among the <a :href="withBase('/academy/graduates')">graduates</a>.
+            <a :href="withBase('/academy/certification')">How it will work</a>
+        </p>
     </section>
 </template>
 
@@ -49,53 +43,93 @@ import { HomeContent } from "./home-content";
     background: var(--circuit-mist);
 }
 
-.learn-head {
-    align-self: start;
-    min-width: 0;
+.intro {
+    max-width: calc(660 * var(--px));
 }
 
-.learn .desk {
+.intro p {
+    margin: calc(34 * var(--px)) 0 calc(16 * var(--px));
+    font-size: max(17px, calc(19 * var(--px)));
+    line-height: 1.6;
+}
+
+/* The stairs climb into the space beside the words above them. */
+.stairs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: end;
+    margin: calc(-230 * var(--px)) 0 0;
+    padding: 0;
+    border-bottom: 2px solid var(--circuit-ink);
+    list-style: none;
+    pointer-events: none;
+}
+
+.stairs > li {
+    display: grid;
+    pointer-events: auto;
+}
+
+.stairs img {
     display: block;
-    width: min(100%, calc(520 * var(--px)));
-    height: auto;
-    margin-top: calc(40 * var(--px));
+    justify-self: center;
+    width: 78%;
+    height: calc(170 * var(--px));
+    object-fit: contain;
+    object-position: bottom;
 }
 
-.levels {
-    margin: calc(10 * var(--px)) 0 calc(28 * var(--px));
+.step {
+    padding: calc(22 * var(--px)) calc(24 * var(--px)) calc(28 * var(--px));
+    border: 2px solid var(--circuit-ink);
+    border-right-width: 0;
+    border-bottom: 0;
+    background: var(--circuit-paper);
+}
+
+.stairs > li:last-child .step {
+    border-right-width: 2px;
+}
+
+.level {
+    margin: 0 0 6px;
+    color: var(--circuit-soft);
+    font-size: max(11px, calc(13 * var(--px)));
+    font-weight: 700;
+    font-stretch: 118%;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.step h3 {
+    margin: 0 0 calc(16 * var(--px));
+    font-size: max(20px, calc(25 * var(--px)));
+    letter-spacing: -0.02em;
+    line-height: 1.35;
+}
+
+.step ul {
+    margin: 0;
     padding: 0;
     list-style: none;
-    border-top: 2px solid var(--circuit-ink);
 }
 
-.levels > li {
-    padding: calc(22 * var(--px)) 0;
-    border-bottom: 1px solid var(--circuit-line);
+.step ul li {
+    padding: calc(8 * var(--px)) 0;
+    border-top: 1px solid var(--circuit-line);
+    font-size: max(15px, calc(16.5 * var(--px)));
+    line-height: 1.4;
 }
 
-.levels > li > a {
-    font-size: max(21px, calc(28 * var(--px)));
-    font-weight: 700;
-    letter-spacing: -0.015em;
-    text-decoration-thickness: 2px;
-}
-
-.levels > li > p {
-    margin: calc(6 * var(--px)) 0 calc(12 * var(--px));
-}
-
-.levels .files li {
-    font-family: var(--circuit-font);
-}
-
-.levels .more-lessons {
-    border-style: dashed;
+.step .more {
+    color: var(--circuit-soft);
 }
 
 .certify {
-    padding: calc(16 * var(--px)) calc(20 * var(--px));
-    border: 2px solid var(--circuit-ink);
-    background: var(--circuit-paper);
+    max-width: calc(980 * var(--px));
+    margin: calc(28 * var(--px)) 0 0;
+    font-size: max(16px, calc(18 * var(--px)));
+    line-height: 1.6;
 }
 
 .certify a:last-child {
@@ -103,25 +137,68 @@ import { HomeContent } from "./home-content";
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .levels.shown > li {
-        animation: home-rise 0.65s var(--ease) backwards;
-        animation-delay: calc(var(--i) * 0.12s);
-    }
-
-    .levels.shown .files li {
-        animation: home-pop 0.4s var(--ease) backwards;
-        animation-delay: calc(0.3s + var(--i) * 0.12s + var(--j) * 0.05s);
-    }
-
-    .desk.shown {
-        animation: home-rise 0.7s var(--ease) 0.15s backwards;
+    .stairs.shown > li {
+        animation: home-rise 0.7s var(--ease) backwards;
+        animation-delay: calc(var(--i) * 0.14s);
     }
 }
 
-@media (max-width: 760px) {
-    .learn .desk {
-        width: min(100%, 360px);
-        margin-top: 20px;
+@media (max-width: 1000px) {
+    .intro {
+        max-width: none;
+    }
+
+    .intro p {
+        margin: 24px 0 14px;
+    }
+
+    .stairs {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 32px 0;
+        margin-top: 36px;
+        border-bottom: 0;
+    }
+
+    .certify {
+        max-width: none;
+        margin-top: 28px;
+    }
+
+    .stairs img {
+        height: 130px;
+    }
+
+    .step {
+        height: 100%;
+        border-bottom: 2px solid var(--circuit-ink);
+    }
+
+    .stairs > li {
+        align-self: stretch;
+        grid-template-rows: auto 1fr;
+    }
+
+    .stairs > li:nth-child(even) .step {
+        border-right-width: 2px;
+    }
+}
+
+@media (max-width: 600px) {
+    .stairs {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 28px;
+    }
+
+    .stairs img {
+        justify-self: start;
+        width: auto;
+        max-width: 80%;
+        margin-left: 14px;
+    }
+
+    .step {
+        padding: 16px;
+        border-right-width: 2px;
     }
 }
 </style>

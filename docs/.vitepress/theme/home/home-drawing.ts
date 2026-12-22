@@ -1,320 +1,295 @@
-// The drawing in the home page's opening: three plates, the words set into them, the numbered callouts over them, and the changes it goes through.
-
-export type Plate = "editor" | "plan" | "network";
+// The home page's drawings: the opening's exploded view of a change, and the maps of the example projects.
 
 type Point = [x: number, y: number];
-type Corners = [topLeft: Point, topRight: Point, bottomRight: Point, bottomLeft: Point];
-type Part = { name: string; link: string; meaning: string; callout: Point; target: Point };
+type Mark = "added" | "removed" | "changed" | "section" | "";
+type Line = { text: string; mark: Mark };
+
+/** One layer of the exploded view: where its back left corner is on the sheet, and its width, depth, and thickness. */
+type Layer = { x: number; y: number; w: number; d: number; h: number };
+type LayerName = "file" | "check" | "plan" | "device";
+
+type Port = { x: number; y: number; w: number; h: number };
+type Change = {
+    name: string;
+    device: string;
+    model: string;
+    ports: Port[];
+    /** The ports the change touches, by their place in `ports`. */
+    lit: number[];
+    file: Line[];
+    plan: { title: string; lines: Line[] };
+    result: string;
+};
+
+type Kind = "device" | "outside" | "vlan";
+type Node = { id: string; kind: Kind; x: number; y: number };
 
 export class HomeDrawing {
-    // The drawing is laid out on a 1536-pixel-wide frame whose band starts 230 pixels down; everything in it scales with the band's width.
-    private static readonly FRAME = 15.36;
-    private static readonly TOP = 230;
+    static readonly SHEET = { width: 860, height: 770 };
 
-    // Each plate is a 1536 by 1024 drawing fitted whole into its box on the frame.
-    private static readonly PLATES: Record<Plate, { x: number; y: number; w: number; h: number }> = {
-        editor: { x: 0, y: 236, w: 600, h: 420 },
-        plan: { x: 430, y: 250, w: 620, h: 406 },
-        network: { x: 960, y: 272, w: 576, h: 384 },
+    // Every layer lies on the same two axes, so their words lean the same way: across the layer, and from its back edge to its front.
+    private static readonly ACROSS: Point = [0.965, 0.15];
+    private static readonly DEPTH: Point = [-0.36, 0.7];
+
+    static readonly LAYERS: Record<LayerName, Layer> = {
+        file: { x: 110, y: 26, w: 670, d: 206, h: 12 },
+        check: { x: 110, y: 216, w: 670, d: 46, h: 12 },
+        plan: { x: 110, y: 300, w: 670, d: 206, h: 12 },
+        device: { x: 110, y: 498, w: 670, d: 116, h: 84 },
     };
 
-    // Each plate as drawn.
-    static readonly ARTS = [
-        { plate: "editor", src: "/illustrations/home/plate-editor.webp" },
-        { plate: "plan", src: "/illustrations/home/plate-plan.webp" },
-        { plate: "network", src: "/illustrations/home/plate-network.webp" },
-    ] as const;
+    /** From the bottom up, as they are painted, so a layer covers what is under it. */
+    static readonly STACK: LayerName[] = ["device", "plan", "check", "file"];
 
-    // The editor in the drawing leans away to the right. Its words are set flat on a window of this size, then bent onto the editor's four corners in the drawing, so they lean with it.
-    private static readonly WINDOW = { width: 870, height: 760 };
-    private static readonly EDITOR: Corners = [
-        [580, 92],
-        [1450, 150],
-        [1450, 850],
-        [580, 855],
-    ];
-
-    /** The parts of the drawing, each a numbered callout pointing at its place and an entry in the legend under it. */
+    /** The parts of the drawing: each a numbered callout beside its layer, and an entry in the legend. */
     static readonly PARTS = (
         [
             {
                 name: "Device file",
+                layer: "file",
                 link: "/guide/project#a-device",
-                meaning: "One TypeScript file for each router or switch. Your editor checks every name as you type.",
-                callout: [117, 255],
-                target: [178, 290],
+                meaning: "One TypeScript file for each router or switch.",
             },
             {
                 name: "Check",
+                layer: "check",
                 link: "/guide/checks",
-                meaning: "A rule about your network that every change must pass, run on all devices together.",
-                callout: [1219, 267],
-                target: [1165, 312],
+                meaning: "Rules that every change must pass, on all devices together.",
             },
             {
                 name: "Plan",
+                layer: "plan",
                 link: "/guide/apply#making-the-plan",
-                meaning: "Every command that would be sent, in the device's own language, before anything is sent.",
-                callout: [830, 266],
-                target: [778, 320],
+                meaning: "Every command that would be sent, before anything is sent.",
             },
             {
-                name: "Apply",
+                name: "Device",
+                layer: "device",
                 link: "/guide/apply",
-                meaning: "Sends the plan only once you say yes, the safest way the device allows.",
-                callout: [1006, 303],
-                target: [968, 352],
+                meaning: "It changes only once you say yes, then runs what the file says.",
             },
-            {
-                name: "Live read",
-                link: "/guide/apply#making-the-plan",
-                meaning: "Circuit reads what the device runs now, every time, so a plan is never out of date.",
-                callout: [1452, 296],
-                target: [1424, 355],
-            },
-            {
-                name: "Git history",
-                link: "/studio/#review-a-change",
-                meaning: "Every change, with its author and its reason, in your own repository.",
-                callout: [1405, 567],
-                target: [1319, 612],
-            },
-        ] satisfies Part[]
+        ] satisfies { name: string; layer: LayerName; link: string; meaning: string }[]
     ).map((part, index) => {
-        const [x, y] = part.callout;
-        const [tx, ty] = part.target;
+        const { w, d } = HomeDrawing.LAYERS[part.layer];
+        const [x, y] = HomeDrawing.point(part.layer, w, d / 2);
 
-        return {
-            ...part,
-            number: index + 1,
-            style: {
-                "--x": HomeDrawing.cq(x),
-                "--y": HomeDrawing.cq(y - HomeDrawing.TOP),
-                "--length": HomeDrawing.cq(Math.hypot(tx - x, ty - y)),
-                "--angle": `${((Math.atan2(ty - y, tx - x) * 180) / Math.PI).toFixed(1)}deg`,
-                "--order": index,
-            },
-        };
+        return { ...part, number: index + 1, from: [x - 14, y] as Point, dot: [826, y - 26] as Point };
     });
 
-    static readonly NODES = [
-        { name: "core-a1", x: 710, y: 240 },
-        { name: "edge-b1", x: 455, y: 408, changed: true },
-        { name: "edge-a1", x: 915, y: 403 },
-        { name: "agg-b1", x: 478, y: 597 },
-        { name: "tor-b1", x: 855, y: 612 },
-    ];
-
-    // The git history under the drawing: a commit at each station, the newest the change in the plan.
-    static readonly STATIONS = [155, 432, 708, 957];
-
-    /** The changes the drawing goes through, one after another. Each has what is written in the editor, the plan Circuit makes of it against what the device runs, and the commit it ends in. Each plan is what the RouterOS adapter prints for that change, its long lines wrapped. */
-    static readonly CHANGES = [
+    /** The changes a visitor can send through the drawing. Each plan is what that platform's adapter prints for the change. */
+    static readonly CHANGES: Change[] = [
         {
-            code: [
-                "export default as64500.device({",
-                '  name: "edge-b1",',
-                '  platform: "routeros",',
-                "  switching: {",
-                "    vlans: { sirius: { id: 1012 } },",
-                "  },",
-                "  interfaces: {",
-                "    vlan_interface: {",
-                "      sirius: {",
-                '        vlan: "sirius",',
-                '        addresses: ["198.51.100.169/29"],',
-                "      },",
-                "    },",
-                "  },",
-                "});",
+            name: "Add a VLAN",
+            device: "edge-b1",
+            model: "MikroTik CCR2216",
+            ports: [
+                ...HomeDrawing.ports({ x: 330, columns: 12, rows: 1, w: 18, h: 18 }),
+                ...HomeDrawing.ports({ x: 608, columns: 1, rows: 2, w: 34, h: 18 }),
             ],
-            plan: "edge-b1: 3 commands in 3 steps",
-            lines: [
-                "/interface vlan",
-                "+ add interface=bridge",
-                "+   name=sirius vlan-id=1012",
-                "/interface bridge vlan",
-                "+ add bridge=bridge",
-                "+   tagged=bridge vlan-ids=1012",
-                "/ip address",
-                "+ add address=198.51.100.169/29",
-                "+   interface=sirius",
+            lit: [],
+            file: [
+                { text: "switching: { vlans: { sirius: { id: 1012 } } },", mark: "added" },
+                { text: "interfaces: {", mark: "" },
+                { text: "  vlan_interface: {", mark: "" },
+                { text: '    sirius: { vlan: "sirius", addresses: ["198.51.100.169/29"] },', mark: "added" },
+                { text: "  },", mark: "" },
+                { text: "},", mark: "" },
             ],
-            commit: { hash: "c03a8e5", message: "add sirius" },
+            plan: {
+                title: "edge-b1: 3 command(s) in 3 step(s)",
+                lines: [
+                    { text: "/interface vlan", mark: "section" },
+                    { text: "+ add interface=bridge name=sirius vlan-id=1012", mark: "added" },
+                    { text: "/interface bridge vlan", mark: "section" },
+                    { text: "+ add bridge=bridge tagged=bridge vlan-ids=1012", mark: "added" },
+                    { text: "/ip address", mark: "section" },
+                    { text: "+ add address=198.51.100.169/29 interface=sirius", mark: "added" },
+                ],
+            },
+            result: "VLAN 1012 added",
         },
         {
-            code: [
-                "export default as64500.device({",
-                '  name: "edge-b1",',
-                '  platform: "routeros",',
-                "  interfaces: {",
-                "    ethernet: {",
-                '      "25g-12": {',
-                '        description: "edge-a2",',
-                "        mtu: 9000,",
-                '        addresses: ["10.254.0.3/31"],',
-                "      },",
-                "    },",
-                "  },",
-                "});",
+            name: "Open a port",
+            device: "tor-b1",
+            model: "Huawei CE6855",
+            ports: [
+                ...HomeDrawing.ports({ x: 236, columns: 24, rows: 2, w: 10, h: 18 }),
+                ...HomeDrawing.ports({ x: 590, columns: 2, rows: 2, w: 22, h: 18 }),
             ],
-            plan: "edge-b1: 2 commands in 2 steps",
-            lines: [
-                "/interface ethernet",
-                "~ set [ find",
-                "~     default-name=sfp28-12 ]",
-                "~   comment=edge-a2 mtu=9000",
-                "~   disabled=no",
-                "/ip address",
-                "+ add address=10.254.0.3/31",
-                "+   comment=edge-a2",
-                "+   interface=sfp28-12",
+            // 10GE1/0/7: the ports are numbered down each column, so the seventh is the fourth of the upper row.
+            lit: [3],
+            file: [
+                { text: "interfaces: {", mark: "" },
+                { text: "  ethernet: {", mark: "" },
+                { text: '    "10g-7": { description: "Sirius", access_vlan: "sirius" },', mark: "added" },
+                { text: "  },", mark: "" },
+                { text: "},", mark: "" },
             ],
-            commit: { hash: "7d19b42", message: "wave to edge-a2" },
+            plan: {
+                title: "tor-b1: 5 command(s) in 1 step(s)",
+                lines: [
+                    { text: "interface 10GE1/0/7", mark: "section" },
+                    { text: "- shutdown", mark: "removed" },
+                    { text: "+ description Sirius", mark: "added" },
+                    { text: "+ port default vlan 1012", mark: "added" },
+                ],
+            },
+            result: "Port 7 opened",
         },
         {
-            code: [
-                "export default as64500.device({",
-                '  name: "edge-b1",',
-                '  platform: "routeros",',
-                "  routing: {",
-                "    static_routes: [",
-                "      {",
-                '        prefix: "0.0.0.0/0",',
-                '        next_hop: "203.0.113.9",',
-                "      },",
-                "    ],",
-                "  },",
-                "});",
+            name: "Drop a route",
+            device: "core-a1",
+            model: "Juniper QFX5100",
+            ports: [
+                ...HomeDrawing.ports({ x: 236, columns: 24, rows: 2, w: 10, h: 18 }),
+                ...HomeDrawing.ports({ x: 590, columns: 2, rows: 2, w: 22, h: 18 }),
             ],
-            plan: "edge-b1: 1 command in 1 step",
-            lines: ["/ip route", "- add comment=Lab", "-   dst-address=10.9.0.0/16", "-   gateway=10.1.50.254"],
-            commit: { hash: "2ea06f1", message: "drop lab route" },
-        },
-        {
-            code: [
-                "export default as64500.device({",
-                '  name: "edge-b1",',
-                '  platform: "routeros",',
-                "  system: {",
-                "    dns: {",
-                "      servers: [",
-                '        "10.0.20.53",',
-                '        "10.0.20.54",',
-                "      ],",
-                "    },",
-                '    ntp: { servers: ["10.0.20.123"] },',
-                "  },",
-                "});",
+            lit: [],
+            file: [
+                { text: "routing: {", mark: "" },
+                { text: "  static_routes: [", mark: "" },
+                { text: '    { prefix: "0.0.0.0/0", next_hop: "10.0.0.254" },', mark: "" },
+                { text: '    { prefix: "10.9.0.0/16", next_hop: "10.0.0.9" },', mark: "removed" },
+                { text: "  ],", mark: "" },
+                { text: "},", mark: "" },
             ],
-            plan: "edge-b1: 3 commands in 3 steps",
-            lines: [
-                "/ip dns",
-                "~ set servers=10.0.20.53,",
-                "~   10.0.20.54",
-                "/system ntp client",
-                "~ set enabled=yes",
-                "/system ntp client servers",
-                "+ add address=10.0.20.123",
-            ],
-            commit: { hash: "b58c3d9", message: "dns and ntp" },
+            plan: {
+                title: "core-a1: 1 command(s) in 1 step(s)",
+                lines: [
+                    { text: "routing-options static", mark: "section" },
+                    { text: "- set routing-options static route 10.9.0.0/16 next-hop 10.0.0.9", mark: "removed" },
+                ],
+            },
+            result: "Route removed",
         },
     ];
 
-    /** The git history under the drawing as the page opens: three older commits, then the first change's. */
-    static readonly HISTORY = [
-        { hash: "4f2c1a0", message: "add tor-b1" },
-        { hash: "9be71d3", message: "fix mtu" },
-        { hash: "e05b6c8", message: "tor-a2 ports" },
-        HomeDrawing.CHANGES[0]!.commit,
-    ];
+    /** Sockets in rows on a device's front, 84 high. */
+    private static ports({ x, columns, rows, w, h }: { x: number; columns: number; rows: number; w: number; h: number }): Port[] {
+        const gap = 4;
+        const top = (HomeDrawing.LAYERS.device.h - rows * h - (rows - 1) * gap) / 2;
 
-    /** A length on the frame, as a share of the band's width. */
-    private static cq(pixels: number) {
-        return `${(pixels / HomeDrawing.FRAME).toFixed(3)}cqw`;
+        return Array.from({ length: rows * columns }, (_, index) => ({
+            x: x + (index % columns) * (w + gap),
+            y: top + Math.floor(index / columns) * (h + gap),
+            w,
+            h,
+        }));
     }
 
-    /** A label set into the drawing, at its place on the frame. */
-    private static at(x: number, y: number) {
-        return { left: HomeDrawing.cq(x), top: HomeDrawing.cq(y - HomeDrawing.TOP) };
+    /** Where a point of a layer's top is on the sheet. */
+    private static point(name: LayerName, across: number, depth: number): Point {
+        const { x, y } = HomeDrawing.LAYERS[name];
+        const { ACROSS, DEPTH } = HomeDrawing;
+
+        return [x + across * ACROSS[0] + depth * DEPTH[0], y + across * ACROSS[1] + depth * DEPTH[1]];
     }
 
-    /** A label set into a plate, at a point of the plate's own drawing. */
-    static on(plate: Plate, x: number, y: number) {
-        const box = HomeDrawing.PLATES[plate];
-        const scale = Math.min(box.w / 1536, box.h / 1024);
-
-        return HomeDrawing.at(box.x + (box.w - 1536 * scale) / 2 + x * scale, box.y + (box.h - 1024 * scale) / 2 + y * scale);
-    }
-
-    /** A plate's box on the frame. */
-    static box(plate: Plate) {
-        const { x, y, w, h } = HomeDrawing.PLATES[plate];
-        return { left: HomeDrawing.cq(x), top: HomeDrawing.cq(y - HomeDrawing.TOP), width: HomeDrawing.cq(w), height: HomeDrawing.cq(h) };
-    }
-
-    /** The CSS transform that bends a flat box of the window's size onto four corners, given clockwise from the top left. */
-    private static bend([[x0, y0], [x1, y1], [x2, y2], [x3, y3]]: Corners) {
-        const { WINDOW } = HomeDrawing;
-        const dx1 = x1 - x2;
-        const dx2 = x3 - x2;
-        const dx3 = x0 - x1 + x2 - x3;
-        const dy1 = y1 - y2;
-        const dy2 = y3 - y2;
-        const dy3 = y0 - y1 + y2 - y3;
-        const denominator = dx1 * dy2 - dx2 * dy1;
-        const g = (dx3 * dy2 - dx2 * dy3) / denominator;
-        const h = (dx1 * dy3 - dx3 * dy1) / denominator;
-
-        const a = (x1 - x0 + g * x1) / WINDOW.width;
-        const b = (x3 - x0 + h * x3) / WINDOW.height;
-        const d = (y1 - y0 + g * y1) / WINDOW.width;
-        const e = (y3 - y0 + h * y3) / WINDOW.height;
-
-        return `matrix3d(${[a, d, 0, g / WINDOW.width, b, e, 0, h / WINDOW.height, 0, 0, 1, 0, x0, y0, 0, 1].join(",")})`;
-    }
-
-    /** The style that bends the editor's words onto the drawing, for a drawing this many pixels wide. */
-    static editorStyle(width: number): Record<string, string> {
-        const box = HomeDrawing.PLATES.editor;
-        const scale = Math.min(box.w / 1536, box.h / 1024);
-        const left = box.x + (box.w - 1536 * scale) / 2;
-        const top = box.y - HomeDrawing.TOP + (box.h - 1024 * scale) / 2;
-        const pixels = width / 1536;
-
-        const place = ([x, y]: Point): Point => [(left + x * scale) * pixels, (top + y * scale) * pixels];
-        const [topLeft, topRight, bottomRight, bottomLeft] = HomeDrawing.EDITOR;
+    /** The SVG transforms that lay flat shapes onto a layer's three visible faces. */
+    static faces(name: LayerName) {
+        const { ACROSS, DEPTH } = HomeDrawing;
+        const { w, d } = HomeDrawing.LAYERS[name];
+        const matrix = (across: Point, down: Point, at: Point) => `matrix(${[...across, ...down, ...at].join(" ")})`;
 
         return {
-            width: `${HomeDrawing.WINDOW.width}px`,
-            height: `${HomeDrawing.WINDOW.height}px`,
-            transform: HomeDrawing.bend([place(topLeft), place(topRight), place(bottomRight), place(bottomLeft)]),
+            top: matrix(ACROSS, DEPTH, HomeDrawing.point(name, 0, 0)),
+            front: matrix(ACROSS, [0, 1], HomeDrawing.point(name, 0, d)),
+            side: matrix(DEPTH, [0, 1], HomeDrawing.point(name, w, 0)),
         };
     }
 
-    /** A line of the editor's code, split into the parts its colors mark. */
-    static tokens(line: string) {
-        return line
-            .split(/("[^"]*"|export default|as64500\.device|\b\d+\b)/)
-            .filter(Boolean)
-            .map((text) => ({
-                text,
-                kind: text.startsWith('"')
-                    ? "s"
-                    : text === "export default"
-                      ? "k"
-                      : text === "as64500.device"
-                        ? "f"
-                        : /^\d+$/.test(text)
-                          ? "n"
-                          : "",
-            }));
+    /** The dashed lines that hold a layer over the one under it, straight down from its corners. */
+    static struts(name: LayerName) {
+        const under = HomeDrawing.STACK[HomeDrawing.STACK.indexOf(name) - 1];
+        if (!under) return [];
+
+        const { w, d } = HomeDrawing.LAYERS[name];
+        const depth = Math.min(d, HomeDrawing.LAYERS[under].d);
+
+        return [
+            [0, depth],
+            [w, depth],
+            [w, 0],
+        ].map(([across, into]) => {
+            const [x, from] = HomeDrawing.point(name, across!, into!);
+            const [, to] = HomeDrawing.point(under, across!, into!);
+            return { x, from, to };
+        });
     }
 
-    /** A line of the plan, marked by what it does: added, removed, changed, or the section it is in. */
-    static planLine(line: string) {
-        const kind = { "+": "added", "-": "removed", "~": "changed" }[line[0] ?? ""];
-        const text = kind && line[1] === " " && line[2] === " " ? `  ${line.slice(3)}` : line;
-        return { text, kind };
+    /** A line of a device file, split into the parts its colors mark. */
+    static tokens(line: string) {
+        return line
+            .split(/("[^"]*"|\b\d+\b)/)
+            .filter(Boolean)
+            .map((text) => ({ text, kind: text.startsWith('"') ? "string" : /^\d+$/.test(text) ? "number" : "" }));
+    }
+
+    /** A map of each example project: its main devices, what they connect to, and its VLANs. */
+    static readonly MAPS = {
+        "single-site": HomeDrawing.map(
+            [
+                { id: "Internet", kind: "outside", x: 95, y: 130 },
+                { id: "router", kind: "device", x: 285, y: 130 },
+                { id: "switch", kind: "device", x: 485, y: 130 },
+                { id: "home", kind: "vlan", x: 425, y: 218 },
+                { id: "guests", kind: "vlan", x: 545, y: 218 },
+            ],
+            ["Internet>router", "router>switch", "switch>home", "switch>guests"]
+        ),
+        "edge-router": HomeDrawing.map(
+            [
+                { id: "Hurricane Electric", kind: "outside", x: 115, y: 45 },
+                { id: "DE-CIX", kind: "outside", x: 300, y: 45 },
+                { id: "AMS-IX", kind: "outside", x: 495, y: 45 },
+                { id: "edge-01", kind: "device", x: 205, y: 130 },
+                { id: "edge-02", kind: "device", x: 495, y: 130 },
+                { id: "bng-01", kind: "device", x: 205, y: 215 },
+                { id: "acc-01", kind: "device", x: 400, y: 215 },
+            ],
+            ["Hurricane Electric>edge-01", "DE-CIX>edge-01", "AMS-IX>edge-02", "edge-01>bng-01", "bng-01>acc-01"]
+        ),
+        colocation: HomeDrawing.map(
+            [
+                { id: "Hurricane Electric", kind: "outside", x: 190, y: 45 },
+                { id: "DE-CIX", kind: "outside", x: 410, y: 45 },
+                { id: "edge-01", kind: "device", x: 300, y: 125 },
+                { id: "tor-01", kind: "device", x: 105, y: 215 },
+                { id: "tor-02", kind: "device", x: 300, y: 215 },
+                { id: "tor-03", kind: "device", x: 495, y: 215 },
+            ],
+            ["Hurricane Electric>edge-01", "DE-CIX>edge-01", "edge-01>tor-01", "edge-01>tor-02", "edge-01>tor-03"]
+        ),
+        "internet-exchange": HomeDrawing.map(
+            [
+                { id: "ix-sw-01", kind: "device", x: 180, y: 130 },
+                { id: "ix-sw-02", kind: "device", x: 420, y: 130 },
+                { id: "rs1", kind: "outside", x: 120, y: 218 },
+                { id: "rs2", kind: "outside", x: 240, y: 218 },
+                { id: "peering", kind: "vlan", x: 300, y: 45 },
+            ],
+            ["ix-sw-01>ix-sw-02", "ix-sw-01>rs1", "ix-sw-01>rs2", "peering>ix-sw-01", "peering>ix-sw-02"]
+        ),
+    };
+
+    static readonly MAP = { width: 600, height: 260 };
+
+    /** A map from its nodes and its cables, each written `one>other`. A node is as wide as its name. */
+    private static map(nodes: Node[], cables: string[]) {
+        const LETTER = 9;
+        const placed = nodes.map((node) => ({
+            ...node,
+            w: node.id.length * LETTER + (node.kind === "device" ? 62 : 30),
+            h: node.kind === "device" ? 46 : 32,
+        }));
+        const find = (id: string) => placed.find((node) => node.id === id)!;
+
+        return {
+            nodes: placed,
+            cables: cables.map((cable) => {
+                const [one, other] = cable.split(">") as [string, string];
+                return { id: cable, x1: find(one).x, y1: find(one).y, x2: find(other).x, y2: find(other).y };
+            }),
+        };
     }
 }
