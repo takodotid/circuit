@@ -13,13 +13,29 @@ export class GitHooks {
 
     private static readonly EXECUTABLE_MODE = 0o755;
 
+    /** A full install puts nothing on PATH, so without the app the hook runs the project's own Circuit with Bun. */
     static readonly PRE_COMMIT = `#!/bin/sh
 # Written by Circuit. Before each commit: every secret encrypted, and a project that validates.
-if ! command -v circuit >/dev/null 2>&1; then
-    echo "Circuit is not installed here, so this commit was not checked and was stopped. Install Circuit: https://circuit.tako.id" >&2
-    exit 1
+if command -v circuit >/dev/null 2>&1; then
+    exec circuit hook pre-commit
 fi
-exec circuit hook pre-commit
+
+# A full install: Circuit is a package in the project, run with Bun.
+if grep -qs '"@takodotid/circuit"' package.json; then
+    package=node_modules/@takodotid/circuit/src/cli/index.ts
+    if ! command -v bun >/dev/null 2>&1; then
+        echo "This project runs Circuit with Bun, and Bun was not found, so this commit was not checked and was stopped. Install Bun: https://bun.sh" >&2
+        exit 1
+    fi
+    if [ ! -f "$package" ]; then
+        echo "Circuit is not in node_modules yet, so this commit was not checked and was stopped. Run: bun install" >&2
+        exit 1
+    fi
+    exec bun "$package" hook pre-commit
+fi
+
+echo "Circuit is not installed here, so this commit was not checked and was stopped. Install Circuit: https://circuit.tako.id" >&2
+exit 1
 `;
 
     private static git(root: string, args: string[]): { ok: boolean; out: string } {

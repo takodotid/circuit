@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GitHooks } from "../../src/cli/git-hooks";
@@ -290,5 +290,67 @@ describe("the pre-commit hook", () => {
         git("add", "notes.env");
 
         expect(GitHooks.stagedProblems(root, [SecretsFile.DEFAULT])).toEqual([]);
+    });
+
+    describe.skipIf(process.platform === "win32")("without circuit on PATH", () => {
+        const PACKAGE = join("node_modules", "@takodotid", "circuit", "src", "cli");
+
+        /** A commit with only the system's programs on PATH, and Bun when asked. */
+        const commit = (withBun: boolean) => {
+            const bin = join(root, "bin");
+            mkdirSync(bin);
+            if (withBun) symlinkSync(process.execPath, join(bin, "bun"));
+
+            GitHooks.install(root);
+            const author = ["-c", "user.name=test", "-c", "user.email=test@example.com"];
+            return spawnSync("git", ["-C", root, ...author, "commit", "--allow-empty", "-m", "one"], {
+                encoding: "utf8",
+                env: { HOME: root, PATH: `${bin}:/usr/bin:/bin` },
+            });
+        };
+
+        const fullInstall = (exitCode?: number) => {
+            writeFileSync(join(root, "package.json"), JSON.stringify({ devDependencies: { "@takodotid/circuit": "1.0.0" } }));
+            if (exitCode === undefined) return;
+            mkdirSync(join(root, PACKAGE), { recursive: true });
+            writeFileSync(
+                join(root, PACKAGE, "index.ts"),
+                `console.error("ran " + process.argv.slice(2).join(" ")); process.exit(${exitCode});`
+            );
+        };
+
+        test("a full install checks the commit with the project's own circuit", () => {
+            fullInstall(0);
+            const result = commit(true);
+            expect(result.stderr).toContain("ran hook pre-commit");
+            expect(result.status).toBe(0);
+        });
+
+        test("a full install's failed check stops the commit", () => {
+            fullInstall(1);
+            const result = commit(true);
+            expect(result.stderr).toContain("ran hook pre-commit");
+            expect(result.status).not.toBe(0);
+        });
+
+        test("a commit that can't be checked is stopped, and says what to install", () => {
+            const plain = commit(false);
+            expect(plain.stderr).toContain("Install Circuit");
+            expect(plain.status).not.toBe(0);
+        });
+
+        test("a full install without its packages says to run bun install", () => {
+            fullInstall();
+            const result = commit(true);
+            expect(result.stderr).toContain("bun install");
+            expect(result.status).not.toBe(0);
+        });
+
+        test("a full install without bun says to install it", () => {
+            fullInstall(0);
+            const result = commit(false);
+            expect(result.stderr).toContain("https://bun.sh");
+            expect(result.status).not.toBe(0);
+        });
     });
 });
