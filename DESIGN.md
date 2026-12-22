@@ -343,7 +343,7 @@ Drawn in SVG and CSS with live type, never as an image, so they stay sharp and t
 
 - **Exploded view:** the file, the check, the plan, and the device as slabs on one pair of leaning axes, held apart by dashed white lines. The file is navy. The check and the plan are white, and the device shows its ports. A visitor picks a change, and it goes through the layers from the top. It keeps its colors in the dark theme.
 - **Terminal with notes:** one navy screen, with a numbered cobalt dot and a leader line for each step.
-- **Maps:** a network in the look of Studio's graph: device tags, dotted outside nodes, and yellow-tinted VLANs.
+- **Maps:** each example project, here and on the page of examples, in the look of Studio's graph: device tags, dotted outside nodes, and yellow-tinted VLANs.
 - **Rack:** a navy frame with rail holes, and one cobalt unit per platform.
 
 The Academy's illustrations are flat, with bold outlines in two or three inks, as transparent WebP.

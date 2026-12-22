@@ -1,4 +1,4 @@
-// The home page's drawings: the opening's exploded view of a change, and the maps of the example projects.
+// The home page's opening: the exploded view of a change.
 
 type Point = [x: number, y: number];
 type Mark = "added" | "removed" | "changed" | "section" | "";
@@ -20,9 +20,6 @@ type Change = {
     plan: { title: string; lines: Line[] };
     result: string;
 };
-
-type Kind = "device" | "outside" | "vlan";
-type Node = { id: string; kind: Kind; x: number; y: number };
 
 export class HomeDrawing {
     static readonly SHEET = { width: 860, height: 770 };
@@ -223,73 +220,5 @@ export class HomeDrawing {
             .split(/("[^"]*"|\b\d+\b)/)
             .filter(Boolean)
             .map((text) => ({ text, kind: text.startsWith('"') ? "string" : /^\d+$/.test(text) ? "number" : "" }));
-    }
-
-    /** A map of each example project: its main devices, what they connect to, and its VLANs. */
-    static readonly MAPS = {
-        "single-site": HomeDrawing.map(
-            [
-                { id: "Internet", kind: "outside", x: 95, y: 130 },
-                { id: "router", kind: "device", x: 285, y: 130 },
-                { id: "switch", kind: "device", x: 485, y: 130 },
-                { id: "home", kind: "vlan", x: 425, y: 218 },
-                { id: "guests", kind: "vlan", x: 545, y: 218 },
-            ],
-            ["Internet>router", "router>switch", "switch>home", "switch>guests"]
-        ),
-        "edge-router": HomeDrawing.map(
-            [
-                { id: "Hurricane Electric", kind: "outside", x: 115, y: 45 },
-                { id: "DE-CIX", kind: "outside", x: 300, y: 45 },
-                { id: "AMS-IX", kind: "outside", x: 495, y: 45 },
-                { id: "edge-01", kind: "device", x: 205, y: 130 },
-                { id: "edge-02", kind: "device", x: 495, y: 130 },
-                { id: "bng-01", kind: "device", x: 205, y: 215 },
-                { id: "acc-01", kind: "device", x: 400, y: 215 },
-            ],
-            ["Hurricane Electric>edge-01", "DE-CIX>edge-01", "AMS-IX>edge-02", "edge-01>bng-01", "bng-01>acc-01"]
-        ),
-        colocation: HomeDrawing.map(
-            [
-                { id: "Hurricane Electric", kind: "outside", x: 190, y: 45 },
-                { id: "DE-CIX", kind: "outside", x: 410, y: 45 },
-                { id: "edge-01", kind: "device", x: 300, y: 125 },
-                { id: "tor-01", kind: "device", x: 105, y: 215 },
-                { id: "tor-02", kind: "device", x: 300, y: 215 },
-                { id: "tor-03", kind: "device", x: 495, y: 215 },
-            ],
-            ["Hurricane Electric>edge-01", "DE-CIX>edge-01", "edge-01>tor-01", "edge-01>tor-02", "edge-01>tor-03"]
-        ),
-        "internet-exchange": HomeDrawing.map(
-            [
-                { id: "ix-sw-01", kind: "device", x: 180, y: 130 },
-                { id: "ix-sw-02", kind: "device", x: 420, y: 130 },
-                { id: "rs1", kind: "outside", x: 120, y: 218 },
-                { id: "rs2", kind: "outside", x: 240, y: 218 },
-                { id: "peering", kind: "vlan", x: 300, y: 45 },
-            ],
-            ["ix-sw-01>ix-sw-02", "ix-sw-01>rs1", "ix-sw-01>rs2", "peering>ix-sw-01", "peering>ix-sw-02"]
-        ),
-    };
-
-    static readonly MAP = { width: 600, height: 260 };
-
-    /** A map from its nodes and its cables, each written `one>other`. A node is as wide as its name. */
-    private static map(nodes: Node[], cables: string[]) {
-        const LETTER = 9;
-        const placed = nodes.map((node) => ({
-            ...node,
-            w: node.id.length * LETTER + (node.kind === "device" ? 62 : 30),
-            h: node.kind === "device" ? 46 : 32,
-        }));
-        const find = (id: string) => placed.find((node) => node.id === id)!;
-
-        return {
-            nodes: placed,
-            cables: cables.map((cable) => {
-                const [one, other] = cable.split(">") as [string, string];
-                return { id: cable, x1: find(one).x, y1: find(one).y, x2: find(other).x, y2: find(other).y };
-            }),
-        };
     }
 }

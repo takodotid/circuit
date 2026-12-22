@@ -91,6 +91,7 @@
             // A drawing's numbers are read as they are, as in CSS: positions, sizes, and the curve of a motion. A lesson's widget also shows the values it teaches.
             "files": [
                 "docs/.vitepress/theme/academy/widgets/**",
+                "docs/.vitepress/theme/diagrams/project-maps.ts",
                 "docs/.vitepress/theme/home/home-drawing.ts",
                 "src/studio/app/src/lib/graph-glide.ts",
                 "src/studio/app/src/lib/graph-look.ts",
