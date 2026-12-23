@@ -118,7 +118,7 @@ In a git project, Circuit adds a git hook. It stops a commit, from any git progr
 | A secrets file with its own password    | Delete the line. Only `CIRCUIT_SECRETS_PASSWORD="op://..."` can be there. |
 | A project that fails `circuit validate` | Fix the errors it lists.                                                  |
 
-It also checks each project inside your project's folder, such as `customers/aluxis/`, with that project's Circuit version.
+It also checks every other Circuit project in the same repository, such as `customers/aluxis/`, each with its own Circuit version.
 
 The hook can't catch everything:
 

@@ -470,12 +470,13 @@ class Cli {
         // A field not tested yet is a warning here: it stops `apply`, not a commit.
         project.validate();
 
-        // A project inside this one, such as a customer's, is checked by its own Circuit: the version it pins, its secrets, its files.
+        // A project inside this one, such as a customer's, or beside it in the repository, is checked by its own Circuit: the version it pins, its secrets, its files.
         const [command = process.execPath, ...args] = App.self();
-        const env: Record<string, string | undefined> = { ...process.env };
+        const env: Record<string, string | undefined> = { ...process.env, [GitHooks.CHECKING]: "1" };
         delete env[Versions.RUNNING];
 
-        for (const inner of GitHooks.innerProjects(project.root)) {
+        const others = process.env[GitHooks.CHECKING] ? [] : GitHooks.otherProjects(project.root);
+        for (const inner of [...GitHooks.innerProjects(project.root), ...others]) {
             const name = relative(project.root, inner).replaceAll("\\", "/");
             console.log(Ui.bold(`\nThe project in ${name}`));
 
