@@ -30,6 +30,7 @@
 - The export prints a WireGuard interface's `mtu=1420` although it is the default. Circuit counts it as the default (CCR2216, 7.24.6).
 - `monitor-traffic` on a VLAN interface counts only what the CPU handles, and not consistently. Measure on the physical port, `/interface ethernet print stats`, which the switch chip counts.
 - A VLAN interface on the bridge adds a dynamic bridge VLAN entry for its VLAN, "added by vlan on bridge", beside the static one. A selector by `vlan-ids` then finds both, and a `set` on the pair fails with `no such item`. Selectors on bridge VLANs skip dynamic entries.
+- A port listed by hand in a static bridge VLAN entry's `untagged` prints in that entry's export, beside the dynamic entry its PVID makes. `set untagged=""` takes it out, and the export prints none.
 - Any rule using fasttrack adds a dynamic "special dummy rule to show fasttrack counters" to the filter and the raw table. It cannot be removed, `cannot remove builtin`, so every selector over those menus skips dynamic entries.
 - Switch-chip rules have no address lists and no connection state. A drop is an empty `new-dst-ports`.
 - A switch-chip rule's `rate` does not limit traffic the CPU routes. Under a 12 Gbps flood, a rule at `2G` or `100M` changed nothing that reached the CPU, while a drop with the same match left 3 Mbps. Drop what you can recognize instead of limiting it (CCR2216, 7.23.5).
