@@ -321,6 +321,15 @@ test("a change to a bridge VLAN selects only its static entry", () => {
     expect(sent).toEqual(["/interface bridge vlan set [ find vlan-ids=325 and !dynamic ] tagged=bridge,ether1"]);
 });
 
+test("a port untagged in a bridge VLAN by hand is taken out, as Circuit untags a port with its port VLAN ID", () => {
+    const adapter = Platforms.get("routeros");
+    const entry = (untagged: string) => `/interface bridge vlan\nadd bridge=bridge tagged=bridge,ether1 ${untagged}vlan-ids=1000\n`;
+    const plan = adapter.plan(entry(""), entry("untagged=ether2,ether3 "), { secrets: false, rollback: 10 });
+
+    expect(plan.problems).toEqual([]);
+    expect(plan.steps.flatMap((step) => step.send)).toEqual(['/interface bridge vlan set [ find vlan-ids=1000 and !dynamic ] untagged=""']);
+});
+
 // RouterOS refuses a logging rule whose action does not exist yet: "input does not match any value of action".
 test("a new remote logging action is added before the rules that use it", () => {
     const adapter = Platforms.get("routeros");

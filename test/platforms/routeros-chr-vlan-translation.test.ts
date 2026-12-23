@@ -1,10 +1,11 @@
-// Three RouterOS CHRs, which the devices workflow boots, the first linked to the other two. r-02 tags a VLAN with its own ID, which r-01 translates into the VLAN r-03 and r-01 call core. Skipped without the three CHRs.
+// Three RouterOS CHRs, which the devices workflow boots, the first linked to the other two. r-02 tags a VLAN with its own ID, which r-01 translates into the VLAN r-03 and r-01 call core. Then a port listed untagged in a VLAN by hand is taken out. Skipped without the three CHRs.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Ssh } from "../../src/transport/ssh";
 
 /** Each CHR's SSH, as `host:port`. Each has the user `operator`, with the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const firstChr = process.env.CIRCUIT_TEST_CHR;
@@ -113,6 +114,19 @@ function writeSecond(from: number): void {
     );
 }
 
+/** Runs a command on a CHR over SSH, for what `circuit exec` refuses: a change made by hand. */
+async function onChr(chr: string, command: string): Promise<string> {
+    const [host, port] = chr.split(":");
+    const client = await Ssh.connect({ host: host!, port: Number(port), user: "operator+ct", password: () => password });
+    try {
+        const output = await Ssh.exec(client, command);
+        console.log(`$ ${chr} ${command}\n${output}`);
+        return output;
+    } finally {
+        client.end();
+    }
+}
+
 /** What `exec` printed for `command` on `device`. */
 function exec(device: string, command: string): string {
     const { status, output } = circuit("exec", device, command);
@@ -194,6 +208,22 @@ describe.skipIf(!firstChr || !secondChr || !thirdChr)("a CHR translates a VLAN o
 
             expect(reaches(CORE.first, 1)).toBe(false);
             expect(reaches(OFFICE.first)).toBe(true);
+        },
+        TEST_MS
+    );
+    test(
+        "a port listed untagged in a VLAN by hand is taken out, and the plan after is empty",
+        async () => {
+            await onChr(firstChr!, "/interface bridge vlan set [find vlan-ids=40 and !dynamic] untagged=ether3");
+            expect(exec("r-01", "/interface bridge vlan export where vlan-ids=40")).toContain("untagged=ether3");
+
+            const { output } = circuit("diff", "r-01");
+            expect(output).toContain('untagged=""');
+            expect(output).not.toContain("default is unknown");
+
+            expect(circuit("apply", "r-01", "--confirm").status).toBe(0);
+            expect(circuit("diff", "r-01").status).toBe(0);
+            expect(exec("r-01", "/interface bridge vlan export where vlan-ids=40")).not.toContain("untagged=");
         },
         TEST_MS
     );

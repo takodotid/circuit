@@ -115,6 +115,8 @@ export class RouterOsExport {
             "tag-stacking": "no",
             hw: "yes",
         },
+        // Circuit makes a port untagged with its port VLAN ID, which RouterOS lists in the VLAN on its own, so a port listed by hand is taken out.
+        "/interface bridge vlan": { untagged: "" },
         "/interface bonding": { mode: "balance-rr", "transmit-hash-policy": "layer-2", mtu: "1500" },
         // A VPLS interface is added disabled, and prints `disabled=no` once it runs (TRAPS.md). `pw-l2mtu` and `pw-control-word` set to these print them, and one without `pw-type` runs raw mode.
         "/interface vpls": { disabled: "yes", "pw-l2mtu": "1500", "pw-control-word": "default", "pw-type": "raw-ethernet" },
