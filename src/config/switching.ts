@@ -107,7 +107,7 @@ export type Switching<V extends string, A extends string, I extends string, Untr
     vlans?: Named<V, Vlan<Untrusted, NoInfer<V>>>;
     /** The VLAN IDs that the device keeps for internal use, such as `{ min: 4000, max: 4063 }`. A VLAN of `switching.vlans` cannot be in this range. VRP uses one VLAN of this range for each routed port. Thus a VRP device with a routed port needs this field. A platform without this setting rejects the field. */
     reserved_vlans?: VlanRange;
-    /** Spanning tree on all switched ports. A port can have a different setting. Without this field, spanning tree is off. However, EOS rejects switched ports without this field. Thus, on EOS, write `stp: {}`. */
+    /** Spanning tree on all switched ports. A port can have a different setting. Without this field, spanning tree is off. On EOS, we did not test this on a switch, thus it needs `--experimental`. */
     stp?: Stp;
     /** DHCP snooping: a switched port discards the messages of DHCP servers, such as offers, unless the port has `dhcp_trusted`. Thus a host cannot be a DHCP server for IPv4. This field does not apply to DHCPv6. */
     dhcp_snooping?: true;

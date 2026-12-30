@@ -85,6 +85,7 @@ export class EosRender {
     private switching(): void {
         const switching = this.device.switching;
 
+        if (EosNames.runsWithoutStp(this.device)) this.line("spanning-tree mode none");
         if (switching?.stp?.mode) this.line(`spanning-tree mode ${switching.stp.mode}`);
         if (switching?.stp?.priority !== undefined) {
             const instance = (switching.stp.mode ?? "mstp") === "mstp" ? "mst 0 " : "";

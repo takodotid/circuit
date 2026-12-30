@@ -54,6 +54,10 @@ export class EosNames {
         return port.startsWith(`${EosNames.MANAGEMENT_CLASS}-`);
     }
 
+    static runsWithoutStp(device: Device): boolean {
+        return !device.switching?.stp && Derive.switchedHolders(device).some(({ settings }) => EosNames.isSwitched(settings));
+    }
+
     static isSwitched(settings: Port | Lag): boolean {
         return settings.access_vlan !== undefined || settings.trunk_vlans !== undefined || settings.qinq_vlan !== undefined;
     }

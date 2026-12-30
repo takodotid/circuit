@@ -1,6 +1,7 @@
 import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
 import type { Device, EvpnVxlan, Gre } from "../../model";
+import { EosIgp } from "./igp";
 import { EosNames } from "./names";
 
 type Segment = { id: number; vxlan: EvpnVxlan };
@@ -44,6 +45,7 @@ export class EosTunnels {
             ...(gre.mtu === undefined ? [] : [`mtu ${gre.mtu}`]),
             ...(gre.vrf === undefined ? [] : [`vrf ${gre.vrf}`]),
             ...ipv4.map((address, index) => `ip address ${address}${index ? " secondary" : ""}`),
+            ...EosIgp.interfaceLines(device, name),
             "tunnel mode gre",
             `tunnel source ${Address.canonical(Address.host(gre.local_address))}`,
             `tunnel destination ${Address.canonical(gre.remote_address)}`,

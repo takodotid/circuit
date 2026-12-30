@@ -180,13 +180,19 @@ test("Circuit rejects a storm-control percent that EOS rounds, and tells the use
     expect(adapter.unsupported(withLag)).toEqual([]);
 });
 
-test("Circuit rejects a switch without spanning tree, because EOS keeps MSTP from its factory default", () => {
+test("a switch without spanning tree in its config disables it, because EOS starts MSTP from the factory default", () => {
     const { stp: _stp, ...withoutStp } = withLag.switching!;
+    const device = { ...withLag, switching: withoutStp } as Device;
+    const config = adapter.render(device);
 
-    expect(adapter.unsupported({ ...withLag, switching: withoutStp } as Device)).toEqual([
-        `switching.stp: The key is missing, but interfaces.ethernet.100g-3 switches. Without the key, spanning tree is off, and Circuit does not build that on EOS at this time. Write stp: {} to keep the MSTP of EOS, or stp: { mode: "rstp" }.`,
-    ]);
-    expect(adapter.unsupported({ ...routed, switching: undefined } as Device)).toEqual([]);
+    expect(adapter.unsupported(device)).toEqual([]);
+    expect(adapter.experimental!(device)).toEqual(["switching without switching.stp"]);
+    expect(config.split("\n")).toContain("spanning-tree mode none");
+    expect(adapter.plan(config, adapter.render(withLag), { secrets: false, rollback: 10 }).steps[0]!.show).toContain(
+        "+ spanning-tree mode none"
+    );
+    expect(adapter.render(withLag)).not.toContain("spanning-tree mode none");
+    expect(adapter.render({ ...routed, switching: undefined } as Device)).not.toContain("spanning-tree");
 });
 
 test('Circuit rejects a "?" or a line break in text, because a "?" opens the help of the EOS CLI', () => {
