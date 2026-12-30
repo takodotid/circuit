@@ -19,6 +19,7 @@ import type {
     Tool,
 } from "../platform";
 import { BgpHealth } from "../bgp-health";
+import { EosIgp } from "./igp";
 import { EosNames } from "./names";
 import { EosPlan } from "./plan";
 import { EosRender } from "./render";
@@ -96,6 +97,10 @@ export class Eos extends Platform {
 
     override unsupported(device: Device): string[] {
         return EosUnsupported.of(device);
+    }
+
+    override experimental(device: Device): string[] {
+        return [...EosIgp.experimental(device), ...(EosNames.runsWithoutStp(device) ? ["switching without switching.stp"] : [])];
     }
 
     override render(device: Device): string {

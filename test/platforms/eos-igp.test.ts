@@ -3,6 +3,7 @@ import { DEVICE } from "../../src/config/keys";
 import type { Shape } from "../../src/config/keys";
 import type { Device } from "../../src/model";
 import { EosIgp } from "../../src/platforms/eos/igp";
+import { EosTunnels } from "../../src/platforms/eos/tunnels";
 
 const core = {
     name: "core-01",
@@ -346,7 +347,7 @@ test("Circuit rejects an IS-IS key that EOS does not accept, BFD without IPv4, a
     ]);
 });
 
-test("Circuit rejects OSPF and IS-IS on a GRE tunnel, because these were not tested on a switch", () => {
+test("OSPF and IS-IS on a GRE tunnel print the cost and the metric of 10, as EOS prints them, and must have `--experimental`", () => {
     const tunneled = {
         ...core,
         interfaces: {
@@ -355,21 +356,37 @@ test("Circuit rejects OSPF and IS-IS on a GRE tunnel, because these were not tes
         },
         routing: {
             router_id: "192.0.2.1",
-            ospf: { areas: { "0.0.0.0": { interfaces: { "novaram-office": { cost: 20 } } } } },
+            ospf: {
+                areas: { "0.0.0.0": { interfaces: { "novaram-office": { cost: 10, hello_interval: 10, network: "point-to-point" } } } },
+            },
             isis: {
                 net: "49.0001.0102.5500.1001.00",
                 level_capability: "level-2",
                 address_families: ["ipv4"],
-                interfaces: { "novaram-office": {} },
+                interfaces: { "novaram-office": { metric: 10 } },
             },
         },
     } as Device;
-    const reason =
-        "novaram-office is a GRE tunnel. Circuit does not build OSPF and IS-IS there on EOS at this time. Remove novaram-office, and use routing.static_routes to route through the tunnel.";
+    const inOspf = "routing.ospf.areas.0.0.0.0.interfaces.novaram-office";
 
-    expect(EosIgp.refused(tunneled)).toEqual([
-        `routing.ospf.areas.0.0.0.0.interfaces.novaram-office: ${reason}`,
-        `routing.isis.interfaces.novaram-office: ${reason}`,
+    expect(EosIgp.refused(tunneled)).toEqual([]);
+    expect(EosIgp.experimental(tunneled)).toEqual([inOspf, "routing.isis.interfaces.novaram-office"]);
+    expect(EosTunnels.lines(tunneled)).toEqual([
+        "interface Tunnel1",
+        "   ip address 198.51.100.9/30",
+        "   ip ospf area 0.0.0.0",
+        "   ip ospf cost 10",
+        "   ip ospf network point-to-point",
+        "   isis enable circuit",
+        "   isis metric 10",
+        "   tunnel mode gre",
+        "   tunnel source 198.51.100.1",
+        "   tunnel destination 203.0.113.20",
+    ]);
+
+    const v3 = { ...tunneled.routing!.ospf!, address_families: ["ipv4" as const, "ipv6" as const] };
+    expect(EosIgp.refused({ ...tunneled, routing: { ...tunneled.routing, ospf: v3 } })).toEqual([
+        `${inOspf}: Circuit does not build OSPFv3 on a GRE tunnel on EOS at this time. Remove ipv6 from address_families.`,
     ]);
 });
 

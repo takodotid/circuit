@@ -56,6 +56,8 @@ We saw these on a DCS-7060CX-32S with EOS 4.29.7M, through its serial console at
 - A VRRP group preempts unless `no vrrp N preempt` is set. It prints `no vrrp N peer authentication`. The render does not write priority 100 and an advertisement interval of one second, which are the defaults of RFC 5798.
 - Option 82 on a DHCP relay is `ip dhcp relay information option`, one setting for all relays.
 - The switch accepts `interface Tunnel1` with `tunnel mode gre`, `tunnel source`, and `tunnel destination`, and prints them as you typed them. We did not test if the switch forwards GRE in hardware, because no traffic went through the tunnel.
+    - A session also accepts OSPFv2, IS-IS, `ip helper-address`, and `dhcp server ipv4` on `interface Tunnel1` (DCS-7060CX-32S, 4.29.7M). No commit tested them. Circuit builds OSPFv2 and IS-IS there with `--experimental`, and rejects the DHCP relay and the DHCP server.
+    - On a tunnel, `ip ospf cost 10` and `isis metric 10` print. The hello interval, the dead interval, and the priority do not print at their defaults.
 - The VXLAN interface prints `vxlan udp-port 4789`, although that is the default.
 
 ## Switching and ACLs
@@ -67,6 +69,7 @@ We saw these on a DCS-7060CX-32S with EOS 4.29.7M, through its serial console at
 
     With `switchport port-security violation protect`, an ACL drops the frames of that address, and the port stays up. This line prints in place of `switchport port-security`. A maximum of 1 does not print.
 
+- `spanning-tree mode none` disables spanning tree. A session accepts and prints it (DCS-7060CX-32S, 4.29.7M). No commit tested it. Without this line, the switch runs MSTP from the factory default.
 - A port is an edge port when it sees no BPDU (`spanning-tree portfast auto`, which does not print). `no spanning-tree portfast auto` makes it a non-edge port, and `spanning-tree portfast network` also prints that line. A port priority of 128 does not print.
 - LLDP runs on all ports from the factory default. `no lldp run` disables it on the full switch. `no lldp transmit` and `no lldp receive` disable it on one port. Thus the render writes `no lldp run` only when LLDP runs on no port.
 - `pvlan mapping 501,502` prints as `pvlan mapping 501-502`. The VLANs 99, 100, 1000, and 1001 of a trunk print as `99-100,1000-1001`. Thus two VLANs in sequence print as a range.

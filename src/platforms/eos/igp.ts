@@ -153,9 +153,22 @@ export class EosIgp {
         return undefined;
     }
 
+    private static isTunnel(device: Device, name: string): boolean {
+        return device.interfaces?.gre?.[name] !== undefined;
+    }
+
+    static experimental(device: Device): string[] {
+        const { ospf, isis } = device.routing ?? {};
+        const inOspf = Object.entries(ospf?.areas ?? {}).flatMap(([id, { interfaces }]) =>
+            Object.keys(interfaces).map((name) => ({ name, where: `routing.ospf.areas.${id}.interfaces.${name}` }))
+        );
+        const inIsis = Object.keys(isis?.interfaces ?? {}).map((name) => ({ name, where: `routing.isis.interfaces.${name}` }));
+        return [...inOspf, ...inIsis].filter(({ name }) => EosIgp.isTunnel(device, name)).map(({ where }) => where);
+    }
+
     private static printsCost(device: Device, name: string, family: Family, cost: number): boolean {
         const fromBandwidth = family === "ipv4" && Boolean(device.interfaces?.ethernet?.[name]);
-        return fromBandwidth || cost !== EosIgp.DEFAULT_COST;
+        return fromBandwidth || EosIgp.isTunnel(device, name) || cost !== EosIgp.DEFAULT_COST;
     }
 
     private static ospfInterface(device: Device, name: string): string[] {
@@ -234,7 +247,7 @@ export class EosIgp {
         if (!isis || !settings) return [];
 
         const lines = [`isis enable ${EosIgp.ISIS_INSTANCE}`];
-        if (settings.metric !== undefined && settings.metric !== EosIgp.DEFAULT_ISIS_METRIC) {
+        if (settings.metric !== undefined && (EosIgp.isTunnel(device, name) || settings.metric !== EosIgp.DEFAULT_ISIS_METRIC)) {
             lines.push(`isis metric ${settings.metric}`);
             if (isis.multi_topology) lines.push(`isis ipv6 metric ${settings.metric}`);
         }
@@ -252,8 +265,6 @@ export class EosIgp {
         if (port && EosNames.isManagement(name))
             return `${name} is the management port, which runs no routing protocol. Write a port that routes.`;
         if (port?.in_lag) return `${name} is in LAG ${port.in_lag}, and the LAG routes for it. Write ${port.in_lag}.`;
-        if (device.interfaces?.gre?.[name])
-            return `${name} is a GRE tunnel. Circuit does not build OSPF and IS-IS there on EOS at this time. Remove ${name}, and use routing.static_routes to route through the tunnel.`;
         if (device.interfaces?.vxlan?.[name])
             return `${name} is a VXLAN segment. On EOS it bridges a VLAN and does not route. Write the VLAN interface of its access_vlan.`;
         if ((port && EosNames.isSwitched(port)) || (lag && EosNames.isSwitched(lag)))
@@ -333,6 +344,8 @@ export class EosIgp {
 
         const reason = EosIgp.cannotRun(device, name);
         if (reason) found.push(`${at}: ${reason}`);
+        if (v3 && EosIgp.isTunnel(device, name))
+            found.push(`${at}: Circuit does not build OSPFv3 on a GRE tunnel on EOS at this time. Remove ipv6 from address_families.`);
 
         const network = settings.network;
         if (network === "non-broadcast" || network === "point-to-multipoint")

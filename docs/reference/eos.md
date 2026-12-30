@@ -39,13 +39,13 @@ Circuit sends the password of a user to the switch as its SHA-512 crypt hash.
 - A 100G port runs at 100G or 40G, and a 10G port runs at 10G or 1G. Circuit does not divide a port.
 - A switched port or LAG does not accept `mtu`, because EOS has only an IP MTU.
 - An `ingress_acl` goes on a port, not on a LAG. Its rules do not accept `rate`, and cannot match a VLAN.
-- A GRE tunnel is for IPv4 only. A config cannot have a GRE tunnel and a VXLAN segment.
+- A GRE tunnel is for IPv4 only. OSPF and IS-IS on a GRE tunnel need `--experimental`, because we tested only that the switch accepts the commands. A config cannot have a GRE tunnel and a VXLAN segment.
 
 ## Switching
 
 ### Spanning tree
 
-If a port switches, write `switching.stp`. Without it, spanning tree is off, and Circuit does not build that on this platform. `stp: {}` keeps MSTP, the default of EOS. `stp: { mode: "rstp" }` runs RSTP. Circuit rejects `mode: "stp"`. Write `rstp`, which also works with an STP switch.
+If a port switches, write `switching.stp`. Without it, Circuit disables spanning tree with `spanning-tree mode none`, and a loop between switches can stop the network. We did not test this on a switch, thus Circuit needs `--experimental`. `stp: {}` keeps MSTP, the default of EOS. `stp: { mode: "rstp" }` runs RSTP. Circuit rejects `mode: "stp"`. Write `rstp`, which also works with an STP switch.
 
 ### Not available
 

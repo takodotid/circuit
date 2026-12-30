@@ -202,12 +202,6 @@ export class EosUnsupported {
         if (switching?.stp?.mode === "stp")
             found.push("switching.stp.mode stp: EOS runs RSTP or MSTP. Write rstp, which can also connect to a switch that runs STP.");
 
-        const switched = Derive.switchedHolders(device).find(({ settings }) => EosNames.isSwitched(settings));
-        if (!switching?.stp && switched)
-            found.push(
-                `switching.stp: The key is missing, but ${switched.where} switches. Without the key, spanning tree is off, and Circuit does not build that on EOS at this time. Write stp: {} to keep the MSTP of EOS, or stp: { mode: "rstp" }.`
-            );
-
         const lldp = switching?.lldp;
         const lags = device.interfaces?.lag ?? {};
         for (const name of lldp === true || lldp === undefined ? [] : lldp.interfaces)
