@@ -1,11 +1,5 @@
 name: devices
 
-# Circuit against emulated devices (#178): three RouterOS CHRs boot in QEMU, the first's ether2 linked to the second's ether2, its ether3 to the third's ether2, and the second's ether3 to the third's ether3. The tests run in four groups at once, each on three CHRs of its own.
-# bgp: test/platforms/routeros-chr-pair.test.ts runs BGP between the first two, then test/platforms/routeros-chr-reflection.test.ts makes the first a route reflector for the other two, and test/platforms/routeros-chr-vrf.test.ts runs BGP, then OSPF, between the first two in a VRF of the first, then gives that VRF static routes through a port, a VLAN interface, and to a next hop. test/platforms/routeros-chr-vrf-removal.test.ts has the first's ports leave their VRFs for the bridge and a LAG, route in main, then go back into the VRFs from there. test/platforms/routeros-chr-vrf-services.test.ts has the first run its services in a VRF. test/platforms/routeros-chr-probes.test.ts has the first probe the other two, one in a VRF, and an address nothing answers. test/platforms/routeros-chr-large-export.test.ts gives the first a config whose export passes the 2 MiB RouterOS sends over SSH. test/platforms/routeros-chr-evpn.test.ts runs EVPN over VXLAN among all three, with a host behind the second and one behind the third, then with new route targets. Then test/platforms/routeros-chr-ipsec.test.ts has the second and the third encrypt what their networks send each other with policy-based IPsec across the first, with a key, then other algorithms, then certificates, then a revoked one. Last, test/platforms/routeros-chr-remote-access.test.ts makes the first an IPsec remote access gateway for a laptop, strongSwan on the runner, whose password FreeRADIUS checks, then with certificates, and the second a host behind it.
-# edge: test/platforms/routeros-chr.test.ts applies the edge router example to the first, and test/platforms/routeros-chr-lag.test.ts moves its ports between the bridge and a LAG. test/platforms/routeros-chr-pppoe.test.ts makes the first a PPPoE server, checked by FreeRADIUS on the runner, and the second its PPPoE client, which takes an IPv6 prefix from it, then one FreeRADIUS sends, then one it asks for with a prefix hint. test/platforms/routeros-chr-ipoe.test.ts makes the first a DHCP server for the other two that asks FreeRADIUS about each lease, and test/platforms/routeros-chr-dhcp-relay.test.ts makes it a relay for the third toward a server on the second that asks FreeRADIUS, then a relay that adds Option 82, whose circuit ID FreeRADIUS lets in. test/platforms/routeros-chr-subscriber.test.ts makes the first delegate IPv6 prefixes to the other two by DHCPv6, asking FreeRADIUS about each, then a PPPoE server again, whose sessions join an interface set its firewall matches and take a /64 by SLAAC, and the second its client, then in a VRF. test/platforms/routeros-chr-rate-limit.test.ts has the first limit what it routes between the other two. test/platforms/routeros-chr-marking.test.ts has the first mark what it routes from the second to the third, which counts each DSCP and PCP, and test/platforms/routeros-chr-queues.test.ts has it schedule what it routes there by class, over the rate, then sort by a marking rule's class, and fill a queue with a depth and with RED. test/platforms/routeros-chr-cgnat.test.ts shares a NAT pool of the first among subscribers, the second one of them and the third the internet. test/platforms/routeros-chr-ospf-virtual-links.test.ts joins the third's OSPF area to the backbone, which the first has no link into, with a virtual link from the first to the second. test/platforms/routeros-chr-qinq.test.ts has the first put the third's VLAN inside another with a QinQ port, under 802.1ad's TPID and then 802.1Q's, and the second end that VLAN inside the other with a VLAN interface.
-# mpls: test/platforms/routeros-chr-mpls.test.ts runs LDP across all three, then with label policies, and a targeted session between the second and the third, then label policies per neighbor on the second. test/platforms/routeros-chr-mpls-ipv6.test.ts runs LDP for IPv4, then for both families, with label policies for both, then over IPv4 with a targeted session between the second and the third, and back. test/platforms/routeros-chr-l3vpn.test.ts runs an L3VPN between the second and the third, across the first, then with VRF policies, and test/platforms/routeros-chr-pseudowire.test.ts a pseudowire between them, then with an MTU of its own, and a VPLS among all three. test/platforms/routeros-chr-vpls.test.ts joins all three in two VPLSs whose PEs BGP finds, one whose pseudowires BGP sets up and one whose pseudowires LDP sets up, then changes one, then has the first reflect the VPLS routes of the other two. test/platforms/routeros-chr-tagged-pseudowire.test.ts runs a pseudowire between the second and the third that carries two VLANs and a QinQ VLAN with their tags, then a customer's VLANs inside a QinQ VLAN. test/platforms/routeros-chr-isis.test.ts runs IS-IS for IPv4 and IPv6 across all three, and test/platforms/routeros-chr-ospf-areas.test.ts OSPF, with the first the border router that sums the second's area into ranges at a cost of their own, then over NBMA and point-to-multipoint links. test/platforms/routeros-chr-per-prefix.test.ts has the first limit each address of the third on its own, as the second sends to several at once and pulls from them. test/platforms/routeros-chr-pcp.test.ts has the first sort what it routes from the second, over a VLAN that trusts both, into classes by the PCP each ping arrives with. Then test/platforms/routeros-chr-trust.test.ts sorts it by what their link trusts, the DSCP, the PCP, or neither, on a VLAN interface, a routed port, and a LAG.
-# te: test/platforms/routeros-chr-user-roles.test.ts moves the first's read-only and operator users from RouterOS's own groups to Circuit's, and has each try what its role allows and what it doesn't, the operator rebooting the router. It goes first, as a test after it may leave what Circuit won't remove, such as OSPF's traffic engineering. Then test/platforms/routeros-chr-proxy-arp.test.ts has the first answer ARP on its VLAN interface toward the second for an address of that subnet that the third holds, in the main table, then in a VRF. test/platforms/routeros-chr-bound-hosts.test.ts binds the first's ether4 to one of two hosts on the runner, which alone then reaches the first and the second. test/platforms/routeros-chr-external-sets.test.ts has the first drop what goes to an address list whose entries are written outside Circuit, which diff and apply leave alone, until the config writes the list's addresses. test/platforms/routeros-chr-vlan-translation.test.ts has the first translate the second's VLAN into the one it shares with the third. test/platforms/routeros-chr-stp.test.ts runs RSTP on all three, with the first's port toward the second out of spanning tree, then removes the bridge filter rules Circuit wrote for that before, then puts the port in spanning tree again. Then that port is an edge port, which forwards at once toward the second without spanning tree, sends BPDUs, and is the first's root port once the second sends them. The third's edge port toward the first blocks in a loop, BPDU guard shuts the first's, and the plan changes an edge port without discovery. Then test/platforms/routeros-chr-rsvp-te.test.ts runs a pseudowire from the first to the third in an RSVP-TE tunnel, along an explicit path through the second, then along the direct link CSPF computes, then with more bandwidth than a link has. test/platforms/routeros-chr-rsvp-te-options.test.ts has that tunnel record its route and move to a secondary path while the second's link to the third is down, then gives two tunnels priorities, and keeps one off the links of an admin group, or to them. Last, test/platforms/routeros-chr-restore.test.ts has an apply to the first refused in its middle, and checks that the first restarts with its backup, which Circuit then removes.
-
 on:
     pull_request:
         paths:
@@ -24,34 +18,27 @@ permissions:
 jobs:
     routeros:
         runs-on: ubuntu-latest
-        # The tests take about 35 minutes in all, most of it waiting for routing protocols to come up, so about 15 in each group.
         timeout-minutes: 60
         strategy:
-            # A group that fails lets the others finish, so one run shows every failure.
             fail-fast: false
             matrix:
                 group: [bgp, edge, mpls, te]
         env:
-            # RouterOS's long-term release, and the checksum MikroTik publishes beside its CHR image.
             CHR_VERSION: 7.24.6
             CHR_SHA256: 692672e6cac9cfaa4f37c6334d07760d49e074b50befc61f0904270553f17126
-            # Where the runner forwards each CHR's SSH and its REST API. The tests read CIRCUIT_TEST_CHR, CIRCUIT_TEST_CHR_B, and CIRCUIT_TEST_CHR_C.
             CIRCUIT_TEST_CHR: 127.0.0.1:2222
             CHR_REST: 127.0.0.1:8080
             CIRCUIT_TEST_CHR_B: 127.0.0.1:2223
             CHR_B_REST: 127.0.0.1:8081
             CIRCUIT_TEST_CHR_C: 127.0.0.1:2224
             CHR_C_REST: 127.0.0.1:8082
-            # The user, and each CHR's management address: the edge router example's, then cpe-01's in the pair test, then the third's.
             CHR_USER: operator
             CHR_ADDRESS: 10.0.0.1/24
             CHR_B_ADDRESS: 10.0.1.1/24
             CHR_C_ADDRESS: 10.0.2.1/24
-            # The TCP ports QEMU carries the links over: the first CHR to the second, the first to the third, and the second to the third.
             CHR_LINK: 127.0.0.1:10001
             CHR_LINK_C: 127.0.0.1:10002
             CHR_LINK_BC: 127.0.0.1:10003
-            # Where the runner forwards UDP to the first CHR's port for RADIUS requests (RFC 5176), the key it shares with FreeRADIUS, and the subscribers FreeRADIUS lets in: one PPPoE subscriber, a second that it sends an IPv6 prefix for (RFC 4818), the second CHR's ether2 by its MAC, as RouterOS's DHCP server sends it, the second CHR by the MAC in its DUID, its ether1's, as RouterOS's DHCPv6 server sends it, and the circuit ID a RouterOS relay puts in Option 82 for the first CHR's ether3, its MAC address, as FreeRADIUS prints RFC 4679's attribute. Lab values only.
             CHR_COA: 127.0.0.1:3799
             CHR_RADIUS_SECRET: circuit-lab-secret
             CHR_SUBSCRIBER: subscriber
@@ -61,30 +48,30 @@ jobs:
             CHR_IPOE_SUBSCRIBER: 52:54:00:00:0B:02
             CHR_DHCPV6_SUBSCRIBER: 52:54:00:00:11:01
             CHR_RELAY_CIRCUIT_ID: "0x525400000a03"
-            # The remote access test's laptop: the user and password FreeRADIUS checks with EAP, and the network namespace on the runner where it runs, which holds the first CHR's ether4 as a tap. Lab values only.
             CHR_RA_USER: alice
             CHR_RA_PASSWORD: lab-remote-access
             CHR_RA_NAMESPACE: laptop
             CHR_RA_TAP: chr-laptop
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Get the repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+            - name: Install Bun
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
               with:
                   bun-version: 1.5.0
-            - run: bun install --frozen-lockfile
+            - name: Install the dependencies
+              run: bun install --frozen-lockfile
 
-            # GitHub's Linux runners have KVM, open to the runner's user through a udev rule.
-            - name: KVM
+            - name: Let the user of the runner use KVM
               run: |
                   echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
                   sudo udevadm control --reload-rules
                   sudo udevadm trigger --name-match=kvm
-            - name: QEMU and FreeRADIUS
+            - name: Install QEMU and FreeRADIUS
               run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends qemu-system-x86 freeradius freeradius-utils
-            # The CHRs reach the runner from its loopback, FreeRADIUS's own client. The subscribers go first in the users file: the PPP entry after them ends the search. The DHCP server sends an empty password, so its subscriber is let in by name, or by the circuit ID a relay added. FreeRADIUS keeps each access request too, as it keeps accounting.
-            - name: a key and the subscribers for FreeRADIUS
+            - name: Write the RADIUS key and the subscribers, and keep a log of each request
               run: |
                   sudo sed -i "s/testing123/$CHR_RADIUS_SECRET/" /etc/freeradius/3.0/clients.conf
                   printf '%s\n' \
@@ -99,15 +86,14 @@ jobs:
                   sudo cp "$RUNNER_TEMP/authorize" /etc/freeradius/3.0/mods-config/files/authorize
                   sudo sed -i 's/^#\tauth_log$/\tauth_log/' /etc/freeradius/3.0/sites-available/default
                   sudo systemctl restart freeradius
-            # The remote access test's laptop is strongSwan's charon, which the test starts in its namespace. Ubuntu's AppArmor profiles keep charon and swanctl to strongSwan's folders in /etc, and the test keeps its files in its own.
-            - name: strongSwan, outside AppArmor
+            - name: Install strongSwan, and remove its AppArmor profiles
               if: matrix.group == 'bgp'
               run: |
                   sudo apt-get install -y -q --no-install-recommends strongswan-charon strongswan-swanctl libcharon-extauth-plugins libcharon-extra-plugins libstrongswan-standard-plugins
                   sudo apparmor_parser -R /etc/apparmor.d/usr.lib.ipsec.charon
                   sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.swanctl
 
-            - name: the CHR image, checked against MikroTik's checksum
+            - name: Download the CHR image, and verify its checksum
               working-directory: ${{ runner.temp }}
               run: |
                   curl -fsSL --retry 3 -o chr.img.zip "https://download.mikrotik.com/routeros/$CHR_VERSION/chr-$CHR_VERSION.img.zip"
@@ -117,9 +103,7 @@ jobs:
                   cp chr.img chr-b.img
                   cp chr.img chr-c.img
 
-            # The first has four adapters: the edge router example names three, so Circuit disables the fourth. The fourth is a tap, which the runner moves into a network namespace of its own once QEMU holds it: the remote access test's laptop. The second and the third have three, and a test that names two disables the third. QEMU's user network serves each ether1 its management address by DHCP, and connects from .2 of it.
-            # Each link is a TCP socket between two QEMUs: the first CHR listens, so it starts first, and the second listens for the third. Every QEMU numbers its adapters' MACs alike, so the ends of a link get their own, and so does the ether1 of the second and the third, whose MAC is in the DUID each sends to a DHCPv6 server.
-            - name: boot the CHRs
+            - name: Start three CHRs that have links to each other
               working-directory: ${{ runner.temp }}
               run: |
                   sudo ip tuntap add dev "$CHR_RA_TAP" mode tap user "$(id -un)"
@@ -149,8 +133,7 @@ jobs:
                       exit 1
                   done
 
-            # As a person readies a new router: a user for Circuit, and the address the DHCP client holds set by hand, the client going first (TRAPS.md). A fresh CHR's admin has no password. The reply to the move can be lost while the address moves, so the address is checked after.
-            - name: a user and a management address for Circuit, on each CHR
+            - name: Add a user and a management address for Circuit to each CHR
               run: |
                   password="$(openssl rand -hex 16)"
                   echo "::add-mask::$password"
@@ -168,91 +151,133 @@ jobs:
                   ready "$CHR_B_REST" "$CHR_B_ADDRESS"
                   ready "$CHR_C_REST" "$CHR_C_ADDRESS"
 
-            - if: matrix.group == 'bgp'
+            - name: BGP between two routers
+              if: matrix.group == 'bgp'
               run: bun test test/platforms/routeros-chr-pair.test.ts
-            - if: matrix.group == 'bgp'
+            - name: BGP route reflection
+              if: matrix.group == 'bgp'
               run: bun test test/platforms/routeros-chr-reflection.test.ts
-            - if: matrix.group == 'bgp'
+            - name: BGP, OSPF, and static routes in a VRF
+              if: matrix.group == 'bgp'
               run: bun test test/platforms/routeros-chr-vrf.test.ts
-            - if: matrix.group == 'bgp'
+            - name: Ports that move out of a VRF and back
+              if: matrix.group == 'bgp'
               run: bun test test/platforms/routeros-chr-vrf-removal.test.ts
-            - if: matrix.group == 'bgp'
+            - name: Services of the router in a VRF
+              if: matrix.group == 'bgp'
               run: bun test test/platforms/routeros-chr-vrf-services.test.ts
-            - if: matrix.group == 'bgp'
+            - name: Probes to addresses
+              if: matrix.group == 'bgp'
               run: bun test test/platforms/routeros-chr-probes.test.ts
-            - if: matrix.group == 'bgp'
+            - name: A configuration larger than the SSH limit of RouterOS
+              if: matrix.group == 'bgp'
               run: bun test test/platforms/routeros-chr-large-export.test.ts
-            - if: matrix.group == 'bgp'
+            - name: EVPN with VXLAN
+              if: matrix.group == 'bgp'
               run: bun test test/platforms/routeros-chr-evpn.test.ts
-            - if: matrix.group == 'bgp'
+            - name: IPsec between two networks
+              if: matrix.group == 'bgp'
               run: bun test test/platforms/routeros-chr-ipsec.test.ts
-            - if: matrix.group == 'bgp'
+            - name: IPsec remote access for a laptop
+              if: matrix.group == 'bgp'
               run: bun test test/platforms/routeros-chr-remote-access.test.ts
-            - if: matrix.group == 'edge'
+            - name: The edge router example
+              if: matrix.group == 'edge'
               run: bun test test/platforms/routeros-chr.test.ts
-            - if: matrix.group == 'edge'
+            - name: Ports that move between the bridge and a LAG
+              if: matrix.group == 'edge'
               run: bun test test/platforms/routeros-chr-lag.test.ts
-            - if: matrix.group == 'edge'
+            - name: PPPoE server and client with RADIUS
+              if: matrix.group == 'edge'
               run: bun test test/platforms/routeros-chr-pppoe.test.ts
-            - if: matrix.group == 'edge'
+            - name: DHCP server with RADIUS
+              if: matrix.group == 'edge'
               run: bun test test/platforms/routeros-chr-ipoe.test.ts
-            - if: matrix.group == 'edge'
+            - name: DHCP relay with Option 82
+              if: matrix.group == 'edge'
               run: bun test test/platforms/routeros-chr-dhcp-relay.test.ts
-            - if: matrix.group == 'edge'
+            - name: IPv6 prefix delegation and SLAAC for subscribers
+              if: matrix.group == 'edge'
               run: bun test test/platforms/routeros-chr-subscriber.test.ts
-            - if: matrix.group == 'edge'
+            - name: Rate limits of an interface
+              if: matrix.group == 'edge'
               run: bun test test/platforms/routeros-chr-rate-limit.test.ts
-            - if: matrix.group == 'edge'
+            - name: DSCP and PCP marking
+              if: matrix.group == 'edge'
               run: bun test test/platforms/routeros-chr-marking.test.ts
-            - if: matrix.group == 'edge'
+            - name: Queues for each class
+              if: matrix.group == 'edge'
               run: bun test test/platforms/routeros-chr-queues.test.ts
-            - if: matrix.group == 'edge'
+            - name: CGNAT
+              if: matrix.group == 'edge'
               run: bun test test/platforms/routeros-chr-cgnat.test.ts
-            - if: matrix.group == 'edge'
+            - name: OSPF virtual links
+              if: matrix.group == 'edge'
               run: bun test test/platforms/routeros-chr-ospf-virtual-links.test.ts
-            - if: matrix.group == 'edge'
+            - name: QinQ
+              if: matrix.group == 'edge'
               run: bun test test/platforms/routeros-chr-qinq.test.ts
-            - if: matrix.group == 'mpls'
+            - name: LDP for IPv4
+              if: matrix.group == 'mpls'
               run: bun test test/platforms/routeros-chr-mpls.test.ts
-            - if: matrix.group == 'mpls'
+            - name: LDP for IPv6
+              if: matrix.group == 'mpls'
               run: bun test test/platforms/routeros-chr-mpls-ipv6.test.ts
-            - if: matrix.group == 'mpls'
+            - name: L3VPN
+              if: matrix.group == 'mpls'
               run: bun test test/platforms/routeros-chr-l3vpn.test.ts
-            - if: matrix.group == 'mpls'
+            - name: Pseudowires
+              if: matrix.group == 'mpls'
               run: bun test test/platforms/routeros-chr-pseudowire.test.ts
-            - if: matrix.group == 'mpls'
+            - name: VPLS
+              if: matrix.group == 'mpls'
               run: bun test test/platforms/routeros-chr-vpls.test.ts
-            - if: matrix.group == 'mpls'
+            - name: Pseudowires with VLAN tags
+              if: matrix.group == 'mpls'
               run: bun test test/platforms/routeros-chr-tagged-pseudowire.test.ts
-            - if: matrix.group == 'mpls'
+            - name: IS-IS
+              if: matrix.group == 'mpls'
               run: bun test test/platforms/routeros-chr-isis.test.ts
-            - if: matrix.group == 'mpls'
+            - name: OSPF areas
+              if: matrix.group == 'mpls'
               run: bun test test/platforms/routeros-chr-ospf-areas.test.ts
-            - if: matrix.group == 'mpls'
+            - name: Rate limits for each address
+              if: matrix.group == 'mpls'
               run: bun test test/platforms/routeros-chr-per-prefix.test.ts
-            - if: matrix.group == 'mpls'
+            - name: Classes from the PCP
+              if: matrix.group == 'mpls'
               run: bun test test/platforms/routeros-chr-pcp.test.ts
-            - if: matrix.group == 'mpls'
+            - name: Classes from the trusted DSCP or PCP
+              if: matrix.group == 'mpls'
               run: bun test test/platforms/routeros-chr-trust.test.ts
-            - if: matrix.group == 'te'
+            - name: User roles, before a test that adds permanent settings
+              if: matrix.group == 'te'
               run: bun test test/platforms/routeros-chr-user-roles.test.ts
-            - if: matrix.group == 'te'
+            - name: Proxy ARP
+              if: matrix.group == 'te'
               run: bun test test/platforms/routeros-chr-proxy-arp.test.ts
-            - if: matrix.group == 'te'
+            - name: Ports with bound hosts
+              if: matrix.group == 'te'
               run: bun test test/platforms/routeros-chr-bound-hosts.test.ts
-            - if: matrix.group == 'te'
+            - name: Address sets from external sources
+              if: matrix.group == 'te'
               run: bun test test/platforms/routeros-chr-external-sets.test.ts
-            - if: matrix.group == 'te'
+            - name: VLAN translation
+              if: matrix.group == 'te'
               run: bun test test/platforms/routeros-chr-vlan-translation.test.ts
-            - if: matrix.group == 'te'
+            - name: RSTP, edge ports, and BPDU guard
+              if: matrix.group == 'te'
               run: bun test test/platforms/routeros-chr-stp.test.ts
-            - if: matrix.group == 'te'
+            - name: RSVP-TE tunnels
+              if: matrix.group == 'te'
               run: bun test test/platforms/routeros-chr-rsvp-te.test.ts
-            - if: matrix.group == 'te'
+            - name: RSVP-TE tunnel options
+              if: matrix.group == 'te'
               run: bun test test/platforms/routeros-chr-rsvp-te-options.test.ts
-            - if: matrix.group == 'te'
+            - name: Recovery after a rejected apply
+              if: matrix.group == 'te'
               run: bun test test/platforms/routeros-chr-restore.test.ts
 
-            - name: the CHRs' consoles
+            - name: Show the console of each CHR
               if: failure()
               run: cat "$RUNNER_TEMP/chr-console.log" "$RUNNER_TEMP/chr-b-console.log" "$RUNNER_TEMP/chr-c-console.log"

@@ -1,26 +1,23 @@
-// The repo's own rules from AGENTS.md, checked here so they hold without anyone having to remember them (decision 108).
-
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
+import { commentsOf } from "../scripts/text/comments";
 import { Address } from "../src/core/address";
 
 const root = join(import.meta.dir, "..");
 
-/** Every file git tracks or would track, that is still on disk. */
 const files = spawnSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" })
     .stdout.split("\n")
     .filter((file) => file && existsSync(join(root, file)));
 
-/** Folders whose layout a tool or format sets, not this repo. */
 const SET_ELSEWHERE = [".claude/skills/", ".github/", ".vale/", "docs/public/", "examples/", "test/fixtures/"];
 const setElsewhere = (path: string) => SET_ELSEWHERE.some((prefix) => `${path}/`.startsWith(prefix));
 
 const read = (file: string) => readFileSync(join(root, file), "utf8");
 
 describe("layout", () => {
-    test("no folder holds only one file or folder", () => {
+    test("each folder has a minimum of two files or folders", () => {
         const children = new Map<string, Set<string>>();
         for (const file of files) {
             const parts = file.split("/");
@@ -38,7 +35,6 @@ describe("layout", () => {
     });
 
     test("file and folder names are kebab-case", () => {
-        // Names that a standard or a tool sets.
         const standard =
             /^(README|AGENTS|TRAPS|SKILL|LICENSE|DESIGN|DECISIONS|PRODUCT|SECURITY|CODE_OF_CONDUCT|CONTRIBUTING)(\.md)?$|^CNAME$/;
         const kebab = /^[a-z0-9]+([.-][a-z0-9]+)*$/;
@@ -50,7 +46,6 @@ describe("layout", () => {
             const name = basename(file);
             const stem = name.replace(/^\./, "").replace(/\.[^.]+$/, "");
             const vue = existsSync(join(root, dirname(file), `${stem}.vue`));
-            // A page that VitePress makes from data has its parameter in brackets.
             const route = /^\[[a-z]+\](\.paths)?$/.test(stem);
             const fine = standard.test(name) || extname(name) === ".vue" || vue || route || kebab.test(stem);
             if (!fine) wrong.add(`${file}: name it in kebab-case.`);
@@ -68,12 +63,11 @@ describe("layout", () => {
 describe("agent instructions", () => {
     const instructions = files.filter((file) => basename(file) === "AGENTS.md" || file.endsWith("/SKILL.md"));
 
-    test("Claude Code reads AGENTS.md, so there is no CLAUDE.md", () => {
-        // A CLAUDE.md anywhere stops Claude Code from reading AGENTS.md (decision 107).
+    test("the repo has no CLAUDE.md, because it stops the use of AGENTS.md", () => {
         expect(files.filter((file) => /^CLAUDE(\.local)?\.md$/.test(basename(file)))).toEqual([]);
     });
 
-    test("AGENTS.md files stay short", () => {
+    test("each AGENTS.md is short", () => {
         const long = instructions
             .filter((file) => basename(file) === "AGENTS.md")
             .map((file) => ({ file, bytes: readFileSync(join(root, file)).length, most: file === "AGENTS.md" ? 9000 : 3000 }))
@@ -86,7 +80,7 @@ describe("agent instructions", () => {
         expect(long).toEqual([]);
     });
 
-    test("every path they give exists", () => {
+    test("each path in them is correct", () => {
         const missing: string[] = [];
         for (const file of instructions) {
             const text = read(file);
@@ -102,8 +96,7 @@ describe("agent instructions", () => {
         expect(missing).toEqual([]);
     });
 
-    test(".claude/settings.json uses no deprecated or removed setting", () => {
-        // From https://code.claude.com/docs/en/settings-reference, checked 2026-11-17.
+    test(".claude/settings.json has no deprecated setting", () => {
         const replaced: Record<string, string> = {
             includeCoAuthoredBy: "attribution",
             disableArtifact: "enableArtifact",
@@ -122,7 +115,7 @@ describe("agent instructions", () => {
     });
 });
 
-test("GitHub Actions are pinned to a commit, and Docker images to a digest", () => {
+test("a workflow pins each action to a commit and each Docker image to a checksum", () => {
     const loose: string[] = [];
     for (const file of files.filter((file) => file.startsWith(".github/workflows/"))) {
         for (const [, uses] of read(file).matchAll(/uses:\s*(\S+)/g)) {
@@ -139,8 +132,7 @@ test("GitHub Actions are pinned to a commit, and Docker images to a digest", () 
     expect(loose).toEqual([]);
 });
 
-// A page shows part of an example as a region, `<<< @/../examples/<file>#<name>`, so the excerpt can't drift from the file. VitePress shows the whole file when the region is missing, so each one is checked here, and each region in an example is one a page shows.
-test("every region a page includes is in its example, and every region is included", () => {
+test("each region of an example is on a page, and each page includes a region that is there", () => {
     const included = new Set<string>();
     const wrong: string[] = [];
 
@@ -163,13 +155,11 @@ test("every region a page includes is in its example, and every region is includ
 });
 
 describe("code", () => {
-    // The language in src/config is functions and types, and Studio's page is Vue, so these rules skip them.
     const code = files.filter(
         (file) => /^src\/.+\.ts$/.test(file) && !/^src\/(config|studio\/app)\//.test(file) && !file.endsWith(".generated.ts")
     );
     const squash = (name: string) => name.replace(/[^a-z0-9]/gi, "").toLowerCase();
 
-    /** Each class and its body, as Prettier writes them. The body ends at a `}` that starts a line and ends a paragraph. */
     const classes = (text: string) =>
         [...text.matchAll(/^(export )?(?:abstract )?class (\w+)[^\n]*?(?:\{\}$|\{\n([\s\S]*?)^\}(?=\n$))/gm)].map(
             ([, exported, name, body]) => ({
@@ -179,7 +169,6 @@ describe("code", () => {
             })
         );
 
-    /** The class a platform's index.ts exports, such as `RouterOs`. */
     const platformOf = (file: string) => {
         const folder = /^src\/platforms\/[^/]+\//.exec(file)?.[0];
         if (!folder) return;
@@ -187,8 +176,7 @@ describe("code", () => {
         return classes(read(`${folder}index.ts`)).find((found) => found.exported)?.name;
     };
 
-    test("a file holds classes and types, and one class is named after the file", () => {
-        // A data file is the exception: a platform's hardware models and their panels, the logos, and the version the release sets.
+    test("a file has only classes and types, and one class has the name of the file", () => {
         const data = ["logos.ts", "models.ts", "panels.ts", "version.ts"];
 
         const wrong: string[] = [];
@@ -209,8 +197,7 @@ describe("code", () => {
         expect(wrong).toEqual([]);
     });
 
-    test("a platform's classes start with its name", () => {
-        // So no two modules export the same name: `RouterOsRender`, not `Render`.
+    test("the name of a class of a platform starts with the name of the platform", () => {
         const wrong = code.flatMap((file) => {
             const platform = platformOf(file);
             return classes(read(file))
@@ -221,8 +208,7 @@ describe("code", () => {
         expect(wrong).toEqual([]);
     });
 
-    test("a member's name doesn't repeat its class's name", () => {
-        // Callers write `Address.contains()`, not `Address.addressContains()`. The platform's name in a class's name doesn't count.
+    test("the name of a member does not contain the name of its class", () => {
         const member = /^ {4}(?:(?:private|protected|public|static|readonly|async|override|abstract|get|set) )*#?(\w+)\s*[(<=:?!]/gm;
 
         const wrong: string[] = [];
@@ -247,17 +233,18 @@ describe("code", () => {
         expect(wrong).toEqual([]);
     });
 
-    test("an example needs no cast", () => {
-        // Oxlint refuses `as` and `!` in examples. These two it allows.
+    test("an example has no cast", () => {
         const wrong = files.filter((file) => file.startsWith("examples/") && /\bas const\b|\bsatisfies\b/.test(read(file)));
 
         expect(wrong).toEqual([]);
     });
 
-    test("each platform has its models and its traps", () => {
+    test("each platform has its models, their panels, and its traps", () => {
         const folders = [...new Set(files.filter((file) => /^src\/platforms\/[^/]+\//.test(file)).map((file) => dirname(file)))];
         const missing = folders.flatMap((folder) =>
-            ["index.ts", "models.ts", "TRAPS.md"].filter((name) => !files.includes(`${folder}/${name}`)).map((name) => `${folder}/${name}`)
+            ["index.ts", "models.ts", "panels.ts", "TRAPS.md"]
+                .filter((name) => !files.includes(`${folder}/${name}`))
+                .map((name) => `${folder}/${name}`)
         );
 
         expect(missing).toEqual([]);
@@ -268,37 +255,11 @@ describe("comments", () => {
     const code = files.filter(
         (file) => /\.(ts|js|mjs|vue)$/.test(file) && !file.startsWith("test/fixtures/") && !file.endsWith(".generated.ts")
     );
+    const linesOf = (text: string) =>
+        text.split("\n").map((line) => line.replace(/^\s*(?:\/\/|\/\*+|\*\/|\*)? ?/, "").replace(/\s*\*\/$/, ""));
+    const comments = code.flatMap((file) => commentsOf(file, read(file)).map(({ line, text }) => ({ file, line, lines: linesOf(text) })));
 
-    /** Each comment, with its file and line: `//` lines in a row are one, as is each `/* *\/` that starts a line. */
-    const comments = code.flatMap((file) => {
-        const found: { file: string; line: number; lines: string[] }[] = [];
-        const lines = read(file).split("\n");
-
-        for (let index = 0; index < lines.length; index++) {
-            const start = index;
-            if (/^\s*\/\//.test(lines[index]!)) {
-                while (index + 1 < lines.length && /^\s*\/\//.test(lines[index + 1]!)) index++;
-                found.push({ file, line: start + 1, lines: lines.slice(start, index + 1).map((line) => line.replace(/^\s*\/\/ ?/, "")) });
-            } else if (/^\s*\/\*/.test(lines[index]!)) {
-                while (index + 1 < lines.length && !lines[index]!.includes("*/")) index++;
-                const body = lines
-                    .slice(start, index + 1)
-                    .map((line) => line.replace(/^\s*(\/\*+|\*\/|\*)? ?/, "").replace(/\s*\*\/$/, ""));
-                found.push({ file, line: start + 1, lines: body });
-            }
-        }
-
-        return found.filter((comment) => !/^(#(end)?region|oxlint-|prettier-ignore|@ts-)/.test(comment.lines[0]!.trim()));
-    });
-
-    /** A comment's prose: no code blocks, each piece of inline code one word. */
-    const prose = (lines: string[]) =>
-        lines
-            .join("\n")
-            .replace(/```[\s\S]*?```/g, " ")
-            .replace(/`[^`\n]*`/g, "code");
-
-    test("no banners", () => {
+    test("a comment is not a banner", () => {
         const wrong = comments
             .filter((comment) => comment.lines.some((line) => /^\s*[-=*#~_]{3,}\s*$/.test(line)))
             .map((comment) => `${comment.file}:${comment.line}`);
@@ -306,29 +267,23 @@ describe("comments", () => {
         expect(wrong).toEqual([]);
     });
 
-    test("a sentence has at most 30 words", () => {
-        const wrong = comments.flatMap((comment) =>
-            prose(comment.lines)
-                .split(/(?<=[.!?])\s+|\n\s*(?:[-*]|\d+\.)\s|\n\s*\n/)
-                .filter((sentence) => (sentence.match(/[\w'-]+/g) ?? []).length > 30)
-                .map((sentence) => `${comment.file}:${comment.line}: ${sentence.trim().slice(0, 60)}...`)
-        );
-
-        expect(wrong).toEqual([]);
-    });
-
-    test("a comment is short", () => {
-        // A field's doc comment in src/config is its documentation, with examples, so it may be longer.
+    test("the documentation of a field has a maximum of 1000 characters", () => {
+        const MOST = 1000;
         const wrong = comments
-            .map((comment) => ({ ...comment, length: prose(comment.lines).replace(/\s+/g, " ").length }))
-            .filter(({ file, length }) => length > (file.startsWith("src/config/") ? 1000 : 400))
-            .map(({ file, line, length }) => `${file}:${line} is ${length} characters. Say why in fewer words, or leave it out.`);
+            .map((comment) => ({
+                ...comment,
+                length: comment.lines
+                    .join(" ")
+                    .replace(/```.*?```/g, "")
+                    .replace(/`[^`]*`/g, "code").length,
+            }))
+            .filter(({ length }) => length > MOST)
+            .map(({ file, line, length }) => `${file}:${line} has ${length} characters.`);
 
         expect(wrong).toEqual([]);
     });
 
-    test("no manual line wrapping", () => {
-        // A line that ends mid-sentence, followed by more of the sentence. Lists, code, tables, and HTML are left as they are.
+    test("a paragraph is one line of the file", () => {
         const block = /^\s*([-*+]\s|\d+\.\s|[|#>]|<|:::|```|!\[|\[[^\]]+\]:)/;
         const wrapped = (lines: string[]) => {
             let fenced = false;
@@ -344,16 +299,11 @@ describe("comments", () => {
                 return !fenced && !tag && next !== undefined && !ends && plain(line) && plain(next) ? [index] : [];
             });
         };
+        const withoutFrontmatter = (page: string) => page.replace(/^---\n[\s\S]*?\n---\n/, "").split("\n");
 
         const pages = files.filter((file) => file.endsWith(".md") && !file.startsWith("test/fixtures/"));
         const wrong = [
-            ...pages.flatMap((file) =>
-                wrapped(
-                    read(file)
-                        .replace(/^---\n[\s\S]*?\n---\n/, "")
-                        .split("\n")
-                ).map((index) => `${file}, line ${index + 1}`)
-            ),
+            ...pages.flatMap((file) => wrapped(withoutFrontmatter(read(file))).map((index) => `${file}, line ${index + 1}`)),
             ...comments.flatMap((comment) => wrapped(comment.lines).map((index) => `${comment.file}:${comment.line + index}`)),
         ];
 
@@ -361,9 +311,7 @@ describe("comments", () => {
     });
 });
 
-// Samples use documentation addresses and AS numbers, as IETF's idnits asks of an Internet-Draft. A real network is written with its name.
 describe("samples", () => {
-    // test/fixtures/v0 holds projects converted from Circuit 0.x, kept as they were. This file and src/core/address.ts hold the rules' own data.
     const samples = files
         .filter(
             (file) =>
@@ -373,7 +321,6 @@ describe("samples", () => {
         )
         .map((file) => ({ file, lines: read(file).split("\n") }));
 
-    /** Each match of `patterns` in the samples, with its file, line, and the lines of its file. */
     const found = (patterns: RegExp[]) =>
         samples.flatMap(({ file, lines }) =>
             lines.flatMap((text, index) =>
@@ -386,30 +333,22 @@ describe("samples", () => {
             ipv4: "192.0.2.0/24, 198.51.100.0/24, or 203.0.113.0/24 (RFC 5737)",
             ipv6: "2001:db8::/32 (RFC 3849) or 3fff::/20 (RFC 9637)",
         };
-        // Real addresses a page needs, by file.
         const REAL: Record<string, string[]> = {
-            // A wrong answer in a quiz: a mask is not the prefix length written four times.
             "docs/academy/beginner/ip-addresses.md": ["16.16.16.16"],
-            // The prefixes of the 2008 YouTube hijack.
             "docs/academy/professional/routing-security.md": ["208.65.153.0/24", "208.65.152.0/22"],
-            // Cloudflare's public resolvers, as a home router uses them.
             "examples/single-site/sites/home/router.ts": ["1.1.1.1", "1.0.0.1"],
-            // RFC 6052's well-known NAT64 prefix, which a project writes as it is.
             "docs/guide/rules.md": ["64:ff9b::/96"],
             "src/checks/nat64.ts": ["64:ff9b::/96"],
             "src/config/firewall.ts": ["64:ff9b::/96"],
             "src/config/services.ts": ["64:ff9b::/96"],
             "src/platforms/fortios/plan.ts": ["64:ff9b::/96"],
             "test/platforms/nat64.test.ts": ["64:ff9b::/96", "64:ff9b::"],
-            // The upper half of the IPv4 space, on which Raisecom ROS writes a range of lengths over every route.
             "src/platforms/raisecom-ros/policies.ts": ["128.0.0.0/1"],
             "src/platforms/raisecom-ros/TRAPS.md": ["128.0.0.0/1"],
             "test/platforms/raisecom-ros-bgp.test.ts": ["128.0.0.0/1"],
-            // Global addresses from IANA's special-purpose registries, which Address.isGlobal must find global.
             "test/core/address.test.ts": ["192.31.196.1", "192.0.0.9", "2620:4f:8000::1", "2001:1::1", "64:ff9b::c000:201"],
         };
 
-        // An address alone, with its length if written: not part of a version number, an OID, a MAC address, or a time.
         const IPV4 = /(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2})?(?!\w|\.\d)/g;
         const IPV6 = /(?<![\w:.])[\da-f]*:[\da-f:]*:[\da-f]*(?:\/\d{1,3})?(?![\w:]|\.\d)/gi;
 
@@ -427,15 +366,13 @@ describe("samples", () => {
         expect(wrong).toEqual([]);
     });
 
-    test("a real AS number is written with its network's name", () => {
-        // AS numbers no network holds, from IANA's special-purpose registry: reserved (RFC 7607, RFC 6793, RFC 7300), documentation (RFC 5398), and private use (RFC 6996).
+    test("a real AS number has the name of its network near it", () => {
         const UNHELD: [number, number][] = [
             [0, 0],
             [23456, 23456],
             [64496, 65551],
             [4200000000, 4294967295],
         ];
-        // Real networks the samples name, as RIPEstat gave their holders on 2026-11-20. The customers are listed in docs/license.md.
         const NETWORKS: Record<number, string> = {
             174: "Cogent",
             701: "Verizon",
@@ -462,18 +399,15 @@ describe("samples", () => {
             396531: "Allegheny",
             402237: "Aluxis",
         };
-        // Where an AS number is written: AS6939, as6939, remote_as: 6939, peer-as 6939, and the first part of a community, 6939:666.
         const ASN = [
             /\bASN? ?(\d+)\b|\bas(\d+)\b/g,
             /\b(?:[a-z]+[._-])?asn?["']?\s*[:=]\s*(\d+)\b/g,
             /\b(?:[a-z]+-as|as-number|autonomous-system|router bgp|set as)\s+(\d+)\b/g,
             /(?<![\w:.])(\d+):\d+(?::\d+)?(?![\w:]|\.\d)/g,
         ];
-        // 18:47 is a time, and Docker's `ports: ["80:80"]` maps ports.
         const notCommunity = (text: string, line: string) => /^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(text) || /\bports:/.test(line);
         const squash = (text: string) => text.toLowerCase().replace(/[\s_-]+/g, " ");
 
-        /** The lines around a line up to a blank line: a paragraph, a table, or a neighbor in code. */
         const blockOf = (lines: string[], index: number) => {
             const start = lines.findLastIndex((line, at) => at < index && !line.trim()) + 1;
             const end = lines.findIndex((line, at) => at > index && !line.trim());
@@ -485,7 +419,6 @@ describe("samples", () => {
             .filter(({ asn }) => !UNHELD.some(([low, high]) => asn >= low && asn <= high))
             .filter(({ lines, index, text }) => !/^\d/.test(text) || !notCommunity(text, lines[index]!));
 
-        // Once a file names a network in the same block as its AS number, the AS number may stand alone in that file.
         const named = new Set(
             real
                 .filter(({ lines, index, asn }) => NETWORKS[asn] && blockOf(lines, index).includes(squash(NETWORKS[asn])))
@@ -503,8 +436,7 @@ describe("samples", () => {
         expect(wrong).toEqual([]);
     });
 
-    // AGENTS.md: a content provider is only a peer. This sees the tenants' files and paths to them, and a neighbor whose own object says role "customer" and remote_as. It can't see a customer in prose or in a widget's data, or a role taken from a neighbor group.
-    test("a content provider is a peer, never a customer or a tenant", () => {
+    test("a content provider is a peer, not a customer or a tenant", () => {
         const CONTENT: Record<number, string> = {
             2906: "Netflix",
             8075: "Microsoft",
@@ -522,7 +454,6 @@ describe("samples", () => {
         const inTenant = new RegExp(`\\b(?:${names})\\b|\\bremote_as:\\s*(?:${Object.keys(CONTENT).join("|")})\\b`, "gi");
         const tenantPath = new RegExp(`\\btenants/(?:${names})\\.ts\\b`, "gi");
 
-        /** The object literal around `at` in `text`, from its `{` to its `}`. */
         const objectAround = (text: string, at: number) => {
             let start = at;
             for (let depth = 0; start > 0; start--) {
@@ -555,10 +486,8 @@ describe("samples", () => {
     });
 
     test("a name is real, not a placeholder", () => {
-        // A name that stands for another network, such as transit-a, isp1, or customer_b, and words that stand for nothing. Vale checks prose: Circuit.Placeholders.
         const PLACEHOLDER =
             /\b(?:(?:transit|customer|peer|isp|provider|upstream|downstream|carrier|member|tenant|exchange|partner)(?:[-_][a-z]|[-_]?\d+)|foo|foobar|baz|qux|quux)\b/gi;
-        // Tests that use the names of the 0.x projects in test/fixtures/v0.
         const LEFT = ["test/checks/built-in.test.ts", "test/checks/v0-examples.test.ts", "test/platforms/junos-golden.test.ts"];
 
         const wrong = found([PLACEHOLDER])

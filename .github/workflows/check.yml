@@ -12,28 +12,31 @@ jobs:
     check:
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Get the repository with all commits, for commitlint
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  # The whole history, so commitlint can read every commit of a pull request.
                   fetch-depth: 0
                   persist-credentials: false
-            - uses: zizmorcore/zizmor-action@1e39f8d373aa54ec2f761ee0c382a90848d21b38 # v0.10.0
+            - name: Check the security of the workflows, and write the results to the log
+              uses: zizmorcore/zizmor-action@1e39f8d373aa54ec2f761ee0c382a90848d21b38 # v0.10.0
               with:
-                  # The findings go to the log: uploading them to the Security tab needs a write permission.
                   advanced-security: false
-            - uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+            - name: Check the syntax of the workflows
+              uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
               with:
                   args: -color
-            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+            - name: Install Bun
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
               with:
                   bun-version: 1.5.0
-            - run: bun install --frozen-lockfile
-            # The docs are a package of their own, which knip and the typecheck check too.
-            - run: bun install --cwd docs --frozen-lockfile
-            # Vale's binary comes from GitHub's API, which refuses unsigned requests now and then: try again before giving up.
-            - run: for _ in 1 2 3; do bun run vale:install && exit 0; sleep 30; done; exit 1
-            - name: commit messages
+            - name: Install the dependencies
+              run: bun install --frozen-lockfile
+            - name: Install the dependencies of the website
+              run: bun install --cwd docs --frozen-lockfile
+            - name: Install Vale, and try again if GitHub rejects the request
+              run: for _ in 1 2 3; do bun run vale:install && exit 0; sleep 30; done; exit 1
+            - name: Check the commit messages
               if: github.event_name == 'pull_request'
               run: bunx commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.event.pull_request.head.sha }}
-            # The same as `bun run check` locally.
-            - run: bun run check
+            - name: Run all checks
+              run: bun run check
