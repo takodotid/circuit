@@ -580,6 +580,7 @@
     - A group that was bound before the export kept its policy on the interface. Without an export, the same commands, in the sequence of Circuit's plan, stopped no traffic (CHR, 7.25.2).
     - 7.26beta7, a development release, did the same (CHR). On 7.25.1, such a policy made a CHR unreachable through SSH for the five minutes that a test waited.
 - The policy of a second XFRM interface also applied to all packets, without an export. The test made two interfaces, each with its group and peer, before the two policies. The policy of the first interface transmitted pings to the far router. The policy of the second interface disconnected the router. This was the same on 7.25.2 and 7.26beta7 (CHR).
+    - 7.25.3 and 7.26rc4 have the two failures: one tunnel after an export, and a second tunnel without an export (CHR). A scheduler had to remove the policies after 4 minutes. The router did not accept a login in the 10 minutes after the failure, and the cause is not known.
 - The export of an XFRM interface is not the same as its state (CHR, 7.25.2).
     - The export prints `mtu=1400`, which is the default. `print detail` shows `actual-mtu=1500` with it.
     - The export does not print the `::/0` of a policy, but it prints `0.0.0.0/0`.
