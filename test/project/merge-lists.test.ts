@@ -29,3 +29,13 @@ test("a merge of single maps lands as a list of them in every list of maps", () 
     });
     expect(merged).toEqual([]);
 });
+
+test("two rule lists in a merge below the top level are an error, not one list", () => {
+    const accept = { then: "accept" };
+    const drop = { then: "drop" };
+    const filter = made([{ input: { rules: [accept] } }, { input: { rules: [drop] } }], "device.ts:5");
+    const policies = made([{ export: [accept] }, { export: [drop] }], "device.ts:9");
+
+    expect(() => resolve({ firewall: { filter } }, "")).toThrow("firewall.filter.input.rules is an ordered list");
+    expect(() => resolve({ routing: { policies } }, "")).toThrow("routing.policies.export is an ordered list");
+});
