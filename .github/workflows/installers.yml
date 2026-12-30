@@ -27,8 +27,8 @@ jobs:
         runs-on: ${{ matrix.os }}
         timeout-minutes: 20
         env:
-            OLDER: 1.2.2
-            NEWER: 1.3.0
+            OLDER: 1.6.3
+            NEWER: 1.7.0
             SECONDS_TO_ASK: 10
             SECONDS_TO_DOWNLOAD: 40
             SHELL: /bin/bash
