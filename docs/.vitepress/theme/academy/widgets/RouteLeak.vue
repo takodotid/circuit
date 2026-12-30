@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: route policies. The reader chooses what their network announces to its second transit, then sends that transit's customers' traffic and sees whether it squeezes through their network.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 
@@ -128,12 +126,11 @@ const code = computed(() => {
     return [...neighbor, ...policy].join("\n");
 });
 
-/** What circuit validate printed for each choice, run on the edge router example with this neighbor added. */
 const validate = computed(() =>
     exported.value === "everything"
         ? [
               "$ circuit validate",
-              "  error  edge-01: routing.bgp.neighbors.as64510: export_policy everything does not end in an unconditional reject",
+              '  error  edge-01: routing.bgp.neighbors.as64510: export_policy everything must end with a reject rule that has no if. Add { then: "reject" } at the end.',
               "",
               "1 error(s).",
           ].join("\n")

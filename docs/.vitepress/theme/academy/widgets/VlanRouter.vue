@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: VLANs. The reader tries to send from a laptop in one VLAN to a recorder in another, then plugs in a router with a port in each VLAN and tries again.
-
 import { ref } from "vue";
 import { useTravel } from "../travel";
 import type { Point } from "../travel";
@@ -10,7 +8,6 @@ const RECORDER: Point = [540, 225];
 const SWITCH: Point = [320, 150];
 const ROUTER: Point = [320, 50];
 
-// The two cables between the switch and the router: the left one in VLAN 20, the right one in VLAN 40.
 const HOME_DOWN: Point = [306, 140];
 const HOME_UP: Point = [306, 62];
 const CAMERAS_UP: Point = [334, 62];

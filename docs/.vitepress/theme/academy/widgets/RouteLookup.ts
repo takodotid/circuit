@@ -1,10 +1,7 @@
-// Routing tables lesson: IPv4 addresses and prefixes as numbers, and the longest match a router makes with them.
-
 export type Prefix = { network: number; length: number };
 
 export type Route = {
     prefix: Prefix;
-    /** Where matching traffic goes. */
     via?: string;
     interface?: string;
     blackhole?: boolean;
@@ -13,7 +10,6 @@ export type Route = {
 };
 
 export class RouteTable {
-    /** An IPv4 address as a 32-bit number, or undefined when the text is not one. */
     static parseIPv4(text: string): number | undefined {
         const parts = text.trim().split(".");
         if (parts.length !== 4) return undefined;
@@ -36,12 +32,10 @@ export class RouteTable {
         return [24, 16, 8, 0].map((shift) => Math.floor(value / 2 ** shift) % 256).join(".");
     }
 
-    /** The mask of a prefix length as a 32-bit number: /24 is 255.255.255.0. */
     static maskOf(length: number): number {
         return length === 0 ? 0 : (0xffffffff << (32 - length)) >>> 0;
     }
 
-    /** A prefix such as 10.0.0.0/8, or the reason the text is not one. */
     static parsePrefix(text: string): { prefix: Prefix } | { error: string } {
         const [address, length, ...rest] = text.trim().split("/");
         const network = RouteTable.parseIPv4(address ?? "");
@@ -68,13 +62,11 @@ export class RouteTable {
         return `${RouteTable.formatIPv4(prefix.network)}/${prefix.length}`;
     }
 
-    /** Whether the address is inside the prefix: its first `length` bits are the same as the prefix's. */
     static contains(prefix: Prefix, address: number): boolean {
         const mask = RouteTable.maskOf(prefix.length);
         return (address & mask) >>> 0 === prefix.network;
     }
 
-    /** The first bit, counted from 1, where the address and the prefix differ, or undefined when they agree on every bit of the prefix. */
     static firstDifference(prefix: Prefix, address: number): number | undefined {
         for (let bit = 1; bit <= prefix.length; bit++) {
             const shift = 32 - bit;
@@ -86,12 +78,10 @@ export class RouteTable {
         return undefined;
     }
 
-    /** The 32 bits of an address, as text. */
     static bitsOf(value: number): string {
         return value.toString(2).padStart(32, "0");
     }
 
-    /** Every route that holds the address, and the one a router uses: the longest prefix, then the lowest distance (connected before static). */
     static lookup<R extends Route>(table: readonly R[], address: number): { matches: R[]; winner?: R } {
         const matches = table.filter((route) => RouteTable.contains(route.prefix, address));
         const distance = (route: R) => (route.kind === "connected" ? 0 : 1);

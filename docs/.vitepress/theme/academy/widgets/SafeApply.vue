@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: keeping the keys. The reader steps through how Circuit applies a change to a RouterOS router, once with a safe change and once with a change that turns SSH off.
-
 import { computed, ref } from "vue";
 
 const locksOut = ref(false);

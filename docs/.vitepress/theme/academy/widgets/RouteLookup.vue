@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: routing tables. The reader looks up destination addresses in an office router's table, adds and removes static routes, and sees the matching rows, the winner, and the Circuit file.
-
 import { computed, ref } from "vue";
 import { RouteTable } from "./RouteLookup";
 import type { Prefix, Route } from "./RouteLookup";
@@ -13,7 +11,6 @@ const prefixOf = (text: string): Prefix => {
     return parsed.prefix;
 };
 
-/** Where a new static route can send traffic: a router on one of the connected networks, or nowhere. */
 const targets = [
     { value: "203.0.113.1", label: "203.0.113.1, the internet provider", description: "Internet provider" },
     { value: "10.0.10.254", label: "10.0.10.254, the lab router", description: "Lab, behind the lab router" },
@@ -37,7 +34,6 @@ const picks = ["10.0.10.25", "10.20.5.9", "192.0.2.80", "10.0.11.7", "203.0.113.
 const address = computed(() => RouteTable.parseIPv4(destination.value));
 const result = computed(() => (address.value === undefined ? undefined : RouteTable.lookup(rows.value, address.value)));
 
-/** The row whose bits are shown under the table: the one the reader chose, or the winner. */
 const comparedId = ref<number>();
 const compared = computed(() => rows.value.find((entry) => entry.id === comparedId.value) ?? result.value?.winner);
 
@@ -94,7 +90,6 @@ const said = computed(() => {
     return { kind: "good", word: "Sent", text: `${shown} matches ${count}.${longest} The router sends it to ${sendsTo(winner)}.` };
 });
 
-/** The bits of the address and of the compared prefix, split into the part the prefix compares and the rest. */
 const bits = computed(() => {
     const route = compared.value;
     if (!route || address.value === undefined) return undefined;
@@ -105,7 +100,6 @@ const bits = computed(() => {
     return { route, address: split(RouteTable.bitsOf(address.value)), prefix: split(RouteTable.bitsOf(route.prefix.network)), differs };
 });
 
-/** Bits grouped by eight, each character with whether it is in the compared part and whether it is the first that differs. */
 function cells(part: { compared: string; rest: string }, differs: number | undefined) {
     return [...part.compared, ...part.rest].map((bit, index) => ({
         bit,
@@ -115,7 +109,6 @@ function cells(part: { compared: string; rest: string }, differs: number | undef
     }));
 }
 
-// Adding a static route.
 const newPrefix = ref("");
 const newTarget = ref("203.0.113.1");
 const formError = ref("");
@@ -153,7 +146,6 @@ function remove(id: number) {
     if (comparedId.value === id) comparedId.value = undefined;
 }
 
-/** The order a router shows its table in: longest prefix first. */
 const sorted = computed(() => [...rows.value].sort((a, b) => b.prefix.length - a.prefix.length || a.prefix.network - b.prefix.network));
 
 const code = computed(() => {

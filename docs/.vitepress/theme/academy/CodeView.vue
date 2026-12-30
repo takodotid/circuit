@@ -1,16 +1,11 @@
 <script setup lang="ts">
-// Code that a widget writes as the reader plays: a device file, a plan, or a terminal, on the same navy ground as every code block.
-
 import { computed } from "vue";
 
 const props = withDefaults(
     defineProps<{
         code: string;
-        /** `ts` for a Circuit file, `plan` for lines marked +, -, and ~, `shell` for commands and what they print. */
         lang?: "ts" | "plan" | "shell" | "text";
-        /** The file's name, shown on a tab above the code. */
         title?: string;
-        /** Lines to mark as just changed, counted from 1. */
         highlight?: number[];
     }>(),
     { lang: "ts" }
@@ -20,7 +15,6 @@ type Token = { text: string; kind: string };
 
 const KEYWORDS = new Set(["import", "from", "export", "default", "const", "as", "satisfies", "true", "false", "type"]);
 
-/** A line of TypeScript, split into the parts its colors mark. */
 function typescript(line: string): Token[] {
     const comment = line.indexOf("//");
     const code = comment !== -1 && !/"[^"]*\/\/[^"]*"/.test(line) ? line.slice(0, comment) : line;
@@ -83,7 +77,6 @@ const lines = computed(() =>
 
 <style scoped>
 .code-view {
-    /* Long lines scroll inside the code, and never widen the widget around it. */
     contain: inline-size;
     margin: 16px 0;
     background: var(--circuit-navy);

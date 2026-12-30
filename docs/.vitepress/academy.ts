@@ -1,21 +1,15 @@
-// Circuit Academy: the levels and lessons, in the order they are taught. The sidebar, the Academy's own page and the home page read them from here.
-
 import type { DefaultTheme } from "vitepress";
 
 export type Lesson = {
-    /** The page's file name in the level's directory, without `.md`. */
     slug: string;
     title: string;
-    /** One sentence on what the reader can do after it, shown on the Academy's page. */
     outcome: string;
 };
 
 export type Level = {
-    /** The level's directory under `docs/academy/`. */
     slug: string;
     name: string;
     title: string;
-    /** Who the level is for, in one sentence. */
     audience: string;
     illustration: string;
     lessons: Lesson[];
@@ -250,17 +244,14 @@ export class Academy {
         },
     ];
 
-    /** A lesson's address on the site. */
     static link(level: Level, lesson: Lesson) {
         return `/academy/${level.slug}/${lesson.slug}`;
     }
 
-    /** Every lesson in teaching order, each with its level and address. */
     static readonly LESSONS = Academy.LEVELS.flatMap((level) =>
         level.lessons.map((lesson, index) => ({ ...lesson, level, number: index + 1, link: Academy.link(level, lesson) }))
     );
 
-    /** The Academy's own sidebar, kept apart from the documentation's. */
     static readonly SIDEBAR: DefaultTheme.SidebarItem[] = [
         {
             text: "Circuit Academy",
@@ -275,12 +266,10 @@ export class Academy {
             text: `${level.name}: ${level.title}`,
             collapsed: false,
             items: [
-                // Every level after the first opens with an entry check about the one before it.
                 ...(place > 0 ? [{ text: "Entry check", link: `/academy/checks/${level.slug}` }] : []),
                 ...level.lessons.map((lesson, index) => ({ text: `${index + 1}. ${lesson.title}`, link: Academy.link(level, lesson) })),
             ],
         })),
-        // One practice per page, with no entry check: a reader opens the one they need.
         {
             text: "Best practices",
             link: "/academy/practices/",

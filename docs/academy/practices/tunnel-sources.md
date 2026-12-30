@@ -52,7 +52,7 @@ routing: {
 Started from a loopback at `198.51.100.1` instead, the tunnel stops `validate`:
 
 ```text
-  error  edge-01: interfaces.gre.terramix is sourced from 198.51.100.1, inside 198.51.100.0/24, which routing.bgp.neighbors.terramix is offered
+  error  edge-01: interfaces.gre.terramix uses local_address 198.51.100.1, and routing.bgp.neighbors.terramix gets 198.51.100.0/24, which contains it. Use a local_address that is not in a prefix that this neighbor gets.
 ```
 
 [Separate networks on one](/academy/professional/vrfs-and-overlays) shows tunnels in Circuit, and [Checks](/guide/checks#built-in-checks) lists every built-in check.

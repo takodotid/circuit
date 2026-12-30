@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: trunks. The reader chooses the VLANs each end of a trunk carries, and sends frames between two switches. The tag appears on the trunk and goes again, with each end's Circuit port and what `circuit validate` says.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import type { Point } from "../travel";
@@ -46,7 +44,6 @@ const hosts: Host[] = [
 
 const hostById = (id: string) => hosts.find((host) => host.id === id)!;
 
-// The VLAN ids each end of the trunk carries.
 const carried = ref<Record<SwitchId, number[]>>({ "switch-a": [20, 30, 40], "switch-b": [20, 30, 40] });
 
 const from = ref("camera");
@@ -77,7 +74,6 @@ function toggle(end: SwitchId, id: number) {
 
 const matched = computed(() => carried.value["switch-a"].join() === carried.value["switch-b"].join());
 
-/** The trunk port in one switch's file, as the reader has set it. Its description gives the far end as that switch prints it, so validate does not warn. */
 function trunkPort(end: SwitchId) {
     const names = carried.value[end].map((id) => `"${vlans.find((vlan) => vlan.id === id)!.name}"`).join(", ");
 
@@ -90,7 +86,6 @@ function trunkPort(end: SwitchId) {
     ].join("\n");
 }
 
-/** What `circuit validate` prints for the two switches, in its own words. */
 const validation = computed(() => {
     if (matched.value) return "$ circuit validate\n✔ 2 device(s), no errors.";
 
@@ -100,7 +95,7 @@ const validation = computed(() => {
     };
     const line = (end: SwitchId) => {
         const far = switches[end].far;
-        return `  error  ${end}: interfaces.ethernet.40g-1.link: interfaces.ethernet.40g-1 carries ${words(end)}, and ${far} interfaces.ethernet.40g-1 carries ${words(far)}`;
+        return `  error  ${end}: interfaces.ethernet.40g-1.link: interfaces.ethernet.40g-1 has ${words(end)}, but ${far} interfaces.ethernet.40g-1 has ${words(far)}. Write the same VLANs at the two ends.`;
     };
 
     return `$ circuit validate\n${line("switch-a")}\n${line("switch-b")}\n\n2 error(s).`;

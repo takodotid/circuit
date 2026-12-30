@@ -1,15 +1,10 @@
 <script setup lang="ts">
-// Lesson: counting like a computer. The reader flips eight switches to make a number from 0 to 255, or lets them count up one at a time. BitChallenges reuses it.
-
 import { computed, onBeforeUnmount, ref } from "vue";
 import { Bits } from "./BitSwitches";
 
 const props = defineProps<{
-    /** The switches show a number to read and cannot be flipped. */
     locked?: boolean;
-    /** Hide the total, so the reader works it out. */
     hideTotal?: boolean;
-    /** Show the buttons that count up and down. */
     tools?: boolean;
 }>();
 
@@ -60,7 +55,6 @@ function set(to: number) {
     value.value = to;
 }
 
-// Counting on its own: one more every 0.6 seconds, until 255 or the reader stops it.
 const counting = ref(false);
 let timer = 0;
 

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: attacks on the network. A flood toward one customer address arrives over two transits and an exchange. The reader has the customer ask for a blackhole, and writes the blackhole community of each upstream that takes one. Then they see which links are freed and who stops sending.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 
@@ -12,27 +10,22 @@ type Upstream = {
     id: UpstreamId;
     label: string;
     asn: number;
-    /** Its blackhole community, when the widget lets the reader write one for it. */
     community?: string;
-    /** Gbit/s of the flood that arrives through it. */
-    flood: number;
-    /** Gbit/s of everyone else's traffic through it. */
-    normal: number;
+    floodGbps: number;
+    normalGbps: number;
     x: number;
     y: number;
 };
 
 const upstreams: Upstream[] = [
-    { id: "he", label: "Hurricane Electric", asn: 6939, community: "6939:666", flood: 14, normal: 4, x: 250, y: 70 },
-    { id: "cogent", label: "Cogent", asn: 174, flood: 5, normal: 3, x: 250, y: 200 },
-    { id: "ix", label: "DE-CIX", asn: 6695, community: "65535:666", flood: 3, normal: 2, x: 250, y: 330 },
+    { id: "he", label: "Hurricane Electric", asn: 6939, community: "6939:666", floodGbps: 14, normalGbps: 4, x: 250, y: 70 },
+    { id: "cogent", label: "Cogent", asn: 174, floodGbps: 5, normalGbps: 3, x: 250, y: 200 },
+    { id: "ix", label: "DE-CIX", asn: 6695, community: "65535:666", floodGbps: 3, normalGbps: 2, x: 250, y: 330 },
 ];
 
-/** Every link to an upstream, in Gbit/s. */
-const UPSTREAM_CAPACITY = 10;
-/** Terramix's link, in Gbit/s, and Terramix's own traffic on it. */
-const TERRAMIX_CAPACITY = 1;
-const TERRAMIX_NORMAL = 0.3;
+const UPSTREAM_CAPACITY_GBPS = 10;
+const TERRAMIX_CAPACITY_GBPS = 1;
+const TERRAMIX_NORMAL_GBPS = 0.3;
 
 const sources = { x: 70, y: 200 };
 const edge = { x: 450, y: 200 };
@@ -51,20 +44,19 @@ function toggleListed(id: UpstreamId) {
 
 const loads = computed(() =>
     upstreams.map((upstream) => {
-        const flood = takesIt(upstream) ? 0 : upstream.flood;
-        return { upstream, load: upstream.normal + flood, flood };
+        const flood = takesIt(upstream) ? 0 : upstream.floodGbps;
+        return { upstream, load: upstream.normalGbps + flood, flood };
     })
 );
 
-/** The flood that reaches your router, and what reaches Terramix's link. */
-const atEdge = computed(() => loads.value.reduce((sum, entry) => sum + entry.flood, 0));
-const terramixLoad = computed(() => TERRAMIX_NORMAL + (asked.value ? 0 : atEdge.value));
+const floodAtEdge = computed(() => loads.value.reduce((sum, entry) => sum + entry.flood, 0));
+const terramixLoad = computed(() => TERRAMIX_NORMAL_GBPS + (asked.value ? 0 : floodAtEdge.value));
 
 const format = (gbits: number) => `${gbits.toLocaleString("en-US", { maximumFractionDigits: 1 })}`;
 
 const overloaded = computed(() => [
-    ...loads.value.filter((entry) => entry.load > UPSTREAM_CAPACITY).map((entry) => entry.upstream.label),
-    ...(terramixLoad.value > TERRAMIX_CAPACITY ? ["Terramix's link"] : []),
+    ...loads.value.filter((entry) => entry.load > UPSTREAM_CAPACITY_GBPS).map((entry) => entry.upstream.label),
+    ...(terramixLoad.value > TERRAMIX_CAPACITY_GBPS ? ["Terramix's link"] : []),
 ]);
 
 const summary = computed(() => {
@@ -72,7 +64,7 @@ const summary = computed(() => {
         return {
             kind: "bad",
             word: "Flooded",
-            text: `${format(atEdge.value)} Gbit/s of flood is on its way to ${TARGET}. ${overloaded.value.join(", ")} ${overloaded.value.length === 1 ? "is" : "are"} full, so every customer's traffic through ${overloaded.value.length === 1 ? "it" : "them"} loses packets, not only Terramix's.`,
+            text: `${format(floodAtEdge.value)} Gbit/s of flood is on its way to ${TARGET}. ${overloaded.value.join(", ")} ${overloaded.value.length === 1 ? "is" : "are"} full, so every customer's traffic through ${overloaded.value.length === 1 ? "it" : "them"} loses packets, not only Terramix's.`,
         };
     }
 
@@ -92,7 +84,7 @@ const summary = computed(() => {
     return {
         kind: "good",
         word: "Shed",
-        text: `${stoppedText}Your router drops the ${format(atEdge.value)} Gbit/s that still arrives. Every link has room again. The price: ${TARGET} is unreachable for everyone until the blackhole is withdrawn.`,
+        text: `${stoppedText}Your router drops the ${format(floodAtEdge.value)} Gbit/s that still arrives. Every link has room again. The price: ${TARGET} is unreachable for everyone until the blackhole is withdrawn.`,
     };
 });
 
@@ -121,7 +113,6 @@ async function send() {
     );
 }
 
-/** Where each wave stopped, in words. */
 const fates = computed(() =>
     upstreams.map((upstream) => {
         if (takesIt(upstream)) return `${upstream.label} drops it: it received ${TARGET}/32 with ${upstream.community}.`;
@@ -132,7 +123,6 @@ const fates = computed(() =>
     })
 );
 
-/** The neighbors in edge-01.ts, cut to what blackholing needs: a blackhole community on each upstream the reader wrote one for. */
 const code = computed(() => {
     const NAMES: Record<UpstreamId, string> = { he: '"hurricane-electric"', cogent: "cogent", ix: '"de-cix-rs"' };
     const GROUPS: Record<UpstreamId, string> = { he: "transit", cogent: "transit", ix: "exchange" };
@@ -169,7 +159,7 @@ const meter = (load: number, capacity: number) => Math.min(100, (load / capacity
                 v-for="entry in loads"
                 :key="`up-${entry.upstream.id}`"
                 class="cable"
-                :class="{ full: entry.load > UPSTREAM_CAPACITY }"
+                :class="{ full: entry.load > UPSTREAM_CAPACITY_GBPS }"
                 :x1="entry.upstream.x"
                 :y1="entry.upstream.y"
                 :x2="edge.x"
@@ -177,7 +167,7 @@ const meter = (load: number, capacity: number) => Math.min(100, (load / capacity
             />
             <line
                 class="cable"
-                :class="{ full: terramixLoad > TERRAMIX_CAPACITY }"
+                :class="{ full: terramixLoad > TERRAMIX_CAPACITY_GBPS }"
                 :x1="edge.x"
                 :y1="edge.y"
                 :x2="terramix.x"
@@ -239,19 +229,21 @@ const meter = (load: number, capacity: number) => Math.min(100, (load / capacity
         <CodeView :code="code" title="edge-01.ts, the neighbors, shortened" />
 
         <div class="meters">
-            <div v-for="entry in loads" :key="entry.upstream.id" class="meter" :class="{ full: entry.load > UPSTREAM_CAPACITY }">
+            <div v-for="entry in loads" :key="entry.upstream.id" class="meter" :class="{ full: entry.load > UPSTREAM_CAPACITY_GBPS }">
                 <span class="name">{{ entry.upstream.label }} link</span>
-                <span class="bar"><span :style="{ width: `${meter(entry.load, UPSTREAM_CAPACITY)}%` }" /></span>
+                <span class="bar"><span :style="{ width: `${meter(entry.load, UPSTREAM_CAPACITY_GBPS)}%` }" /></span>
                 <span class="value"
-                    >{{ format(entry.load) }} of {{ UPSTREAM_CAPACITY }} Gbit/s{{ entry.load > UPSTREAM_CAPACITY ? ", full" : "" }}</span
+                    >{{ format(entry.load) }} of {{ UPSTREAM_CAPACITY_GBPS }} Gbit/s{{
+                        entry.load > UPSTREAM_CAPACITY_GBPS ? ", full" : ""
+                    }}</span
                 >
             </div>
-            <div class="meter" :class="{ full: terramixLoad > TERRAMIX_CAPACITY }">
+            <div class="meter" :class="{ full: terramixLoad > TERRAMIX_CAPACITY_GBPS }">
                 <span class="name">Terramix's link</span>
-                <span class="bar"><span :style="{ width: `${meter(terramixLoad, TERRAMIX_CAPACITY)}%` }" /></span>
+                <span class="bar"><span :style="{ width: `${meter(terramixLoad, TERRAMIX_CAPACITY_GBPS)}%` }" /></span>
                 <span class="value"
-                    >{{ format(terramixLoad) }} of {{ TERRAMIX_CAPACITY }} Gbit/s{{
-                        terramixLoad > TERRAMIX_CAPACITY ? ", full" : ""
+                    >{{ format(terramixLoad) }} of {{ TERRAMIX_CAPACITY_GBPS }} Gbit/s{{
+                        terramixLoad > TERRAMIX_CAPACITY_GBPS ? ", full" : ""
                     }}</span
                 >
             </div>

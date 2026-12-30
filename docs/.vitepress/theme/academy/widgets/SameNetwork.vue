@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: reading an IP address. A game of nine pairs: the reader says whether two devices are on the same network, then sees their network parts side by side.
-
 import { computed, ref } from "vue";
 import { Ipv4 } from "./PrefixSlider";
 
@@ -51,7 +49,6 @@ function next() {
     picked.value = undefined;
 }
 
-/** Both addresses as bits, with the network bits marked, and whether each network bit matches. */
 const rows = computed(() => {
     const firstBits = Ipv4.bits(first.value);
     const secondBits = Ipv4.bits(second.value);

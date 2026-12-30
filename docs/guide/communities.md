@@ -1,17 +1,17 @@
 ---
-description: Tag your routes and take requests from customers with BGP large communities, written once for the whole network.
+description: Tag your routes and accept requests from customers with BGP large communities. You write the scheme one time for the full network.
 ---
 
 # BGP communities
 
-Communities are labels on a route. Circuit uses BGP large communities, `asn:code:value` (RFC 8092), as RFC 8195 describes:
+A community is a label on a route. Circuit uses BGP large communities, which have the format `asn:code:value` (RFC 8092). A community has one of two functions (RFC 8195):
 
-- **Tags** say where a route came from, such as "learned from a transit" or "learned in Frankfurt".
-- **Requests** come from your customers, such as "don't send this route to Cogent", "prepend twice", or "blackhole this".
+- **A tag** shows where a route comes from, such as "learned from a transit" or "learned in Frankfurt".
+- **A request** comes from a customer, such as "do not send this route to Cogent", "prepend two times", or "blackhole this route".
 
-## 1. The scheme, once, in `circuit.ts`
+## 1. Write the scheme one time, in `circuit.ts`
 
-Write only the options you want.
+Write only the options that you want.
 
 ```ts
 // circuit.ts
@@ -40,20 +40,22 @@ export const as64500 = circuit({
 });
 ```
 
-This scheme gives you communities such as these. A group's `value` and a site's `number` become the last number of the community.
+The table shows some of the communities in this scheme. The last number of a community is the `value` of a group, the `number` of a site, or an AS number.
 
-| Community        | Kind    | Means                                   |
+`learned_from_group` and `do_not_announce_to_group` need `groups`. `learned_at_site` needs a `number` on each of your sites.
+
+| Community        | Type    | Function                                |
 | ---------------- | ------- | --------------------------------------- |
 | `64500:1:1`      | tag     | learned from a transit                  |
 | `64500:2:1`      | tag     | learned at site 1, `fra-1`              |
 | `64500:3:6939`   | tag     | learned from AS6939, Hurricane Electric |
-| `64500:100:174`  | request | don't send this to AS174, Cogent        |
-| `64500:100:0`    | request | don't send this to anyone               |
-| `64500:101:1`    | request | don't send this to any transit          |
-| `64500:202:6939` | request | prepend twice toward AS6939             |
-| `64500:666:0`    | request | blackhole this                          |
+| `64500:100:174`  | request | do not send this route to AS174, Cogent |
+| `64500:100:0`    | request | send this route to no neighbor          |
+| `64500:101:1`    | request | send this route to no transit           |
+| `64500:202:6939` | request | prepend two times to AS6939             |
+| `64500:666:0`    | request | blackhole this route                    |
 
-## 2. Each neighbor says which group it's in
+## 2. Put each neighbor in its groups
 
 ```ts
 // sites/fra-1/edge-01.ts, in routing.bgp
@@ -64,15 +66,16 @@ neighbors: {
         role: "provider",
         import_policy: "transit-import",
         export_policy: "export",
-        // HE takes blackholes on its own community.
         communities: { groups: ["transit"], blackhole: "6939:666" },
     },
 },
 ```
 
-`blackhole` is the neighbor's own blackhole community. Leave it out if the neighbor takes no blackholes.
+`blackhole` is the community that the neighbor uses for blackhole routes. In this example, Hurricane Electric uses `6939:666`. If the neighbor does not accept blackhole routes, do not write this field.
 
-## 3. Each policy says where the rules go
+If all the neighbors of a neighbor group use the same `communities`, write the field in the group.
+
+## 3. Add the rules to each policy
 
 ```ts
 // sites/fra-1/edge-01.ts, in routing
@@ -86,41 +89,44 @@ policies: {
     ],
     export: [
         { communities: "export" },
-        { description: "Our own space", if: { prefix_set: "ours" }, then: "accept" },
-        { description: "Nothing else leaves", then: "reject" },
+        { description: "Our address space", if: { prefix_set: "ours" }, then: "accept" },
+        { description: "All other routes", then: "reject" },
     ],
 },
 ```
 
-A customer's import can let some requests through: `{ communities: "import", accept_requests: ["prepend", "blackhole"] }`.
+If you want to accept requests from a customer, write them in the import policy: `{ communities: "import", accept_requests: ["prepend", "blackhole"] }`.
 
-## What the rules do
+## The effect of the rules
 
-`{ communities: "import" }`:
+`{ communities: "import" }` changes the routes that a neighbor sends:
 
-- Removes every request and every tag of yours that the neighbor sent, except the requests in `accept_requests`.
-- Adds your tags: the neighbor's groups, the device's site, and the neighbor's AS. A customer's routes get no tag for its AS.
-- With `add_tags: false`, routes keep the tags they came with, and Circuit adds none. Use it for iBGP.
+- Circuit removes each community of your AS, but keeps the requests in `accept_requests`.
+- Circuit adds your tags: the groups of the neighbor, the site of the device, and the AS of the neighbor. If the neighbor is a customer, Circuit does not add the tag for the AS.
+- If you accept `blackhole`, the device drops the traffic to each route that has this request.
+- If you write `add_tags: false`, the routes keep the tags that they have, and Circuit adds no tags. Use this option for iBGP.
 
-`{ communities: "export" }`:
+`{ communities: "export" }` obeys the requests when the device announces routes:
 
-- Sends routes that ask for a blackhole with the neighbor's `blackhole` community. If the neighbor has none, the routes are dropped.
-- Drops the routes that ask not to go to this AS, to its group, or to anyone.
-- Prepends the routes that ask for it.
-- Skips requests about one AS toward a neighbor whose `role` is `customer`.
-- Removes your own communities. `keep_ours: true` keeps them all, and `send_tags: true` keeps only the tags.
+- If a route has the blackhole request, Circuit announces it with the `blackhole` community of the neighbor. If the neighbor has no `blackhole` community, Circuit does not announce the route to that neighbor.
+- If a route has a do-not-announce request for this AS, for a group of the neighbor, or for all neighbors, Circuit does not announce it.
+- If a route has a prepend request for this AS, Circuit prepends your AS.
+- If the `role` of the neighbor is `customer`, Circuit ignores the requests about one AS.
+- Circuit removes your communities from the route. If you write `keep_ours: true`, Circuit keeps all of them. If you write `send_tags: true`, Circuit keeps only the tags.
 
-Toward iBGP, `keep_ours` is required. Write `true` to keep your communities on routes inside your network.
+If the neighbor is an iBGP neighbor, the rule ignores all requests, and you must write `keep_ours`. To keep your communities on the routes in your network, write `keep_ours: true`.
 
 ## One policy, many neighbors
 
-A request about one AS needs rules for that AS. So when neighbors in several ASes share a policy, Circuit splits it:
+A request about one AS needs rules for that AS. If neighbors in more than one AS share a policy, Circuit divides the policy:
 
-- The shared rules stay in your policy.
-- Each AS gets its own policy, `<policy>-as<asn>`, such as `export-as6939`. It holds the rules for that AS, then calls the shared policy.
+- Your policy keeps the shared rules.
+- Each AS gets a policy with the name `<policy>-as<asn>`, such as `export-as6939`. This policy contains the rules for that AS, and then calls the shared policy.
 
-You don't write these policies, but you see them in `circuit diff`.
+You do not write these policies, but `circuit diff` shows them. If more than one AS shares a policy, write the `{ communities }` rule one time, as the first rule.
 
 ## Publish your communities
 
-`circuit communities` prints every community of your scheme with what it means. Looking glasses and bgp.tools read this list. See [its formats](/reference/cli#communities). To change the wording, add `custom_descriptions` to the scheme.
+`circuit communities` prints each community of your scheme with its function. Looking glasses and bgp.tools can read this list. For the formats of the list, refer to [the circuit command](/reference/cli#communities).
+
+To change the text for a group or an option, write a `description` on it. To change the text for one community, use `custom_descriptions` in the scheme, such as `{ "64500:2:1": "Learned in Frankfurt" }`.

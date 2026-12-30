@@ -1,13 +1,10 @@
 <script setup lang="ts">
-// Lesson: firewalls. The reader reorders, changes, removes, and adds rules, sends test packets through them, and sees which rule matched first, or the default, until every packet gets what it should.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import type { Point } from "../travel";
 
 const props = withDefaults(
     defineProps<{
-        /** `forward` shows only traffic through the router; `both` adds traffic to the router itself, with the forward chain already fixed. */
         part?: "forward" | "both";
     }>(),
     { part: "forward" }
@@ -29,7 +26,6 @@ type Match = {
 
 type Rule = { id: string; chain: ChainName; description: string; match: Match; action: Action };
 
-/** A packet to test. Without `out` it is for the router itself. */
 type Packet = {
     id: string;
     title: string;
@@ -42,13 +38,11 @@ type Packet = {
     dstPort: number;
     state: State;
     should: Action;
-    /** A reply exists only if the packet it answers was let through. */
     answers?: string;
 };
 
 const MANAGEMENT = "192.168.10.0/24";
 
-/** Every rule the reader can use, each in the chain it belongs to. */
 const library: Rule[] = [
     { id: "f-replies", chain: "forward", description: "Replies", match: { state: ["established", "related"] }, action: "accept" },
     { id: "f-guests-anywhere", chain: "forward", description: "Guests to anywhere", match: { in_interface: "guests" }, action: "accept" },
@@ -240,7 +234,6 @@ const packets = props.part === "forward" ? allPackets.filter((packet) => packet.
 
 const ruleById = (id: string) => library.find((rule) => rule.id === id)!;
 
-/** What each chain holds at the start: the forward chain with three mistakes in the first part, fixed in the second, where the input chain has its own. */
 function startingChains() {
     if (props.part === "forward") {
         return {
@@ -273,10 +266,8 @@ const shownChains: ChainName[] = props.part === "forward" ? ["forward"] : ["inpu
 
 const chainOf = (packet: Packet): ChainName => (packet.out ? "forward" : "input");
 
-/** What each chain is for, beside its name. */
 const CHAIN_WORDS: Record<ChainName, string> = { input: "to the router itself", forward: "through the router" };
 
-/** Whether an IPv4 address is inside a prefix such as 192.168.10.0/24. */
 function within(address: string, prefix: string): boolean {
     const [network, length] = prefix.split("/");
     const toNumber = (text: string) => text.split(".").reduce((sum, part) => sum * 256 + Number(part), 0);
@@ -286,7 +277,6 @@ function within(address: string, prefix: string): boolean {
 
 const interfaceName = (name: Interface) => (name === "1g-1" ? "1g-1, the internet" : name);
 
-/** Why a rule does not match a packet, or undefined when every condition holds. */
 function mismatch(rule: Rule, packet: Packet): string | undefined {
     const match = rule.match;
 
@@ -305,7 +295,6 @@ function mismatch(rule: Rule, packet: Packet): string | undefined {
 type Line = { rule: Rule; result: "skipped" | "matched" | "unread"; reason?: string };
 type Outcome = { sent: false } | { sent: true; chain: ChainName; lines: Line[]; matched?: number; verdict: Action };
 
-/** Read a chain from the top for one packet: the first rule that matches decides, then the default. */
 function evaluate(packet: Packet): Outcome {
     if (packet.answers) {
         const request = allPackets.find((entry) => entry.id === packet.answers)!;
@@ -344,7 +333,6 @@ const isRight = (packet: Packet) => {
     return outcome.sent && outcome.verdict === packet.should;
 };
 
-/** What happens to a packet with the rules as they are now. */
 const nowText = (packet: Packet) => {
     const outcome = outcomes.value[packet.id]!;
     return outcome.sent ? outcome.verdict : "no reply";
@@ -356,7 +344,6 @@ const selectedId = ref<string>();
 const selected = computed(() => packets.find((packet) => packet.id === selectedId.value));
 const selectedOutcome = computed(() => (selected.value ? outcomes.value[selected.value.id] : undefined));
 
-// The drawing: the router in the middle, a network on each of its interfaces.
 const spots: Record<Interface | "router", Point> = {
     mgmt: [90, 55],
     home: [90, 150],
@@ -413,7 +400,6 @@ function remove(chain: ChainName, index: number) {
 
 const toAdd = ref<Record<ChainName, string>>({ input: "", forward: "" });
 
-/** The rules of a chain's library that are not in the chain now. */
 const missing = (chain: ChainName) =>
     library.filter((rule) => rule.chain === chain && !chains.value[chain].rules.some((entry) => entry.id === rule.id));
 
@@ -435,7 +421,6 @@ function reset() {
     arrived.value = false;
 }
 
-/** The line under the drawing: what happened to the packet just sent, or how the reader is doing. */
 const verdictText = computed(() => {
     const packet = selected.value;
     const outcome = selectedOutcome.value;
@@ -469,7 +454,6 @@ const verdictText = computed(() => {
     };
 });
 
-/** The chains as they would be written in the router's file. */
 const code = computed(() => {
     const value = (key: keyof Match, entry: unknown) =>
         key === "state"
@@ -481,7 +465,6 @@ const code = computed(() => {
         const keys = (["in_interface", "out_interface", "src", "protocol", "dst_port", "state"] as const).filter(
             (key) => match[key] !== undefined
         );
-        // The widget's own `state` is the config's `connection_state`.
         const name = (key: keyof Match) => (key === "state" ? "connection_state" : key);
         return keys.length ? `if: { ${keys.map((key) => `${name(key)}: ${value(key, match[key])}`).join(", ")} }, ` : "";
     };
@@ -607,7 +590,6 @@ const code = computed(() => {
                 class="chain"
                 :class="{ quiet: selected && selectedOutcome?.sent && selectedOutcome.chain !== name }"
             >
-                <!-- v-text keeps the chain's name, a key in the file, out of the check for sentence case. -->
                 <h4><b v-text="name" /> <span v-text="CHAIN_WORDS[name]" /></h4>
 
                 <ol class="rules">

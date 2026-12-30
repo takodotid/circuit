@@ -1,46 +1,51 @@
 ---
 name: prove-on-device
-description: Test what a real network device does before Circuit relies on it - try syntax without applying, read and plan against the device, and apply and check that it converges. Use when an adapter change depends on device behavior, or when the owner asks to test on a device.
+description: Test the behavior of a real network device before Circuit uses that behavior. Try the syntax without an apply, compare the plan with the device, and check that the plan is empty after an apply. Before you change an adapter because of device behavior, use this skill. If the owner tells you to test on a device, also use it.
 ---
 
-# Test it on a device
+# Test on a device
 
-## Before
+## Before the test
 
-1. Get the owner's OK for this device, now. Say what you'll send and whether it changes anything.
-2. Read the platform's `TRAPS.md`.
-3. Secrets: `circuit secrets set` in the scratch project. Never print one or write one into the repo.
+1. Tell the owner which commands you will send, and which commands change the device.
+2. Get the approval of the owner for this device and this test.
+3. Read the `TRAPS.md` file of the platform.
+4. Set the secrets with `circuit secrets set` in the scratch project.
 
-## Try syntax without applying
+Do not print a secret. Do not write a secret into the repo.
 
-- **RouterOS:** `:put [:parse "<command>"]` compiles without running. It misses text inside `rule=`, named actions, and quoted values; check an enum with `/console inspect`.
-- **VRP:** lines into the candidate (`system-view`), `display configuration candidate`, then `clear configuration candidate`.
-- **Junos:** `configure exclusive`, `load set terminal`, `commit check`, `rollback 0`.
-- **FortiOS:** prove under `cfg-save revert`, undo with `execute cfg reload`. Every `next` outside a transaction applies and saves.
-- **Raisecom ROS:** applies at once. Spare port only.
-- **EOS:** lines into a session (`configure session <name>`), `show session-config diffs`, then `abort`. Never `commit timer` to try syntax: it commits at once.
+## Try the syntax without an apply
 
-Never send `?` or Tab on VRP, Raisecom, or EOS.
+- **RouterOS:** `:put [:parse "<command>"]` compiles the command and does not run it. It does not find errors in the text of `rule=`, in the names of actions, and in values with quotation marks. To check the permitted values of a parameter, use `/console inspect`.
+- **VRP.** Put the lines in the candidate (`system-view`). Run `display configuration candidate`, and then `clear configuration candidate`.
+- **Junos.** Run `configure exclusive`, `load set terminal`, `commit check`, and `rollback 0`.
+- **FortiOS.** First, set `cfg-save revert`. To undo the change, run `execute cfg reload`. With `cfg-save automatic`, each `next` that is not in a transaction applies and saves the change.
+- **Raisecom ROS.** The device applies a command immediately. Use only a port that the network does not use.
+- **EOS.** Put the lines in a session (`configure session <name>`). Run `show session-config diffs`, and then `abort`. Do not use `commit timer` to try syntax, because it commits immediately.
 
-## Against the device
+Do not send `?` or a tab character to VRP, Raisecom, or EOS.
 
-Make a scratch project outside the repo with the one device file, then:
+## Test the change
+
+Make a scratch project in a folder that is not in the repo. Of the device files, put only the file of this device in it. Then run:
 
 ```bash
 cd <scratch>
-bun <repo>/src/cli/index.ts diff <device>                     # what apply would send
-bun <repo>/src/cli/index.ts apply <device>                    # send it, after a yes
-bun <repo>/src/cli/index.ts diff <device>                     # must be empty now
+bun <repo>/src/cli/index.ts diff <device>                     # shows the commands that apply will send
+bun <repo>/src/cli/index.ts apply <device>                    # sends them after a "yes"
+bun <repo>/src/cli/index.ts diff <device>                     # must be empty
 bun <repo>/src/cli/index.ts exec <device> '<show command>'
 ```
 
-Add `--console` to go through the serial console.
+To connect through the serial console, add `--console`.
 
-Run Circuit through its CLI. A script that imports Circuit's modules calls `await Remember.load()` (`src/cli/remember.ts`) before it reads a secret; otherwise each run asks 1Password again.
+Run Circuit through its CLI. If a script imports the modules of Circuit, call `await Remember.load()` (`src/cli/remember.ts`) before the script reads a secret. Without this call, 1Password shows its prompt for each run.
 
-## Proved means
+## The result
 
-1. The plan shows exactly what you expect.
-2. The apply succeeds and the next `diff` is empty. Not empty: the reader and the renderer disagree; fix that first.
-3. Each surprise is one line in `TRAPS.md`: what happens, what Circuit does, and the device and version.
-4. The device is left as found, or the owner is told what changed.
+The test passes when these conditions are true:
+
+1. The plan shows only the correct commands.
+2. The apply finishes, and the next `diff` is empty. If the `diff` is not empty, the reader and the renderer do not agree. Fix the adapter, and test again.
+3. `TRAPS.md` has one line for each unusual behavior: the behavior, how Circuit adapts to it, the device, and the version.
+4. The device has its initial config, or you told the owner about each change.

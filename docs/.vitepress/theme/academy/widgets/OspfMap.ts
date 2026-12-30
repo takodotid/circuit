@@ -1,23 +1,18 @@
-// OSPF lesson: the shortest path first calculation every OSPF router runs over its map of links and costs (Dijkstra's algorithm).
-
 export type Link = { a: string; b: string; cost: number; up: boolean };
 
 export type ShortestPaths = {
-    /** The total cost from the source to each router it can reach. */
     cost: Map<string, number>;
-    /** For each router, the routers just before it on every path of the lowest cost. */
     before: Map<string, string[]>;
 };
 
 export class Spf {
-    /** The cost of the cheapest path from the source to every router, over the links that are up. */
+    /** Calculates the cost of the shortest path to each router (the algorithm of Dijkstra). */
     static run(routers: readonly string[], links: readonly Link[], source: string): ShortestPaths {
         const cost = new Map<string, number>([[source, 0]]);
         const before = new Map<string, string[]>([[source, []]]);
         const done = new Set<string>();
 
         while (done.size < routers.length) {
-            // The closest router not done yet. Its cost cannot get any lower.
             let closest: string | undefined;
 
             for (const router of routers) {
@@ -49,7 +44,6 @@ export class Spf {
         return { cost, before };
     }
 
-    /** Every path of the lowest cost from the source to the target, each a list of routers from source to target. */
     static pathsTo(paths: ShortestPaths, target: string): string[][] {
         if (!paths.cost.has(target)) return [];
 
@@ -59,7 +53,6 @@ export class Spf {
         return previous.flatMap((router) => Spf.pathsTo(paths, router).map((path) => [...path, target]));
     }
 
-    /** The neighbors a router sends through to reach the target: the second router of every cheapest path. */
     static nextHops(paths: ShortestPaths, target: string): string[] {
         return [...new Set(Spf.pathsTo(paths, target).map((path) => path[1] ?? path[0]!))];
     }

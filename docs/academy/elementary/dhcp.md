@@ -123,7 +123,7 @@ Each entry in `interfaces.vlan_interface` sits on the VLAN in its `vlan` field, 
 The mgmt VLAN has no DHCP server: the devices on it have addresses written in their own files. Circuit checks that the gateway and the pool are inside the network. A pool that ends at `192.168.21.5` stops `circuit validate`:
 
 ```text
-  error  router: services.dhcp_server.home: 192.168.21.5 is outside 192.168.20.0/24
+  error  router: services.dhcp_server.home: 192.168.21.5 is not in 192.168.20.0/24. Write an address of this network.
 
 1 error(s).
 ```

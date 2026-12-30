@@ -136,8 +136,8 @@ export default as64500.device({
 The `link` says what is at the other end of the cable: `switch-b`, port `40g-1`. `switch-b` has the same port with a `link` back to `switch-a`. With a link on both ends, `circuit validate` checks that the two ports carry the same VLANs in the same way. When `switch-b` leaves out `guests`, it stops before anything is sent:
 
 ```text
-  error  switch-a: interfaces.ethernet.40g-1.link: interfaces.ethernet.40g-1 carries VLANs 20, 30, 40 tagged, and switch-b interfaces.ethernet.40g-1 carries VLANs 20, 40 tagged
-  error  switch-b: interfaces.ethernet.40g-1.link: interfaces.ethernet.40g-1 carries VLANs 20, 40 tagged, and switch-a interfaces.ethernet.40g-1 carries VLANs 20, 30, 40 tagged
+  error  switch-a: interfaces.ethernet.40g-1.link: interfaces.ethernet.40g-1 has VLANs 20, 30, 40 tagged, but switch-b interfaces.ethernet.40g-1 has VLANs 20, 40 tagged. Write the same VLANs at the two ends.
+  error  switch-b: interfaces.ethernet.40g-1.link: interfaces.ethernet.40g-1 has VLANs 20, 40 tagged, but switch-a interfaces.ethernet.40g-1 has VLANs 20, 30, 40 tagged. Write the same VLANs at the two ends.
 
 2 error(s).
 ```

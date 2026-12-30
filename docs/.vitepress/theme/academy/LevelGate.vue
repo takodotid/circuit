@@ -1,7 +1,4 @@
 <script setup lang="ts">
-// In place of a lesson whose level is still closed: what the lesson teaches, and the entry check that opens it.
-// Its heading has no id, so the page's outline leaves it out.
-
 import { computed } from "vue";
 import { withBase } from "vitepress";
 import { Academy } from "../../academy";

@@ -1,20 +1,15 @@
 <script setup lang="ts">
-// Lesson: keeping the keys. The reader changes the router's services, its allowed sources, its users, and one switch port, and sees who can log in from where, with the device file written beside it.
-
 import { computed, ref } from "vue";
 
 type Service = "ssh" | "telnet";
 type Result = "in" | "prompt" | "refused" | "locked";
 
-/** Someone trying to log in to the router. */
 type Attempt = {
     id: string;
     who: string;
     source: string;
     service: Service;
-    /** The user they log in as. Without one, they only guess passwords. */
     user?: string;
-    /** What should happen. */
     should: "in" | "out";
 };
 
@@ -31,7 +26,6 @@ const monitorListed = ref(false);
 const internListed = ref(true);
 const wallPortVlan = ref<"guests" | "mgmt">("guests");
 
-/** The address a visitor ends up with on the wall socket: one the guest network hands out, or one they type in for management. */
 const visitorSource = computed(() => (wallPortVlan.value === "mgmt" ? "192.168.10.99" : "192.168.30.110"));
 
 const attempts = computed<Attempt[]>(() => [
@@ -64,7 +58,6 @@ const attempts = computed<Attempt[]>(() => [
     },
 ]);
 
-/** Whether an IPv4 address is inside a prefix. */
 function within(address: string, prefix: string): boolean {
     const [network, length] = prefix.split("/");
     const toNumber = (text: string) => text.split(".").reduce((sum, part) => sum * 256 + Number(part), 0);
@@ -74,7 +67,6 @@ function within(address: string, prefix: string): boolean {
 
 const users = computed(() => ["operator", ...(monitorListed.value ? ["monitor"] : []), ...(internListed.value ? ["intern"] : [])]);
 
-/** What happens to one attempt with the settings as they are, and why. */
 function outcome(attempt: Attempt): { result: Result; why: string } {
     const serviceOn = attempt.service === "ssh" ? sshOn.value : telnetOn.value;
     const name = attempt.service === "ssh" ? "SSH" : "Telnet";
@@ -111,7 +103,6 @@ const rightCount = computed(() => attempts.value.filter(isRight).length);
 
 const RESULT_WORDS: Record<Result, string> = { in: "Logged in", prompt: "Can try passwords", refused: "Turned away", locked: "Locked out" };
 
-/** The part of router.ts these settings write. */
 const code = computed(() => {
     const services = [...(sshOn.value ? ["ssh: {}"] : []), ...(telnetOn.value ? ["telnet: {}"] : [])];
     const lines = [
@@ -132,10 +123,9 @@ const switchCode = computed(
     () => `"10g-4": { description: "Guest access point", access_vlan: "${wallPortVlan.value}", stp: { edge: true } },`
 );
 
-// Real output of `circuit validate` on the single-site example with this one change.
 const VALIDATE_MGMT_PORT = [
     "$ circuit validate",
-    "sites/home/switch.ts:32: management_stays_on_trunks: switch: interfaces.ethernet.10g-4: gives management to whatever plugs in. Put the port in another VLAN.",
+    "sites/home/switch.ts:30: management_stays_on_trunks: switch: interfaces.ethernet.10g-4: gives management to each device that a person connects. Put the port in a different VLAN.",
     "",
     "1 error(s).",
 ].join("\n");

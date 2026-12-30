@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: project, a single site. The reader steps through the commands from the example's files to a change on a device, with what each one prints. Output is shown only where Circuit printed it for this example: a command that needs a device to answer shows the command alone. The printer's plan is what Circuit plans against a switch that runs the example.
-
 type Step = { title: string; text: string; code: string; lang: "shell" | "text" };
 
 const steps: Step[] = [

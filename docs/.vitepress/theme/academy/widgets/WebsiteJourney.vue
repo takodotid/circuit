@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: opening a website. The reader steps through everything that happens between typing circuit.tako.id and seeing the page, with each message traveling the hops it really takes.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import type { Point } from "../travel";
@@ -29,7 +27,6 @@ const cables: [Place, Place][] = [
 type Layout = {
     viewBox: string;
     at: Record<Place, Point>;
-    /** Where each name is written. The note goes one line under it. */
     labels: Record<Place, Label>;
     home: { x: number; y: number; width: number; height: number; labelX: number; labelY: number; anchor: "start" | "end" };
 };
@@ -73,11 +70,8 @@ const back: Place[] = [...out].reverse();
 type Step = {
     title: string;
     text: string;
-    /** The ways messages travel in this step, one after another. */
     legs: Place[][];
-    /** How many packets travel each leg together, a little apart. */
     burst?: number;
-    /** What to light when nothing travels. */
     lit?: Place[];
     card: { label: string; rows: [string, string][] };
     browser?: boolean;
@@ -222,7 +216,6 @@ const step = computed(() => steps[index.value]!);
 const current = ref<Place[]>();
 
 const packets = [useTravel(300), useTravel(300), useTravel(300)];
-/** Which packets belong to the step on show. A packet left over from a step the reader moved away from is hidden. */
 const shown = ref([false, false, false]);
 const pause = usePause();
 
@@ -251,7 +244,6 @@ async function onStep(next: number) {
 
 const cableKey = (a: Place, b: Place) => [a, b].sort().join("-");
 
-/** The cables any message of this step uses. */
 const litCables = computed(() => {
     const keys = new Set<string>();
     for (const leg of step.value.legs) {

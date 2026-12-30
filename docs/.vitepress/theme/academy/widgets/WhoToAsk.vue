@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: who runs the internet. The reader matches each thing a network needs to the organization that provides it: a registry, a data center, an exchange, a transit provider, or PeeringDB.
-
 import { computed, ref } from "vue";
 
 type Who = "iana" | "apnic" | "idnic" | "transit" | "datacenter" | "exchange" | "peeringdb";

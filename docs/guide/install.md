@@ -1,31 +1,31 @@
 ---
-description: One command installs Circuit like an app. Then start a project, or set up one you cloned.
+description: One command installs Circuit as an app. Then start a project, or configure a project that you cloned.
 ---
 
 # Install
 
-<img class="illustration" src="/illustrations/guide/install.webp" alt="A laptop with a terminal open, one line highlighted, leading to a new project folder with its files and a key." width="1536" height="1024">
+<img class="illustration" src="/illustrations/guide/install.webp" alt="A laptop with an open terminal. One line goes to a new project folder, which contains files and a key." width="1536" height="1024">
 
 Open a terminal and run the command for your system.
 
 <InstallTabs />
 
-The command installs `circuit` like an app and adds it to your `PATH`.
+The command installs the `circuit` app and adds it to your `PATH`. Circuit runs on macOS and Linux (x64 and ARM64), and on Windows (x64).
 
-- On Windows, it goes in `%LOCALAPPDATA%\Programs\Circuit\circuit.exe`, and **Settings > Apps** lists it.
-- On macOS and Linux, it goes in `~/.local/bin/circuit`.
+- On Windows, the program is `%LOCALAPPDATA%\Programs\Circuit\circuit.exe`, and **Settings > Apps** shows it.
+- On macOS and Linux, the program is `~/.local/bin/circuit`.
 
-On a first install, it asks two questions:
+At the first install, the command shows two questions. If you run the command in a [project folder](#run-the-install-command-again) or without a terminal, it does not show them.
 
-| Question                             | Answer                                                          |
-| ------------------------------------ | --------------------------------------------------------------- |
-| Install Circuit as an app?           | Yes, the default. Say no for a [full install](#full-install).   |
-| Set up a new project in this folder? | No is the default. You can [start one](#start-a-project) later. |
+| Question                                          | Answer                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Do you want to install Circuit as an app?         | Yes is the default. If you want a [full install](#full-install), select no.                 |
+| Do you want to make a new project in this folder? | No is the default. You can also [start a project](#start-a-project) after the installation. |
 
-Afterwards, open a new terminal and restart VS Code, so both find `circuit`.
+After the installation, open a new terminal and restart VS Code. The terminal and VS Code can then find `circuit`.
 
-::: tip On a minimal Linux
-The command needs `ssh-keygen` from OpenSSH, to check each download's signature. On a container image, for example, install `openssh-client` first. For CI, see [Run in CI](/guide/ci).
+::: tip NOTE
+The command needs `curl` and `ssh-keygen`, which comes with OpenSSH and checks the signature of each download. Some Linux systems, such as container images, possibly do not have these programs. The packages are `curl` and `openssh-client`. For CI, refer to [Run in CI](/guide/ci).
 :::
 
 ## Start a project
@@ -34,78 +34,106 @@ The command needs `ssh-keygen` from OpenSSH, to check each download's signature.
 circuit new network
 ```
 
-Or run `circuit` in an empty folder and pick **Start a new project**. Circuit asks a few questions.
+You can also run `circuit` in an empty folder and select **Start a new project**. Circuit then shows these questions:
 
-| Question                     | Answer                                                                              |
-| ---------------------------- | ----------------------------------------------------------------------------------- |
-| Project folder               | Any name.                                                                           |
-| How to run Circuit           | **Simple** (recommended) runs the app. **Full** is a [full install](#full-install). |
-| Your network's AS number     | Yours. Or keep `64500`, and change it later in `circuit.ts`.                        |
-| Start a git repository?      | Yes.                                                                                |
-| Open the project in VS Code? | Circuit asks only if you have VS Code.                                              |
+| Question                                | Answer                                                                                       |
+| --------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Type the name of the project folder.    | Type a name, such as `network`.                                                              |
+| Select the type of install.             | **Simple** (recommended) uses the app. **Full** is a [full install](#full-install).          |
+| Type the AS number of your network.     | If you do not know the number at this time, keep `64500`. You can change it in `circuit.ts`. |
+| Start a git repository for the project? | Yes is the default. Circuit shows this question only if git is installed.                    |
+| Open the project in VS Code?            | Yes is the default. Circuit shows this question only if VS Code is installed.                |
 
-Next, write [your first project](/guide/project).
+After you start the project, write [your first project](/guide/project).
 
-## With Homebrew
+## Homebrew
 
-On macOS and Linux, [Homebrew](https://brew.sh) installs Circuit from Tako's tap, which takes each stable release within an hour of it. Homebrew then owns that `circuit`, so update and remove it there.
+On macOS and Linux, you can also install Circuit with [Homebrew](https://brew.sh), from the tap of Tako. The tap checks for a new stable release each hour. If you install Circuit with Homebrew, also use Homebrew to update and remove it.
 
-| To      | Run                                    |
+| Task    | Command                                |
 | ------- | -------------------------------------- |
 | Install | `brew install takodotid/tap/circuit`   |
 | Update  | `brew upgrade takodotid/tap/circuit`   |
 | Remove  | `brew uninstall takodotid/tap/circuit` |
 
+## Installer options
+
+The install command reads these environment variables:
+
+| Variable             | Function                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------ |
+| `CIRCUIT_VERSION`    | Installs this version, such as `1.6.0`, and not the newest version.                                    |
+| `CIRCUIT_NO_SETUP=1` | Installs only Circuit. The command shows no question about a project and does not configure a project. |
+
+On macOS and Linux, write the variable before `sh`:
+
+```sh
+curl -fsSL https://circuit.tako.id/install | CIRCUIT_VERSION=1.6.0 sh
+```
+
+In PowerShell, set the variable before you run the command, such as `$env:CIRCUIT_VERSION = "1.6.0"`.
+
+The app [updates automatically](#updating) at the next command. If you want to keep a project on one version, use [`.circuit/version`](#each-project-pins-its-version).
+
 ## Run the install command again
 
-| Where you run it                           | What happens                                                       |
-| ------------------------------------------ | ------------------------------------------------------------------ |
-| Anywhere, with Circuit installed           | It asks before it updates Circuit. No is the default.              |
-| In a project folder, such as a fresh clone | It sets up that project without questions: editor types, git hook. |
-| In any other folder                        | It asks whether to set up a new project there.                     |
+The result of the command is different in each folder:
 
-A teammate who clones your project runs the install command once, in that folder.
+| Folder                                                  | Result                                                                                                                                         |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| All folders, if the installed version is not the newest | The command shows a question before it updates Circuit. No is the default.                                                                     |
+| A project folder, such as a new clone                   | The command configures the project without a question. It adds the editor types and the git hook, and installs the packages of a full install. |
+| All other folders                                       | The command shows a question before it makes a new project in the folder.                                                                      |
+
+After you clone a project of your team, run the install command one time in that folder.
 
 ## Each project pins its version
 
-A project keeps its Circuit version, such as `1.0.0`, in `.circuit/version`. You commit that file, and every command in the project runs that version.
+Each project keeps the version of Circuit that it uses, such as `1.0.0`, in `.circuit/version`. Commit this file. All commands in the project then run that version.
 
-The first time, Circuit asks before it downloads the version. It keeps each version once, in `~/.circuit/versions/`, and removes it when no project uses it any more.
+If a version is not on your computer, Circuit shows a question before it downloads the version. Circuit keeps one copy of each version in `~/.circuit/versions/`. `circuit update` removes the versions that no project uses.
 
 ## Full install
 
-A full install keeps Circuit inside one project, as a package pinned in its `package.json`. Nothing goes on your `PATH`. You run Circuit with Bun, as `bun circuit <command>`.
+A full install keeps Circuit in one project, as a package with a pinned version in `package.json`. It does not change your `PATH`. You run Circuit with Bun, as `bun circuit <command>`.
 
-To get one, say no to "Install Circuit as an app?" in the installer, or pick **Full** in `circuit new`. If Bun is missing, Circuit offers to install it.
+If you want a full install, select no at the first question of the installer. You can also select **Full** in `circuit new`. If Bun is not installed, Circuit shows a question before it installs Bun.
 
 ## Your editor
 
-Your editor completes every field and marks every wrong name as you type, with the types in `.circuit/types`.
+Your editor completes each field while you type. It also marks each incorrect name. The editor reads the types in `.circuit/types`. In a full install, the types come from the package.
 
-| Editor                           | You install                                                 |
-| -------------------------------- | ----------------------------------------------------------- |
-| VS Code                          | Nothing. Tested with TypeScript 6.0.3 and 7.0.2.            |
-| Cursor, Windsurf, VSCodium       | Nothing. Built on VS Code, not tested yet.                  |
-| WebStorm, IntelliJ IDEA Ultimate | Nothing. TypeScript is built in, not tested yet.            |
-| Zed                              | Nothing. Zed fetches its TypeScript server, not tested yet. |
-| Neovim, Helix, Sublime Text      | A TypeScript language server, set up by hand.               |
-| Notepad++ and plain editors      | No live checks. `circuit validate` still checks everything. |
+| Editor                           | Installation                                                                                          |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| VS Code                          | You install no other program. Circuit is tested with TypeScript 6.0.3 and 7.0.2.                      |
+| Cursor, Windsurf, VSCodium       | You install no other program, because these editors contain the code of VS Code. They are not tested. |
+| WebStorm, IntelliJ IDEA Ultimate | You install no other program, because these editors contain TypeScript. They are not tested.          |
+| Zed                              | You install no other program, because Zed downloads a TypeScript server. It is not tested.            |
+| Neovim, Helix, and Sublime Text  | Install and configure a TypeScript language server.                                                   |
+| Notepad++ and other text editors | These editors do not check the files. `circuit validate` checks the full project.                     |
 
-VS Code is the recommended editor. In a new project, VS Code offers the Prettier extension, which tidies each file when you save. In other editors, run [`circuit fmt`](/reference/cli#fmt).
+VS Code is the recommended editor. In a new project, VS Code recommends the Prettier extension, which formats each file when you save it. If you use a different editor, run [`circuit fmt`](/reference/cli#fmt).
 
-## Updating
+## Update {#updating}
 
 ```sh
 circuit update
 ```
 
-In a project, Circuit lists up to five newer versions, newest first. Pick one, then commit `.circuit/version` so your team gets it too. A project never moves to a new major version by itself, so 1.x stays on 1.x.
+In a project, Circuit shows a maximum of five newer versions, with the newest version first.
 
-Circuit also updates itself before each command, so you rarely need `circuit update --app`. Your projects keep their own versions.
+1. Select a version.
+2. Run `circuit validate`.
+3. Run `circuit diff` on your devices. Make sure that the plans contain no unwanted changes.
+4. Commit `.circuit/version`. If the project is a full install, commit `package.json` and the lock file of Bun.
 
-A Circuit that a package manager installed never replaces itself. It tells you when a newer version is out, and the command to get it.
+The commit gives the new version to your team. `circuit update` does not move a project to a new major version. For example, a project on 1.x stays on 1.x.
 
-If a [security advisory](https://github.com/takodotid/circuit/security/advisories) affects your project's version, Circuit runs nothing until you move the project to a fixed version. [SECURITY.md](https://github.com/takodotid/circuit/blob/main/SECURITY.md) explains advisories and signed releases.
+The app also updates automatically before each command, thus you do not usually need `circuit update --app`. This update does not change the version of your projects.
+
+If a package manager installed Circuit, Circuit does not update the app. When there is a newer version, Circuit shows the command that installs it.
+
+If a [security advisory](https://github.com/takodotid/circuit/security/advisories) applies to the version of your project, Circuit does not run commands in the project. Move the project to a version that corrects the problem. For more data about advisories and signed releases, refer to [SECURITY.md](https://github.com/takodotid/circuit/blob/main/SECURITY.md).
 
 ## Uninstall
 
@@ -113,6 +141,6 @@ If a [security advisory](https://github.com/takodotid/circuit/security/advisorie
 circuit uninstall
 ```
 
-It asks first. Then it removes Circuit, its `PATH` entry, the **Settings > Apps** entry on Windows, and `~/.circuit`. It never touches your projects.
+Circuit shows a question before it removes files. It then removes the program, its `PATH` entry, the **Settings > Apps** entry on Windows, and the folder `~/.circuit`. It does not change your projects.
 
-If a package manager installed Circuit, `circuit uninstall` removes nothing and gives you the package manager's command.
+If a package manager installed Circuit, `circuit uninstall` removes no files. It shows the command of the package manager that uninstalls Circuit.

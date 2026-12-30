@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: running it day to day. The reader steps through one change to the colocation example, from the request to the check, with what each command prints. Output is Circuit's own, run on the example. Diff compares against the example's own render, which stands in for the device. A command that needs a device shows the command alone.
-
 type Step = { title: string; text: string; code: string; lang: "shell" | "text" | "ts"; file: string; highlight?: number[] };
 
 const steps: Step[] = [
@@ -46,7 +44,7 @@ const steps: Step[] = [
         file: "Terminal",
         lang: "shell",
         text: "validate runs every check, your own included. An error here stops the change before anyone reviews it.",
-        code: ["$ circuit validate", "✔ 3 device(s), no errors."].join("\n"),
+        code: ["$ circuit validate", "✔ 6 device(s), no errors."].join("\n"),
     },
     {
         title: "Diff",

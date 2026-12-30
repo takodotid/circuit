@@ -1,214 +1,298 @@
 ---
-description: What to know before you run Circuit on Fortinet FortiOS 6.2, feature by feature.
+description: How Circuit builds each feature on Fortinet FortiOS 6.2, with the limits, the rejected settings, and the tests.
 ---
 
 # FortiOS
 
-Fortinet FortiOS 6.2, `platform: "fortios"`. Tested on a FG-3700D with FortiOS 6.2.2. The [feature matrix](/reference/platforms#feature-matrix) lists what works.
+Circuit configures devices with Fortinet FortiOS 6.2. We tested it on an FG-3700D with FortiOS 6.2.2. Write `platform: "fortios"`. The [feature matrix](/reference/platforms#feature-matrix) shows the features that work.
+
+<DevicePanel platform="fortios" model="FG-3700D" />
 
 ## Before the first apply
 
-- **Hardware offload.** Marking and schedulers need `system.hardware_offload: false`, which turns offload off on each policy that accepts. See [Quality of service](#quality-of-service).
-- **Policy-based IPsec.** Its policies come before the forward chain, so they take the tunnel's traffic whatever the chain says. See [Policy-based tunnels](#policy-based-tunnels).
-- **NAT64.** A NAT64 rule also lets its traffic through, and the forward chain doesn't check it. See [NAT64 and DNS64](#nat64-and-dns64).
-- **Roles.** `read-only` and `operator` users see secrets as encrypted values, and can open SSH and Telnet to other hosts. See [Roles](#roles).
-- **Version.** `diff` and `apply` stop if the device runs another version than 6.2.
+- **Hardware offload.** Circuit disables offload on each policy that accepts traffic, unless its rule has `fast_path` or you write `system.hardware_offload: true`. Marking and schedulers need traffic without offload. Refer to [Quality of service](#quality-of-service).
+- **Policy-based IPsec.** Its policies come before the forward chain. Thus they match the traffic of the tunnel first, and the rules of the chain have no effect on this traffic. Refer to [Policy-based tunnels](#policy-based-tunnels).
+- **NAT64.** A NAT64 rule also accepts its traffic, and the forward chain does not check this traffic. Refer to [NAT64 and DNS64](#nat64-and-dns64).
+- **Roles.** `read-only` and `operator` users see secrets as encrypted values, and can open SSH and Telnet to other hosts. Refer to [Roles](#roles).
+- **Version.** `diff` and `apply` stop if the device runs a version other than 6.2.
+- **Rollback.** The device uses each line of a plan immediately. If the device rejects a line, it reloads its saved configuration. The reload takes approximately two minutes.
+- **BGP policies.** If a policy changes, the plan ends with a soft clear of each neighbor that uses it. The session stays up.
+
+## VDOMs
+
+Without `system.vdoms`, all the configuration is in the VDOM `root`. `system.vdoms.management` puts the traffic of the device in a second VDOM. FortiGuard, NTP, DNS, and logs then go out through the routes of that VDOM.
+
+Do these two steps manually, because Circuit does not do them:
+
+- **Enable multi-VDOM mode.** Enter `config system global`, `set vdom-mode multi-vdom`, `end`, then `y`. This moves all the configuration into `root` and ends all login sessions. The traffic continues.
+- **Move an interface into a different VDOM.** Use the console, or a session on a different interface, because your session can use the interface that you move.
+
+If the config needs one of these steps, `diff` reports a problem and `apply` stops.
+
+The management VDOM contains only its interfaces, its static routes, and the rules that control access to the services of the device. Circuit rejects:
+
+- in the same config: GRE tunnels, VXLAN tunnels, and bridges
+- on an interface of the management VDOM: a VRF, a rate limit, a scheduler, `qos_trust`, `urpf`, or the `local_address` of an IPsec tunnel
+- a firewall, NAT, or marking rule that uses an interface of the management VDOM
 
 ## Interfaces
 
+Ports and LAGs route, and do not switch. Circuit rejects `access_vlan`, `native_vlan`, and spanning tree on this platform. For each VLAN interface, write its VLAN in the `trunk_vlans` of one port or LAG, and only one.
+
+The name of an interface has a maximum of 15 characters.
+
+### Bridges
+
+A `bridge` puts the full device in transparent mode. In this mode, Circuit accepts:
+
+- only one IPv4 address on the device, for management, on an interface that is not in a bridge
+- static routes with an IPv4 next hop only
+- no BGP, OSPF, BFD, NAT, DHCP server, or quality of service
+
+To disable transparent mode, use the CLI. `diff` shows the command.
+
 ### LAGs
 
-- **New ports.** When every port of a LAG changes, the LAG keeps one old port until the new ones are in. Its VLAN interfaces, and the routes and policies that use them, stay.
-- **New name.** FortiOS can't rename a LAG. `diff` reports a problem, and `apply` stops, when a new LAG takes a port of one the config no longer has. `validate` can't tell, as it doesn't read the device. Keep the old name, or apply once without either LAG, then add the new one.
+- **New ports.** When all ports of a LAG change, the LAG keeps one previous port until the new ports are in. Its VLAN interfaces stay, and the routes and policies that use them also stay.
+- **New name.** FortiOS cannot rename a LAG. If a new LAG uses a port of a LAG that is no longer in the config, `diff` reports a problem and `apply` stops. `validate` cannot find this problem, because it does not read the device. Keep the previous name, or apply first without the two LAGs. Then add the new LAG, and apply again.
 
 ### PPPoE client
 
-Experimental: a FortiGate took the config, its changes, and its removal, but no session came up.
+This feature is experimental. A FortiGate accepted the config, its changes, and its removal, but no session came up.
 
-- The interface takes no default route from the server: write a static route through it.
-- FortiOS 6.2 takes no IPv6 static route through it.
+- The interface does not accept a default route from the server. Write a static route through it.
+- FortiOS 6.2 accepts no IPv6 static route through it.
 
 ::: details How Circuit writes it
 
-The client is an entry of `system pppoe-interface` in root. It makes an interface named after the client over its port, LAG, or VLAN interface.
+The client is an entry of `system pppoe-interface` in root. It makes an interface with the name of the client on top of its port, LAG, or VLAN interface.
 
 :::
 
+### uRPF
+
+Without `urpf`, FortiOS checks the source with Feasible Path RPF (RFC 3704). Strict uRPF is experimental. FortiOS sets it for a full VDOM. Thus write `strict` on all interfaces that have an address, other than loopbacks, for each family that they have. Circuit rejects `loose`, because FortiOS has no such mode.
+
+### Port ACLs
+
+An ACL on a port can only drop. Write all drop rules before the first accept rule. A rule does not accept `rate`, and cannot match a VLAN.
+
 ## Routing
+
+### Rejected routing settings
+
+| Rejected                                                           | Cause, or alternative                                                               |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `tables`, `routing_table`, and `policy_routing`                    | A FortiOS policy route sends traffic to a next hop, not to a table                  |
+| BGP in a VRF, and `vrf_imports`                                    | FortiOS 6.2 does not have them                                                      |
+| BGP `role` and `ttl_security`                                      | FortiOS 6.2 has no roles, and does not drop packets by their TTL                    |
+| `rpki`                                                             | FortiOS 6.2 has no route validation                                                 |
+| `bfd` on a multihop BGP session                                    | FortiOS 6.2 runs single-hop BFD on such a session, and the other end does not reply |
+| `max_prefixes.restart_after`                                       | FortiOS 6.2 keeps the session closed until you clear it manually                    |
+| IPv4 routes on an IPv6 BGP session                                 | Write a session for each family                                                     |
+| A policy rule without `then`                                       | FortiOS stops at the first rule that matches                                        |
+| `bfd`, `passive`, and `multi_topology` in IS-IS                    | FortiOS 6.2 does not have them                                                      |
+| OSPF and IS-IS keys other than MD5                                 | FortiOS 6.2 signs with MD5 only                                                     |
+| A static route with a next hop that is not in an interface network | Write a next hop that is in the network of an interface                             |
+| A blackhole route in a VRF                                         | A route uses the VRF of the interface through which it goes out                     |
 
 ### OSPF
 
-- **Range cost.** FortiOS 6.2 has none. A range takes the largest cost inside it.
-- **Point-to-multipoint links with `neighbors`.** Write `cost`, which each neighbor takes.
-- **Timers.** NBMA and point-to-multipoint links say hello every 30 seconds unless set. When the other end runs another platform, write `hello_interval` and `dead_interval` on both ends.
-- **In a VRF.** OSPF is for IPv4 only, as FortiOS 6.2 runs OSPFv3 in the default VRF alone.
+- **Range cost.** You cannot set the cost of a range on FortiOS 6.2. A range gets the largest cost of its routes.
+- **Point-to-multipoint links with `neighbors`.** Write `cost`, which applies to each neighbor.
+- **Timers.** NBMA and point-to-multipoint links send a hello at intervals of 30 seconds, unless you set the timer. If the other end runs a different platform, write `hello_interval` and `dead_interval` on the two ends.
+- **In a VRF.** OSPF is for IPv4 only, because FortiOS 6.2 runs OSPFv3 only in the default VRF.
 
 ### IS-IS leaks into level 1
 
-Experimental: a FortiGate took the leak, but no IS-IS neighbor sent it a route to leak. It goes through an access list, which matches no prefix length.
+This feature is experimental. A FortiGate accepted the leak, but no IS-IS neighbor sent it a route to leak. The leak goes through an access list, which matches no prefix length.
 
 ## Firewall and NAT
 
-### Address sets written elsewhere
+### Rejected firewall settings
 
-An address set written `"external"` is a group of each family, whose members Circuit leaves alone.
+| Rejected                                                             | Cause, or alternative                                                 |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `filter.output`                                                      | FortiOS does not filter the traffic that it sends                     |
+| `untracked`                                                          | FortiOS tracks all sessions                                           |
+| `connection_state` with `invalid`, or on a rule that does not accept | FortiOS is stateful, and a rule matches the first packet of a session |
+| `tcp_flags` in a rule                                                | FortiOS matches no TCP flags                                          |
+| `reject` in `filter.input`                                           | FortiOS drops traffic to the device without a reply. Write `drop`     |
+| Source NAT by `dst_port`, or for IPv6 other than NAT64               | Central NAT matches the source port only, and translates IPv4         |
+| Destination NAT without one IPv4 address in `if.dst`                 | A virtual IP replies on one address                                   |
+| Destination NAT for a list of ports in `if.dst_port`                 | Write one port or one range in each rule                              |
 
-- Whatever fills the group must keep at least one member: FortiOS 6.2.2 refuses an empty group. Put `none` back once the last address goes.
-- Circuit makes a new group with `none`, the factory's address of 0.0.0.0/32 and ::/128, and a comment the plan knows it by.
-- The plan also keeps the addresses that the members are.
+### External address sets
+
+An address set with the value `"external"` is a group for each family. Circuit does not change the members of the groups.
+
+- The program that fills the group must keep one member or more, because FortiOS 6.2.2 rejects an empty group. When the program removes the last address, it must put `none` back.
+- Circuit makes a new group with `none`, the factory address of 0.0.0.0/32 and ::/128. The plan identifies the group by its comment.
+- The plan also keeps the address objects that are members of the group.
 
 ### TCP MSS clamp
 
-- Name the interface alone in the rule, in `if.in_interface`.
+- Write only the interface in the condition of the rule, in `if.in_interface`.
 - Write a number of bytes, not `path_mtu`.
 - Give all the clamps of one interface the same number.
-- It lowers the MSS of each SYN and SYN-ACK that arrives on the interface, of both families. One that offers less stays as it is.
+- For IPv4 and IPv6, the clamp decreases the MSS of each SYN and SYN-ACK that comes in on the interface. A packet with a smaller MSS does not change.
 
 ::: details How Circuit writes it
 
-A clamp is the interface's `tcp-mss`.
+A clamp is the `tcp-mss` of the interface.
 
 :::
 
 ### CGNAT pools
 
-A deterministic pool is refused: write a dynamic one. FortiOS 6.2 can't give each subscriber `port_set_size` ports from 1024.
+Circuit rejects a deterministic pool. Write a dynamic pool. FortiOS 6.2 cannot give each subscriber `port_set_size` ports from 1024.
 
-::: details Why
+::: details The reasons
 
-- FortiOS 6.2's pool of `type fixed-port-range` gives each subscriber of a pool address an equal share of the ports from 5117 to 65532. It has no setting for the first port or the size of a share.
-- Fortinet's algorithm also gives a port past a full share, so `circuit nat lookup` couldn't always find a port's subscriber.
-- Fortinet's 7.0.1 CLI reference has `startport` and `port-per-user`.
+- The FortiOS 6.2 pool of `type fixed-port-range` gives each subscriber of a pool address an equal part of the ports from 5117 to 65532. It has no setting for the first port or for the size of a part.
+- The Fortinet algorithm also gives a port after the end of a full part. Thus `circuit nat lookup` could not always find the subscriber of a port.
+- The 7.0.1 CLI reference of Fortinet has `startport` and `port-per-user`.
 
 :::
 
 ### NAT64 and DNS64
 
-Experimental: a FG-3700D took the config, but no traffic crossed it.
+This feature is experimental. An FG-3700D accepted the config, but no traffic went through it.
 
-- NAT64 is on for the whole VDOM, with one NAT64 prefix, a /96. DNS64 uses it too.
-- Beside a `nat64` rule, `dns_server` needs `dns64`. The DNS server is DNS64 whenever NAT64 is on.
-- Each rule is a NAT64 policy, which also lets its traffic through. FortiOS checks NAT64 traffic against NAT64 policies alone, so `validate` warns when the forward chain has rules.
+- NAT64 is on for the full VDOM, with one NAT64 prefix, a /96. DNS64 uses the same prefix.
+- If the config has a `nat64` rule, `dns_server` needs `dns64`. The DNS server is DNS64 when NAT64 is on.
+- Each rule is a NAT64 policy, which also accepts its traffic. FortiOS checks NAT64 traffic against NAT64 policies only. `validate` shows a warning when the forward chain has rules or drops by default.
 
 ### Flood limits
 
-A FG-3700D logged, then dropped, ICMP past its limit. It took a SYN proxy and a quarantine, but no traffic showed what they do.
+An FG-3700D logged the ICMP traffic above the limit, and discarded it. `syn_proxy` and `block_source_minutes` are experimental. The device accepted these keys, but no traffic showed their effect.
 
-- Each rule of `firewall.flood_limits` needs one `in_interface`: 6.2.2 takes no `any` there.
-- With hardware offload, `validate` warns. The NP6 chips don't offload a session a rule matches, so all of it runs on the CPU.
+- Each rule of `firewall.flood_limits` needs one `in_interface`, because 6.2.2 does not accept `any` there.
+- With hardware offload, `validate` shows a warning. The NP6 chips do not offload a session that a rule matches, thus the CPU processes the full session.
 
 :::: details How Circuit writes it
 
-Each rule is a DoS policy of each family. The anomalies a rule leaves out stay off.
+Each rule is a DoS policy for each family. The anomalies that a rule does not name stay off.
 
-| Key                             | FortiOS                                                  |
-| ------------------------------- | -------------------------------------------------------- |
-| `tcp_syn`                       | `tcp_syn_flood`                                          |
-| `udp`                           | `udp_flood`                                              |
-| `icmp`                          | `icmp_flood`                                             |
-| `sctp`                          | `sctp_flood`                                             |
-| `tcp_syn_from_source`           | `tcp_port_scan`                                          |
-| `new_udp_sessions_from_source`  | `udp_scan`                                               |
-| `new_icmp_sessions_from_source` | `icmp_sweep`                                             |
-| `new_sctp_sessions_from_source` | `sctp_scan`                                              |
-| The session limits              | `*_dst_session`, `*_src_session`; `ip_` for any protocol |
-| `syn_proxy`                     | The `proxy` action                                       |
-| `block_source_minutes`          | A quarantine of the attacker                             |
+| Key                             | FortiOS                                                           |
+| ------------------------------- | ----------------------------------------------------------------- |
+| `tcp_syn`                       | `tcp_syn_flood`                                                   |
+| `udp`                           | `udp_flood`                                                       |
+| `icmp`                          | `icmp_flood`                                                      |
+| `sctp`                          | `sctp_flood`                                                      |
+| `tcp_syn_from_source`           | `tcp_port_scan`                                                   |
+| `new_udp_sessions_from_source`  | `udp_scan`                                                        |
+| `new_icmp_sessions_from_source` | `icmp_sweep`                                                      |
+| `new_sctp_sessions_from_source` | `sctp_scan`                                                       |
+| The session limits              | `*_dst_session` and `*_src_session`, with `ip_` for all protocols |
+| `syn_proxy`                     | The `proxy` action                                                |
+| `block_source_minutes`          | A quarantine of the attacker                                      |
 
 ::::
 
 ### Malformed packets and CPU protection
 
-Experimental: a FG-3700D took the protection engine with every limit at its largest, and one anomaly check at `drop`. It gave both back, but no flood came to show what they drop.
+This feature is experimental. An FG-3700D accepted the protection engine with all limits at their largest value, and one anomaly check at `drop`. The device removed the engine settings and the check correctly, but no flood showed the packets that they discard.
 
-::: warning CPU protection can cut the firewall off
-On a FG-3700D, limits of 10000 to 150000 packets per second made one of the four NP6 chips pass about one packet a second to the CPU, with no flood. New connections through its ports stalled, and the firewall's management lost up to 95% of its packets. The cause is unknown. Taking `cpu_protection` out of the config cleared it at once.
+::: warning CPU protection can disconnect the firewall
+Before you use `cpu_protection`, connect to the console. This key can stop new connections and the management of the firewall. If the firewall does not reply, remove the key.
+
+An FG-3700D had limits of 10000 to 150000 packets each second, and no flood. One of its four NP6 chips sent only approximately one packet each second to the CPU. New connections through its ports stopped, and the management of the firewall lost a maximum of 95% of its packets.
+
+The cause is not known. When we removed `cpu_protection` from the config, the problem stopped immediately.
 :::
 
-- `firewall.malformed` and `system.cpu_protection` hold for every VDOM, as Circuit writes them on each NP6 chip.
-- A `cpu_protection` limit takes 10000 to 4000000000 packets per second.
-- A kind left out keeps the factory's limit: 5M packets per second for `tcp_syn`, `tcp`, and `udp`, and 1M for the rest.
-- Without either key, the chips go back to the factory's settings.
+- `firewall.malformed` and `system.cpu_protection` apply to all VDOMs, because Circuit writes them on each NP6 chip.
+- A `cpu_protection` limit accepts 10000 to 4000000000 packets each second.
+- If you do not write a type of traffic, this type keeps the factory limit. This limit is 5M packets each second for `tcp_syn`, `tcp`, and `udp`, and 1M for the other types.
+- If the config does not have these keys, the chips go back to the factory settings.
 
 ::: details How Circuit writes it
 
-Both are under `config system np6`. `cpu_protection` sets the host protection engine's limit for each kind written, then turns it on. `malformed` sets these anomaly checks to `drop`:
+Circuit writes the two keys in `config system np6`. `cpu_protection` sets the limit of the host protection engine for each type in the config, then enables the engine. `malformed` sets these anomaly checks to `drop`:
 
-- the TCP flag checks but `tcp-syn-data`
+- the TCP flag checks other than `tcp-syn-data`
 - the land checks and the checksum checks
 - `ipv6-saddr-err`, `ipv6-daddr-err`, `ipv6-optinvld`, and `ipv6-optendpid`
 - the IPv4 options source route, record route, stream, and timestamp
 
-The others stay as the factory set them. `ipv4-proto-err` and `ipv6-proto-err` mean a protocol the chip doesn't process, not a broken one.
+The other checks keep the factory settings. `ipv4-proto-err` and `ipv6-proto-err` find a protocol that the chip does not process, not a malformed packet.
 
 :::
 
 ## IPsec
 
+- `ike.prf` and `ike.integrity` must use the same hash.
+- The key lifetimes accept 120 to 172800 seconds.
+
 ### Route-based tunnels
 
-- In a VRF, the tunnel's interface, its addresses, and the routes through it are in the VRF. IKE and ESP leave from `local_address`, in the table that holds it.
-- `remote_identity` is matched against each part of the subject of the peer's certificate, whole: `CN=branch-1` doesn't take `CN=branch-10`.
+- In a VRF, the interface of the tunnel, its addresses, and the routes through it are in the VRF. IKE and ESP go out from `local_address`, in the routing table that contains this address.
+- An IPv4 address on the tunnel needs its peer.
+- `remote_identity` accepts `distinguished_name` only. FortiOS compares it with each part of the subject of the peer certificate. The full part must match. For example, `CN=branch-1` does not match `CN=branch-10`.
 
 ### Policy-based tunnels
 
-- They run for IPv4 only: write a route-based tunnel for IPv6.
-- The tunnel's policies come before those of `firewall.filter.forward`. They take the selectors' traffic whatever the forward chain says.
-- Each local prefix needs an interface, as FortiOS 6.2 takes such a policy only with named ones. An interface counts when its network holds the prefix or lies inside it, or when a static route inside the prefix leaves through it.
+- They run for IPv4 only. For IPv6, write a route-based tunnel.
+- The policies of the tunnel come before those of `firewall.filter.forward`. They match the traffic of the selectors first, and the rules of the forward chain have no effect on this traffic.
+- Each local prefix needs an interface, because FortiOS 6.2 accepts such a policy only with interface names. Circuit uses an interface if:
+    - its network contains the prefix or is in the prefix
+    - a static route in the prefix goes out through it
 
 ::: details How Circuit writes it
 
-A tunnel is a phase 1 without an interface, with a phase 2 and a firewall policy with `action ipsec` for each traffic selector. The policy sends the selector's traffic into the tunnel and lets the far end's in. Its `srcintf` is the interfaces above.
+A tunnel is a phase 1 without an interface. Each traffic selector has a phase 2 and a firewall policy with `action ipsec`. The policy sends the traffic of the selector into the tunnel, and accepts the traffic of the remote end. Its `srcintf` contains the interfaces that Circuit found.
 
 :::
 
 ### Remote access
 
-Login with EAP is experimental: no RADIUS server was in reach of the test, so no client logged in with it.
+Login with EAP is experimental. The test had no RADIUS server, thus no client logged in with EAP.
 
-- Accept the clients' traffic in `firewall.filter.forward`, by the pool's addresses. A client connects only once a firewall policy accepts traffic from the tunnel.
-- Write one traffic selector. FortiOS narrows a client that asks for all its traffic to it.
-- The name takes 15 characters at most, as it is the interface's name too.
-- `dns` takes three servers at most.
-- `vrf` on a RADIUS server is refused, as FortiOS 6.2 has no setting for it.
-- `acct_port` is refused, as FortiOS 6.2 sometimes leaves it out of what it prints.
+- Accept the traffic of the clients in `firewall.filter.forward`, by the addresses of the pool. A client connects only when a firewall policy accepts traffic from the tunnel.
+- Write one remote access on a device.
+- Write one traffic selector. If a client asks for all its traffic, FortiOS gives it only this selector.
+- The name has a maximum of 15 characters, because it is also the name of the interface. No other IPsec tunnel can have the same name.
+- `dns` accepts a maximum of three servers.
+- `radius` accepts a maximum of three servers, all with the same `source_address` and `auth_port`.
+- Circuit rejects `vrf` on a RADIUS server, because FortiOS 6.2 has no setting for it.
+- Circuit rejects `acct_port`, because FortiOS 6.2 does not always print it.
 
 ::: details How Circuit writes it
 
-- A dial-up phase 1, `type dynamic` with `mode-cfg`, and a phase 2 for the traffic selector. Both have the remote access's name, in root.
-- With certificates, the `user peer` of the CA takes the clients.
-- With EAP, the RADIUS servers are one entry of the remote access's name, with an accounting server for each. They are in a user group of its name and `-users`.
+- Remote access is a dial-up phase 1, `type dynamic` with `mode-cfg`, and a phase 2 for the traffic selector. Each of them has the name of the remote access, in root.
+- With certificates, the `user peer` of the CA accepts the clients.
+- With EAP, the RADIUS servers are one entry with the name of the remote access, and an accounting server for each. They are in a user group with its name and `-users`.
 
 :::
 
 ## Quality of service
 
-FortiOS marks and sorts sessions, not packets, and a session takes one shaping policy. Circuit refuses:
+FortiOS marks and sorts sessions, not packets, and a session gets one shaping policy. Circuit does not build marking and schedulers for transparent mode. Circuit also rejects:
 
-| Refused                                                                     | Why                                                                                                         |
-| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Marking or classes beside a `rate_limit`                                    | Each needs the session's one shaping policy.                                                                |
-| Marking or a scheduler with `system.hardware_offload` or a `fast_path` rule | Offloaded traffic isn't shaped, and no offloaded session was seen marked.                                   |
-| `pcp` in a marking rule                                                     | FortiOS 6.2 sets a PCP only in a firewall policy.                                                           |
-| Classes by PCP, and trust in the PCP                                        | FortiOS 6.2 matches no PCP in a shaping policy.                                                             |
-| `red`                                                                       | It needs the share of packets to drop at the upper threshold, `red-probability`. Circuit has no key for it. |
-| [`rate_limit.per_prefix`](/guide/qos)                                       | A session started from outside would count against the far end, not the customer.                           |
-| Policing with two rates (RFC 2698)                                          | FortiOS marks by the rate it measures, with no burst.                                                       |
+| Rejected                                                                          | Cause                                                                                                                 |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Marking or classes with a `rate_limit`                                            | Each of them needs the one shaping policy of the session.                                                             |
+| Marking or a scheduler with `system.hardware_offload: true` or a `fast_path` rule | FortiOS does not shape offloaded traffic, and no test showed a mark on an offloaded session.                          |
+| `pcp` in a marking rule                                                           | FortiOS 6.2 sets a PCP only in a firewall policy.                                                                     |
+| Classes by PCP, and trust in the PCP                                              | FortiOS 6.2 matches no PCP in a shaping policy.                                                                       |
+| `red`                                                                             | It needs the percentage of packets to discard at the maximum threshold, `red-probability`. Circuit has no key for it. |
+| A burst in `rate_limit`                                                           | FortiOS has no setting for it. Write only a rate, as an integer in kbit/s.                                            |
+| [`rate_limit.per_prefix`](/guide/qos)                                             | For a session from the internet, FortiOS counts the traffic of the remote end, not of the customer.                   |
+| Policing with two rates (RFC 2698)                                                | FortiOS marks by the rate that it measures, with no burst.                                                            |
 
-To use marking or a scheduler, write `system.hardware_offload: false`. It turns offload off on each policy that accepts.
+::: details More data about these causes
 
-::: details More on these reasons
-
-- Fortinet's 6.2.1 release notes list bug 469798: an egress shaping profile doesn't shape offloaded traffic.
-- The per-IP shaper counts every packet of a session, both ways, against the address that started the session.
-- A traffic shaper marks what passes above its `exceed-bandwidth` with `exceed-dscp`. That isn't RFC 2698's two buckets of tokens.
+- The 6.2.1 release notes of Fortinet list bug 469798. An egress shaping profile does not shape offloaded traffic.
+- The per-IP shaper counts all packets of a session, in the two directions, against the address that started the session.
+- A traffic shaper marks the traffic above its `exceed-bandwidth` with `exceed-dscp`. However, RFC 2698 uses two buckets of tokens.
 
 :::
 
 ### Marking
 
-- The first rule that matches a session's first packet marks every packet of the session that goes the same way. The replies keep their DSCP.
-- The rule also gives the session its class: the rule's `class`, or the class of the DSCP it sets.
+- The first rule that matches the first packet of a session marks all packets of the session that go in the same direction. The replies keep their DSCP.
+- The rule also gives the session its class. This is the `class` of the rule, or the class of the DSCP that the rule sets.
 
 ::: details How Circuit writes it
 
@@ -218,48 +302,53 @@ Each rule is a shaping policy.
 
 ### Classes and trust
 
-- The first packet of a session decides its class, which every packet of the session takes, both ways.
-- A class's DSCPs count only on the interfaces that trust the DSCP.
-- The firewall's own traffic matches no shaping policy, so it takes `default_class`.
-- FortiOS 6.2 takes 30 classes at most.
+`qos_trust` is experimental.
+
+- The first packet of a session sets its class. All packets of the session get that class, in the two directions.
+- The DSCPs of a class have an effect only on the interfaces that trust the DSCP.
+- The traffic that the firewall sends matches no shaping policy, thus it gets `default_class`.
+- FortiOS 6.2 accepts a maximum of 30 classes.
 
 ::: details How Circuit writes it
 
-- A class is a traffic class, numbered from 2 in the order `qos.classes` lists them.
-- Each DSCP a class lists is a shaping policy of each family, after the marking rules. Its `srcintf` is the interfaces that trust the DSCP.
+- A class is a traffic class. The numbers start at 2, in the sequence of `qos.classes`.
+- Each DSCP that a class lists is a shaping policy for each family, after the marking rules. Its `srcintf` contains the interfaces that trust the DSCP.
 
 :::
 
 ### Schedulers
 
-- Write the scheduler's `rate`, and the `max` of each strict queue.
-- A strict queue keeps its `max`, which must be a whole percent of the rate.
-- A weighted queue keeps its share of what the strict queues leave, rounded down to a whole percent.
-- Fortinet's handbook lends what the queues leave unused by priority, and at one priority by what each queue keeps.
-- `depth_packets` takes 5 to 10000 packets, and is 1000 when left out.
+- Write the `rate` of the scheduler, as an integer in kbit/s, and the `max` of each strict queue.
+- A strict queue keeps its `max`, which must be an integer percentage of the rate.
+- A weighted queue keeps its share of the rate that the strict queues do not keep, rounded down to an integer percentage. This share must be 1% or more.
+- In the Fortinet handbook, FortiOS gives the rate that no queue uses to the queues by priority. If queues have the same priority, the rate that each queue keeps sets its part.
+- `depth_packets` accepts 5 to 10000 packets. The default is 1000.
 - An interface without `scheduler` sends one queue, first in first out.
 
 ::: details How Circuit writes it
 
-A scheduler is a shaping profile of its name that queues, and its `rate` is the interface's `outbandwidth`. A strict queue is priority `top`, and a weighted queue is priority `low`. A queue's depth is its shaping entry's `limit`.
+A scheduler is a shaping profile with its name, of the type that queues. Its `rate` is the `outbandwidth` of the interface. A strict queue is priority `top`, and a weighted queue is priority `low`. The depth of a queue is the `limit` of its shaping entry.
 
 :::
 
 ## Services
 
+A DHCP or DHCPv6 server accepts a maximum of four DNS servers, and a DHCPv6 server needs a `pool`. A loopback does not accept a DHCP relay.
+
 ### DHCP server for a relay's clients
 
-- Write the server on the interface the requests come in on, with the network behind the relay.
-- `relay` must be inside `network`. FortiOS 6.2 answers from the server whose network holds the relay's address, `giaddr`.
-- Every relay in `network` is answered alike. The setting for one relay's address, `relay-agent`, comes in 7.4.
-- A client on that interface itself gets no address from such a server.
+- Write the server on the interface where the requests come in, with the network behind the relay.
+- `relay` must be in `network`. FortiOS 6.2 replies from the server with the network that contains the address of the relay, `giaddr`.
+- FortiOS replies to all relays in `network` with the same data. The setting for the address of one relay, `relay-agent`, comes in FortiOS 7.4.
+- A client that is directly on that interface gets no address from such a server.
 
 ### Option 82
 
-Experimental: a FG-3700D took the setting both ways, and each change and removal left an empty plan. But no request was relayed.
+This feature is experimental. An FG-3700D accepted the two values of the setting, and the plan was empty after each change and removal. However, no client sent a request through the relay.
 
-- A FortiGate relay adds Option 82 unless told not to. Without `relay_agent_information`, Circuit turns it off.
-- Fortinet's documentation doesn't say what the circuit ID holds.
+- A FortiGate relay adds Option 82 by default. Without `relay_agent_information`, Circuit disables it.
+- Two relays on one interface must have the same `relay_agent_information`.
+- The Fortinet documentation does not give the contents of the circuit ID.
 
 ::: details How Circuit writes it
 
@@ -269,71 +358,78 @@ The setting is `dhcp-relay-agent-option` on the interface.
 
 ## Users and management
 
+- `management.https` also opens the API. Circuit rejects `management.api` and `management.api_tls`.
+- A user can have a maximum of three SSH keys.
+
 ### Roles
 
-`read-only` and `operator` were tried on a FG-3700D on 6.2.2, by administrators of each logged in over SSH.
+Administrators with the roles `read-only` and `operator` logged in through SSH to an FG-3700D on 6.2.2, and we tested the permissions of each role.
 
-| May a user                                 | `read-only`                           | `operator`                            |
-| ------------------------------------------ | ------------------------------------- | ------------------------------------- |
-| Read the administrators                    | Yes, but not those with `super_admin` | Yes, but not those with `super_admin` |
-| Change administrators, or its own password | No                                    | No                                    |
-| Back up or restore the configuration       | No                                    | No                                    |
-| Clear sessions                             | No                                    | No                                    |
-| Reboot                                     | No                                    | Yes                                   |
+| Permission of a user                               | `read-only`                           | `operator`                            |
+| -------------------------------------------------- | ------------------------------------- | ------------------------------------- |
+| Read the administrators                            | Yes, but not those with `super_admin` | Yes, but not those with `super_admin` |
+| Change administrators, or the password of the user | No                                    | No                                    |
+| Back up or restore the configuration               | No                                    | No                                    |
+| Clear sessions                                     | No                                    | No                                    |
+| Reboot                                             | No                                    | Yes                                   |
 
-FortiOS 6.2 can't hold back the rest:
+FortiOS 6.2 cannot prevent these actions:
 
-| What it can't hold back                                          | Who       |
-| ---------------------------------------------------------------- | --------- |
-| Seeing each secret of what they read, as `ENC` and a value       | Both      |
-| Opening SSH and Telnet to other hosts                            | Both      |
-| Capturing traffic with `diagnose sniffer packet`                 | Operators |
-| `execute shutdown`, `erase-disk`, and `disconnect-admin-session` | Operators |
+| Action                                                                | Role          |
+| --------------------------------------------------------------------- | ------------- |
+| Read each secret in the data that they can read, as `ENC` and a value | The two roles |
+| Open SSH and Telnet to other hosts                                    | The two roles |
+| Capture traffic with `diagnose sniffer packet`                        | `operator`    |
+| `execute shutdown`, `erase-disk`, and `disconnect-admin-session`      | `operator`    |
 
-::: warning The secrets are weakly protected
+::: warning The protection of the secrets is weak
 
-With `private-data-encryption` off, the factory setting, the values are encrypted with a key built into FortiOS, says Fortinet's advisory FG-IR-19-007.
+Do not show these encrypted values to persons that you do not trust. `private-data-encryption` is off in the factory setting. The Fortinet advisory FG-IR-19-007 tells you that FortiOS then encrypts the values with a key that is a part of FortiOS.
 
 :::
 
-::: details How Circuit writes it, and why 6.2 can't do more
+::: details How Circuit writes it, and the limits of 6.2
 
 - Circuit writes the profiles `circuit-read-only` and `circuit-operator`.
-- In multi-VDOM mode each profile has `scope global`, so it reaches the whole device. A profile of one VDOM reaches neither the global settings nor the management VDOM, and its users can't log in through it.
-- In single-VDOM mode a profile has no scope, which was not tried on a device.
-- 6.2 has no permission for `execute ssh` and `execute telnet`: `set system-execute-ssh` is `command parse error`. Fortinet's 7.2.1 adds one.
-- The sniffer comes with changing the firewall's settings (`fwgrp`). Splitting `fwgrp` into its parts stops the sniffer, but also changes to IP pools, shapers, and traffic classes.
-- 6.2 has no permission for `diagnose`: `set system-diagnostics` is `command parse error`. Fortinet's 6.4.0 adds one.
-- Reboot comes with the system settings (`cfg` of `sysgrp`), and with it the three commands in the table.
+- In multi-VDOM mode, each profile has `scope global`, thus it applies to the full device. A profile of one VDOM has no access to the global settings or to the management VDOM. Its users cannot log in through the management VDOM.
+- In single-VDOM mode, a profile has no scope. We did not test this mode on a device.
+- 6.2 has no permission for `execute ssh` and `execute telnet`. The reply to `set system-execute-ssh` is `command parse error`. FortiOS 7.2.1 adds one.
+- The sniffer comes with the permission to change the settings of the firewall (`fwgrp`). If Circuit divides `fwgrp` into its parts, the user cannot run the sniffer. However, the user then cannot change IP pools, shapers, and traffic classes.
+- 6.2 has no permission for `diagnose`. The reply to `set system-diagnostics` is `command parse error`. FortiOS 6.4.0 adds one.
+- Reboot comes with the system settings (`cfg` of `sysgrp`), and these also give the three commands in the table.
 
 :::
 
 ### Services in a VRF
 
-- A management service answers on the interfaces of its VRF, or of the main table when it has no VRF. SSH answered in a VRF of a test VDOM.
-- Traps, NTP, DNS, syslog, and RADIUS can't leave through a VRF. FortiOS 6.2 gives them a source address only, and Fortinet's 7.6.1 CLI reference adds `vrf-select` to each.
-- A RADIUS request from an address in a VRF still left by the main table's route.
+- A management service replies on the interfaces of its VRF. If it has no VRF, it replies on the interfaces of the main routing table. SSH replied in a VRF of a test VDOM.
+- Traps, NTP, DNS, syslog, and RADIUS cannot go out through a VRF. FortiOS 6.2 gives them a source address only, and the 7.6.1 CLI reference of Fortinet adds `vrf-select` to each.
+- In a test, a RADIUS request from an address in a VRF used the route of the main routing table.
 
 ::: details How Circuit writes it
 
-Each interface's `allowaccess` lists the services of its VRF.
+The `allowaccess` of each interface lists the services of its VRF.
 
 :::
 
 ### Revoked certificates
 
-- The FortiGate fetches the `crl_url` of a CA as soon as the plan adds it. Fortinet documents a new fetch once the list expires, at the next update it gives.
-- In multi-VDOM mode the list comes by root's routes, not the management VDOM's, as the certificates are root's.
-- OCSP (RFC 6960) is not built. No FortiGate in CI could try it.
+- The FortiGate fetches the `crl_url` of a CA immediately when the plan adds it. Fortinet documents a new fetch after the list expires, at the next update time in the list.
+- In multi-VDOM mode, the list comes through the routes of root, not of the management VDOM, because the certificates are in root.
+- OCSP (RFC 6960) is not available in Circuit. No FortiGate in CI could test it.
 
 ::: details How Circuit writes it
 
-The list is an entry of `vpn certificate crl`, named as the CA is.
+The list is an entry of `vpn certificate crl`, with the name of the CA.
 
 :::
 
 ## Monitoring
 
+- `monitoring.syslog` accepts a maximum of four collectors.
+- `monitoring.flow_export` accepts one collector, and sends sFlow or NetFlow 9, not IPFIX. sFlow needs `sampling`, from 10 to 99999. NetFlow does not accept `sampling`.
+- An SNMPv3 user accepts SHA1 or MD5, not SHA-256.
+
 ### SNMP in a VRF
 
-Experimental: no SNMP manager was in reach of the test. SNMP answers on the interfaces of its VRF, as [a management service](#services-in-a-vrf) does, and its traps can't leave through a VRF.
+This feature is experimental, because the test had no SNMP manager. SNMP replies on the interfaces of its VRF, as [a management service](#services-in-a-vrf) does. Its traps cannot go out through a VRF.

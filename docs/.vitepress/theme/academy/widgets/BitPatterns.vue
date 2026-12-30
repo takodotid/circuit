@@ -1,11 +1,8 @@
 <script setup lang="ts">
-// Lesson: counting like a computer. The reader adds switches one at a time and sees every pattern they can make: each new switch takes every old pattern twice, once off and once on.
-
 import { computed, ref } from "vue";
 
 const switches = ref(2);
 
-/** Every pattern of this many switches, as bits from the left, with the number it stands for. */
 const patterns = (size: number) =>
     Array.from({ length: 2 ** size }, (_, value) => ({
         value,
@@ -15,7 +12,6 @@ const patterns = (size: number) =>
 const all = computed(() => patterns(switches.value));
 const half = computed(() => all.value.length / 2);
 
-// The patterns with the newest switch, on the left, off, and then on.
 const groups = computed(() =>
     switches.value === 1
         ? [{ title: "", rows: all.value }]

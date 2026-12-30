@@ -1,83 +1,102 @@
-# Contributor Covenant Code of Conduct
+# Code of Conduct
 
-## Our Pledge
+This text is an adapted version of the Contributor Covenant 2.1. [Attribution](#attribution) gives the source and the changes.
 
-We as members, contributors, and leaders pledge to make participation in our community a harassment-free experience for everyone, regardless of age, body size, visible or invisible disability, ethnicity, sex characteristics, gender identity and expression, level of experience, education, socio-economic status, nationality, personal appearance, race, caste, color, religion, or sexual identity and orientation.
+## The pledge
 
-We pledge to act and interact in ways that contribute to an open, welcoming, diverse, inclusive, and healthy community.
+We are the members, the contributors, and the leaders of this community. We pledge that all persons can be part of the community without harassment.
 
-## Our Standards
+This pledge applies to each person. These properties of a person make no difference:
 
-Examples of behavior that contributes to a positive environment for our community include:
+- Age
+- Body size
+- Disability that you can see, or that you cannot see
+- Ethnicity
+- Sex characteristics
+- Gender identity and gender expression
+- Level of experience
+- Education
+- Social and economic status
+- Nationality
+- Appearance
+- Race
+- Caste
+- Color
+- Religion
+- Sexual identity and sexual orientation.
 
-- Demonstrating empathy and kindness toward other people
-- Being respectful of differing opinions, viewpoints, and experiences
-- Giving and gracefully accepting constructive feedback
-- Accepting responsibility and apologizing to those affected by our mistakes, and learning from the experience
-- Focusing on what is best not just for us as individuals, but for the overall community
+The behavior of each member must help to keep the community open, safe, and in good health. We will accept all persons and the differences between them.
 
-Examples of unacceptable behavior include:
+## The standards
 
-- The use of sexualized language or imagery, and sexual attention or advances of any kind
-- Trolling, insulting or derogatory comments, and personal or political attacks
-- Public or private harassment
-- Publishing others' private information, such as a physical or email address, without their explicit permission
-- Other conduct which could reasonably be considered inappropriate in a professional setting
+These are examples of behavior that helps the community:
 
-## Enforcement Responsibilities
+- Think about how other persons feel, and help them.
+- Show respect for different opinions, points of view, and experience.
+- Give feedback that helps other persons, and accept their feedback with respect.
+- Accept the responsibility for your errors, and learn from them. Send an apology to the persons who had problems because of your errors.
+- Think about the best result for the full community, not only for you.
 
-Community leaders are responsible for clarifying and enforcing our standards of acceptable behavior and will take appropriate and fair corrective action in response to any behavior that they deem inappropriate, threatening, offensive, or harmful.
+These are examples of behavior that is not permitted:
 
-Community leaders have the right and responsibility to remove, edit, or reject comments, commits, code, wiki edits, issues, and other contributions that are not aligned to this Code of Conduct, and will communicate reasons for moderation decisions when appropriate.
+- Sexual language, sexual images, sexual attention, and sexual advances of all types
+- Trolling, insults, comments that show no respect, and personal or political attacks
+- Harassment in public or in private
+- The publication of private information about other persons, such as an address or an email address, without their clear permission
+- Other behavior that a person can reasonably think is incorrect in a professional environment.
+
+## Responsibilities of the leaders
+
+The community leaders must tell the community which behavior is permitted, and they must enforce these standards. If they think that behavior is incorrect, dangerous, a threat, or an insult, they will do the applicable correction. They must use the same rules for all persons.
+
+The community leaders have the right and the responsibility to remove, change, or reject contributions that do not obey this Code of Conduct. Contributions include comments, commits, code, wiki changes, and issues. When it is applicable, the leaders will give the cause of their decision.
 
 ## Scope
 
-This Code of Conduct applies within all community spaces, and also applies when an individual is officially representing the community in public spaces. Examples of representing our community include using an official e-mail address, posting via an official social media account, or acting as an appointed representative at an online or offline event.
+This Code of Conduct applies in all spaces of the community. It also applies when a person has the official task to speak for the community in a public space. These are examples:
+
+- The person uses an official email address.
+- The person writes from an official social media account.
+- The community selected the person to speak for it at an event. The event can be on the internet.
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement at noc@tako.id. All complaints will be reviewed and investigated promptly and fairly.
+To report abuse, harassment, or other behavior that is not permitted, write to the community leaders at noc@tako.id. The leaders enforce this Code of Conduct. They will examine each complaint quickly, find the facts, and use the same rules for all persons.
 
-All community leaders are obligated to respect the privacy and security of the reporter of any incident.
+All community leaders must keep the privacy and the security of the person who reports an incident.
 
-## Enforcement Guidelines
+## Enforcement guidelines
 
-Community leaders will follow these Community Impact Guidelines in determining the consequences for any action they deem in violation of this Code of Conduct:
+The community leaders use these guidelines to select the result of a violation of this Code of Conduct.
 
 ### 1. Correction
 
-**Community Impact**: Use of inappropriate language or other behavior deemed unprofessional or unwelcome in the community.
+**Effect on the community.** A person uses incorrect language, or shows other behavior that is not professional or that the community does not want.
 
-**Consequence**: A private, written warning from community leaders, providing clarity around the nature of the violation and an explanation of why the behavior was inappropriate. A public apology may be requested.
+**Result.** The community leaders send a private, written warning. The warning tells the person about the violation, and it tells them the cause of the decision. The leaders can request a public apology.
 
 ### 2. Warning
 
-**Community Impact**: A violation through a single incident or series of actions.
+**Effect on the community.** There is a violation in one incident or in a sequence of actions.
 
-**Consequence**: A warning with consequences for continued behavior. No interaction with the people involved, including unsolicited interaction with those enforcing the Code of Conduct, for a specified period of time. This includes avoiding interactions in community spaces as well as external channels like social media. Violating these terms may lead to a temporary or permanent ban.
+**Result.** The community leaders send a warning, which gives the result if the behavior continues. For a specified time, the person must not contact or communicate with the persons who were part of the incident. This rule also applies to messages to the leaders who enforce the Code of Conduct, unless the leaders write to the person first. The rule applies in the spaces of the community, and also in external channels, such as social media. If the person does not obey these conditions, the result can be a temporary ban or a permanent ban.
 
-### 3. Temporary Ban
+### 3. Temporary ban
 
-**Community Impact**: A serious violation of community standards, including sustained inappropriate behavior.
+**Effect on the community.** There is an serious violation of the community standards. This includes incorrect behavior that continues.
 
-**Consequence**: A temporary ban from any sort of interaction or public communication with the community for a specified period of time. No public or private interaction with the people involved, including unsolicited interaction with those enforcing the Code of Conduct, is allowed during this period. Violating these terms may lead to a permanent ban.
+**Result.** For a specified time, the person must not communicate with the community in all public channels, and must not be part of it. During this time, the person must not contact or communicate with the persons who were part of the incident. This rule applies to public messages and to private messages. It also applies to messages to the leaders who enforce the Code of Conduct, unless the leaders write to the person first. If the person does not obey these conditions, the result can be a permanent ban.
 
-### 4. Permanent Ban
+### 4. Permanent ban
 
-**Community Impact**: Demonstrating a pattern of violation of community standards, including sustained inappropriate behavior, harassment of an individual, or aggression toward or disparagement of classes of individuals.
+**Effect on the community.** The person shows a pattern of violations of the community standards. This includes incorrect behavior that continues, harassment of a person, and attacks or insults against groups of persons.
 
-**Consequence**: A permanent ban from any sort of public interaction within the community.
+**Result.** The person must not be part of the community in public again. This ban is permanent.
 
 ## Attribution
 
-This Code of Conduct is adapted from the [Contributor Covenant][homepage], version 2.1, available at [https://www.contributor-covenant.org/version/2/1/code_of_conduct.html][v2.1].
+This Code of Conduct is adapted from the [Contributor Covenant](https://www.contributor-covenant.org), [version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct.html). The license of the Contributor Covenant is [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We wrote the text again in Simplified Technical English, and we kept each obligation and each step of enforcement. The authors of the Contributor Covenant did not give their approval of this version.
 
-Community Impact Guidelines were inspired by [Mozilla's code of conduct enforcement ladder][Mozilla CoC].
+The authors of the Contributor Covenant used the [enforcement steps of Mozilla](https://github.com/mozilla/diversity) as the source for the enforcement guidelines.
 
-For answers to common questions about this code of conduct, see the FAQ at [https://www.contributor-covenant.org/faq][FAQ]. Translations are available at [https://www.contributor-covenant.org/translations][translations].
-
-[homepage]: https://www.contributor-covenant.org
-[v2.1]: https://www.contributor-covenant.org/version/2/1/code_of_conduct.html
-[Mozilla CoC]: https://github.com/mozilla/diversity
-[FAQ]: https://www.contributor-covenant.org/faq
-[translations]: https://www.contributor-covenant.org/translations
+For answers to frequent questions, refer to the [FAQ](https://www.contributor-covenant.org/faq) of the Contributor Covenant. There are also [translations](https://www.contributor-covenant.org/translations) of the initial text.

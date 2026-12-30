@@ -1,18 +1,13 @@
 <script setup lang="ts">
-// Lesson: writing a network down. The reader slips a mistake into a router's file and sees what `circuit validate` says about it, before anything is sent.
-
 import { computed, ref } from "vue";
 import { RouterFile } from "./PlanEditor";
 
 type Mistake = {
     id: string;
     label: string;
-    /** The line as it is, and as the mistake writes it. */
     from: string;
     to: string;
-    /** What `circuit validate` printed for it, word for word. */
     error: string;
-    /** Whether the editor already underlines it while typing, from the types Circuit gives each field. */
     typed: boolean;
     explain: string;
 };
@@ -23,7 +18,7 @@ const mistakes: Mistake[] = [
         label: "A port it lacks",
         from: '"25g-1": {',
         to: '"25g-13": {',
-        error: "sites/office/router.ts:20: router: interfaces.ethernet.25g-13: CCR2216-1G-12XS-2XQ has no port 25g-13",
+        error: "sites/office/router.ts:20: router: interfaces.ethernet.25g-13: CCR2216-1G-12XS-2XQ has no port 25g-13.",
         typed: true,
         explain:
             "This model has twelve 25G ports. Circuit knows every model's ports, so a port that is not there is an error, not a command the router refuses halfway through a change.",
@@ -33,7 +28,7 @@ const mistakes: Mistake[] = [
         label: "A user not listed",
         from: 'user: "operator"',
         to: 'user: "admin"',
-        error: "router: connection.user: no user admin",
+        error: "router: connection.user: the device has no user admin.",
         typed: true,
         explain:
             "Circuit logs in as one of the users in the file. A user the file does not list would be removed, so Circuit could not log in with it.",
@@ -43,7 +38,7 @@ const mistakes: Mistake[] = [
         label: "No prefix length",
         from: '["192.168.10.1/24"]',
         to: '["192.168.10.1"]',
-        error: "  error  router: interfaces.ethernet.25g-1: '192.168.10.1' is not an address with a length",
+        error: "  error  router: interfaces.ethernet.25g-1: '192.168.10.1' is not an address with a length.",
         typed: true,
         explain: "A port's address needs its prefix length, such as /24, so the router knows which addresses are on that network.",
     },
@@ -52,7 +47,7 @@ const mistakes: Mistake[] = [
         label: "A bad gateway",
         from: 'next_hop: "203.0.113.1"',
         to: 'next_hop: "203.0.113.300"',
-        error: "  error  router: routing.static_routes 0.0.0.0/0: '203.0.113.300' is not an address",
+        error: "  error  router: routing.static_routes 0.0.0.0/0: '203.0.113.300' is not an address.",
         typed: false,
         explain: "Each part of an IPv4 address is 0 to 255, so 300 cannot be one.",
     },

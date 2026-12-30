@@ -1,34 +1,29 @@
 <script setup lang="ts">
-// Lesson: counting like a computer. Two counters count up together, one with wheels of ten digits and one with wheels of two. The reader sees the same push to the next wheel happen in both.
-
 import { computed, onBeforeUnmount, ref } from "vue";
 
 const LAST = 255;
 
 const count = ref(0);
 
-// The wheels that turned on the last step, counted from the right, so they can be marked.
 const turned = ref<{ ten: number; two: number }>({ ten: 0, two: 0 });
 const said = ref<{ kind: "good" | "warn"; word: string; text: string }>();
 
-/** A number's digits on a counter with this many wheels, the leftmost first. */
 const wheels = (value: number, base: number, size: number) =>
     Array.from({ length: size }, (_, index) => Math.floor(value / base ** (size - 1 - index)) % base);
 
 const tens = computed(() => wheels(count.value, 10, 3));
 const twos = computed(() => wheels(count.value, 2, 8));
 
-/** How many wheels turn when a counter goes one up from this number: the rightmost one, and one more for each wheel it pushes. */
 function wheelsTurning(value: number, base: number) {
     let turning = 1;
-    while (value % base === base - 1) {
+    let left = value;
+    while (left % base === base - 1) {
         turning++;
-        value = Math.floor(value / base);
+        left = Math.floor(left / base);
     }
     return turning;
 }
 
-/** Words for what one step did on a counter. */
 function story(turning: number, last: string) {
     if (turning === 1) return "only the right wheel turned";
     const pushed = turning - 1;
@@ -70,7 +65,6 @@ function reset() {
     said.value = undefined;
 }
 
-// Counting on its own: one more every 0.8 seconds, until the two-digit counter is full or the reader stops it.
 const running = ref(false);
 let timer = 0;
 
@@ -96,7 +90,6 @@ function run() {
 
 onBeforeUnmount(stop);
 
-/** Whether a wheel, counted from the left, turned on the last step. */
 const moved = (size: number, index: number, turning: number) => size - 1 - index < turning;
 </script>
 

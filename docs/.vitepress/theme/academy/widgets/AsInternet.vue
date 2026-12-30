@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: networks of networks. The reader joins their own AS to a small internet with transit and peering links, and sees which networks each can reach and who pays whom.
-
 import { computed, ref } from "vue";
 import { AsPaths } from "./AsInternet";
 import type { AsLink } from "./AsInternet";
@@ -31,7 +29,6 @@ function describe(link: AsLink): string {
     return `${named(link.a)} and ${named(link.b)} peer.`;
 }
 
-// Adding a link.
 const first = ref("64500");
 const relation = ref<"transit" | "peering">("transit");
 const second = ref("6939");
@@ -71,7 +68,6 @@ function reset() {
     formError.value = "";
 }
 
-// Looking from one network.
 const from = ref("64500");
 const to = ref("27776");
 
@@ -123,8 +119,7 @@ const bills = computed(() =>
     }))
 );
 
-/** A small arrow at the middle of a transit link, pointing from the customer to the provider it pays. */
-function arrow(link: AsLink): string {
+function arrowToProvider(link: AsLink): string {
     const [customer, provider] = ends(link);
     const start = at(customer);
     const end = at(provider);
@@ -151,7 +146,7 @@ function arrow(link: AsLink): string {
                     :x2="at(ends(link)[1]).x"
                     :y2="at(ends(link)[1]).y"
                 />
-                <path v-if="link.kind === 'transit'" class="pays" :transform="arrow(link)" d="M-9 -8L9 0L-9 8z" />
+                <path v-if="link.kind === 'transit'" class="pays" :transform="arrowToProvider(link)" d="M-9 -8L9 0L-9 8z" />
             </g>
             <SvgDevice
                 v-for="network in networks"

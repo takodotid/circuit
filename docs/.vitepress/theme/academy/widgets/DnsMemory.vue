@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: DNS. The reader looks up names through a resolver and moves a clock forward, and sees that an answer is remembered for its TTL and then looked up again.
-
 import { computed, ref } from "vue";
 
 type Name = { name: string; address: string; ttl: number };
@@ -11,8 +9,7 @@ const names: Name[] = [
     { name: "mail.example.org", address: "192.0.2.25", ttl: 3600 },
 ];
 
-/** Rough times for the drawing of a lookup: to the resolver and back, and to one more server and back. */
-const TO_RESOLVER_MS = 10;
+const ROUND_TRIP_TO_RESOLVER_MS = 10;
 const TO_SERVER_MS = 30;
 
 const chosen = ref(names[0]!.name);
@@ -39,14 +36,14 @@ function lookUp() {
         };
         log.value.unshift({
             at: clock.value,
-            text: `${entry.name}: from memory, 1 question, about ${TO_RESOLVER_MS} ms`,
+            text: `${entry.name}: from memory, 1 question, about ${ROUND_TRIP_TO_RESOLVER_MS} ms`,
             remembered: true,
         });
     } else {
         const parts = entry.name.split(".");
         const top = parts[parts.length - 1];
         const domain = parts.slice(-2).join(".");
-        const milliseconds = TO_RESOLVER_MS + 3 * TO_SERVER_MS;
+        const milliseconds = ROUND_TRIP_TO_RESOLVER_MS + 3 * TO_SERVER_MS;
 
         memory.value.push({ name: entry.name, address: entry.address, forgetsAt: clock.value + entry.ttl });
         said.value = {

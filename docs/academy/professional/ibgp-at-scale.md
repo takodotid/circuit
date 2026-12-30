@@ -123,7 +123,7 @@ The group holds what every iBGP session shares: the AS, which makes the session 
 `circuit validate` checks the sessions across devices. A session with no session back, or one that starts from an address the far end doesn't expect, is an error before anything reaches a router:
 
 ```text
-  error  edge-01: routing.bgp.neighbors.edge-02: starts from 10.255.0.1, and edge-02's routing.bgp.neighbors.edge-01 expects 192.0.2.96
+  error  edge-01: routing.bgp.neighbors.edge-02: local_address is 10.255.0.1, but routing.bgp.neighbors.edge-01 on edge-02 has the address 192.0.2.96. Write the same address at the two ends.
 ```
 
 The input firewall must let TCP port 179 in from the other loopbacks too. An address set of `bgpNeighbors()` holds every neighbor of the router, the internal ones included.
@@ -183,8 +183,8 @@ Raise the MTU on the links between your own routers to about 9,000 bytes, a <Ter
 `circuit validate` compares the MTU at both ends of every cable written with `link`, and stops on a mismatch:
 
 ```text
-  error  edge-01: interfaces.ethernet.100g-1.link: MTU 9000 on interfaces.ethernet.100g-1, and edge-02 interfaces.ethernet.100g-1 has 1500
-  error  edge-02: interfaces.ethernet.100g-1.link: MTU 1500 on interfaces.ethernet.100g-1, and edge-01 interfaces.ethernet.100g-1 has 9000
+  error  edge-01: interfaces.ethernet.100g-1.link: interfaces.ethernet.100g-1 has MTU 9000, but edge-02 interfaces.ethernet.100g-1 has 1500. Write the same mtu at the two ends.
+  error  edge-02: interfaces.ethernet.100g-1.link: interfaces.ethernet.100g-1 has MTU 1500, but edge-01 interfaces.ethernet.100g-1 has 9000. Write the same mtu at the two ends.
 ```
 
 ## Further reading

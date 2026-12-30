@@ -1,15 +1,11 @@
 <script setup lang="ts">
-// Lesson: choosing the best route. The reader changes the local preference, origin, and MED of four routes to one prefix, and watches which step of the order picks the winner.
-
 import { computed, ref } from "vue";
 
 type Origin = "igp" | "egp" | "incomplete";
 
 type Route = {
     id: string;
-    /** Who sent the route, short enough for a sentence. */
     name: string;
-    /** What that neighbor is to you. */
     note: string;
     session: "eBGP" | "iBGP";
     path: number[];
@@ -74,7 +70,6 @@ const fresh = (): Route[] => [
 
 const routes = ref<Route[]>(fresh());
 
-/** A router ID as one number, so 192.0.2.3 sorts below 198.51.100.2. */
 const routerIdNumber = (id: string) => id.split(".").reduce((sum, part) => sum * 256 + Number(part), 0);
 
 type Step = {
@@ -85,7 +80,6 @@ type Step = {
     show: (route: Route) => string;
 };
 
-/** The order this widget applies, exactly as the lesson states it. */
 const steps: Step[] = [
     {
         name: "Local preference",
@@ -159,10 +153,8 @@ const outcome = computed(() => {
     return { rows, winner: left[0]!, decidedAt };
 });
 
-/** A step's name inside a sentence: "Origin" becomes "origin", but "AS path length", "MED", and "eBGP or iBGP" keep their letters. */
 const inSentence = (name: string) => (/^[A-Z][a-z]/.test(name) ? name[0]!.toLowerCase() + name.slice(1) : name);
 
-/** Where a route was dropped, in words. */
 function droppedAt(route: Route): string {
     const row = outcome.value.rows.find((entry) => entry.dropped.some((dropped) => dropped.id === route.id));
     return row ? `Out at step ${row.index + 1}, ${inSentence(row.step.name)}` : "";

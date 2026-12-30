@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: separate networks on one. Two customers use the same private addresses behind one provider router; the reader sends between offices with one routing table, then with a VRF for each customer.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 
@@ -17,12 +15,11 @@ const offices: Office[] = [
 const PE = { x: 350, y: 190 };
 const DESTINATION = "10.1.2.20";
 
-/** What circuit validate prints for each version of the file. */
 const VALIDATE = {
     one: [
         "$ circuit validate",
-        "  error  pe-01: 172.16.0.1 is on both interfaces.ethernet.25g-1 and interfaces.ethernet.25g-3",
-        "  error  pe-01: 172.16.0.5 is on both interfaces.ethernet.25g-2 and interfaces.ethernet.25g-4",
+        "  error  pe-01: 172.16.0.1 is on interfaces.ethernet.25g-1 and on interfaces.ethernet.25g-3. Give each interface a different address.",
+        "  error  pe-01: 172.16.0.5 is on interfaces.ethernet.25g-2 and on interfaces.ethernet.25g-4. Give each interface a different address.",
         "",
         "2 error(s).",
     ].join("\n"),
@@ -37,12 +34,10 @@ const said = ref<{ kind: "good" | "bad"; word: string; text: string }>();
 const lastPath = ref<string[]>([]);
 const matched = ref<string>();
 
-/** Each customer's VRF has the customer's name. */
 const vrfOf = (customer: Customer) => customer;
 
 type Row = { key: string; table: string; prefix: string; via: string; office: Office };
 
-/** The routes, by table: every office in one table, or each customer's in its own VRF. */
 const tables = computed(() => {
     const rows: Row[] = offices.map((office) => ({
         key: office.id,
@@ -70,7 +65,6 @@ async function send() {
     const tableName = mode.value === "one" ? "main" : vrfOf(sender.customer);
     const table = tables.value.find((entry) => entry.name === tableName)!;
 
-    // Both offices 2 hold 10.1.2.0/24. In one table the router can use only one of the two routes; the drawing takes the first written.
     const row = table.rows.find((entry) => entry.prefix === "10.1.2.0/24")!;
     matched.value = row.key;
     said.value = undefined;

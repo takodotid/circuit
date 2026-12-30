@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: hijacks and leaks. The reader writes ROAs and a route, and sees route origin validation decide valid, invalid, or not found, ROA by ROA.
-
 import { computed, ref } from "vue";
 import { Rov } from "./OriginCheck";
 import type { Roa } from "./OriginCheck";
@@ -18,7 +16,6 @@ const cases: Case[] = [
     { label: "No ROA for it", roas: [yourRoa], prefix: "2001:db8:b00::/40", path: "64497 64510" },
     {
         label: "Two ROAs",
-        // Your block, and Cloudflare allowed to announce it too, as its DDoS protection does.
         roas: [
             { prefix: "192.0.2.0/24", maxLength: "24", asn: "64500" },
             { prefix: "192.0.2.0/24", maxLength: "24", asn: "13335" },
@@ -53,7 +50,6 @@ function removeRoa(index: number) {
 
 const isAsn = (text: string) => /^\d{1,10}$/.test(text.trim()) && Number(text) <= 4294967295;
 
-/** What is wrong with one ROA row, or undefined. */
 function problemOf(row: RoaRow): string | undefined {
     const parsed = Rov.parsePrefix(row.prefix);
     if (typeof parsed === "string") return parsed;
@@ -88,7 +84,6 @@ const published = computed<Roa[]>(() =>
 
 const verdict = computed(() => (ready.value ? Rov.validate(published.value, prefix.value.trim(), origin.value) : undefined));
 
-/** For each ROA: does it cover the route, name its origin, allow its length. */
 const checks = computed(() => {
     const route = Rov.parsePrefix(prefix.value);
     return published.value.map((roa, index) => {

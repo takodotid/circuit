@@ -50,7 +50,9 @@ describe("layout", () => {
             const name = basename(file);
             const stem = name.replace(/^\./, "").replace(/\.[^.]+$/, "");
             const vue = existsSync(join(root, dirname(file), `${stem}.vue`));
-            const fine = standard.test(name) || extname(name) === ".vue" || vue || kebab.test(stem);
+            // A page that VitePress makes from data has its parameter in brackets.
+            const route = /^\[[a-z]+\](\.paths)?$/.test(stem);
+            const fine = standard.test(name) || extname(name) === ".vue" || vue || route || kebab.test(stem);
             if (!fine) wrong.add(`${file}: name it in kebab-case.`);
 
             for (const folder of dirname(file).split("/")) {

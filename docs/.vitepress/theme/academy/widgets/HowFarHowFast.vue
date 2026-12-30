@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: cables, light, and radio. The reader picks a distance and a speed, and sees which kinds of link reach that far at that speed, which do not, and why.
-
 import { computed, ref } from "vue";
 
 type Speed = 1 | 10 | 100;
@@ -16,15 +14,16 @@ const speeds: Speed[] = [1, 10, 100];
 
 const NO_COPPER_100 = "No LAN cable carries 100 Gbit/s. Use fiber, or a DAC inside a rack.";
 const WIFI_RANGE = 20;
-const SHORT_FOR_40_KM = 2000;
+const TOO_SHORT_FOR_40_KM_OPTIC = 2000;
+
+type Meters = number;
+type ReasonItDoesNotRun = string;
 
 type Way = {
     id: string;
     name: string;
-    /** Carries light, not electricity. */
     light?: boolean;
-    /** How far it reaches at each speed, in meters, or why it does not run at that speed. */
-    reach: Record<Speed, number | string>;
+    reach: Record<Speed, Meters | ReasonItDoesNotRun>;
 };
 
 const ways: Way[] = [
@@ -100,8 +99,7 @@ const verdicts = computed<Verdict[]>(() =>
             };
         }
 
-        // A long-reach optic's light can be too strong for the far end over a short run.
-        if (way.id === "single-40" && wanted <= SHORT_FOR_40_KM)
+        if (way.id === "single-40" && wanted <= TOO_SHORT_FOR_40_KM_OPTIC)
             return {
                 way,
                 reach,
@@ -129,7 +127,6 @@ const words: Record<Verdict["status"], string> = {
     careful: "Careful",
 };
 
-// The chart: a log scale from 1 m to 100 km, so a desk and a city fit on one line.
 const LEFT = 200;
 const PER_TEN = 96;
 const TOP = 34;

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: attacks on the network. The reader sends small requests to a reflector with a forged source, sees the much larger replies land on the victim, then turns on source filtering in the sender's network.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 
@@ -11,11 +9,10 @@ const REQUESTS = 10;
 
 type ServiceId = "dns" | "ntp" | "memcached";
 
-/** Bandwidth amplification factors from the CISA alert on UDP-based amplification attacks, TA14-017A. */
-const services: { id: ServiceId; label: string; port: number; low: number; high: number }[] = [
-    { id: "dns", label: "An open DNS resolver", port: 53, low: 28, high: 54 },
-    { id: "ntp", label: "An NTP server", port: 123, low: 556.9, high: 556.9 },
-    { id: "memcached", label: "A memcached server", port: 11211, low: 10_000, high: 51_000 },
+const services: { id: ServiceId; label: string; port: number; lowestFactor: number; highestFactor: number }[] = [
+    { id: "dns", label: "An open DNS resolver", port: 53, lowestFactor: 28, highestFactor: 54 },
+    { id: "ntp", label: "An NTP server", port: 123, lowestFactor: 556.9, highestFactor: 556.9 },
+    { id: "memcached", label: "A memcached server", port: 11211, lowestFactor: 10_000, highestFactor: 51_000 },
 ];
 
 type Place = "attacker" | "edge" | "internet" | "reflector" | "yours" | "victim";
@@ -37,12 +34,13 @@ const lit = ref<Place[]>([]);
 
 const chosen = computed(() => services.find((entry) => entry.id === service.value)!);
 
-/** Mbit/s of replies, as a range when the factor is one. */
 function amplified(): string {
-    const { low, high } = chosen.value;
+    const { lowestFactor, highestFactor } = chosen.value;
     const format = (mbits: number) =>
         mbits >= 1000 ? `${(mbits / 1000).toLocaleString("en-US", { maximumFractionDigits: 1 })} Gbit/s` : `${Math.round(mbits)} Mbit/s`;
-    return low === high ? `about ${format(low * REQUESTS)}` : `${format(low * REQUESTS)} to ${format(high * REQUESTS)}`;
+    return lowestFactor === highestFactor
+        ? `about ${format(lowestFactor * REQUESTS)}`
+        : `${format(lowestFactor * REQUESTS)} to ${format(highestFactor * REQUESTS)}`;
 }
 
 const request = useTravel();

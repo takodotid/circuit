@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// The graduates of the certification, and a way to check that a certificate is real by its ID.
-
 import { computed, onMounted, ref } from "vue";
 import { graduates } from "./graduates";
 
@@ -18,7 +16,6 @@ function check() {
     checked.value = query.value;
 }
 
-// A link to a certificate, such as /academy/graduates#ID, checks it at once.
 onMounted(() => {
     const id = decodeURIComponent(location.hash.slice(1));
     if (!id) return;

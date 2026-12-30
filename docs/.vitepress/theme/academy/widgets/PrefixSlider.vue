@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: reading an IP address. The reader types an address and slides the prefix length. The widget shows its 32 bits split into network and host, the mask, the first and last address, and how many the block holds.
-
 import { computed, ref, watch } from "vue";
 import { Ipv4 } from "./PrefixSlider";
 
@@ -16,14 +14,12 @@ const shortcuts = [8, 16, 24, 25, 30];
 const parsed = computed(() => Ipv4.parse(text.value));
 const error = computed(() => ("error" in parsed.value ? parsed.value.error : undefined));
 
-/** The last address the reader typed that could be read, so the drawing stays while they type. */
 const address = ref((Ipv4.parse(text.value) as { value: number }).value);
 
 watch(parsed, (next) => {
     if ("value" in next) address.value = next.value;
 });
 
-/** Four groups of eight bits, each with its number and which part each bit belongs to. */
 function groups(value: number) {
     const bits = Ipv4.bits(value);
     return Ipv4.parts(value).map((number, group) => ({
@@ -44,12 +40,10 @@ const size = computed(() => Ipv4.blockSize(prefix.value));
 const hostBits = computed(() => 32 - prefix.value);
 const privateRange = computed(() => Ipv4.privateRange(address.value));
 
-/** How the count is made: a 2 for every host bit, multiplied together. */
 const twosText = computed(() =>
     hostBits.value <= 4 ? Array.from({ length: hostBits.value }, () => "2").join(" × ") : `${hostBits.value} twos multiplied together`
 );
 
-/** Where the split falls: between two of the four numbers, or inside one. */
 const splitText = computed(() => {
     if (prefix.value % 8 === 0) {
         const networkNumbers = prefix.value / 8;
@@ -274,7 +268,6 @@ const splitText = computed(() => {
     color: #ffffff;
 }
 
-/* The first host bit carries a thick yellow bar on its left: the split. */
 .cell.edge {
     border-left: 4px solid var(--circuit-yellow);
 }

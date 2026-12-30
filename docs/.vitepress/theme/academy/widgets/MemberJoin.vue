@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: project, an internet exchange. The reader admits a new member to the exchange example from its request to join, picks its AS and its port, then runs validate and diff. Every output is Circuit's own, from MemberJoin.ts.
-
 import { computed, ref } from "vue";
 import { RUNS } from "./MemberJoin";
 

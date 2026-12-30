@@ -117,7 +117,7 @@ In Circuit, a port's name is its speed class and its position in that class, the
 Circuit catches a port that doesn't exist before anything is sent. The editor marks it in the file, and `circuit validate` stops:
 
 ```text
-sites/pop-1/edge-01.ts:26: edge-01: interfaces.ethernet.25g-13: CCR2216-1G-12XS-2XQ has no port 25g-13
+sites/pop-1/edge-01.ts:31: edge-01: interfaces.ethernet.25g-13: CCR2216-1G-12XS-2XQ has no port 25g-13.
 ```
 
 ## Optics: the plug and the fiber
@@ -169,8 +169,8 @@ A link comes up only when four things hold:
 When an optic is slower than its cage, Circuit's `speed` says so. If both ends of a cable set `speed`, `circuit validate` stops when they differ:
 
 ```text
-  error  edge-01: interfaces.ethernet.100g-1.link: speed 40g, and edge-02 interfaces.ethernet.100g-1 is 100g
-  error  edge-02: interfaces.ethernet.100g-1.link: speed 100g, and edge-01 interfaces.ethernet.100g-1 is 40g
+  error  edge-01: interfaces.ethernet.100g-1.link: the speed is 40g, but edge-02 interfaces.ethernet.100g-1 has 100g. Write the same speed at the two ends.
+  error  edge-02: interfaces.ethernet.100g-1.link: the speed is 100g, but edge-01 interfaces.ethernet.100g-1 has 40g. Write the same speed at the two ends.
 ```
 
 On Raisecom switches, `monitoring.transceivers` turns on reading each optic's temperature, power, and voltage, so you can watch its light levels. RouterOS, Junos, FortiOS, and EOS always read them.

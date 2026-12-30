@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: IPv6. The reader takes a /48 or a /56 for a site, gives each VLAN a subnet number, and sees the /64 each one gets and the Circuit interfaces that result.
-
 import { computed, ref } from "vue";
 import { Ipv6 } from "./Ipv6Shorten";
 
@@ -19,7 +17,6 @@ const vlans = [
     { name: "guests", id: 30 },
 ];
 
-/** The subnet number of each VLAN, as the reader typed it in hexadecimal. */
 const subnets = ref<Record<string, string>>({ mgmt: "", office: "", guests: "" });
 
 type Plan = { name: string; id: number; error?: string; prefix?: string; router?: string };
@@ -78,7 +75,6 @@ const code = computed(() => {
     return ["interfaces: {", "    vlan_interface: {", ...lines, "    },", "},"].join("\n");
 });
 
-// The 128 bits, drawn as a bar: 5 units for each bit.
 const UNIT = 5;
 const bar = computed(() => [
     { name: "Site prefix", detail: `${size.value} bits, from your provider`, start: 0, bits: size.value, kind: "site" },

@@ -1,6 +1,3 @@
-/* Circuit Academy: the controls every lesson's widgets share, so a button or a field looks the same in every lesson. */
-
-/* A lesson of a closed level shows its gate instead of itself. The class is set on the page before it is drawn. */
 .level-gate {
     display: none;
 }
@@ -47,7 +44,6 @@ html.academy-locked .discussion {
     cursor: not-allowed;
 }
 
-/* The one thing to do next. */
 .ac-button.primary {
     border-color: var(--circuit-yellow);
     background: var(--circuit-yellow);
@@ -60,7 +56,6 @@ html.academy-locked .discussion {
     color: #0a1a36;
 }
 
-/* A choice that is on, in a group of choices. */
 .ac-button[aria-pressed="true"],
 .ac-button.on {
     border-color: var(--circuit-cobalt);
@@ -128,7 +123,6 @@ html.academy-locked .discussion {
     border-style: dashed;
 }
 
-/* A short line that says what just happened, with a word for its kind beside the color. */
 .ac-say {
     margin: 12px 0 0;
     overflow-wrap: anywhere;
@@ -167,7 +161,6 @@ html.academy-locked .discussion {
     background: var(--circuit-warning);
 }
 
-/* The night greens and reds are light, so their chips take dark text. */
 .dark .ac-say.good::before,
 .dark .ac-say.bad::before {
     color: #0b1122;
@@ -177,7 +170,6 @@ html.academy-locked .discussion {
     content: attr(data-word);
 }
 
-/* A drawing inside a widget: it scales to the column, and keeps its words readable. */
 .ac-drawing {
     display: block;
     width: 100%;
@@ -208,7 +200,6 @@ html.academy-locked .discussion {
     stroke-width: 1.5;
 }
 
-/* A small table inside a widget, such as a switch's address table or a routing table. */
 .ac-table {
     width: 100%;
     margin: 12px 0 0 !important;
@@ -260,7 +251,6 @@ html.academy-locked .discussion {
     }
 }
 
-/* Words for a screen reader that are not shown. */
 .ac-hidden {
     position: absolute;
     top: 0;

@@ -1,52 +1,62 @@
 ---
-description: Quick answers to the questions people ask first.
+description: Short answers to the first questions of new users.
 ---
 
-# Frequently asked questions
+# Questions and answers
 
 ## Start on a device in production
 
-The first plan removes everything that your file doesn't have yet. So:
+The first plan removes all the configuration that is not in the device file. Thus write the current configuration in the file before the first `apply`:
 
-1. See what the device runs with `circuit exec`, such as `/export` on RouterOS.
-2. Write the file to match what should stay.
-3. Run `circuit diff <device>` until the plan shows only what you want.
-4. Then run `circuit apply <device>`.
+1. Run `circuit exec` with a command that shows the configuration of the device, such as `/export` on RouterOS.
+2. Write all the configuration that must stay in the device file.
+3. Run `circuit diff <device>`. If the plan shows a change that you do not want, correct the file and run the command again.
+
+    ::: warning CAUTION
+    Before you continue, make sure that the plan has only the changes that you want. The device loses each configuration line that the plan removes.
+    :::
+
+4. Run `circuit apply <device>`.
 
 ## How much TypeScript you need
 
-Very little. A project is plain data, and your editor fills in the fields. Only your own checks in `lib/` need a bit of TypeScript.
+You do not need much TypeScript. A project contains only data, and your editor completes the fields. If you write checks or functions in `lib/`, you need some TypeScript.
 
-## Things the device makes by itself
+## Configuration that the device makes
 
-Circuit removes only configuration that your file doesn't have. It leaves alone what the device makes by itself, such as the dynamic fasttrack rule on RouterOS.
+Circuit removes the configuration that is not in the device file. However, it does not remove the items that the device makes automatically, such as the dynamic fasttrack rule on RouterOS.
 
 ## More than one AS number
 
-- **Some routers use another AS:** set `routing.bgp.asn` on those routers.
-- **Separate networks, each with its own prefixes and communities:** write one `circuit()` for each in `circuit.ts`. See [The network](/guide/project#the-network).
-- **Networks run by different teams:** use one repository per network, so each team has its own history, secrets, and access.
+- **If some routers use a different AS**, set `routing.bgp.asn` on those routers.
+- **If you have networks with different prefixes and communities**, write one `circuit()` for each network in `circuit.ts`. Refer to [The network](/guide/project#the-network).
+- **If different teams manage the networks**, use one repository for each network. Each team then has a different history, different secrets, and different access permissions.
 
 ## Rename a device
 
-Run `circuit rename <device> <new-name>`, then `circuit apply` the device so it gets its new hostname. See [rename](/reference/cli#rename).
+1. Run `circuit rename <device> <new-name>`.
+2. Run `circuit apply <new-name>`. The device gets its new hostname.
+
+For the details of the command, refer to [rename](/reference/cli#rename).
 
 ## Rename a site
 
-1. Change its name under `sites` in `circuit.ts`.
-2. Change `site` in each of its devices. The editor marks the ones you missed.
-3. Rename its folder under `sites/`, and fix the imports into it.
+1. In `circuit.ts`, change the name of the site in `sites`.
+2. In each device of the site, change `site`. The editor shows an error in each device that has the previous name.
+3. In `sites/`, rename the folder of the site, and correct each import from that folder.
+4. If you use NetBox or LibreNMS, run `circuit sync` again.
 
-Nothing changes on the devices. If you sync NetBox or LibreNMS, run `circuit sync` again.
+The configuration of the devices does not change.
 
-## Other programs you may need
+## Other programs that Circuit uses
 
-Circuit needs no other program, except for these features:
+Circuit needs no other program, but some features do:
 
-| Program                | Used for                                                                   |
-| ---------------------- | -------------------------------------------------------------------------- |
-| `ssh-keygen` (OpenSSH) | The install command, to check that a download is signed.                   |
-| `git`                  | The [commit check](/guide/secrets#the-commit-check), and Studio's history. |
-| `op` (1Password CLI)   | Secrets and passwords kept in [1Password](/integrations/1password).        |
-| `cloudflared`          | A console jump host behind a Cloudflare Tunnel.                            |
-| Bun                    | A [full install](/guide/install#full-install).                             |
+| Program                | Feature that needs the program                                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ssh-keygen` (OpenSSH) | The install command, which checks the signature of the download.                                                                            |
+| `git`                  | The [commit check](/guide/secrets#the-commit-check), and the history in Studio.                                                             |
+| `op` (1Password CLI)   | Secrets and passwords in [1Password](/integrations/1password).                                                                              |
+| `cloudflared`          | A console jump host behind a Cloudflare Tunnel.                                                                                             |
+| `python3`              | A serial console on Linux or macOS. The computer with the console cable needs the program. This computer is the jump host or your computer. |
+| Bun                    | A [full install](/guide/install#full-install).                                                                                              |

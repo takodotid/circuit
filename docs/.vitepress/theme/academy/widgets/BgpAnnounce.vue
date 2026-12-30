@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: BGP. The reader announces a prefix from their AS and steps through the rounds as it spreads, the AS path growing at each hop and loops dropped. Cutting links changes the paths.
-
 import { computed, ref } from "vue";
 import { Announcement } from "./BgpAnnounce";
 import type { Arrival, AsLink } from "./BgpAnnounce";
@@ -32,8 +30,7 @@ const cut = ref<string[]>([]);
 const linkKey = (link: AsLink) => `${link.a}-${link.b}`;
 const links = computed(() => allLinks.filter((link) => !cut.value.includes(linkKey(link))));
 
-/** A small arrow at the middle of a transit link, pointing from the customer to the provider it pays. */
-function arrow(link: AsLink): string {
+function arrowToProvider(link: AsLink): string {
     const provider = place(link.provider!);
     const customer = place(link.provider === link.a ? link.b : link.a);
     const angle = (Math.atan2(provider.y - customer.y, provider.x - customer.x) * 180) / Math.PI;
@@ -47,12 +44,11 @@ const round = computed(() => (step.value === 0 ? undefined : rounds.value[step.v
 const best = computed(() => round.value?.best ?? new Map<number, number[]>());
 const last = computed(() => rounds.value.length - 1);
 
-/** Set when the reader announces with every link of the origin cut. */
-const alone = ref(false);
+const hasNoLink = ref(false);
 
 function start() {
     if (last.value === 0) {
-        alone.value = true;
+        hasNoLink.value = true;
         return;
     }
 
@@ -67,7 +63,7 @@ function toggle(link: AsLink) {
     const name = linkKey(link);
     cut.value = cut.value.includes(name) ? cut.value.filter((entry) => entry !== name) : [...cut.value, name];
     step.value = 0;
-    alone.value = false;
+    hasNoLink.value = false;
 }
 
 const pathText = (path: number[]) => (path.length ? path.join(" ") : "its own");
@@ -81,7 +77,6 @@ function noteOf(as: number): string {
 
 const place = (as: number) => places[as]!;
 
-/** Where a message is drawn: above a level link, higher for one going left; part way along a sloping one, nearer its receiver. */
 function chipAt(arrival: Arrival) {
     const from = place(arrival.from);
     const to = place(arrival.to);
@@ -104,7 +99,7 @@ function sentence(arrival: Arrival): string {
 }
 
 const said = computed(() => {
-    if (alone.value) return "Every link of yours is cut, so nobody hears the announcement. Put a link back.";
+    if (hasNoLink.value) return "Every link of yours is cut, so nobody hears the announcement. Put a link back.";
     if (step.value === 0) return "Announce your prefix, and step through the rounds.";
 
     if (step.value === last.value) {
@@ -149,7 +144,7 @@ const label = (as: number) => `${name(as)}, AS${as}`;
                     :x2="place(link.b).x"
                     :y2="place(link.b).y"
                 />
-                <path v-if="link.provider" class="pays" :transform="arrow(link)" d="M-9 -8L9 0L-9 8z" />
+                <path v-if="link.provider" class="pays" :transform="arrowToProvider(link)" d="M-9 -8L9 0L-9 8z" />
             </g>
             <SvgDevice
                 v-for="as in ases"

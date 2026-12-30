@@ -1,29 +1,17 @@
-// BGP lesson: one prefix announced from AS to AS, in rounds, with the AS path growing at every hop and loops dropped.
-
-/** A link between two ASes. On a transit link, `provider` is the AS that the other one buys transit from. A link without it is peering. */
+/** A transit link has a provider, and a peering link has none. */
 export type AsLink = { a: number; b: number; provider?: number };
 
-/** One announcement on its way: from one AS to a neighbor, with the AS path the receiver will see. */
 export type Message = { from: number; to: number; path: number[] };
 
-/** What happened to a message when it arrived. */
 export type Arrival = Message & { result: "loop" | "new" | "shorter" | "longer" };
 
 export type Round = {
-    /** The messages that arrived in this round. */
     arrivals: Arrival[];
-    /** The path each AS keeps after this round. An empty path is the origin's own prefix. */
     best: Map<number, number[]>;
-    /** The messages sent at the end of this round, which arrive in the next. */
     sent: Message[];
 };
 
 export class Announcement {
-    /**
-     * Every round of announcing one prefix, until nothing more is sent.
-     *
-     * Each AS keeps the shortest path it hears, and on a tie keeps the one it has. When its path changes, it sends the path on with its own number at the front. It sends a customer's route, or its own, to every neighbor, and a provider's or a peer's route only to its customers. An AS that finds its own number in a path drops it.
-     */
     static rounds(links: readonly AsLink[], origin: number): Round[] {
         const neighborsOf = (as: number) => links.flatMap((link) => (link.a === as ? [link.b] : link.b === as ? [link.a] : []));
         const isCustomer = (customer: number, provider: number) =>

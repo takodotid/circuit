@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: staying up. The reader sends a broadcast around a ring of three switches, with spanning tree off and on, cuts links, adds a second cable, and picks the root bridge.
-
 import { computed, onBeforeUnmount, ref } from "vue";
 
 type SwitchId = "sw1" | "sw2" | "sw3";
@@ -31,11 +29,9 @@ const preferred = ref<SwitchId | "">("");
 
 const active = computed(() => links.filter((link) => (!link.extra || extraCable.value) && !cut.value.includes(link.id)));
 
-/** Bridge priority, then MAC address: lower wins the root election. */
 const priorityOf = (id: SwitchId) => (preferred.value === id ? 4096 : 32768);
 const bridgeId = (id: SwitchId) => priorityOf(id) * 1000 + sw(id).mac;
 
-/** Spanning tree over the links that are up: a root for each group of joined switches, one root port on every other switch, one designated port on every link. Any other port blocks. */
 const tree = computed(() => {
     const blocked = new Set<string>();
     const roots = new Set<SwitchId>();
@@ -47,7 +43,6 @@ const tree = computed(() => {
     for (const start of switches.map((entry) => entry.id)) {
         if (seen.has(start)) continue;
 
-        // The switches joined to this one.
         const group: SwitchId[] = [start];
         seen.add(start);
         for (let index = 0; index < group.length; index++) {
@@ -65,7 +60,6 @@ const tree = computed(() => {
         const root = group.reduce((best, id) => (bridgeId(id) < bridgeId(best) ? id : best));
         roots.add(root);
 
-        // Cost to the root: one per link, all links being the same speed.
         cost[root] = 0;
         const queue = [root];
         while (queue.length) {
@@ -112,7 +106,6 @@ const tree = computed(() => {
 
 const isBlocked = (link: Link, at: SwitchId) => tree.value.blocked.has(`${link.id}:${at}`);
 
-/** Where a blocked port is drawn: a little way along its cable from the switch. */
 function blockMark(link: Link, at: SwitchId) {
     const from = sw(at);
     const to = sw(other(link, at));
@@ -122,7 +115,6 @@ function blockMark(link: Link, at: SwitchId) {
 
 const cableY = (link: Link) => (link.extra ? 9 : extraCable.value && link.id === "l23" ? -9 : 0);
 
-// The broadcast, round by round: each copy crosses one cable per round.
 type Copy = { link: LinkId; to: SwitchId };
 
 const inFlight = ref<Copy[]>([]);
@@ -138,7 +130,6 @@ let timer: ReturnType<typeof setInterval> | undefined;
 
 onBeforeUnmount(() => clearInterval(timer));
 
-/** Copies a switch sends out of every forwarding port, except the one the frame came in on. */
 function flood(at: SwitchId, cameIn?: LinkId): Copy[] {
     return active.value
         .filter((link) => (link.a === at || link.b === at) && link.id !== cameIn && !isBlocked(link, at))

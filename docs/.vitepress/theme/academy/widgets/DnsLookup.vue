@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: DNS. The reader steps through a lookup of circuit.tako.id, from the laptop to the resolver, the root, the .id servers, and the tako.id servers. Then they compare it with a lookup someone already remembers.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import type { Point } from "../travel";
@@ -20,7 +18,6 @@ const places: { id: Place; kind: "laptop" | "server"; label: string; note?: stri
 type Layout = {
     viewBox: string;
     at: Record<Place, Point>;
-    /** Places whose name is written above them, because their cables leave from below. */
     above: Place[];
 };
 
@@ -37,7 +34,6 @@ const layouts: Record<"wide" | "narrow", Layout> = {
     },
 };
 
-/** Where a place's name goes: under it, or above it. Its note goes one line lower. */
 function labelAt(id: Place): Point {
     const [x, y] = layout.value.at[id];
     return layout.value.above.includes(id) ? [x, y - 52] : [x, y + 38];
@@ -57,11 +53,9 @@ const links: [Place, Place][] = [
 type Step = {
     title: string;
     text: string;
-    /** The trips a message makes in this step, in order. */
     legs: [Place, Place][];
     ask?: string;
     answer?: string;
-    /** How many questions have gone over the network once this step is done. */
     questions: number;
     laptopKnows: boolean;
     resolverKnows: boolean;

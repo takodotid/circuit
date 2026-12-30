@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: IPv6. The reader shortens full addresses by hand and has each answer checked against the standard rules, or types any address to see it written in full, step by step.
-
 import { computed, ref } from "vue";
 import { Ipv6 } from "./Ipv6Shorten";
 
@@ -15,7 +13,6 @@ const challenges = [
 
 const mode = ref<"shorten" | "expand">("shorten");
 
-// Shortening a challenge.
 const index = ref(0);
 const answer = ref("");
 const checked = ref(false);
@@ -54,11 +51,9 @@ function next() {
     showSteps.value = false;
 }
 
-// Expanding any address.
 const typed = ref("2001:db8::1");
 const typedParsed = computed(() => Ipv6.parse(typed.value));
 
-/** The address the steps are drawn for: the challenge, or what the reader typed. */
 const shown = computed(() => {
     if (mode.value === "shorten") return showSteps.value ? challenge.value : undefined;
     const parsed = typedParsed.value;
@@ -68,7 +63,6 @@ const shown = computed(() => {
 const run = computed(() => (shown.value ? Ipv6.longestZeroRun(shown.value) : undefined));
 const inRun = (position: number) => run.value !== undefined && position >= run.value.start && position < run.value.start + run.value.length;
 
-/** The group whose bits are shown under the steps. */
 const bitsOf = ref(1);
 
 const digits = computed(() => {

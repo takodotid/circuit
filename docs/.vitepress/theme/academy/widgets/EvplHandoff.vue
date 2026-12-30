@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: carrying your own traffic. The reader buys an EPL or EVPLs on one port, and sends frames with different VLAN tags into the provider. They see where each arrives, and read the Circuit excerpt for the port.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import { Handoff } from "./EvplHandoff";
@@ -27,7 +25,6 @@ function choose(next: Mode) {
     said.value = undefined;
 }
 
-/** Whether a far end is reached through this port at all. */
 const reaches = (id: Service["id"]) => (mode.value === "epl" ? id === "branch" : bought.value.includes(id));
 
 const code = computed(() => Handoff.code(mode.value, bought.value));

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: messages in pieces. The reader types a message, picks a packet size, and sends it. Packets take two ways and arrive out of order, some are lost and asked for again, and the phone puts them back in order.
-
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useTravel } from "../travel";
 import type { Point } from "../travel";
@@ -42,7 +40,6 @@ const message = ref("Meet me at the station at five");
 const size = ref(8);
 const loseSome = ref(true);
 
-/** The message cut into pieces of the chosen size. */
 const pieces = computed(() => {
     const text = message.value.slice(0, MAX_LETTERS);
     const cut: string[] = [];
@@ -67,7 +64,6 @@ const finished = ref(false);
 const asking = ref(false);
 const said = ref<{ kind: "good" | "bad" | "warn"; word?: string; text: string }>();
 
-// One traveler per packet, so every packet can be on its way at once.
 const travelers = Array.from({ length: MAX_PACKETS }, () => useTravel());
 const request = useTravel();
 
@@ -84,7 +80,6 @@ function wait(milliseconds: number) {
     });
 }
 
-/** The same run number always gives the same luck, so a run can be repeated. */
 function luck(seed: number) {
     let state = seed * 2654435761;
     return () => {
@@ -106,7 +101,6 @@ function prepare(seed: number): Packet[] {
         again: false,
     }));
 
-    // Every run shows the ideas: one packet takes the busy way early enough to be overtaken, and one is lost when losing is on.
     if (made.length > 1 && !made.slice(0, -1).some((packet) => packet.way === "busy")) {
         made[Math.floor(random() * (made.length - 1))]!.way = "busy";
     }
@@ -193,7 +187,6 @@ async function send(seed: number) {
     finished.value = true;
 }
 
-// A changed message or size starts again from the ready packets.
 watch([message, size, loseSome], () => {
     if (running.value) return;
     packets.value = [];
@@ -208,7 +201,6 @@ const shown = computed<Packet[]>(() =>
         : pieces.value.map((text, index) => ({ number: index + 1, text, way: "quiet", lost: false, state: "ready", again: false }))
 );
 
-/** The packets on their way, drawn where their traveler is now. */
 const dots = computed(() =>
     packets.value
         .map((packet, index) => ({ packet, position: travelers[index]!.position.value }))
@@ -217,11 +209,9 @@ const dots = computed(() =>
 
 const ways = ["quiet", "busy"] as const;
 
-/** The numbers of the packets lost on one way. */
 const lostOn = (way: Packet["way"]) =>
     packets.value.filter((packet) => packet.state === "lost" && packet.way === way).map((packet) => packet.number);
 
-/** What the phone has, slot by slot, in the order of the numbers. */
 const slots = computed(() =>
     shown.value.map((packet) => ({
         number: packet.number,

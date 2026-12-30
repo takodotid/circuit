@@ -1,18 +1,14 @@
 <script setup lang="ts">
-// Lesson: separate networks on one. The reader follows either customer's packet across a provider core wrapped in VXLAN or in MPLS labels. They see which header each router reads, and find the core MTU the wrapping needs.
-
 import { computed, ref } from "vue";
 
 type Kind = "vxlan" | "mpls";
 type Header = { name: string; detail: string; bytes: number; part: "outer" | "service" | "inner" | "packet" };
 
-/** Each customer's VRF on both PEs, and the VNI of its own tunnel between them. */
 const customers = {
     a: { name: "the bank", vrf: "bank", vni: 10001 },
     b: { name: "the school", vrf: "school", vni: 10002 },
 };
 
-/** A customer's name at the start of a sentence or a label. */
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const kind = ref<Kind>("vxlan");
@@ -22,7 +18,6 @@ const coreMtu = ref(1500);
 
 const customer = computed(() => customers[whose.value]);
 
-/** The headers on the core link, outermost first. Sizes: Ethernet 14 bytes, IPv4 20, UDP 8, VXLAN 8 (RFC 7348), an MPLS label 4 (RFC 3032). */
 const headers = computed<Header[]>(() => {
     const { name, vni } = customer.value;
     const packet: Header = { name: `${capital(name)}'s packet`, detail: "10.1.1.20 to 10.1.2.20", bytes: packetSize.value, part: "packet" };
@@ -46,7 +41,6 @@ const headers = computed<Header[]>(() => {
     ];
 });
 
-/** What the core link must carry above the Ethernet header: for VXLAN the outer IP packet, for MPLS the labels and the packet. */
 const needed = computed(() => headers.value.slice(1).reduce((sum, header) => sum + header.bytes, 0));
 const added = computed(() => needed.value - packetSize.value);
 const fits = computed(() => needed.value <= coreMtu.value);
@@ -89,17 +83,14 @@ const stations = [
 
 const stationX = (step: number) => stations[step]?.x ?? 70;
 
-/** Which headers the router at a step reads. */
 function readAt(step: number, header: Header): boolean {
     if (step === 0 || step === 1) return header.part === "packet";
     if (step === 2) return header.part === "outer" && (kind.value === "mpls" ? header.name === "Label" : header.name === "IPv4");
     return header.part === "service" || header.part === "packet";
 }
 
-/** pe-01 adds every header around the customer's packet. */
 const addedAt = (step: number, header: Header) => step === 1 && header.part !== "packet";
 
-/** On the customer's own link the packet is plain. */
 const shownAt = (step: number) => (step === 0 ? headers.value.filter((header) => header.part === "packet") : headers.value);
 
 const mtus = [1500, 1550, 9000];

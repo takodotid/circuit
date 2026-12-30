@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: OSPF. The reader picks two routers on a map of links and costs, sees the cheapest path OSPF computes, then cuts links or changes costs and watches the path move.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import { Spf } from "./OspfMap";
@@ -41,7 +39,6 @@ const cheapest = computed(() => Spf.pathsTo(paths.value, to.value));
 
 const linkName = (link: Link) => `${link.a} to ${link.b}`;
 
-/** Whether a link is on one of the cheapest paths. */
 function onPath(link: Link): boolean {
     return cheapest.value.some((path) =>
         path.some(
@@ -87,7 +84,6 @@ const said = computed(() => {
     };
 });
 
-/** The routing table OSPF builds on the router the reader sends from: every other router's network, its next hops and its cost. */
 const table = computed(() =>
     ids
         .filter((id) => id !== from.value)
@@ -107,7 +103,6 @@ async function send() {
     await travel(path.map((id) => [at(id).x, at(id).y]));
 }
 
-// The part of the sending router's file that sets its link costs, one port per link.
 const code = computed(() => {
     const own = links.value.filter((link) => link.a === from.value || link.b === from.value);
     const lines = own.map((link, index) => {

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: addresses. The reader sends a letter in an envelope inside an envelope from a laptop through two routers to a server, one hop at a time, and sees which labels change.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 
@@ -17,7 +15,6 @@ const Y = 70;
 
 type Label = { who: string; address: string };
 
-/** The outer envelope written for each hop: from the hardware address of the one sending it, to the hardware address of the next stop. */
 const outers: { from: Label; to: Label }[] = [
     { from: { who: "Laptop", address: "3c:22:fb:0a:91:7e" }, to: { who: "Floor router, laptop side", address: "00:1a:2b:3c:4d:01" } },
     {
@@ -32,35 +29,34 @@ const outers: { from: Label; to: Label }[] = [
 
 const inner = { from: "10.1.0.20", to: "10.3.0.50" };
 
-/** How many hops the letter has made: 0 is still at the laptop, 3 is at the server. */
-const hops = ref(0);
+const hopsMade = ref(0);
 const { position, traveling, travel } = useTravel(220);
 
-const done = computed(() => hops.value === outers.length);
-const outer = computed(() => outers[Math.min(hops.value, outers.length - 1)]!);
-const fresh = computed(() => hops.value > 0 && !done.value);
+const done = computed(() => hopsMade.value === outers.length);
+const outer = computed(() => outers[Math.min(hopsMade.value, outers.length - 1)]!);
+const fresh = computed(() => hopsMade.value > 0 && !done.value);
 
 async function next() {
     if (done.value || traveling.value) return;
 
     await travel([
-        [stops[hops.value]!.x, Y],
-        [stops[hops.value + 1]!.x, Y],
+        [stops[hopsMade.value]!.x, Y],
+        [stops[hopsMade.value + 1]!.x, Y],
     ]);
-    hops.value++;
+    hopsMade.value++;
 }
 
 function again() {
-    hops.value = 0;
+    hopsMade.value = 0;
 }
 
 const say = computed(() => {
-    if (hops.value === 0)
+    if (hopsMade.value === 0)
         return "The laptop put its letter in an inner envelope with both IP addresses. It put that in an outer envelope for the first stop, the floor router.";
     if (done.value)
         return "The server opened the outer envelope, then the inner one, and read the letter. The outer envelope was new on every hop, and the inner one never changed.";
-    const router = stops[hops.value]!.label;
-    const following = stops[hops.value + 1]!.label.toLowerCase();
+    const router = stops[hopsMade.value]!.label;
+    const following = stops[hopsMade.value + 1]!.label.toLowerCase();
     return `The ${router.toLowerCase()} threw away the outer envelope and read the IP address on the inner one. It put the inner envelope in a new outer envelope for the next stop, the ${following}.`;
 });
 </script>
@@ -77,7 +73,7 @@ const say = computed(() => {
                 v-for="(stop, index) in stops.slice(1)"
                 :key="stop.id"
                 class="cable"
-                :class="{ lit: index < hops }"
+                :class="{ lit: index < hopsMade }"
                 :x1="stops[index]?.x"
                 :y1="Y"
                 :x2="stop.x"
@@ -91,7 +87,7 @@ const say = computed(() => {
                 :y="Y"
                 :label="stop.label"
                 :note="stop.note"
-                :lit="!traveling && index === hops"
+                :lit="!traveling && index === hopsMade"
             />
 
             <circle v-if="traveling" class="packet" :cx="position[0]" :cy="position[1]" r="9" />
@@ -143,7 +139,7 @@ const say = computed(() => {
             <button v-else type="button" class="ac-button" @click="again">Start again</button>
         </div>
 
-        <div v-if="hops" class="log">
+        <div v-if="hopsMade" class="log">
             <p class="caption">The envelopes as they crossed each cable:</p>
             <table class="ac-table">
                 <thead>
@@ -154,7 +150,7 @@ const say = computed(() => {
                     </tr>
                 </thead>
                 <tbody>
-                    <tr v-for="(crossed, index) in outers.slice(0, hops)" :key="index">
+                    <tr v-for="(crossed, index) in outers.slice(0, hopsMade)" :key="index">
                         <td>{{ stops[index]?.label }} to {{ stops[index + 1]?.label.toLowerCase() }}</td>
                         <td class="ac-mono">{{ crossed.from.address }} → {{ crossed.to.address }}</td>
                         <td class="ac-mono">{{ inner.from }} → {{ inner.to }}</td>

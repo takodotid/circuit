@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: staying up. The reader joins two switches with several cables, as separate links or as one LAG, cuts cables, and sees where six conversations go.
-
 import { computed, ref } from "vue";
 
 type Mode = "separate" | "lag";
@@ -16,7 +14,6 @@ const cut = ref<number[]>([]);
 const cables = computed(() => Array.from({ length: count.value }, (_, index) => index + 1));
 const up = computed(() => cables.value.filter((cable) => !cut.value.includes(cable)));
 
-/** Which cable each conversation uses. Separate links: spanning tree leaves only the first working cable open. A LAG: conversations take turns over every working cable. */
 const flowsOn = computed(() => {
     const result: Record<number, number[]> = {};
     for (const cable of cables.value) result[cable] = [];
@@ -37,7 +34,6 @@ function stateOf(cable: number): "cut" | "blocked" | "carrying" {
     return "carrying";
 }
 
-/** What a cable is doing, in a few words for the drawing. */
 function cableText(cable: number): string {
     const state = stateOf(cable);
     if (state === "cut") return "cut";

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: DHCP. The reader sets a guest VLAN's pool and lease time, lets guests arrive and leave, and moves the clock on. The pool fills and empties, with the router's DHCP server written beside it.
-
 import { computed, ref } from "vue";
 
 type Guest = { name: string; mac: string; here: boolean; address?: number; leasedAt: number; leaseEnds: number };
@@ -30,7 +28,6 @@ const ip = (last: number) => `192.168.30.${last}`;
 
 const present = computed(() => guests.value.filter((guest) => guest.here));
 
-/** Each address in the pool, and who holds it. */
 const slots = computed(() =>
     pool.value.map((address) => {
         const holder = holderOf(address);
@@ -41,7 +38,6 @@ const slots = computed(() =>
     })
 );
 
-/** A day and an hour, from hours since the start. */
 const when = (hours: number) => `day ${Math.floor(hours / 24) + 1}, ${String(hours % 24).padStart(2, "0")}:00`;
 
 function note(line: string) {
@@ -130,7 +126,6 @@ function wait(hours: number) {
         for (const guest of guests.value) {
             if (guest.address === undefined) continue;
 
-            // A device that is still here renews its lease once half of it has passed.
             if (guest.here && clock.value - guest.leasedAt >= leaseHours.value / 2) {
                 guest.leasedAt = clock.value;
                 guest.leaseEnds = clock.value + leaseHours.value;
@@ -142,7 +137,6 @@ function wait(hours: number) {
         freed += ended.length;
         guests.value = guests.value.filter((guest) => !ended.includes(guest));
 
-        // A device still waiting for an address asks again, and takes one if a lease has ended.
         for (const guest of guests.value) {
             if (!guest.here || guest.address !== undefined) continue;
 
@@ -166,7 +160,6 @@ function wait(hours: number) {
     };
 }
 
-/** The router's DHCP server for guests, as the reader has set it. */
 const file = computed(() =>
     [
         "dhcp_server: {",

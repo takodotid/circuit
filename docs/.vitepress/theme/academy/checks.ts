@@ -1,22 +1,15 @@
-// The entry check of each level after the first: questions about the level before it. A check draws a few at random, so a second try asks different ones.
-
+/** The `answer` is a position in `choices`, and the first position is 0. */
 export type Question = {
     question: string;
     choices: string[];
-    /** The right choice, counted from 0. */
     answer: number;
-    /** The lesson that teaches it, offered when the answer was wrong. */
     lesson: string;
 };
 
 export type Check = {
-    /** The level the check opens. */
     level: string;
-    /** The level it asks about. */
     about: string;
-    /** How many questions one try asks. */
     asks: number;
-    /** How many right answers pass. */
     pass: number;
     questions: Question[];
 };

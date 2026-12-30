@@ -1,11 +1,8 @@
 <script setup lang="ts">
-// Lesson: opening a website. The reader puts the steps of opening a website back in order, moving each one up or down, and checks which are in the right place.
-
 import { computed, nextTick, ref, useId } from "vue";
 
 type Item = { id: string; text: string };
 
-/** The steps in the right order. */
 const steps: Item[] = [
     { id: "settings", text: "The laptop already has an address, a gateway, and a DNS resolver." },
     { id: "ask", text: "The laptop asks the resolver for the address of circuit.tako.id." },
@@ -18,7 +15,6 @@ const steps: Item[] = [
     { id: "draw", text: "The browser draws the page." },
 ];
 
-/** A fixed jumbled order, the same for every reader, so nobody starts from a lucky shuffle. */
 const jumbled = ["handshake", "ask", "draw", "settings", "lock", "answer", "packets", "gateway", "request"];
 
 const id = useId();
@@ -40,7 +36,6 @@ async function move(index: number, by: -1 | 1) {
     order.value = next;
     checked.value = false;
 
-    // Keep the keyboard on the step that moved.
     await nextTick();
     const atEdge = target === 0 || target === next.length - 1;
     const direction = atEdge ? (target === 0 ? "down" : "up") : by < 0 ? "up" : "down";

@@ -1,242 +1,302 @@
 ---
-description: What to know before you run Circuit on MikroTik RouterOS 7, feature by feature.
+description: The behavior and the limits of Circuit on MikroTik RouterOS 7, for each feature.
 ---
 
 # RouterOS
 
-MikroTik RouterOS 7, `platform: "routeros"`. Tested on a CCR2216-1G-12XS-2XQ with 7.23, an RB5009UG+S+ with 7.24, and CHR with 7.24. The [feature matrix](/reference/platforms#feature-matrix) lists what works.
+Circuit configures MikroTik RouterOS 7. Write `platform: "routeros"`. We tested Circuit on a CCR2216-1G-12XS-2XQ with 7.23, an RB5009UG+S+ with 7.24, and CHR with 7.24. The [feature matrix](/reference/platforms#feature-matrix) lists the features that work.
+
+These are the panels of the two hardware models:
+
+<DevicePanel platform="routeros" model="CCR2216-1G-12XS-2XQ" />
+
+<DevicePanel platform="routeros" model="RB5009UG+S+" />
 
 ## Before the first apply
 
-- **PPPoE subscribers.** Move every subscriber from `/ppp secret` to RADIUS first. The plan removes each local secret, PPP profile, and PPPoE server that `services.pppoe_server` doesn't write. See [PPPoE server](#pppoe-server).
-- **CHR.** Circuit disables every network adapter the config leaves out.
-- **Version.** `diff` and `apply` stop on another major version. RouterOS 6 takes other commands, so Circuit doesn't support it.
+- **PPPoE subscribers.** Before the first apply, move each subscriber from `/ppp secret` to RADIUS. The plan removes each local secret, PPP profile, and PPPoE server that `services.pppoe_server` does not write. Refer to [PPPoE server](#pppoe-server).
+- **CHR.** Circuit disables each network adapter that is not in the config.
+- **Version.** `diff` and `apply` stop if the router runs a different major version. RouterOS 6 uses different commands, thus Circuit does not configure it.
+- **Certificates.** Apply a certificate through SSH. RouterOS installs a certificate from a file, thus `apply --console` fails for a certificate.
 
 ### Model limits
 
-`circuit validate` checks each of these.
+`circuit validate` checks the limits of the CCR2216 and the RB5009.
 
-| Model   | Limit                                                                  |
-| ------- | ---------------------------------------------------------------------- |
-| CCR2216 | A LAG holds at most 8 ports.                                           |
-| CCR2216 | The hardware ACLs hold about 5 different port ranges.                  |
-| RB5009  | It has no serial console, so `connection.console` is refused.          |
-| CHR     | Its ports are the virtual machine's adapters: `virtual-1` is `ether1`. |
+| Model   | Limit                                                                                                          |
+| ------- | -------------------------------------------------------------------------------------------------------------- |
+| CCR2216 | A LAG holds a maximum of 8 ports. If a LAG has more ports, Circuit shows an error.                             |
+| CCR2216 | The hardware ACLs hold approximately 5 different port ranges. If the config has more, Circuit shows a warning. |
+| RB5009  | The router has no serial console, thus Circuit rejects `connection.console`.                                   |
+| CHR     | The ports are the network adapters of the virtual machine: `virtual-1` is `ether1`.                            |
+
+If the switch chip cannot hold a hardware ACL rule, that rule and all rules after it are invalid.
+
+### Names
+
+RouterOS reserves some names. `circuit validate` rejects these names:
+
+- An interface with the name `lo`, which is the internal loopback of the router.
+- A VRF with the name of an interface. RouterOS creates an interface for each VRF.
 
 ## Switching
 
 ### 802.1ad service tags
 
-- Write `tpid: "0x88a8"` on every switched port and LAG, or on none. All of them are on one bridge, which has one TPID.
-- A frame with an 802.1Q tag then counts as untagged on each port. An access port takes it into its VLAN with its tag inside, as a QinQ port does.
-- Circuit refuses these beside it, as none was tried on such a bridge: DHCP snooping, RA guard, `stp: false`, `ethertypes`, hardware ACLs, and pseudowires.
+- Write `tpid: "0x88a8"` on all switched ports and LAGs, or on none. All these ports are on one bridge, and the bridge has one TPID, the EtherType of the VLAN tag.
+- If a bridge uses `0x88a8`, a frame with an 802.1Q tag is untagged on each port. An access port puts the frame in its VLAN and keeps the tag in the frame, as a QinQ port does.
+
+Circuit rejects these features on such a bridge, because we did not test them there:
+
+- DHCP snooping, RA guard, and `stp: false`
+- `ethertypes`, `bound_to`, `vlan_translation`, and hardware ACLs
+- Pseudowires, VPLS, and EVPN segments
 
 ## Interfaces
 
 ### VLAN interface on an inner VLAN
 
-A VLAN interface with `inner_vlan_id` sits on the outer VLAN's plain VLAN interface. When the config has none, Circuit adds one, named after the VLAN.
+A VLAN interface with `inner_vlan_id` is on top of the VLAN interface of the outer VLAN. If the config has no such interface, Circuit adds one with the name of the VLAN.
 
 ### Forward error correction
 
-- Without `fec`, a CCR2216 uses none, and the link stays down if the other end uses it.
-- An Arista DCS-7060CX uses RS-FEC on a 100G DAC by itself. That link needed both `speed: "100g"` and `fec: "rs"`.
-- `rs` works at 25G, 50G, and 100G, and `base_r` at 25G, 40G, and 50G. `circuit validate` refuses another pair.
+- Without `fec`, a CCR2216 uses no error correction. If the other end uses error correction, the link stays down.
+- An Arista DCS-7060CX automatically uses RS-FEC on a 100G DAC. That link needed `speed: "100g"` and `fec: "rs"` together.
+- `rs` works at 25G, 50G, and 100G. `base_r` works at 25G, 40G, and 50G. `circuit validate` rejects all other pairs.
+
+### Rate limits
+
+- Write `rate_limit` on a VLAN interface or a routed port. Circuit rejects `rate_limit` on a switched port or LAG, because the queue there gets no routed traffic.
+- Circuit rejects `rate_limit` together with a `fast_path` rule, because the flows of that rule skip the queue.
+- If you use `system.hardware_offload`, write a rate limit only on a VLAN interface with `hardware_offload: false`.
+- A burst is a multiple of one thousandth of the rate. The maximum burst is 10 times the rate.
 
 ## Routing
 
 ### OSPF traffic engineering
 
-Circuit doesn't turn it off: the plan stops and says why. RouterOS's routing process crashed each way this was tried.
+Circuit does not disable traffic engineering. The plan stops and shows the cause: the routing process of RouterOS crashed in each test of this change.
 
-### IS-IS on both levels
+### BGP
 
-- `level2_to_level1` is refused. A router on both levels leaks every level 2 route into level 1, and its filter chain held none back.
-- `circuit validate` warns about `level_capability: "level-1-2"`.
+- A session with a `routing_table` announces only the prefixes for which this table has a route. `circuit validate` shows a warning for each missing prefix. If the session announces no prefix, `circuit validate` shows an error.
+- If a neighbor is `passive` and `multihop`, write its `local_address`. Without this address, RouterOS listens on only one address, which RouterOS selects.
+- The maximum of `prepend` is 15.
+
+### VRFs
+
+- Give each VRF a minimum of one interface. RouterOS rejects a VRF without an interface.
+- `vrf_imports` needs `routing.bgp`, because RouterOS moves routes between tables through BGP. If the network needs no BGP session, write `bgp: {}`.
+- Circuit rejects `vrf_imports` with `main`, and together with an L3VPN.
+
+### IS-IS on the two levels
+
+- Circuit rejects `level2_to_level1`. A router on the two levels sends all level 2 routes into level 1, and its filter chain stopped none of these routes.
+- `circuit validate` shows a warning about `level_capability: "level-1-2"`.
 - The level 1 routers behind such a router got no default route from it.
 
 ### RSVP-TE tunnels
 
-- **What a tunnel carries.** Only the pseudowires whose far PE is its `destination`, with those BGP sets up for a VPLS. Routes and an L3VPN's traffic keep to LDP and the IGP, and no route can point into a tunnel.
-- **Beside IS-IS.** Write `explicit_path`, and no `admin_groups`. CSPF reads OSPF's traffic engineering, and IS-IS carries none.
-- **Standby.** Write `standby` on the first secondary path only. RouterOS sets up one secondary path ahead, the first that comes up.
-- **Back to the primary.** A tunnel on a secondary path tries its primary path again about every 30 seconds.
-- **When a tunnel goes down.** It keeps its pseudowires, and their frames are lost until it is up again.
-- **No protection.** RouterOS has no fast reroute, and no link or node protection.
+- **Traffic of a tunnel.** A tunnel transmits only the pseudowires that have its `destination` as their far provider edge router (PE). These include the pseudowires that BGP creates for a VPLS. Routes and the traffic of an L3VPN use LDP and the IGP. A route cannot point into a tunnel.
+- **Tunnels with IS-IS.** If the IGP is IS-IS, write `explicit_path`, and no `admin_groups`. CSPF, the path calculation, reads the traffic engineering data of OSPF. IS-IS has no such data.
+- **Standby.** Write `standby` only on the first secondary path. RouterOS prepares only one secondary path before a failure: the first path that starts.
+- **Return to the primary path.** A tunnel on a secondary path tries its primary path again at intervals of approximately 30 seconds.
+- **Failure of a tunnel.** If a tunnel goes down, it keeps its pseudowires. RouterOS discards their frames until the tunnel is up again.
+- **No protection.** RouterOS has no fast reroute, no link protection, and no node protection.
 
 ::: details How Circuit writes it
 
-RouterOS keeps a tunnel's priorities and record route on its paths alone, so Circuit writes them on each path of the tunnel.
+RouterOS keeps the priorities and the record route setting of a tunnel only on its paths. Thus Circuit writes these settings on each path of the tunnel.
 
 :::
 
+### Pseudowires and VPLS
+
+If a router has a pseudowire or a VPLS, write `mtu: 1496` or less on each of its VLAN interfaces. When the pseudowire runs, RouterOS lowers the MTU to 1496 and rejects a higher value.
+
+### LDP
+
+- In an LDP policy, a `prefix` must be a host route, /32 or /128. For other prefixes, write a prefix set.
+- With LDP for IPv6, `targets` and pseudowires need `prefer_ipv4_transport: true`. Also write this setting on each router that has an LDP session with this router.
+
 ### EVPN
 
-- RouterOS 7.24 runs EVPN over VXLAN only: no EVPN over MPLS, no EVPN-VPWS, and no multihoming of its own.
-- Give each segment route targets of its own. RouterOS's EVPN routes carry VNI 0, so the VTEPs tell the segments apart by route targets alone.
-- A neighbor that carries `l2vpn-evpn` carries nothing else.
-- RouterOS announces no IP address beside a MAC address, and no IP prefix (type 5 routes).
-- It announces no route for its own VLAN interfaces. The far VTEPs reach them by flooding.
+- RouterOS 7.24 runs EVPN only on VXLAN. RouterOS has no EVPN on MPLS, no EVPN-VPWS, and no EVPN multihoming.
+- Give each segment different route targets. The EVPN routes of RouterOS have VNI 0. Thus the VXLAN endpoints (VTEPs) identify the segment of a route only by its route targets.
+- If a neighbor has `l2vpn-evpn`, give the neighbor no other address family.
+- RouterOS announces no IP address with a MAC address, and no IP prefix (type 5 routes).
+- RouterOS announces no route for its VLAN interfaces. The far VTEPs flood the frames to these interfaces.
 
 ## Firewall and NAT
 
-### Address sets written elsewhere
+### External address sets
 
-An address set written `"external"` is a RouterOS address list. Circuit leaves its entries alone.
+An address set with the value `"external"` is a RouterOS address list. Circuit does not change the entries of this list.
 
 ### NAT64 and DNS64
 
-Refused. MikroTik's NAT page says RouterOS does not support NAT64, and its DNS server has no DNS64. A CHR with 7.24.6 has no setting for either.
+Circuit rejects NAT64 and DNS64. MikroTik's NAT page shows that RouterOS has no NAT64, and the DNS server of RouterOS has no DNS64. A CHR with 7.24.6 has no setting for these features.
 
 ## IPsec
 
 ### Route-based tunnels
 
-Refused: write a policy-based tunnel in `firewall.ipsec`.
+Circuit rejects route-based tunnels. Write a policy-based tunnel in `firewall.ipsec`.
 
-::: details Why
+::: details The cause
 
-- RouterOS 7.24 has no XFRM interface.
-- RouterOS 7.25.2, the newest stable release when tested, has one. After an export of `/ip ipsec`, a policy bound to it took every packet, the router's management too. Circuit's read exports the router before each plan.
-- A second XFRM interface's policy did the same with no export.
+- RouterOS 7.24 has no XFRM interface, which a route-based tunnel needs.
+- RouterOS 7.25.2 has XFRM interfaces. This version was the newest stable release at the time of the test. After an export of `/ip ipsec`, a policy on an XFRM interface applied to all packets, and also to the management traffic of the router. Circuit exports the config of the router before each plan.
+- The policy of a second XFRM interface did the same without an export.
 
 :::
 
 ### Policy-based tunnels
 
-- It can't run beside a `fast_path` rule, whose flows skip IPsec's policies.
-- The tunnel's `local_address` must be outside every VRF, as RouterOS runs IKE in the main table only.
-- `ca_certificate` must be the router's only certificate without a private key. RouterOS takes a peer's certificate that any certificate it holds signed.
+- A policy-based tunnel cannot run together with a `fast_path` rule. The flows of that rule skip the policies of IPsec.
+- The `local_address` of the tunnel must not be in a VRF, because RouterOS runs IKE only in the main routing table.
+- `ca_certificate` must be the only certificate on the router without a private key. RouterOS accepts the certificate of a peer if one of the certificates on the router signed it.
 
-A policy-based tunnel can't take these yet:
+A policy-based tunnel does not accept these settings at this time:
 
-| Refused                                             | Why                                                                 |
-| --------------------------------------------------- | ------------------------------------------------------------------- |
-| AES-GCM in IKE                                      | The IKE daemon has none.                                            |
-| `nat_traversal: "always"`, ESP in UDP without a NAT | RouterOS has no setting for it.                                     |
-| `nat_keepalive`                                     | RouterOS has no setting for it.                                     |
-| A `liveness_check` with an interval                 | RouterOS asks a silent peer again every 5 seconds, whatever is set. |
-| `remote_identity`                                   | RouterOS doesn't check it reliably, as below.                       |
+| Rejected                                            | Cause                                                                                   |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| AES-GCM in IKE                                      | The IKE daemon does not have it.                                                        |
+| `nat_traversal: "always"`, ESP in UDP without a NAT | RouterOS has no setting for it.                                                         |
+| `nat_keepalive`                                     | RouterOS has no setting for it.                                                         |
+| A `liveness_check` with an interval                 | If a peer does not reply, RouterOS tries again each 5 seconds. No setting changes this. |
+| `remote_identity`                                   | RouterOS does not always check the identity. The next paragraph gives the details.      |
 
-RouterOS matches a peer by the ID the peer sends, never by its certificate's subject, and only when the peer starts IKE. When RouterOS starts it, it takes the peer whatever identity it expects.
+RouterOS identifies a peer by the ID that the peer sends, not by the subject of the certificate. RouterOS checks this ID only when the peer starts IKE. When RouterOS starts IKE, RouterOS accepts each identity of the peer.
 
 ### Remote access
 
-- Write one remote access on a router, with one traffic selector. RouterOS narrows a client that asks for all its traffic to the first selector alone.
-- It can't run beside a `fast_path` rule, whose flows skip IPsec's policies.
-- As for a policy-based tunnel, IKE has no AES-GCM and runs in the main table only. `ca_certificate` must be the router's only certificate without a private key.
-- Its RADIUS servers for EAP may be in a VRF.
+- Write one remote access on a router, with one traffic selector. If a client requests a tunnel for all its traffic, RouterOS gives the client only the first selector.
+- Remote access cannot run together with a `fast_path` rule. The flows of that rule skip the policies of IPsec.
+- IKE has no AES-GCM and runs only in the main routing table, the same as for a policy-based tunnel.
+- `ca_certificate` must be the only certificate on the router without a private key.
+- The RADIUS servers for EAP can be in a VRF.
 - RouterOS also gives a client the selectors as the subnets of its configuration payload.
 
-::: warning About 1 login in 256 fails
+::: warning Approximately 1 login in 256 fails
 
-On RouterOS 7.24.6, IKE on UDP 4500 fails for a client whose own IKE SPI starts with a zero byte: the router answers nothing. Each login picks a new SPI, so a new try fails again only by the same chance.
+On RouterOS 7.24.6, IKE on UDP 4500 fails for a client if the first byte of the client's IKE SPI is zero. The router then sends no reply. Each login uses a new SPI, thus a new try has the same probability of failure.
 
 :::
 
 ## Quality of service
 
-### What skips it
+### Traffic that skips QoS
 
-Traffic on the fast path or offloaded to the switch chip skips marking and queues.
+Traffic skips the marking and the queues if it is on the fast path, or if the switch chip routes it.
 
-| With                      | Marking                                                                                                         | Scheduler                                               |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| A `fast_path` rule        | Refused                                                                                                         | Refused                                                 |
-| `system.hardware_offload` | Only for a rule whose `in_interface` or `out_interface` matches a VLAN interface with `hardware_offload: false` | Only on a VLAN interface with `hardware_offload: false` |
+| With                      | Marking                                                                                                                | Scheduler                                               |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| A `fast_path` rule        | Rejected                                                                                                               | Rejected                                                |
+| `system.hardware_offload` | Only for a rule with an `in_interface` or `out_interface` that matches a VLAN interface with `hardware_offload: false` | Only on a VLAN interface with `hardware_offload: false` |
 
 ### Trust
 
-- `qos_trust` is refused on a switched port. A routed packet arrives through a VLAN interface, not the bridge port.
-- A packet the router sends itself is sorted by its DSCP and PCP.
-- Some CRS3xx, CRS5xx, CCR2116, and CCR2216 models have trust settings in their switch chip from 7.15. Circuit doesn't build them: a CHR has no switch chip to prove them.
+- Circuit rejects `qos_trust` on a switched port. A routed packet comes in through a VLAN interface, not through the bridge port.
+- The router uses the DSCP and the PCP to put each packet of its own traffic into a queue.
+- From 7.15, some CRS3xx, CRS5xx, CCR2116, and CCR2216 models have trust settings in their switch chip. Circuit does not use these settings, because a CHR has no switch chip for a test.
 
 ::: details How Circuit writes it
 
-- The mangle table's forward chain gives each routed packet a packet mark before the marking rules, by what its in-interface trusts: `qos-trust-dscp`, `qos-trust-pcp`, or `qos-trust-dscp-pcp`.
-- A packet from any other interface takes `qos-trust-none`. A marking rule's class replaces the mark.
-- Each scheduler's postrouting chain sends `qos-trust-none` to the default class's queue. It looks at the DSCP or the PCP only where the mark allows.
+- The forward chain of the mangle table gives each routed packet a packet mark before the marking rules.
+- The mark shows the trust setting of the interface where the packet came in: `qos-trust-dscp`, `qos-trust-pcp`, or `qos-trust-dscp-pcp`.
+- A packet from a different interface gets `qos-trust-none`. The class of a marking rule replaces the mark.
+- The postrouting chain of each scheduler sends `qos-trust-none` to the queue of the default class. The chain uses the DSCP or the PCP only if the mark lets it.
 
 :::
 
 ### Schedulers
 
-- Write the scheduler's `rate`, and the `max` of each strict queue.
-- A scheduler is refused on a switched port, whose routed packets leave through the VLAN interface.
-- A strict queue keeps its `max` and goes first. A weighted queue keeps its share of the rate less the strict queues' `max`.
-- What a weighted queue leaves unused goes to the other weighted queues alike, not by share.
-- An interface without `scheduler` sends one queue, first in first out.
+- Write the `rate` of the scheduler, and the `max` of each strict queue.
+- Circuit rejects a scheduler on a switched port, because routed packets go out through the VLAN interface.
+- A strict queue keeps its `max` and goes first. A weighted queue keeps its share of the bandwidth that the strict queues do not keep.
+- The bandwidth that a weighted queue does not use goes to the other weighted queues in equal parts, not by share.
+- An interface without `scheduler` has one queue: the first packet in is the first packet out.
 
 ::: details How Circuit writes it
 
-- RouterOS queues with HTB. It gives each queue the rate it keeps first, then lends what is left by priority.
-- A priority for each weighted queue would give all that is left to one. A cap at each share would leave the link idle when the other queues are.
-- A marking rule's `class` is a packet mark of the class's name. Each scheduler moves it into its queue before it looks at the DSCP.
-- A class's `pcp` is RouterOS's ingress priority, the PCP of the VLAN tag a packet arrived with. The scheduler looks at it after the DSCP.
+- RouterOS uses Hierarchical Token Bucket (HTB) for its queues. HTB first gives each queue the rate that the queue keeps. HTB then gives the remaining bandwidth by priority.
+- Circuit gives the weighted queues no different priorities. With different priorities, one queue gets all the remaining bandwidth.
+- Circuit does not limit a weighted queue to its share. With such a limit, the link stays idle when the other queues are empty.
+- The `class` of a marking rule is a packet mark with the name of the class. Each scheduler puts the packet in its queue by this mark before the scheduler checks the DSCP.
+- The `pcp` of a class is the ingress priority of RouterOS. This is the PCP of the VLAN tag that a packet came with. The scheduler checks the PCP after the DSCP.
 
 :::
 
 ### Queue depth and RED
 
-- RouterOS's RED counts bytes, so Circuit counts a packet as 1500 bytes. A queue of full-size packets holds `depth_packets`, and one of smaller packets holds more of them.
-- The thresholds of RED are rounded down to whole packets. RouterOS refuses two that come to the same number.
-- RouterOS has no setting for how often RED drops between its thresholds.
+- Random Early Detection (RED) of RouterOS counts bytes, thus Circuit counts a packet as 1500 bytes. A queue of full-size packets holds `depth_packets`. A queue of smaller packets holds more packets.
+- Circuit rounds the thresholds of RED down to full packets. RouterOS rejects two thresholds with the same number.
+- RouterOS has no setting for how frequently RED discards packets between its thresholds.
 
 ::: details How Circuit writes it
 
-A queue with `depth_packets` takes a queue type of its own: a FIFO of that many packets, or RED.
+A queue with `depth_packets` gets a separate queue type: a FIFO of that number of packets, or RED.
 
 :::
 
 ### Policing with two rates
 
-RouterOS has none (RFC 2698). A queue's `limit-at` and `max-limit` shape with HTB, holding what comes above them. The firewall's `limit` matcher polices one rate.
+RouterOS has no policer with two rates (RFC 2698). The `limit-at` and `max-limit` of a queue shape with HTB, which holds the traffic above these rates. The `limit` matcher of the firewall polices one rate.
 
 ## Services
 
 ### PPPoE server
 
-- Subscribers live in RADIUS, not in `/ppp secret`.
-- The plan sets the profiles `default` and `default-encryption` back to RouterOS's defaults.
-- A prefix RADIUS sends (`Delegated-IPv6-Prefix`) needs no setting. The session delegates it, with or without `prefix_delegation`.
+- Keep the subscribers in RADIUS, not in `/ppp secret`.
+- The plan sets the profiles `default` and `default-encryption` back to the defaults of RouterOS.
+- A prefix that RADIUS sends (`Delegated-IPv6-Prefix`) needs no setting. The session delegates this prefix, with or without `prefix_delegation`.
 
 ### DHCP servers with RADIUS
 
-Set up the RADIUS server to let a client in by its MAC address alone. RouterOS sends an empty password, and this `User-Name`:
+Configure the RADIUS server to accept a client only by its MAC address. RouterOS sends an empty password, and this `User-Name`:
 
-| Server | `User-Name`                                       | Example             |
-| ------ | ------------------------------------------------- | ------------------- |
-| DHCP   | The client's MAC address, in capitals             | `52:54:00:00:0B:02` |
-| DHCPv6 | The MAC address in the client's DUID, in capitals | `52:54:00:00:0B:01` |
+| Server | `User-Name`                                                                  | Example             |
+| ------ | ---------------------------------------------------------------------------- | ------------------- |
+| DHCP   | The MAC address of the client, in uppercase                                  | `52:54:00:00:0B:02` |
+| DHCPv6 | The MAC address in the DUID, the DHCP identifier of the client, in uppercase | `52:54:00:00:0B:01` |
 
-- All the DHCP and DHCPv6 servers with `radius` share one list of RADIUS servers and one `acct_interim_interval`.
-- A lease lasts the `Session-Timeout` of the server's accept, when it has one.
-- A DHCPv6 server asks about delegated prefixes only, and gives no address while it asks. So `radius` beside `pool` is refused there.
-- A prefix the accept sends (`Delegated-IPv6-Prefix`) replaces one from `prefix_delegation`.
-- RouterOS answers a change of authorization or a disconnect for a lease with a NAK.
+- All the DHCP and DHCPv6 servers with `radius` use the same list of RADIUS servers and the same `acct_interim_interval`.
+- If the accept of the RADIUS server has a `Session-Timeout`, the lease has that length.
+- A DHCPv6 server with `radius` requests only delegated prefixes from RADIUS, and gives no address. Thus Circuit rejects `radius` together with `pool` there.
+- A prefix in the accept (`Delegated-IPv6-Prefix`) replaces a prefix from `prefix_delegation`.
+- If RADIUS sends a change of authorization or a disconnect for a lease, RouterOS replies with a NAK.
 
 ### Option 82
 
-Option 82 (RFC 3046) on a DHCP relay is proven on RouterOS.
+Tests on RouterOS showed that Option 82 (RFC 3046) works on a DHCP relay.
 
-- RADIUS may accept a home by its line. When a relay added Option 82 to a request, RADIUS gets its circuit ID and remote ID, as RFC 4679's `Agent-Circuit-Id` and `Agent-Remote-Id`.
-- A RouterOS relay with `relay_agent_information` puts the 6 bytes of its interface's MAC address in the circuit ID. FreeRADIUS prints it as `0x525400000a03`.
-- The remote ID holds the client's MAC address.
+- RADIUS can accept a home by its line. If a relay added Option 82 to a request, RADIUS gets the circuit ID and the remote ID of that request.
+- The IDs come as the `Agent-Circuit-Id` and the `Agent-Remote-Id` of RFC 4679.
+- A RouterOS relay with `relay_agent_information` puts the 6 bytes of the MAC address of its interface in the circuit ID. FreeRADIUS prints this ID as `0x525400000a03`.
+- The remote ID contains the MAC address of the client.
 
 ## Users and management
 
 ### Roles
 
-RouterOS gets a group for each role, `circuit-read-only` and `circuit-operator`, proven on a CHR.
+Circuit creates a RouterOS group for each role. We tested the two groups on a CHR.
+
+| Group               | Permissions                                                             |
+| ------------------- | ----------------------------------------------------------------------- |
+| `circuit-read-only` | Log in, read the config, and use tools such as ping and traceroute      |
+| `circuit-operator`  | The same permissions, and also change the config and restart the router |
+
+The two groups cannot manage users, see secrets, or capture packets. For `apply`, use an `admin` user. RouterOS rejects the backup before a change if a user has one of the other two roles.
 
 ### Revoked certificates
 
-- Once one CA has a `crl_url`, write one on each CA of the device. RouterOS checks certificates against the lists for the whole router.
-- RouterOS refuses a certificate that points to the list of its CA while it holds no list of that CA.
+- If one CA has a `crl_url`, write one on each CA of the device. RouterOS checks certificates against the lists for the full router.
+- If a certificate points to the list of its CA, and the router does not have that list, RouterOS rejects the certificate.
 - RouterOS has no OCSP (RFC 6960).
 
 ## Monitoring
 
 ### Syslog over TLS
 
-Not built. RouterOS 7.24 sends syslog over TLS and checks the collector's CA. But it sends each message without the length RFC 5425 puts before it, or even a line feed after it. A collector can't tell where one message ends.
+Circuit does not have this feature. RouterOS 7.24 sends syslog through TLS and checks the CA of the collector. However, RouterOS does not send the length that RFC 5425 puts before each message, and sends no line feed after the message. Thus a collector cannot find the end of a message.

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: project, an edge router. The reader makes the four decisions of the edge router example, sees the part of edge-01.ts each one writes, and what circuit validate says about the result.
-
 import { computed, ref } from "vue";
 
 type Verdict = "good" | "warn" | "bad";
@@ -193,13 +191,11 @@ const code = computed(() => {
     ].join("\n");
 });
 
-/** What circuit validate printed for hurricane-electric without an import policy: the example's own check, and the policy no neighbor uses. Circuit stops on them while it reads the project, before its other checks. */
 const IMPORT_ERRORS = [
-    "sites/pop-1/edge-01.ts:103: edge-01: routing.policies.transit-import: no neighbor uses it as its import policy. Circuit writes a communities rule for the neighbors that use its policy, so it goes in a policy a neighbor names, not one another policy calls.",
-    "sites/pop-1/edge-01.ts:61: imports_filtered: edge-01: routing.bgp.neighbors.hurricane-electric: has no import_policy, so the router accepts no route from it. Write one.",
+    "sites/pop-1/edge-01.ts:108: edge-01: routing.policies.transit-import: this policy has a communities rule, but it is not the import policy of a neighbor. Put the rule in the policy that the neighbor names, and not in a policy that a different policy calls.",
+    "sites/pop-1/edge-01.ts:66: imports_filtered: edge-01: routing.bgp.neighbors.hurricane-electric: has no import_policy, thus the router accepts no route from it. Write an import_policy.",
 ];
 
-/** What circuit validate printed for each combination, run on the example with these choices. */
 const validate = computed(() => {
     const { import: imported, export: exported } = picked.value;
     const exportErrors = exported === "all" || exported === "noreject";
@@ -209,9 +205,9 @@ const validate = computed(() => {
 
     if (exportErrors) {
         lines.push(
-            "  error  edge-01: routing.bgp.neighbors.hurricane-electric: export_policy export does not end in an unconditional reject",
-            "  error  edge-01: routing.bgp.neighbors.de-cix-rs-v4: export_policy export does not end in an unconditional reject",
-            "  error  edge-01: routing.bgp.neighbors.de-cix-rs-v6: export_policy export does not end in an unconditional reject"
+            '  error  edge-01: routing.bgp.neighbors.hurricane-electric: export_policy export must end with a reject rule that has no if. Add { then: "reject" } at the end.',
+            '  error  edge-01: routing.bgp.neighbors.de-cix-rs-v4: export_policy export must end with a reject rule that has no if. Add { then: "reject" } at the end.',
+            '  error  edge-01: routing.bgp.neighbors.de-cix-rs-v6: export_policy export must end with a reject rule that has no if. Add { then: "reject" } at the end.'
         );
     }
 

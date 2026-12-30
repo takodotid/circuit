@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// A level's entry check: a few questions drawn from the level before it, with their answers in a new order each time. Passing opens the level in this browser.
-
 import { computed, onMounted, ref } from "vue";
 import { withBase } from "vitepress";
 import { Academy } from "../../academy";
@@ -17,7 +15,6 @@ const lessonTitle = (link: string) => about.lessons.find((lesson) => Academy.lin
 
 type Drawn = Question & { order: number[] };
 
-/** The questions of this try, each with its choices in the order shown. Drawn in the browser, so every try differs. */
 const drawn = ref<Drawn[]>([]);
 const picked = ref<Record<number, number>>({});
 const submitted = ref(false);

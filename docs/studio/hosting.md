@@ -1,13 +1,13 @@
 ---
-description: Run Studio on a server for the whole team, behind a login.
+description: Run Studio on a server for the full team, with a login.
 ---
 
 # Hosting Circuit Studio
 
-Run Studio on a server, and the whole team opens one address to see the network as the repo has it now.
+When Studio runs on a server, the full team opens one address. All persons then see the newest version of the network in the repo.
 
-::: warning Put it behind a login
-Studio has no login. It shows your whole design: devices, addresses, rules, and the names of users and secrets. Never put it on the internet as is. Put a login in front (a reverse proxy) or keep it on your VPN.
+::: warning Caution: use a login
+Do not put Studio on the internet without a login. Studio has no login, and it shows your full network: devices, addresses, rules, and the names of users and secrets. Put a reverse proxy with a login in front of Studio, or give access only through your VPN.
 :::
 
 ## The command
@@ -16,28 +16,30 @@ Studio has no login. It shows your whole design: devices, addresses, rules, and 
 circuit studio --host 0.0.0.0 --allow-host studio.example.com --no-open
 ```
 
-- The options are in [Start it](/studio/#start-it).
-- Compare and history need `git` on the server, and a clone with its full history.
-- With `--host 0.0.0.0` or a server's address, Studio never logs in to devices. With the default, `127.0.0.1`, it can, also for people who come through a proxy on the same server.
+- For the options, refer to [Start it](/studio/#start-it).
+- To compare versions and to show the history, Studio needs `git` on the server and a clone with the full history.
+- When Studio compares versions, it temporarily writes the other commit to `.circuit/cache/`. Thus, it needs permission to write there.
+- With `--host 0.0.0.0` or an address of the server, Studio does not log in to devices.
+- With the default address, `127.0.0.1`, Studio can log in to devices. This is also true for persons who connect through a proxy on the same server.
 
 ## With Docker Compose
 
-This runs three containers:
+This procedure runs three containers:
 
-- `sync` pulls your repository every minute.
+- `sync` pulls your repository each minute.
 - `studio` runs Studio.
-- `proxy` runs [Caddy](https://caddyserver.com), which gets a certificate for your name and asks for a password.
+- `proxy` runs [Caddy](https://caddyserver.com). Caddy gets a certificate for your domain name, and it requests a password.
 
-1. Point a name, such as `studio.example.com`, at the server.
-2. On the server, clone your network's repository into a folder named `network`.
-3. Beside `network`, save two files:
-    - `deploy-key`, a deploy key that can only read the repository. Run `chmod 600 deploy-key`, so only its owner can read it.
-    - `known_hosts`, with the git host's key.
-4. Beside them, write `compose.yaml`:
+1. In your DNS, point a name, such as `studio.example.com`, to the server.
+2. On the server, clone the repository of your network into a folder with the name `network`.
+3. Next to `network`, save two files:
+    - `deploy-key`, a deploy key that can only read the repository
+    - `known_hosts`, which contains the key of the git host.
+4. Run `chmod 600 deploy-key`. Then only the owner of the file can read it.
+5. In the same folder, write `compose.yaml`:
 
     ```yaml
     services:
-        # Pulls the network's repository every minute. Studio sees each change.
         sync:
             image: alpine/git
             entrypoint: ["sh", "-c", "while true; do git -c safe.directory=/network -C /network pull --ff-only --quiet; sleep 60; done"]
@@ -71,13 +73,13 @@ This runs three containers:
         caddy-data:
     ```
 
-5. Make a password hash for the login:
+6. Create a password hash for the login:
 
     ```bash
     docker run --rm caddy:2 caddy hash-password --plaintext 'a long password'
     ```
 
-6. Beside `compose.yaml`, write `Caddyfile`, with the hash in place of `<hash>`:
+7. In the same folder, write `Caddyfile`. Replace `<hash>` with the password hash:
 
     ```
     studio.example.com {
@@ -88,15 +90,21 @@ This runs three containers:
     }
     ```
 
-7. Run `docker compose up -d`, and open `https://studio.example.com`.
+8. Run `docker compose up -d`, and open `https://studio.example.com`. The browser shows a login prompt. After the login, Studio opens.
 
 ### Update Studio
 
-Studio runs the version in the project's `.circuit/version`, which it reads when it starts.
+When Studio starts, it reads the `.circuit/version` file of the project, and it runs that version.
 
-1. Run `circuit update` in the project, commit, and push.
-2. Once the server has pulled it, run `docker compose restart studio`.
+1. Run `circuit update` in the project.
+2. Commit and push the change.
+3. Wait one minute, until the server pulls the commit.
+4. Run `docker compose restart studio`.
 
 ## Without Docker
 
-Anything that keeps a clone pulled and the command running works: systemd for `circuit studio`, cron for `git pull --ff-only`, and the proxy you already have. nginx needs no extra setting.
+The server must have:
+
+- A service that runs `circuit studio`, such as systemd
+- A scheduled task that runs `git pull --ff-only` in the clone, such as cron
+- A reverse proxy with a login. nginx does not need a special setting.
