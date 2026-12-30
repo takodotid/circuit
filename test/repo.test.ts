@@ -115,6 +115,22 @@ describe("agent instructions", () => {
     });
 });
 
+test("each decision has a different number, and each reference is to a decision that is there", () => {
+    const decisions = [...read("DECISIONS.md").matchAll(/^- \*\*(\d+)\.\*\*/gm)].map((match) => match[1]!);
+    const twice = decisions.filter((number, index) => decisions.indexOf(number) !== index);
+    const REPLACED = ["59"];
+
+    const missing = files
+        .filter((file) => /\.(md|ts|vue|yml)$/.test(file) && !file.startsWith("test/fixtures/"))
+        .flatMap((file) =>
+            [...read(file).matchAll(/\bdecisions? (\d+)\b/g)]
+                .filter(([, number]) => !decisions.includes(number!) && !REPLACED.includes(number!))
+                .map(([, number]) => `${file}: DECISIONS.md has no decision ${number}.`)
+        );
+
+    expect({ twice, missing }).toEqual({ twice: [], missing: [] });
+});
+
 test("a workflow pins each action to a commit and each Docker image to a checksum", () => {
     const loose: string[] = [];
     for (const file of files.filter((file) => file.startsWith(".github/workflows/"))) {
@@ -159,6 +175,7 @@ describe("code", () => {
         (file) => /^src\/.+\.ts$/.test(file) && !/^src\/(config|studio\/app)\//.test(file) && !file.endsWith(".generated.ts")
     );
     const squash = (name: string) => name.replace(/[^a-z0-9]/gi, "").toLowerCase();
+    const platformFolders = new Set(files.flatMap((file) => /^src\/platforms\/([^/]+)\//.exec(file)?.[1] ?? []));
 
     const classes = (text: string) =>
         [...text.matchAll(/^(export )?(?:abstract )?class (\w+)[^\n]*?(?:\{\}$|\{\n([\s\S]*?)^\}(?=\n$))/gm)].map(
@@ -227,16 +244,77 @@ describe("code", () => {
         expect(wrong).toEqual([]);
     });
 
+    test("the syntax of a vendor is only in the adapter of its platform", () => {
+        const SHARED = new Set(["index", "models", "panels"]);
+        const wrong = files
+            .filter((file) => /^src\/.+\.(ts|vue)$/.test(file))
+            .flatMap((file) =>
+                [...read(file).matchAll(/from "(\.[^"]+)"/g)].flatMap(([, path]) => {
+                    const target = join(dirname(file), path!).split("/");
+                    if (target[1] !== "platforms" || !platformFolders.has(target[2]!) || file.startsWith(`src/platforms/${target[2]}/`))
+                        return [];
+
+                    const shared = SHARED.has(target[3] ?? "index") && !platformFolders.has(file.split("/")[2]!);
+                    return shared ? [] : [`${file}: do not import ${path}. Only src/platforms/${target[2]}/ can use this file.`];
+                })
+            );
+
+        expect(wrong).toEqual([]);
+    });
+
+    test("a part of Circuit does not import the parts that use it", () => {
+        const CAN_IMPORT: Record<string, string[]> = {
+            config: ["platforms"],
+            core: ["config"],
+            checks: ["config", "core", "platforms"],
+            transport: ["core"],
+            platforms: ["config", "core", "transport"],
+            integrations: ["config", "core", "platforms"],
+            studio: ["checks", "config", "core", "integrations", "platforms", "transport"],
+        };
+        const wrong = files
+            .filter((file) => /^src\/[^/]+\/.+\.(ts|vue)$/.test(file))
+            .flatMap((file) => {
+                const part = file.split("/")[1]!;
+                const allowed = CAN_IMPORT[part];
+                return [...read(file).matchAll(/(?:from|import\() ?"(\.[^"]+)"/g)].flatMap(([, path]) => {
+                    const [, target, inside] = join(dirname(file), path!).split("/");
+                    const fine = !allowed || !inside || target === part || allowed.includes(target!);
+                    return fine ? [] : [`${file}: src/${part}/ does not use src/${target}/, thus do not import ${path}.`];
+                });
+            });
+
+        expect(wrong).toEqual([]);
+    });
+
     test("the language in src/config is functions and types", () => {
         const wrong = files.filter((file) => file.startsWith("src/config/") && /^(export )?(abstract )?class /m.test(read(file)));
 
         expect(wrong).toEqual([]);
     });
 
-    test("an example has no cast", () => {
-        const wrong = files.filter((file) => file.startsWith("examples/") && /\bas const\b|\bsatisfies\b/.test(read(file)));
+    const projectSamples = () => [
+        ...files.filter((file) => /^examples\/.+\.ts$/.test(file)).map((file) => ({ file, text: read(file) })),
+        ...files
+            .filter((file) => (file.startsWith("docs/") && file.endsWith(".md")) || file === "README.md")
+            .flatMap((file) =>
+                [...read(file).matchAll(/^ *```ts\b.*\n([\s\S]*?)^ *```$/gm)].map((match) => ({
+                    file,
+                    text: match[1]!.replace(/\/\/.*$/gm, ""),
+                }))
+            ),
+    ];
 
-        expect(wrong).toEqual([]);
+    test("an example of a project has no cast", () => {
+        const wrong = projectSamples().filter(({ text }) => /\bas (?:const|any|unknown|[A-Z]\w*)\b|\bsatisfies\b/.test(text));
+
+        expect(wrong.map(({ file }) => file)).toEqual([]);
+    });
+
+    test("an example of a project does not write a feature that is off", () => {
+        const wrong = projectSamples().filter(({ text }) => /\benabled: false\b/.test(text));
+
+        expect(wrong.map(({ file }) => file)).toEqual([]);
     });
 
     test("each platform has its models, their panels, and its traps", () => {
