@@ -124,6 +124,7 @@ button
 buttons
 byte
 cable
+cache
 cage
 call
 callout
@@ -191,6 +192,7 @@ commander
 comment
 commercial
 commit
+commitlint
 community
 company
 comparison
@@ -224,6 +226,7 @@ cron
 crypt
 cspf
 ctrl
+curl
 cursor
 custom
 customer
@@ -901,6 +904,8 @@ spreadsheet
 square
 src
 ssh
+ssh-keygen
+sshsig
 stack
 staging
 staircase

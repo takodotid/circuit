@@ -41,3 +41,13 @@ test(
     },
     COMMITLINT_MS
 );
+
+test(
+    "the commit check rejects a message that is not in Simplified Technical English, but not a message of Renovate",
+    () => {
+        expect(accepts("fix(cli): add the name of the device\n\nThe error did not show the device.\n")).toBe(true);
+        expect(accepts("fix(cli): add the name of the device\n\nIt's been broken for ages, so nobody could tell.\n")).toBe(false);
+        expect(accepts("chore(deps): update dependency vite to v8.4.7\n")).toBe(true);
+    },
+    COMMITLINT_MS
+);

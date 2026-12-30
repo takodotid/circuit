@@ -178,7 +178,7 @@ RouterOS identifies a peer by the ID that the peer sends, not by the subject of 
 - The RADIUS servers for EAP can be in a VRF.
 - RouterOS also gives a client the selectors as the subnets of its configuration payload.
 
-::: warning Approximately 1 login in 256 fails
+::: info Approximately 1 login in 256 fails
 
 On RouterOS 7.24.6, IKE on UDP 4500 fails for a client if the first byte of the client's IKE SPI is zero. The router then sends no reply. Each login uses a new SPI, thus a new try has the same probability of failure.
 

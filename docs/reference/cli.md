@@ -273,7 +273,7 @@ edge-01: 198.51.100.7:40000 is 100.64.0.243 (to_pool 198.51.100.0/27, ports 3932
 | `--format <format>` | The format of the output: `text`, or `json` for a script. The default is `text`. |
 
 ::: warning The answer is for the config in your files
-Circuit reads the project, and not the device. If the abuse report is about a previous day, find the commit of that day with `git log --until=<date>`. Check out that commit, and then run the command.
+If the abuse report is about a previous day, check out the commit of that day. Circuit reads the project, and not the device, thus the current files can give the incorrect subscriber. To find the commit, run `git log --until=<date>`.
 :::
 
 | Argument                               | Output                                                                                 |

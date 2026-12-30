@@ -10,7 +10,7 @@ const LIMIT = { instruction: 20, description: 25, paragraph: 6, parentheses: 12 
 const SHORTEST_COUNTED_SENTENCE = 4;
 const EXCERPT_LENGTH = 60;
 
-const folder = join(import.meta.dir, "words");
+const folder = join(import.meta.dirname, "words");
 const readWords = (name: string) =>
     readFileSync(join(folder, name), "utf8")
         .split("\n")
@@ -135,7 +135,7 @@ const splitSentences = (text: string): string[] => {
 
 const isInstruction = (sentence: string) => {
     const command = sentence.replace(/^(?:If|When|Before|After|To|While|For|On|In|Then)\b[^,]*, (?:then )?/, "");
-    const first = /^(?:Do not |Always |Then, )?([A-Za-z]+)/.exec(command)?.[1]?.toLowerCase();
+    const first = /^(?:Do not |Always |Immediately |Then, )?([A-Za-z]+)/.exec(command)?.[1]?.toLowerCase();
     return first !== undefined && imperatives.has(first) && !/^\w+ (?:is|are|was|has|have|can|must|does)\b/.test(command);
 };
 
@@ -208,6 +208,14 @@ export const check = (passages: Passage[]): Report => {
                 line,
                 rule: "6.6",
                 message: `${main.length} sentences, and the limit is ${LIMIT.paragraph}`,
+                sentence: text.slice(0, EXCERPT_LENGTH),
+            });
+
+        if (kind === "caution" && !(main.length > 1 && isInstruction(main[0]!)))
+            report.findings.push({
+                line,
+                rule: "7.3",
+                message: "a caution starts with the command, and its second sentence is the result of an error",
                 sentence: text.slice(0, EXCERPT_LENGTH),
             });
 

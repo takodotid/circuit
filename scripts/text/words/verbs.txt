@@ -166,6 +166,7 @@ undo
 uninstall
 unset
 update
+upload
 validate
 verify
 withdraw
