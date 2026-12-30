@@ -165,8 +165,8 @@ export class Vrp extends Platform {
     private static readonly NO_L3VPN =
         "L3VPN: Huawei's guide says a CloudEngine switch can't be a PE on an MPLS network, and V200R005 asks to reset each session that starts to carry vpnv4, so it was not tried";
 
-    /** A `?` sent by a script is run, not taken as help, so a line with one is refused. */
-    private static readonly READS = /^display\s[^?]*$/;
+    /** `display`, with filters that only print. A `>` or another filter may write a file, so a line with one is refused. So is one with a `?`, which a script runs instead of getting help. */
+    private static readonly READS = /^display\s[^?|>]*(?:\|\s*(?:begin|count|exclude|ignore-case|include|last|no-more|section)\b[^?|>]*)*$/;
 
     private static readonly COMMAND_TIMEOUT_MS = 10_000;
     private static readonly PROMPT_TIMEOUT_MS = 15_000;

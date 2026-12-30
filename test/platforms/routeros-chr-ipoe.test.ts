@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Ssh } from "../../src/transport/ssh";
 
 /** Each CHR's SSH, as `host:port`. Each has the user `operator`, with the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const edgeChr = process.env.CIRCUIT_TEST_CHR;
@@ -152,6 +153,19 @@ function reported(): boolean {
 
 const ready = Boolean(edgeChr && cpeChr && hostChr && radiusSecret && cpeMac);
 
+/** Runs a command on a CHR over SSH, for what `circuit exec` refuses: a change made by hand. */
+async function onChr(chr: string, command: string): Promise<string> {
+    const [host, port] = chr.split(":");
+    const client = await Ssh.connect({ host: host!, port: Number(port), user: "operator+ct", password: () => password });
+    try {
+        const output = await Ssh.exec(client, command);
+        console.log(`$ ${chr} ${command}\n${output}`);
+        return output;
+    } finally {
+        client.end();
+    }
+}
+
 describe.skipIf(!ready)("a CHR serving DHCP, each lease checked by RADIUS", () => {
     beforeAll(() => {
         write(
@@ -178,9 +192,9 @@ describe.skipIf(!ready)("a CHR serving DHCP, each lease checked by RADIUS", () =
 
     test(
         "cpe-01, which RADIUS knows by its MAC, gets a lease, host-01 gets none, and each lease's use is reported every minute",
-        () => {
+        async () => {
             // A client keeps a lease it took in an earlier test, which renews only after minutes: each gives its up and asks again.
-            for (const client of ["cpe-01", "host-01"]) circuit("exec", client, "/ip dhcp-client release [find]");
+            for (const chr of [cpeChr!, hostChr!]) await onChr(chr, "/ip dhcp-client release [find]");
 
             expect(eventually(() => CPE_LEASE.test(lease("cpe-01")))).toBe(true);
             circuit("exec", "edge-01", "/ip dhcp-server lease print detail");

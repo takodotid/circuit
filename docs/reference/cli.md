@@ -100,16 +100,16 @@ circuit exec fw-01 --global 'show system np6'
 | `--global`            | FortiOS with VDOMs: runs the commands in the settings the whole device shares.           |
 | `--console`           | Goes through the serial console on a jump host instead of SSH.                           |
 
-Circuit refuses any command that could change the device, and any command of more than one line, before it connects.
+Circuit refuses any command that could change the device, and any command with a line break, a Tab, or another control character, before it connects. Every part of a command must only read, so a pipe that writes a file, like Junos's `| save`, is refused too.
 
-| Platform     | Allowed                                                                          |
-| ------------ | -------------------------------------------------------------------------------- |
-| RouterOS     | `print`, `monitor`, `ping`, `traceroute`, `torch`, `export`, and the like        |
-| VRP          | `display ...`                                                                    |
-| Raisecom ROS | `show ...`                                                                       |
-| Junos        | `show ...`, and [`show` on the PFE](/reference/junos#reading-the-pfe)            |
-| FortiOS      | `show ...`, `get ...`, and read-only `diagnose` / `execute`, like `execute ping` |
-| EOS          | `show ...`, with filters that only print, like `\| include` and `\| json`        |
+| Platform     | Allowed                                                                                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RouterOS     | `print`, `monitor`, `ping`, `traceroute`, `torch`, `export`, and the like, also joined by `;` or in `:put [...]` and `:foreach`. Write the command's name in full |
+| VRP          | `display ...`, with filters that only print, like `\| include`                                                                                                    |
+| Raisecom ROS | `show ...`                                                                                                                                                        |
+| Junos        | `show ...`, with pipes that only print, like `\| match` and `\| display`, and no `;`. Also [`show` on the PFE](/reference/junos#reading-the-pfe)                  |
+| FortiOS      | `show ...`, `get ...`, and read-only `diagnose` / `execute`, like `execute ping`                                                                                  |
+| EOS          | `show ...`, with filters that only print, like `\| include` and `\| json`                                                                                         |
 
 With `--vdom` or `--global`, Circuit enters the VDOM or `config global` itself and leaves it at the end. It enters a VDOM only if the device lists it, since `edit` would create one.
 

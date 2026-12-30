@@ -432,11 +432,11 @@ export class ProjectCommands {
             commands.push(await Ui.text("Command to run", { check: (value) => (value.trim() ? undefined : "Type a command.") }));
         if (!commands.length) Ui.fail("Give a command to run, or --file.");
 
-        // A shell runs each line as a command of its own, so a second line would pass the read-only check unseen.
-        const multiLine = commands.filter((command) => /[\r\n]/.test(command));
+        // A shell runs each line as a command of its own, so a second line would pass the read-only check unseen. A control character edits the line in the shell: Ctrl-U removes what was checked.
+        const multiLine = commands.filter((command) => /\p{Cc}/u.test(command));
         if (multiLine.length)
             Ui.fail(
-                `Nothing sent: a command is one line. Give each line as a command of its own, or list them in --file.\n${multiLine.map((command) => `  ${JSON.stringify(command)}`).join("\n")}`
+                `Nothing sent: a command is one line, without a Tab or another control character. Give each line as a command of its own, or list them in --file.\n${multiLine.map((command) => `  ${JSON.stringify(command)}`).join("\n")}`
             );
 
         const refused = commands.filter((command) => !adapter.readOnly(command));
