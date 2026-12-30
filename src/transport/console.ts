@@ -270,6 +270,8 @@ $port.Close()
                 clearTimeout(limit);
                 fail(new Error(`the console relay stopped: ${said.trim() || "no reason given"}`));
             });
+            // The channel closes only when its output is read.
+            channel.on("data", () => {});
         });
     }
 
