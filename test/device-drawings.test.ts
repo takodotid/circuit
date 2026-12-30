@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { COMING_SOON } from "../docs/.vitepress/theme/home/coming-soon";
 import { ProjectMaps } from "../docs/.vitepress/theme/diagrams/project-maps";
 import { HomeDrawing } from "../docs/.vitepress/theme/home/home-drawing";
 import type { HomeContent } from "../docs/.vitepress/theme/home/home-content";
@@ -166,20 +167,29 @@ describe("the home page", () => {
             box: logo.props["viewBox"],
             paths: logo.all("path").map((path) => path.props["d"]),
         }));
-        const { mikrotik, huawei, raisecom, juniper, fortinet, arista } = LOGOS;
+        const { mikrotik, huawei, raisecom, juniper, fortinet, arista, cisco } = LOGOS;
         expect(shown).toEqual(
-            [mikrotik, huawei, raisecom, juniper, fortinet, arista].map(({ width, height, shapes }) => ({
+            [mikrotik, huawei, raisecom, juniper, fortinet, arista, cisco].map(({ width, height, shapes }) => ({
                 box: `0 0 ${width} ${height}`,
                 paths: shapes.map((shape) => shape.path),
             }))
         );
     });
 
+    test("the opening shows a label on the logo of each platform that is not ready", async () => {
+        const drawn = await BrowserCode.render(`${theme}/home/HomeOpening.vue`);
+        const labelled = drawn
+            .all("span", "soon")
+            .map((vendor) => [vendor.all("title")[0]!.content, vendor.all("span", "tag")[0]!.content]);
+        expect(labelled).toEqual(COMING_SOON.map(({ name }) => [name, "Coming soon"]));
+    });
+
     test("the rack shows the front of each model that has a panel", async () => {
+        const fronts = [...models, ...COMING_SOON].map(({ panel }) => panel.front);
         const drawn = await BrowserCode.render(`${theme}/home/HomeRuns.vue`);
         const heights = drawn.all("rect", "chassis").map((front) => Number(front.props["height"]));
-        expect(heights.toSorted((a, b) => a - b)).toEqual(models.map(({ panel }) => panel.front.height).toSorted((a, b) => a - b));
-        expect(paintOf(drawn)).toEqual(expect.arrayContaining(models.map(({ panel }) => Panel.body(panel.front))));
+        expect(heights.toSorted((a, b) => a - b)).toEqual(fronts.map((front) => front.height).toSorted((a, b) => a - b));
+        expect(paintOf(drawn)).toEqual(expect.arrayContaining(fronts.map((front) => Panel.body(front))));
     });
 
     test("the page highlights a port on the router when its line is in the file again", async () => {

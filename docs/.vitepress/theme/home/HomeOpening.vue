@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { withBase } from "vitepress";
 import PanelFace from "../diagrams/PanelFace.vue";
 import { Install } from "../install";
+import { COMING_SOON } from "./coming-soon";
 import CommandCopy from "./CommandCopy.vue";
 import { HomeContent } from "./home-content";
 import { HomeDrawing } from "./home-drawing";
@@ -15,7 +16,10 @@ onMounted(() => (system.value = Install.SYSTEMS.find((entry) => entry.id === Ins
 
 const FACES = ["side", "front", "top"] as const;
 const SHAPE_OF_EQUAL_AREA = 6;
-const vendors = HomeContent.PLATFORMS.map((entry) => {
+const vendors = [
+    ...HomeContent.PLATFORMS.map(({ name, logo }) => ({ name, logo, soon: false })),
+    ...COMING_SOON.map(({ name, logo }) => ({ name, logo, soon: true })),
+].map((entry) => {
     const { width, height } = entry.logo;
     return {
         ...entry,
@@ -25,7 +29,7 @@ const vendors = HomeContent.PLATFORMS.map((entry) => {
         },
     };
 });
-const platformNames = `Circuit configures ${HomeContent.PLATFORMS.map((entry) => entry.name).join(", ")}. Refer to the features of each platform.`;
+const platformNames = `Circuit configures ${HomeContent.PLATFORMS.map((entry) => entry.name).join(", ")}. Circuit does not configure ${COMING_SOON.map((entry) => entry.name).join(", ")} at this time. Refer to the features of each platform.`;
 
 const layers = LAYERS_FROM_BOTTOM.map((name) => ({
     name,
@@ -202,16 +206,13 @@ const isLit = (layer: string) => PARTS[active.value - 1]?.layer === layer;
         <a class="vendors" :href="withBase('/reference/platforms')" :aria-label="platformNames">
             <span class="platforms-label">Platforms</span>
             <span class="logos" aria-hidden="true">
-                <svg
-                    v-for="{ name, platform, logo, style } in vendors"
-                    :key="platform"
-                    class="logo"
-                    :style="style"
-                    :viewBox="`0 0 ${logo.width} ${logo.height}`"
-                >
-                    <title>{{ name }}</title>
-                    <path v-for="(shape, index) in logo.shapes" :key="index" :d="shape.path" />
-                </svg>
+                <span v-for="{ name, logo, style, soon } in vendors" :key="name" class="vendor" :class="{ soon }">
+                    <svg class="logo" :style="style" :viewBox="`0 0 ${logo.width} ${logo.height}`">
+                        <title>{{ name }}</title>
+                        <path v-for="(shape, index) in logo.shapes" :key="index" :d="shape.path" />
+                    </svg>
+                    <span v-if="soon" class="tag">Coming soon</span>
+                </span>
             </span>
         </a>
     </header>
@@ -627,6 +628,26 @@ h1 span {
     gap: calc(36 * var(--px));
 }
 
+.vendor.soon {
+    position: relative;
+    justify-self: start;
+}
+
+.soon .logo {
+    opacity: 0.75;
+}
+
+.tag {
+    position: absolute;
+    top: calc(100% + 5px);
+    left: 50%;
+    font-size: max(10px, calc(11 * var(--px)));
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+    transform: translateX(-50%);
+}
+
 .logo {
     display: block;
     height: calc(max(18px, calc(26 * var(--px))) * var(--scale));
@@ -710,6 +731,13 @@ h1 span {
         gap: 18px;
         margin-top: 26px;
         padding-top: 20px;
+    }
+
+    .tag {
+        position: static;
+        display: block;
+        margin-top: 6px;
+        transform: none;
     }
 
     .logos {

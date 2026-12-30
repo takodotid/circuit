@@ -98,6 +98,7 @@
             "files": [
                 "docs/.vitepress/theme/academy/widgets/**",
                 "docs/.vitepress/theme/diagrams/project-maps.ts",
+                "docs/.vitepress/theme/home/coming-soon.ts",
                 "docs/.vitepress/theme/home/home-drawing.ts",
                 "src/studio/app/src/lib/graph-glide.ts",
                 "src/studio/app/src/lib/graph-look.ts",

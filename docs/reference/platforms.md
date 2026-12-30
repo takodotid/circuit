@@ -19,6 +19,14 @@ Before the first apply, read the page of your platform. It shows how Circuit bui
 - **Version check.** On RouterOS, Junos, FortiOS, and EOS, `diff` and `apply` stop if the device has a different version. On VRP and Raisecom ROS, Circuit does not check the version. On these two platforms, check the version before the first apply.
 - **Models.** Circuit accepts only the models on which it was tested. To use a different model, add its port list. Refer to [Contributing](/contributing).
 
+## Coming soon
+
+Circuit does not have an adapter for these platforms at this time. If a project uses one of them, `circuit validate` shows an error. The issue shows the progress.
+
+| OS          | First model                           | Issue                                                   |
+| ----------- | ------------------------------------- | ------------------------------------------------------- |
+| Cisco NX-OS | Cisco Nexus 9000 Series N9K-C9372PX-E | [#539](https://github.com/takodotid/circuit/issues/539) |
+
 ## Feature matrix
 
 The tables come from the code of Circuit, not from datasheets. [Standards](/reference/standards) gives the RFC for each feature.
