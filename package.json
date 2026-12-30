@@ -40,7 +40,7 @@
     ],
     "scripts": {
         "typecheck": "bun run editor-types && bunx tsc --noEmit && bun scripts/vue-tsc.ts -p src/studio/app && bun scripts/vue-tsc.ts -p docs",
-        "test": "bun run editor-types && bun test",
+        "test": "bun run editor-types && bun test --parallel=3 --coverage --coverage-reporter=lcov --coverage-dir=node_modules/.cache/coverage && bun scripts/coverage.ts",
         "lint": "bun run lint:code && bun run lint:prose && bun run lint:unused",
         "lint:code": "oxlint",
         "lint:prose": "vale --minAlertLevel=error --glob='!**/node_modules/**' AGENTS.md README.md SECURITY.md CONTRIBUTING.md DESIGN.md DECISIONS.md .claude/skills docs src scripts test examples",

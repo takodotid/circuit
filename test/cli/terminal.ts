@@ -10,7 +10,7 @@ import { Ssh } from "../../src/transport/ssh";
 const REPO = join(import.meta.dir, "..", "..");
 const ENTRY = join(REPO, "src", "cli", "index.ts");
 
-const CTRL_C: typeof prompts.CANCEL_SYMBOL = prompts.CANCEL_SYMBOL;
+export const CTRL_C: typeof prompts.CANCEL_SYMBOL = prompts.CANCEL_SYMBOL;
 
 /** For a list, the text is the start of a label. */
 export type Answer = string | boolean | typeof CTRL_C;

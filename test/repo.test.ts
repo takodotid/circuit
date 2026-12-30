@@ -441,6 +441,7 @@ describe("samples", () => {
             701: "Verizon",
             1299: "Arelion",
             2906: "Netflix",
+            3356: "Lumen",
             3491: "PCCW",
             6695: "DE-CIX",
             6777: "AMS-IX",

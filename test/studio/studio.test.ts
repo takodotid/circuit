@@ -242,7 +242,8 @@ describe("a comparison with a commit of the project", () => {
             host: "127.0.0.1",
             allowHosts: [],
             gather: (root) => {
-                const text = readFileSync(join(root, "edge-01.ts"), "utf8");
+                const file = join(root, "edge-01.ts");
+                const text = existsSync(file) ? readFileSync(file, "utf8") : "removed";
                 reads.push(text);
                 return Promise.resolve(JSON.stringify(isBroken ? { error: "no device" } : { project: text, files }));
             },

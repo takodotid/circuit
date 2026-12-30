@@ -1,0 +1,218 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { EditorTypes } from "../../src/cli/editor-types";
+
+type Case = { problem: string; source: string; error: string };
+
+const circuit = (settings: string) => `export const net = circuit({ asn: 64500, ${settings} });\n`;
+const device = (fields: string, network = "as64500") =>
+    [
+        `import { ${network} } from "../circuit";`,
+        "",
+        `export default ${network}.device({`,
+        '    name: "sw-01",',
+        `    ${fields}`,
+        '    site: "site-a",',
+        '    platform: "junos",',
+        '    model: "QFX5100-48S-6Q",',
+        '    connection: { host: "192.0.2.1", user: "circuit" },',
+        '    system: { users: { circuit: { role: "admin", password: secret("PASSWORD") } } },',
+        "});",
+        "",
+    ].join("\n");
+const part = (type: string, value: string) => `export const rules = part("${type}", ${value});\n`;
+const twoParts = (first: string, second: string) =>
+    device(`include: [{ "sw-01": part("device", { ${first} }) }, { "sw-01": part("device", { ${second} }) }],`);
+
+const NETWORKS = [
+    'const sites = { "site-a": { description: "A" } } as const;',
+    "export const as64500 = circuit({ asn: 64500, sites });",
+    "export const as64501 = circuit({ asn: 64501, sites, communities: { blackhole: { code: 1 } } });",
+    "export const as64502 = circuit({ asn: 64502, sites, communities: { groups: { transit: { value: 1 } }, blackhole: { code: 1 } } });",
+    "",
+].join("\n");
+
+const cases: Case[] = [
+    {
+        problem: "a site that the network does not have",
+        source: device("").replace('"site-a"', '"site-b"'),
+        error: `'"site-b"' is not assignable to type '"site-a"'`,
+    },
+    {
+        problem: "a port that the model does not have",
+        source: device('interfaces: { ethernet: { "10g-1": {}, "10g-49": {} } },'),
+        error: "10g-49 is not a port of QFX5100-48S-6Q",
+    },
+    {
+        problem: "a VLAN that the device does not declare",
+        source: device(
+            'switching: { vlans: { mgmt: { id: 10 } } }, interfaces: { ethernet: { "10g-1": { trunk_vlans: merge(["mgmt", "exchange"]) } } },'
+        ),
+        error: `'"exchange"' is not assignable to type 'ItemOrList<"mgmt">'`,
+    },
+    {
+        problem: "an untrusted VLAN in a network without the check for it",
+        source: device("switching: { vlans: { transit: { id: 10, untrusted: true } } },"),
+        error: "permitted only if circuit.ts enables the check untrusted_vlans",
+    },
+    {
+        problem: "the communities of a neighbor in a network without communities",
+        source: device('routing: { bgp: { neighbors: { "192.0.2.2": { remote_as: 64510, communities: { groups: ["transit"] } } } } },'),
+        error: "permitted only if circuit.ts has communities",
+    },
+    {
+        problem: "a communities rule in a network without communities",
+        source: device('routing: { policies: { import: [{ communities: "import" }] } },'),
+        error: "permitted only if circuit.ts has communities",
+    },
+    {
+        problem: "a group of a neighbor in a network without groups",
+        source: device(
+            'routing: { bgp: { neighbors: { "192.0.2.2": { remote_as: 64510, communities: { groups: ["transit"] } } } } },',
+            "as64501"
+        ),
+        error: "write communities.groups in circuit.ts",
+    },
+    {
+        problem: "a group of a neighbor that the network does not have",
+        source: device(
+            'routing: { bgp: { neighbors: { "192.0.2.2": { remote_as: 64510, communities: { groups: ["peer"] } } } } },',
+            "as64502"
+        ),
+        error: `'"peer"' is not assignable to type '"transit"'`,
+    },
+    {
+        problem: "a request that the network does not have",
+        source: device('routing: { policies: { import: [{ communities: "import", accept_requests: ["prepend"] }] } },', "as64502"),
+        error: `'"prepend"' is not assignable to type '"blackhole"'`,
+    },
+    {
+        problem: "an unknown field in a merged route policy rule",
+        source: device('routing: { policies: { export: merge([{ then: "accept" }, { set: { med: 1 }, thn: "accept" }]) } },'),
+        error: "thn is not a field of a route policy rule. The nearest name is then.",
+    },
+    {
+        problem: "an unknown field in a merged static route",
+        source: device('routing: { static_routes: merge([{ prefix: "0.0.0.0/0", nexthop: "192.0.2.1" }]) },'),
+        error: "nexthop is not a field of an item of this list. The nearest name is next_hop.",
+    },
+    {
+        problem: "one field with two values in the parts of a device",
+        source: twoParts('interfaces: { ethernet: { "10g-1": { mtu: 9000 } } }', 'interfaces: { ethernet: { "10g-1": { mtu: 1500 } } }'),
+        error: "interfaces.ethernet.10g-1.mtu is written two times",
+    },
+    {
+        problem: "one rule list in two parts of a device",
+        source: twoParts(
+            'routing: { policies: { export: [{ then: "accept" }] } }',
+            'routing: { policies: { export: [{ then: "reject" }] } }'
+        ),
+        error: "routing.policies.export is a rule list written in two locations",
+    },
+    {
+        problem: "one VLAN with two IDs in a merge of maps",
+        source: "export const vlans = merge([{ mgmt: { id: 10 } }, { mgmt: { id: 20 } }]);\n",
+        error: "mgmt.id is written two times",
+    },
+    {
+        problem: "an unknown field in a device part",
+        source: part("device", "{ swiching: { vlans: { mgmt: { id: 10 } } } }"),
+        error: "swiching is not a field of a device part. The nearest name is switching.",
+    },
+    {
+        problem: "an unknown field that is not near a correct name",
+        source: part("device", "{ telemetry: { port: 57400 } }"),
+        error: "telemetry is not a field of a device part.",
+    },
+    {
+        problem: "an unknown condition in a filter part",
+        source: part("filter", '[{ if: { protocl: "tcp" }, then: "accept" }]'),
+        error: "protocl is not a field of if. The nearest name is protocol.",
+    },
+    {
+        problem: "an unknown action in a filter part",
+        source: part("filter", '[{ then: "acept" }]'),
+        error: `'"acept"' is not assignable to type '"accept" | "drop" | "reject"'`,
+    },
+    {
+        problem: "an unknown field in a filter part",
+        source: part("filter", '[{ fastpath: true, then: "accept" }]'),
+        error: "fastpath is not a field of a filter rule. The nearest name is fast_path.",
+    },
+    {
+        problem: "an unknown field in a NAT part",
+        source: part("nat", '[{ then: "snat", to_addres: "192.0.2.1" }]'),
+        error: "to_addres is not a field of a nat rule. The nearest name is to_address.",
+    },
+    {
+        problem: "an unknown field in an ACL part",
+        source: part("acl", '[{ then: "accept", rat: "1M" }]'),
+        error: "rat is not a field of an acl rule. The nearest name is rate.",
+    },
+    {
+        problem: "an unknown field in a policy routing part",
+        source: part("policy-routing", '[{ routing_tabel: "transit" }]'),
+        error: "routing_tabel is not a field of a policy-routing rule. The nearest name is routing_table.",
+    },
+    {
+        problem: "a second field in a call rule",
+        source: part("policy", '[{ call: "common-sanity", description: "Sanity" }]'),
+        error: "description is not a field of a call rule.",
+    },
+    {
+        problem: "an unknown field in a communities import rule",
+        source: part("policy", '[{ communities: "import", add_tag: true }]'),
+        error: "add_tag is not a field of a communities import rule. The nearest name is add_tags.",
+    },
+    {
+        problem: "an unknown field in a communities export rule",
+        source: part("policy", '[{ communities: "export", keep_our: true }]'),
+        error: "keep_our is not a field of a communities export rule. The nearest name is keep_ours.",
+    },
+    {
+        problem: "an unknown option of the communities",
+        source: circuit("sites: {}, communities: { learned_from_ass: { code: 1 } }"),
+        error: "learned_from_ass is not an option of communities",
+    },
+    {
+        problem: "a tag for a group in a network without groups",
+        source: circuit("sites: {}, communities: { learned_from_group: { code: 1 } }"),
+        error: "learned_from_group needs communities.groups",
+    },
+    {
+        problem: "a request for a group in a network without groups",
+        source: circuit("sites: {}, communities: { do_not_announce_to_group: { code: 1 } }"),
+        error: "do_not_announce_to_group needs communities.groups",
+    },
+    {
+        problem: "a tag for a site in a network without a site number",
+        source: circuit('sites: { "site-a": { description: "A" } }, communities: { learned_at_site: { code: 1 } }'),
+        error: "learned_at_site needs a site with a number, in sites",
+    },
+];
+
+const folder = mkdtempSync(join(tmpdir(), "circuit-editor-errors-"));
+const errors: string[][] = cases.map(() => []);
+
+beforeAll(() => {
+    mkdirSync(join(folder, "cases"));
+    writeFileSync(join(folder, "circuit.ts"), NETWORKS);
+    cases.forEach(({ source }, index) => writeFileSync(join(folder, "cases", `${index}.ts`), source));
+    EditorTypes.write(folder);
+    writeFileSync(join(folder, "tsconfig.json"), EditorTypes.TSCONFIG);
+
+    const tsc = join(import.meta.dir, "..", "..", "node_modules", "typescript", "bin", "tsc");
+    const run = spawnSync("bun", [tsc, "--noEmit", "--pretty", "false", "-p", folder], { encoding: "utf8" });
+    for (const line of run.stdout.split("\n")) {
+        const [, index, error] = /cases\/(\d+)\.ts\(\d+,\d+\): error TS\d+: (.*)$/.exec(line) ?? [];
+        if (index && error) errors[Number(index)]!.push(error);
+    }
+}, 60_000);
+afterAll(() => rmSync(folder, { recursive: true, force: true }));
+
+test.each(cases.map((one, index) => ({ ...one, index })))("the editor shows one error for $problem", ({ index, error }) => {
+    expect(errors[index]).toEqual([expect.stringContaining(error)]);
+});
