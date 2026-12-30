@@ -1,3 +1,7 @@
+---
+editLink: false
+---
+
 # {{ $params.title }} fields
 
 {{ $params.description }} The editor shows the same text when you point to a field.
