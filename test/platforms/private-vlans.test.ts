@@ -1,5 +1,3 @@
-// Private VLANs (RFC 5517). The Junos statements are as a QFX5100 with Junos 21.4R3 printed them after a commit, and the RouterOS line as a CCR2216 with RouterOS 7.24.6 exported it.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device } from "../../src/model";
@@ -7,7 +5,6 @@ import { Platforms } from "../../src/platforms";
 
 const options = { secrets: false, rollback: 10 };
 
-/** A switch whose hosts share VLAN `shared`: one isolated, one in the community `elemech`, and an uplink that carries the primary VLAN. */
 function shared(platform: string, model: string, isolated: string, community: string, uplink: string): Device {
     return {
         name: "sw-01",
@@ -39,7 +36,7 @@ const sent = (platform: string, desired: string, current: string) =>
 
 const messages = (device: Device) => Checks.run([device], undefined, { experimental: true }).map((finding) => finding.message);
 
-test("Junos names each secondary VLAN's type, and the primary VLAN names its secondary VLANs", () => {
+test("Junos writes the type of each secondary VLAN, and writes the names of the secondary VLANs in the primary VLAN", () => {
     const device = shared("junos", "QFX5100-48S-6Q", "10g-33", "10g-34", "10g-35");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
     const desired = Platforms.get("junos").render(device);
@@ -57,11 +54,11 @@ test("Junos names each secondary VLAN's type, and the primary VLAN names its sec
     expect(sent("junos", desired, desired)).toEqual([]);
 });
 
-test("RouterOS puts an isolated port in the primary VLAN behind a split horizon, and refuses a community", () => {
+test("RouterOS puts an isolated port in the primary VLAN with a split-horizon, and rejects a community", () => {
     const routeros = Platforms.get("routeros");
     const device = shared("routeros", "CCR2216-1G-12XS-2XQ", "25g-3", "25g-4", "25g-5");
     expect(routeros.unsupported(device)).toEqual([
-        "switching.vlans.elemech.private_vlan, a community: the platform keeps isolated ports apart, but has no communities",
+        'switching.vlans.elemech.private_vlan community: RouterOS keeps isolated ports apart, but it has no communities. Write type: "isolated", or remove private_vlan.',
     ]);
 
     delete device.switching!.vlans!.elemech;
@@ -78,23 +75,25 @@ test("RouterOS puts an isolated port in the primary VLAN behind a split horizon,
     ]);
 });
 
-test("FortiOS refuses them, VRP a trunk of one, and Raisecom ROS builds them with --experimental", () => {
+test("FortiOS rejects private VLANs, VRP rejects a trunk with one, and Raisecom ROS writes them with `--experimental`", () => {
     const vrp = shared("vrp", "CE6855-48S6Q-HI", "10g-1", "10g-2", "10g-3");
     expect(Platforms.get("vrp").unsupported(vrp)).toEqual([
-        "interfaces.ethernet.10g-3.trunk_vlans shared, a private VLAN on a trunk: VRP builds it as a MUX VLAN on access ports only, as how a trunk carries one is not known",
+        "interfaces.ethernet.10g-3.trunk_vlans shared, a private VLAN on a trunk: Circuit writes it as a MUX VLAN on access ports only. It is not known how a trunk transmits a MUX VLAN. Remove the VLAN from the trunk.",
     ]);
 
-    for (const [platform, model, refusal] of [["fortios", "FG-3700D", "ports are routed"]] as const) {
+    for (const [platform, model, refusal] of [
+        ["fortios", "FG-3700D", ": FortiOS routes all ports, and does not switch. Remove it."],
+    ] as const) {
         const device = shared(platform, model, "10g-1", "10g-2", "10g-3");
-        expect(Platforms.get(platform).unsupported(device)).toContain(`switching.vlans.shared-isolated.private_vlan, ${refusal}`);
+        expect(Platforms.get(platform).unsupported(device)).toContain(`switching.vlans.shared-isolated.private_vlan${refusal}`);
     }
 
     const raisecom = shared("raisecom-ros", "RAX721-C-6C48", "10g-1", "10g-2", "10g-3");
-    expect(Platforms.get("raisecom-ros").unsupported(raisecom)).not.toContain(expect.stringContaining("private_vlan"));
+    expect(Platforms.get("raisecom-ros").unsupported(raisecom)).not.toContainEqual(expect.stringContaining("private_vlan"));
     expect(Platforms.get("raisecom-ros").experimental?.(raisecom)).toContain("switching.vlans.shared-isolated.private_vlan");
 });
 
-test("validate keeps a secondary VLAN on access ports, under a primary VLAN with one isolated VLAN at most", () => {
+test("validate accepts a secondary VLAN only on access ports and in a primary VLAN with a maximum of one isolated VLAN", () => {
     const device = shared("junos", "QFX5100-48S-6Q", "10g-33", "10g-34", "10g-35");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
     device.switching!.vlans!.more = { id: 503, private_vlan: { primary: "shared", type: "isolated" } };
@@ -104,10 +103,10 @@ test("validate keeps a secondary VLAN on access ports, under a primary VLAN with
 
     expect(messages(device)).toEqual(
         expect.arrayContaining([
-            "switching.vlans.more.private_vlan: shared-isolated is already the isolated VLAN of shared, which has one at most",
-            "switching.vlans.nested.private_vlan.primary elemech is a secondary VLAN itself: name its primary VLAN",
-            "interfaces.ethernet.10g-35 carries elemech, a secondary VLAN, on a trunk: a trunk carries its primary VLAN shared",
-            "interfaces.vlan_interface.gateway is on shared-isolated, a secondary VLAN: put it on shared",
+            "switching.vlans.more.private_vlan: shared-isolated is also an isolated VLAN of shared. A primary VLAN can have only one. Remove one of them.",
+            "switching.vlans.nested.private_vlan.primary elemech is also a secondary VLAN. Write its primary VLAN.",
+            "interfaces.ethernet.10g-35 is a trunk with elemech, which is a secondary VLAN. Write its primary VLAN shared.",
+            "interfaces.vlan_interface.gateway is on shared-isolated, which is a secondary VLAN. Write its primary VLAN shared.",
         ])
     );
 });

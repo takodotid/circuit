@@ -1,12 +1,12 @@
-// Tested on a FG-3700D running FortiOS 6.2.2. The fake device answers as it did.
-
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import type { ExecContext } from "../../src/platforms/platform";
 import { FortiOs } from "../../src/platforms/fortios";
+import { FortiOsCli } from "../../src/platforms/fortios/cli";
 import { FortiOsVdoms } from "../../src/platforms/fortios/vdoms";
 import { Checks } from "../../src/checks";
 import { FakeSshDevice } from "./fake-ssh";
+import { shortWaits } from "./short-waits";
 
 const platform = new FortiOs();
 const options = { secrets: false, rollback: 10 };
@@ -38,7 +38,7 @@ const firewall: Device = {
     routing: { static_routes: [{ prefix: "0.0.0.0/0", next_hop: "203.0.113.1", description: "Routed traffic out" }] },
 };
 
-test("a management VDOM is not root, and has its own interfaces and routes", () => {
+test("the management VDOM must not be root, and must have correct interfaces and routes", () => {
     expect(platform.unsupported(firewall)).toEqual([]);
     expect(platform.checks(firewall)).toEqual([]);
 
@@ -50,18 +50,33 @@ test("a management VDOM is not root, and has its own interfaces and routes", () 
         },
     };
     expect(platform.checks(wrong).map((finding) => `${finding.level} ${finding.device}: ${finding.message}`)).toEqual([
-        "error fw-01: system.vdoms.management.name is root, the VDOM everything else is in; give it a name of its own",
-        "error fw-01: system.vdoms.management.static_routes 10.0.0.0/8 leaves through 10g-1, which is not in the VDOM",
+        "error fw-01: system.vdoms.management.name: The name is root, but root is the VDOM of all the other configuration. Write a different name.",
+        "error fw-01: system.vdoms.management.static_routes 10.0.0.0/8: This route goes through 10g-1, but that interface is not in this VDOM. Write an interface of the VDOM.",
     ]);
 });
 
-// Tested on tako-fwl-01 (FG-3700D, 6.2.2): multi-VDOM on and the management interface moved by hand, then the config applied and an empty second plan.
-test("validate takes the management VDOM without --experimental", () => {
+test("the management VDOM contains the LAG and not its port, and each of its routes has a next hop", () => {
+    const wrong = {
+        ...firewall,
+        system: {
+            ...firewall.system,
+            vdoms: { management: { name: "mgmt", interfaces: ["1g-1"], static_routes: [{ prefix: "10.0.0.0/8" }] } },
+        },
+        interfaces: { ethernet: { ...firewall.interfaces?.ethernet, "1g-1": { in_lag: "office" } }, lag: { office: {} } },
+    } as unknown as Device;
+
+    expect(platform.checks(wrong).map((finding) => finding.message)).toEqual([
+        "system.vdoms.management.interfaces 1g-1: This port is in LAG office. Write the name of the LAG, not of the port.",
+        "system.vdoms.management.static_routes 10.0.0.0/8: This route has no next hop. Write next_hop, interface, or blackhole.",
+    ]);
+});
+
+test("circuit validate accepts the management VDOM without the option --experimental", () => {
     const found = Checks.run([firewall], undefined, {}).filter((finding) => finding.message.startsWith("system.vdoms"));
     expect(found).toEqual([]);
 });
 
-test("the render puts each interface in its VDOM, and the management VDOM's routes and guards in sections of its own", () => {
+test("the render puts each interface in its VDOM, and gives the management VDOM its sections", () => {
     const rendered = platform.render(firewall);
 
     expect(rendered).toContain('    set vdom-mode multi-vdom\n    set management-vdom "mgmt"\nend');
@@ -69,11 +84,10 @@ test("the render puts each interface in its VDOM, and the management VDOM's rout
     expect(rendered).toMatch(/edit "port5"\n {8}set vdom "root"/);
     expect(rendered).toContain("config @mgmt router static\n    edit 1\n        set gateway 192.0.2.1");
     expect(rendered).toContain("config @mgmt firewall local-in-policy\n    edit 1");
-    // The routed traffic's default route stays in root.
     expect(rendered).toContain("config router static\n    edit 1\n        set gateway 203.0.113.1");
 });
 
-test("a plan sends each step in its scope: the device's own settings in global, the rest in its VDOM", () => {
+test("a plan sends each step in the global settings or in the VDOM of the step", () => {
     const desired = platform.render(firewall);
     const current = desired
         .replace("set gateway 192.0.2.1", "set gateway 192.0.2.254")
@@ -86,7 +100,6 @@ test("a plan sends each step in its scope: the device's own settings in global, 
     expect(plan.steps[1]!.send).toEqual([
         "config vdom",
         "edit mgmt",
-        // A static route is written again whole, as on a device with one VDOM.
         "config router static",
         "delete 1",
         "edit 1",
@@ -101,28 +114,27 @@ test("a plan sends each step in its scope: the device's own settings in global, 
     expect(platform.plan(desired, desired, options).steps).toEqual([]);
 });
 
-test("turning multi-VDOM mode on, and moving an interface into another VDOM, are left to an operator", () => {
+test("Circuit does not enable multi-VDOM mode, and does not move an interface to a different VDOM", () => {
     const desired = platform.render(firewall);
     const oneVdom = platform.render({ ...firewall, system: { ...firewall.system, vdoms: undefined } });
 
     expect(platform.plan(desired, oneVdom, options)).toEqual({
         steps: [],
         problems: [
-            "the config has vdoms and the device runs one VDOM. Turn multi-VDOM mode on by hand: `config system global`, `set vdom-mode multi-vdom`, `end`, then `y`. It moves everything into root and logs every session out; the traffic keeps flowing",
+            "The config has system.vdoms, but the device has only one VDOM. Enable multi-VDOM mode manually: `config system global`, `set vdom-mode multi-vdom`, `end`, then `y`. This moves all the configuration into root and closes all login sessions. The traffic does not stop.",
         ],
     });
     expect(platform.plan(oneVdom, desired, options).problems).toEqual([
-        "the device runs several VDOMs and the config has no vdoms. Write system.vdoms.management, or turn multi-VDOM mode off by hand",
+        "The device has more than one VDOM, but the config has no system.vdoms. Write system.vdoms.management, or disable multi-VDOM mode manually.",
     ]);
 
     const notMoved = desired.replace(/(edit "mgmt1"\n {8}set vdom )"mgmt"/, '$1"root"');
     expect(platform.plan(desired, notMoved, options).problems).toEqual([
-        "mgmt1 from root to mgmt: move an interface into another VDOM by hand, from a session on another interface or the console, since it may carry the way in",
+        "mgmt1 from root to mgmt: Move an interface to a different VDOM manually, because your login session can use that interface. Use the console, or a session on a different interface.",
     ]);
 });
 
-// As tako-fwl-01 showed it in multi-VDOM mode: two links between VDOMs for each NP6 chip, which nobody wrote and nobody can delete.
-test("the links between VDOMs the device makes are left alone", () => {
+test("the plan does not change the links between VDOMs that the device makes", () => {
     const desired = platform.render(firewall);
     const links = [0, 1, 2, 3]
         .flatMap((chip) =>
@@ -135,14 +147,14 @@ test("the links between VDOMs the device makes are left alone", () => {
     expect(platform.plan(desired, current, options).steps).toEqual([]);
 });
 
-test("certificates and disk logging belong to a VDOM, not to the device", () => {
+test("the plan sends certificates and disk log settings in a VDOM", () => {
     for (const section of ["vpn certificate local", "vpn certificate ca", "log disk setting"])
         expect(FortiOsVdoms.GLOBAL.has(section)).toBe(false);
     for (const section of ["system global", "system interface", "system dns", "log syslogd setting", "system session-helper"])
         expect(FortiOsVdoms.GLOBAL.has(section)).toBe(true);
 });
 
-test("tunnels and bridges are refused beside a management VDOM, and so is a route through its interface outside it", () => {
+test("with a management VDOM, Circuit rejects tunnels, bridges, and other routes through its interfaces", () => {
     const device: Device = {
         ...firewall,
         interfaces: { ...firewall.interfaces, gre: { tunnel: { local_address: "203.0.113.2", remote_address: "198.51.100.200" } } },
@@ -150,12 +162,12 @@ test("tunnels and bridges are refused beside a management VDOM, and so is a rout
     };
 
     expect(FortiOsVdoms.gaps(device)).toEqual([
-        "system.vdoms with GRE or VXLAN tunnels (tunnel), whose tables belong to a VDOM",
-        "routing.static_routes 10.0.0.0/8 leaves through 1g-1, in system.vdoms.management; write it in its static_routes",
+        "system.vdoms with GRE or VXLAN tunnels (tunnel): FortiOS keeps these tunnels in a VDOM, and Circuit does not build that at this time. Remove the tunnels.",
+        "routing.static_routes 10.0.0.0/8 through 1g-1, in system.vdoms.management: Write this route in system.vdoms.management.static_routes.",
     ]);
 });
 
-test("a rule that names an interface of the management VDOM is refused, since every rule goes in root", () => {
+test("Circuit rejects a rule with an interface of the management VDOM, because all rules are in root", () => {
     const device: Device = {
         ...firewall,
         firewall: {
@@ -166,13 +178,12 @@ test("a rule that names an interface of the management VDOM is refused, since ev
     };
 
     expect(FortiOsVdoms.gaps(device)).toEqual([
-        "firewall.filter.forward.rules[0].if.in_interface 1g-1, in system.vdoms.management: a rule goes in root, so it names an interface of root",
-        "firewall.flood_limits[0].if.in_interface 1g-1, in system.vdoms.management: a rule goes in root, so it names an interface of root",
-        "routing.policy_routing[0].match.in_interface 1g-1, in system.vdoms.management: a rule goes in root, so it names an interface of root",
+        "firewall.filter.forward.rules[0].if.in_interface 1g-1, in system.vdoms.management: Circuit writes this rule in root. Write an interface of root.",
+        "firewall.flood_limits[0].if.in_interface 1g-1, in system.vdoms.management: Circuit writes this rule in root. Write an interface of root.",
+        "routing.policy_routing[0].match.in_interface 1g-1, in system.vdoms.management: Circuit writes this rule in root. Write an interface of root.",
     ]);
 });
 
-/** Where the fake device's shell is: the top, `config global`, `config vdom`, or one VDOM. */
 let context = "top";
 
 const fake = new FakeSshDevice(
@@ -190,7 +201,6 @@ const fake = new FakeSshDevice(
         const section = /^show (?:full-configuration )?(.+)$/.exec(command)?.[1];
         if (!section) return "";
 
-        // The render names a management VDOM's section `@mgmt <section>`, and the device prints it plain.
         const header = context === "mgmt" ? `config @mgmt ${section}` : `config ${section}`;
         const lines = platform.render(firewall).split("\n");
         const start = lines.indexOf(header);
@@ -202,18 +212,21 @@ const fake = new FakeSshDevice(
 );
 
 let device: Device;
+let restoreWaits = () => {};
 
 beforeAll(async () => {
+    restoreWaits = shortWaits(FortiOsCli, { SETTLE_MS: 20 });
     process.env.EXAMPLE_NETOPS_PASSWORD = FakeSshDevice.PASSWORD;
     device = { ...firewall, connection: { host: "127.0.0.1", port: await fake.listen(), user: "netops" } };
 });
 
 afterAll(() => {
+    restoreWaits();
     delete process.env.EXAMPLE_NETOPS_PASSWORD;
     fake.close();
 });
 
-test("a read of a multi-VDOM device shows each section where it lives, and plans nothing against the render", async () => {
+test("a read of a multi-VDOM device gets each section in its scope, and the plan is empty", async () => {
     const current = await platform.read(device, [device]);
     const order = fake.commands.filter((command) => !command.startsWith("show "));
 
@@ -234,18 +247,18 @@ test("a read of a multi-VDOM device shows each section where it lives, and plans
     expect(platform.plan(platform.render(firewall), current, options).steps).toEqual([]);
 }, 60_000);
 
-test("exec runs in the global settings or a VDOM only on a device with VDOMs, and takes a VDOM's name alone", () => {
+test("circuit exec accepts --global and --vdom only on a device with VDOMs, and only the name of a VDOM", () => {
     expect(platform.contextProblem({ ...firewall, system: { ...firewall.system, vdoms: undefined } }, { global: true })).toBe(
-        "fw-01's config has no system.vdoms, so the device runs one VDOM and every command already runs in it: leave out --vdom and --global"
+        "The config of fw-01 has no system.vdoms. Thus the device has one VDOM, and each command runs in it. Remove --vdom and --global."
     );
     expect(platform.contextProblem(firewall, { vdom: "root\nconfig system global" })).toBe(
-        '--vdom "root\\nconfig system global" is not a VDOM\'s name: give one such as root, made of letters, digits, - and _'
+        '--vdom "root\\nconfig system global": This is not the name of a VDOM. Write a name such as root, with only letters, digits, - and _.'
     );
     expect(platform.contextProblem(firewall, { vdom: "mgmt" })).toBeUndefined();
     expect(platform.contextProblem(firewall, { global: true })).toBeUndefined();
 });
 
-test("exec enters the global settings, or a VDOM the device lists, before the first command", async () => {
+test("circuit exec goes into the global settings or the VDOM before the first command", async () => {
     const commandsOf = async (context: ExecContext, command: string) => {
         const count = fake.commands.length;
         const session = await platform.session(device, { context });
@@ -268,9 +281,11 @@ test("exec enters the global settings, or a VDOM the device lists, before the fi
     ]);
 }, 60_000);
 
-test("exec never edits a VDOM the device doesn't list, since that would create it", async () => {
+test("circuit exec rejects a VDOM that the device does not show, because `edit` makes a VDOM", async () => {
     const count = fake.commands.length;
 
-    await expect(platform.session(device, { context: { vdom: "ctest" } })).rejects.toThrow("fw-01 has no VDOM ctest. It has root, mgmt.");
+    await expect(platform.session(device, { context: { vdom: "ctest" } })).rejects.toThrow(
+        "fw-01 has no VDOM ctest. The device lists root, mgmt."
+    );
     expect(fake.commands.slice(count)).not.toContain("edit ctest");
 }, 30_000);

@@ -2,10 +2,8 @@ import type { ApplyOptions, Plan, Step } from "../platform";
 import { JunosBgp } from "./bgp";
 
 export class JunosPlan {
-    /** Statements the device keeps for itself: the release it runs and the number it gives each user. */
     static readonly DEVICE_FACTS = [/^set version /, /^set system login user \S+ uid \d+$/];
 
-    /** A value the device keeps hashed or encrypted, and the render writes as a marker, as one word both sides share. Each keeps the number of words. */
     private static readonly SECRETS: [RegExp, string][] = [
         [/ (?:encrypted-password|plain-text-password-value) (?:"[^"]*"|\S+)/, " password <secret>"],
         [/ (?:authentication-key|authentication-password) (?:"[^"]*"|\S+)/, " authentication-key <secret>"],
@@ -15,10 +13,8 @@ export class JunosPlan {
         [/^set snmp (community|trap-group) (?:"[^"]*"|\S+)/, "set snmp $1 <secret>"],
     ];
 
-    /** A value the device prints with more than it was given, in the form both sides share. A key chain's start time gets the switch's time zone: `"2001-1-1.00:00:00 +0700"`. */
     private static readonly PRINTED_FORMS: [RegExp, string][] = [[/ start-time "([^" ]+) [+-]\d{4}"/, " start-time $1"]];
 
-    /** Lists whose entries are named: a delete cannot stop at the list, `delete interfaces xe-0/0/1 unit`, only at an entry, `unit 0`. A leaf-list such as `vlan members` or `ciphers` can go whole. */
     private static readonly NAMED_LISTS = new Set([
         "address",
         "area",
@@ -73,10 +69,8 @@ export class JunosPlan {
         "vrrp-group",
     ]);
 
-    /** Lists whose entries are named by several words, each with how many: a delete names them all, `virtual-link neighbor-id 192.0.2.2 transit-area 0.0.0.1`, and stops at none of them (TRAPS.md). */
-    private static readonly KEYED_LISTS = new Map([["virtual-link", 4]]);
+    private static readonly LIST_KEY_WORD_COUNTS = new Map([["virtual-link", 4]]);
 
-    /** A statement only the render holds is set. One only the device holds is deleted at the shortest path that holds nothing the render wants, so a removed port goes whole and a changed value goes alone. */
     static of(desired: string, current: string, options: Pick<ApplyOptions, "secrets">): Plan {
         const lines = (text: string, verb: string) => text.split("\n").filter((line) => line.startsWith(`${verb} `));
 
@@ -89,7 +83,6 @@ export class JunosPlan {
 
         const printed = lines(current, "set").filter((line) => !JunosPlan.DEVICE_FACTS.some((fact) => fact.test(line)));
 
-        // A path the render marks as generated, a prefix list from a registry that it did not fetch, keeps what the device holds.
         const isGenerated = (line: string) =>
             generated.some((path) => JunosPlan.keyOf(line).length > path.length && JunosPlan.startsWith(JunosPlan.keyOf(line), path));
         const existing = printed.filter((line) => !isGenerated(line));
@@ -108,10 +101,8 @@ export class JunosPlan {
             return sections.get(name)!;
         };
 
-        // Sections in the order the render lists them, then the ones only the device has.
         for (const path of wantedPaths) sectionFor(path);
 
-        // An ordered block whose items or order differ from the device's is deleted and set again whole, in the render's order.
         const rewritten: string[][] = [];
         const blocks = new Map<string, string[]>();
         for (const path of wantedPaths) {
@@ -157,21 +148,18 @@ export class JunosPlan {
 
             const path = JunosPlan.keyOf(line);
             if (wantedKeys.has(join(path))) continue;
-            // The render extends this statement, so setting the longer one replaces it.
             if (wantedUnder(path).length) continue;
 
             let length = 1;
             while (wantedUnder(path.slice(0, length)).length) length++;
             while (length < path.length && !JunosPlan.canStopAt(path, length - 1)) length++;
 
-            // A hidden value ends a path by its name alone. A hidden name in a list, such as a community, stays `<redacted>` for the session to name each entry.
             const hidden = path.indexOf("<secret>");
             if (hidden !== -1 && hidden < length && !JunosPlan.NAMED_LISTS.has(path[hidden - 1]!)) length = hidden;
 
             removed.push(JunosPlan.wordsOf(line).slice(1, 1 + length));
         }
 
-        // A path inside another removed path goes with it.
         const isInside = (path: string[], other: string[]) =>
             other.length < path.length && other.every((word, index) => JunosPlan.bare(path[index]!) === JunosPlan.bare(word));
         const removals = removed.filter(
@@ -179,7 +167,6 @@ export class JunosPlan {
                 !removed.some((other) => isInside(path, other)) && removed.findIndex((other) => join(other) === join(path)) === index
         );
 
-        // A removed path in the form statements compare in, so one through a redacted name, `snmp community <redacted>`, finds what it holds.
         const keyOfPath = (path: string[]) => JunosPlan.keyOf(`set ${path.join(" ")}`);
         const isRemoved = (line: string) => removals.some((path) => JunosPlan.startsWith(JunosPlan.keyOf(line), keyOfPath(path)));
 
@@ -200,7 +187,6 @@ export class JunosPlan {
             section.show.push(`+ activate ${path.join(" ")}`);
         }
 
-        // A statement the device extends with one it keeps is there already: the device prints only the longest.
         const extended = (path: string[]) => printed.some((line) => !isRemoved(line) && JunosPlan.startsWith(JunosPlan.keyOf(line), path));
 
         for (const line of wanted) {
@@ -215,7 +201,6 @@ export class JunosPlan {
             section.add.push(line);
             section.show.push(`+ ${line}`);
 
-            // A community, and a trap group, is named by its value, so a new value is a second one. The device's go first.
             const named = /^set snmp (community|trap-group) /.exec(line)?.[1];
             const clear = `delete snmp ${named} <redacted>`;
             if (rotated && named && !section.remove.includes(clear)) section.remove.push(clear);
@@ -228,17 +213,14 @@ export class JunosPlan {
         return { steps, problems: [] };
     }
 
-    /** A quoted value is one word, with its quotes. */
     static wordsOf(statement: string): string[] {
         return statement.match(/"(?:[^"\\]|\\.)*"|\S+/g) ?? [];
     }
 
-    /** A word as the platform means it, without quotes or escapes, so a value quoted on one side and not on the other compares equal. */
     private static bare(word: string): string {
         return word.startsWith('"') ? word.slice(1, -1).replace(/\\(.)/g, "$1") : word;
     }
 
-    /** A statement in the form both sides compare in: its words, secrets as one marker, quotes dropped. */
     private static keyOf(statement: string): string[] {
         let canonical = statement;
         for (const [pattern, replacement] of [...JunosPlan.SECRETS, ...JunosPlan.PRINTED_FORMS])
@@ -247,10 +229,9 @@ export class JunosPlan {
         return JunosPlan.wordsOf(canonical).slice(1).map(JunosPlan.bare);
     }
 
-    /** Whether a delete may stop after `path[index]`. Below the top level a named list may not, nor a word of a key of several; `vlan` names a list except in `vlan members`. */
     private static canStopAt(path: string[], index: number): boolean {
         if (index === 0) return true;
-        for (const [list, words] of JunosPlan.KEYED_LISTS) {
+        for (const [list, words] of JunosPlan.LIST_KEY_WORD_COUNTS) {
             const at = path.lastIndexOf(list, index);
             if (at !== -1 && index < at + words) return false;
         }
@@ -259,12 +240,10 @@ export class JunosPlan {
         return path[index] === "vlan" && path[index + 1] === "members";
     }
 
-    /** The section a statement belongs to, for a reviewer: `interfaces xe-0/0/1`, `system login`, `snmp`. */
     private static sectionOf(path: string[]): string {
         return path.slice(0, 2).join(" ");
     }
 
-    /** The ordered block a statement sits in, and its item there. Such a block is a policy's or a filter's terms, an import or export chain, or the ways to log in. The device keeps their order, and `set` adds at the end. */
     private static orderedBlockOf(path: string[]): { block: string[]; item: string } | undefined {
         if (path[0] === "policy-options" && path[1] === "policy-statement" && path[3] === "term") {
             return { block: path.slice(0, 3), item: path[4]! };
@@ -274,7 +253,6 @@ export class JunosPlan {
             return { block: path.slice(0, 5), item: path[6]! };
         }
 
-        // The order logins are checked in.
         if (path[0] === "system" && path[1] === "authentication-order") return { block: path.slice(0, 2), item: path[2]! };
 
         const chain = path.length - 2;

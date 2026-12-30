@@ -1,5 +1,3 @@
-// BGP on VRP: one `bgp <asn>` view with each session, and a view for each address family that holds what the sessions exchange. The commands are from Huawei's CloudEngine command reference; a CE6855 on V200R005C00SPC800 showed which of them it has and how it prints them.
-
 import { Address } from "../../core/address";
 import { Catalog } from "../../core/catalog";
 import { Derive } from "../../core/derive";
@@ -12,35 +10,27 @@ import { VrpPolicies } from "./policies";
 import { VrpRoutedPorts } from "./routed-ports";
 
 export class VrpBgp {
-    /** The view of each address family. */
     private static readonly FAMILY_VIEW = { ipv4: "ipv4-family unicast", ipv6: "ipv6-family unicast" } as const;
 
-    /** The most hops an eBGP session may cross: `multihop` sets no limit. */
     private static readonly MAX_HOPS = 255;
 
     static readonly SECONDS_PER_MINUTE = 60;
 
-    /** How long the switch waits before it opens a session closed on its prefix limit, in whole minutes. */
     static readonly IDLE_MINUTES = { min: 1, max: 1200 };
 
-    /** The timers the switch takes. The hold time is 0 or 3 seconds and up, and at least three keepalives. */
     private static readonly KEEPALIVE_MAX = 21845;
     private static readonly HOLD = { min: 3, max: 65535 };
     private static readonly KEEPALIVES_PER_HOLD = 3;
 
-    /** A line of a session: `peer <address> ...`. */
     private static readonly PEER = /^peer (\S+) /;
 
-    /** Lists and filters: removed once no node names them. */
     private static readonly LISTS = /^(ip ip-prefix|ip ipv6-prefix|ip community-filter basic|ip as-path-filter) (\S+) index \d+ /;
 
-    /** A node's header: removed once no session uses its policy. */
     private static readonly NODE = /^route-policy (\S+) (?:permit|deny) node (\d+)$/;
 
-    /** The prefix lists, filters, and route-policies the sessions and `others` use, then the BGP view. No view without `routing.bgp.asn`, which `unsupported()` names. */
     static lines(device: Device, others: readonly string[] = []): string[] {
         const bgp = device.routing?.bgp;
-        if (!bgp || bgp.asn === undefined) return VrpPolicies.lines(device, [...new Set(others)].sort());
+        if (bgp?.asn === undefined) return VrpPolicies.lines(device, [...new Set(others)].sort());
 
         const neighbors = Object.values(bgp.neighbors ?? {}).flatMap((neighbor) => (neighbor ? [neighbor] : []));
         const used = new Set([
@@ -55,13 +45,11 @@ export class VrpBgp {
         return [...VrpPolicies.lines(device, [...used].sort()), ...VrpBgp.view(device, neighbors)];
     }
 
-    /** A neighbor's settings with its group's beneath them. */
     static settingsOf(device: Device, neighbor: Neighbor): NeighborSettings {
         const group = neighbor.neighbor_group ? device.routing?.bgp?.neighbor_groups?.[neighbor.neighbor_group] : undefined;
         return { ...group, ...neighbor };
     }
 
-    /** The VLAN interface, loopback, or routed port that holds `address`, as the switch calls it. A VTEP passes `ports: false`, as no routed port was tried as one. */
     static interfaceOf(device: Device, address: string, ports = true): string | undefined {
         const holds = (entries: NonNullable<Interface["addresses"]> = []) =>
             entries.some(
@@ -80,7 +68,6 @@ export class VrpBgp {
         return port && Catalog.spell(device.platform, device.model, port[0]);
     }
 
-    /** A session from an IPv6 address of its own: `connect-interface` with an IPv6 address is in the command reference, but no switch has shown how it prints it. */
     static experimental(device: Device): string[] {
         return Object.entries(device.routing?.bgp?.neighbors ?? {}).flatMap(([name, neighbor]) => {
             const local = neighbor && VrpBgp.settingsOf(device, neighbor).local_address;
@@ -88,20 +75,20 @@ export class VrpBgp {
         });
     }
 
-    /** What BGP takes here, and what it can't: the sessions, then the policies' rules. */
     static unsupported(device: Device): string[] {
         const bgp = device.routing?.bgp;
         const found: string[] = [];
 
-        if (bgp && bgp.asn === undefined) found.push("routing.bgp.asn, absent: write it here or in circuit.ts");
+        if (bgp && bgp.asn === undefined)
+            found.push("routing.bgp.asn: The config has no AS number. Write asn in routing.bgp or in circuit.ts.");
         const routerId = device.routing?.router_id;
-        if (bgp && routerId && Address.family(routerId) === "ipv6") found.push("routing.router_id, IPv6: BGP takes an IPv4 router ID");
+        if (bgp && routerId && Address.family(routerId) === "ipv6")
+            found.push("routing.router_id: BGP must have an IPv4 router ID. Write an IPv4 address.");
 
         for (const [name, neighbor] of Object.entries(bgp?.neighbors ?? {})) {
             if (neighbor) found.push(...VrpBgp.neighborGaps(device, `routing.bgp.neighbors.${name}`, neighbor));
         }
 
-        // A CE6855 refused `peer <address> graceful-restart`: `graceful-restart` in the BGP view is for every session.
         const graceful = Object.entries(bgp?.neighbors ?? {}).map(([name, neighbor]) => ({
             name,
             on: !!neighbor && !!VrpBgp.settingsOf(device, neighbor).graceful_restart,
@@ -110,14 +97,14 @@ export class VrpBgp {
         const without = graceful.filter(({ on }) => !on).map(({ name }) => name);
         if (first && without.length)
             found.push(
-                `routing.bgp.neighbors.${first}.graceful_restart, but not on ${without.join(", ")}: the platform turns it on for every session at once. Set it on every neighbor or on none`
+                `routing.bgp.neighbors.${first}.graceful_restart, but not on ${without.join(", ")}: The switch enables it for all sessions together. Set it on all neighbors or on no neighbor.`
             );
 
         for (const [name, rules] of Object.entries(device.routing?.policies ?? {})) {
             (rules ?? []).forEach((rule, index) => {
                 const where = `routing.policies.${name}[${index}]`;
                 if ("communities" in rule && rule.communities !== undefined)
-                    found.push(`${where}.communities, a rule the platform does not write`);
+                    found.push(`${where}.communities: Circuit must change this rule into route rules before the VRP adapter reads it.`);
                 if (VrpPolicies.isRouteRule(rule)) found.push(...VrpBgp.ruleGaps(device, where, rule));
             });
 
@@ -128,10 +115,10 @@ export class VrpBgp {
                 ];
                 const long = filters
                     .map((kind) => VrpPolicies.filterName(kind, name, number))
-                    .find((filter) => filter.length > VrpPolicies.FILTER_NAME);
+                    .find((filter) => filter.length > VrpPolicies.MAX_FILTER_NAME_LENGTH);
                 if (long)
                     found.push(
-                        `routing.policies.${name}, a name too long for the filter ${long}: the platform takes ${VrpPolicies.FILTER_NAME} characters`
+                        `routing.policies.${name}: The name is too long for the filter ${long}. The switch accepts a maximum of ${VrpPolicies.MAX_FILTER_NAME_LENGTH} characters. Write a shorter name.`
                     );
             }
         }
@@ -139,9 +126,6 @@ export class VrpBgp {
         return [...new Set(found)];
     }
 
-    /**
-     * A plan that changes BGP. A route-policy, a list, or a filter that goes is removed last, after the sessions and nodes that use it let go of it. A set from a registry the render did not fetch keeps what the device holds. Returns what is removed last.
-     */
     static order(groups: Group[], desired: string, dialect: Dialect): string[] {
         const unfetched = desired
             .split("\n")
@@ -164,14 +148,10 @@ export class VrpBgp {
         return [...lastNodes, ...lastLists];
     }
 
-    /**
-     * A session that goes, or whose AS changes, is removed whole by `undo peer`, which takes its every line with it. The switch refuses a new AS for a session it has. A session that stays is then written whole again, its own lines first.
-     */
     private static renewPeers(groups: Group[], desired: string, dialect: Dialect): void {
         const wanted = LineDiff.entries(desired, dialect);
         const key = (path: readonly string[]) => path.join("\u0000");
 
-        // A VRF's sessions are whole in its view; the main ones are in the BGP view and its families' views.
         const ofVrf = (path: readonly string[]) => / vpn-instance /.test(path[1] ?? "");
         const sessions = (each: { path: readonly string[] }) => each.path.length === 1 || (each.path.length === 2 && ofVrf(each.path));
 
@@ -193,7 +173,6 @@ export class VrpBgp {
                 if (!target.add.includes(entry.line)) target.add.push(entry.line);
             }
 
-            // In the order the render writes them, so a session's AS comes before its other lines.
             for (const each of groups.filter((other) => inView(other.path))) {
                 const order = wanted.filter((entry) => key(entry.path) === key(each.path)).map((entry) => entry.line);
                 each.add.sort((a, b) => order.indexOf(a) - order.indexOf(b));
@@ -201,9 +180,7 @@ export class VrpBgp {
         }
     }
 
-    /** The undo of a BGP or route-policy line that is not the line with `undo` before it, or nothing. */
     static undo(line: string): string | undefined {
-        // A session goes whole, and every line of it with it.
         const peer = /^peer (\S+) as-number /.exec(line);
         if (peer) return `undo peer ${peer[1]}`;
 
@@ -219,7 +196,6 @@ export class VrpBgp {
         const entry = /^(ip ip-prefix|ip ipv6-prefix|ip community-filter basic|ip as-path-filter) (\S+ index \d+) /.exec(line);
         if (entry) return `undo ${entry[1]} ${entry[2]}`;
 
-        // An aggregate is undone by its address and mask, without `detail-suppressed`.
         const aggregate = /^aggregate \S+ \S+/.exec(line);
         if (aggregate) return `undo ${aggregate[0]}`;
 
@@ -229,7 +205,6 @@ export class VrpBgp {
         return undefined;
     }
 
-    /** Which lines are one setting with two values: none of BGP's and the route-policies'. Each line is undone before its new value, and a session's new AS goes through `renewPeers`. */
     static head(line: string): string | undefined {
         return /^(peer|network|aggregate|router-id|reflector|if-match|apply|route-policy|bgp) |^(ip ip-prefix|ip ipv6-prefix|ip community-filter|ip as-path-filter) /.test(
             line
@@ -238,19 +213,16 @@ export class VrpBgp {
             : undefined;
     }
 
-    /** `route-policy <name> node <number>`, which a node keeps whether it permits or denies. */
     private static nodeKey(line: string): string | undefined {
         const node = VrpBgp.NODE.exec(line);
         return node ? `${node[1]} ${node[2]}` : undefined;
     }
 
-    /** A list or a filter: its command and name. */
     private static listKey(line: string): string | undefined {
         const list = VrpBgp.LISTS.exec(line);
         return list ? `${list[1]} ${list[2]}` : undefined;
     }
 
-    /** The BGP view: the sessions, then each family's view with its networks and what each session exchanges in it. */
     private static view(device: Device, neighbors: Neighbor[]): string[] {
         const bgp = device.routing!.bgp!;
         const routerId = device.routing?.router_id;
@@ -258,11 +230,9 @@ export class VrpBgp {
         const confederation = bgp.confederation;
         if (confederation) lines.push(` confederation id ${confederation.identifier}`);
         if (confederation?.member_as.length) lines.push(` confederation peer-as ${confederation.member_as.join(" ")}`);
-        // One setting for every session: `unsupported()` refuses it on only some.
         if (neighbors.some((neighbor) => VrpBgp.settingsOf(device, neighbor).graceful_restart)) lines.push(" graceful-restart");
         const families: Record<Family, string[]> = { ipv4: [], ipv6: [] };
         const evpn: string[] = [];
-        // The sessions of each VRF, whole, in its own view. `unsupported()` refuses one from an IPv6 address.
         const vrfs = new Map<string, string[]>();
 
         for (const prefix of bgp.originated_prefixes ?? []) {
@@ -272,7 +242,6 @@ export class VrpBgp {
             );
         }
 
-        // `detail-suppressed` keeps back the routes inside the aggregate.
         for (const { prefix, summary_only: summaryOnly } of bgp.aggregates ?? []) {
             const { addr, len, family } = Address.split(prefix);
             const mask = family === "ipv4" ? `${addr} ${Address.netmask(len)}` : `${VrpPolicies.spell(addr)} ${len}`;
@@ -286,7 +255,6 @@ export class VrpBgp {
 
             if (settings.vrf) {
                 const view = vrfs.get(settings.vrf) ?? [];
-                // A session in a VRF exchanges its routes without `enable`, which the switch refuses there.
                 const exchange = VrpBgp.exchange(peer, settings).filter((line) => line !== `${peer} enable`);
                 view.push(...VrpBgp.session(device, peer, settings), ...exchange);
                 vrfs.set(settings.vrf, view);
@@ -294,7 +262,6 @@ export class VrpBgp {
             }
 
             lines.push(...VrpBgp.session(device, peer, settings).map((line) => ` ${line}`));
-            // An IPv4 session exchanges IPv4 routes until told not to.
             if (VrpBgp.unicast(settings, neighbor)) families[family].push(...VrpBgp.exchange(peer, settings));
             else if (family === "ipv4") families.ipv4.push(`undo ${peer} enable`);
             if (Derive.carriesEvpn(settings)) evpn.push(`${peer} enable`);
@@ -308,27 +275,22 @@ export class VrpBgp {
             if (bgp.cluster_id && clients) families[family].push(`reflector cluster-id ${bgp.cluster_id}`);
             lines.push(" #", ` ${VrpBgp.FAMILY_VIEW[family]}`, ...families[family].map((line) => `  ${line}`));
         }
-        // A VRF announces the originated prefixes it has a route for, as the main table does.
         const networks = families.ipv4.filter((line) => line.startsWith("network "));
         for (const [vrf, view] of vrfs)
             lines.push(" #", ` ipv4-family vpn-instance ${vrf}`, ...[...networks, ...view].map((line) => `  ${line}`));
 
-        // The switch takes only the EVPN routes whose targets a segment imports, `policy vpn-target`, its default, which it prints.
         if (evpn.length) lines.push(" #", " l2vpn-family evpn", "  policy vpn-target", ...evpn.map((line) => `  ${line}`));
 
         return [...lines, "#"];
     }
 
-    /** Whether a session exchanges the routes of its address's family: it does unless `address_families` leaves that family out. */
     private static unicast(settings: NeighborSettings, neighbor: Neighbor): boolean {
         return Derive.unicastFamilies(settings, neighbor.address).includes(Address.family(neighbor.address));
     }
 
-    /** A session's own lines, in the order the switch prints them. */
     private static session(device: Device, peer: string, settings: NeighborSettings): string[] {
         const lines = [`${peer} as-number ${settings.remote_as}`];
         if (settings.description) lines.push(`${peer} description ${settings.description}`);
-        // An internal session may cross any number of hops already.
         if (settings.multihop && settings.remote_as !== device.routing?.bgp?.asn) lines.push(`${peer} ebgp-max-hop ${VrpBgp.MAX_HOPS}`);
         if (settings.hold_time !== undefined && settings.keepalive !== undefined)
             lines.push(`${peer} timer keepalive ${settings.keepalive} hold ${settings.hold_time}`);
@@ -337,13 +299,11 @@ export class VrpBgp {
         const iface = local && VrpBgp.interfaceOf(device, local);
         if (local && iface) lines.push(`${peer} connect-interface ${iface} ${VrpPolicies.spell(local)}`);
         if (settings.passive) lines.push(`${peer} listen-only`);
-        // Sent with TTL 255, and only TTL 255 taken: one hop (GTSM, RFC 5082).
         if (settings.ttl_security) lines.push(`${peer} valid-ttl-hops 1`);
         if (settings.password) lines.push(`${peer} password cipher ${Secrets.marker(settings.password)}`);
         return lines;
     }
 
-    /** What a session exchanges in its family's view. The switch sends communities only to a session told to, so every session is. */
     private static exchange(peer: string, settings: NeighborSettings): string[] {
         const lines = [
             `${peer} enable`,
@@ -360,7 +320,6 @@ export class VrpBgp {
 
         lines.push(`${peer} advertise-community`);
         if (settings.route_reflector_client) lines.push(`${peer} reflect-client`);
-        // Sent whether or not the device has a default route.
         if (settings.send_default_route) lines.push(`${peer} default-route-advertise`);
         return lines;
     }
@@ -368,54 +327,61 @@ export class VrpBgp {
     private static neighborGaps(device: Device, where: string, neighbor: Neighbor): string[] {
         const settings = VrpBgp.settingsOf(device, neighbor);
         const found: string[] = [];
-        const notBuilt = "not built yet";
+        const notBuilt = "Circuit cannot do this on VRP at this time.";
 
-        // A CE6855 refused `peer <address> local-role`.
-        if (settings.role) found.push(`${where}.role, V200R005 has no BGP roles`);
-        if (settings.bfd) found.push(`${where}.bfd, ${notBuilt}`);
-        if (settings.routing_table && settings.routing_table !== "main") found.push(`${where}.routing_table, ${notBuilt}`);
-        if (settings.vrf && Address.family(neighbor.address) === "ipv6") found.push(`${where}.vrf, from an IPv6 address: ${notBuilt}`);
-        if (settings.vrf && settings.route_reflector_client) found.push(`${where}.route_reflector_client in a VRF, ${notBuilt}`);
+        if (settings.role) found.push(`${where}.role: V200R005 has no BGP roles. Remove role.`);
+        if (settings.bfd) found.push(`${where}.bfd: ${notBuilt} Remove bfd.`);
+        if (settings.routing_table && settings.routing_table !== "main")
+            found.push(`${where}.routing_table: ${notBuilt} Remove routing_table.`);
+        if (settings.vrf && Address.family(neighbor.address) === "ipv6")
+            found.push(`${where}.vrf with an IPv6 address: ${notBuilt} Write an IPv4 address, or remove vrf.`);
+        if (settings.vrf && settings.route_reflector_client)
+            found.push(`${where}.route_reflector_client in a VRF: ${notBuilt} Remove one of the two.`);
 
         const family = Address.family(neighbor.address);
         const families = (settings.address_families ?? [family]).filter((each) => each !== "l2vpn-evpn" || family === "ipv4");
         if (families.some((each) => each !== family && each !== "l2vpn-evpn"))
-            found.push(`${where}.address_families, a session carries the family of the neighbor's address, and l2vpn-evpn, only here`);
+            found.push(
+                `${where}.address_families: On VRP, Circuit writes a session only for the family of the neighbor address, and for l2vpn-evpn. Write a neighbor for each family.`
+            );
         if (Derive.carriesEvpn(settings) && family === "ipv6")
-            found.push(`${where}.address_families l2vpn-evpn, from an IPv6 address: not built yet`);
+            found.push(`${where}.address_families l2vpn-evpn with an IPv6 address: ${notBuilt} Write an IPv4 address.`);
         if (Derive.carriesEvpn(settings) && settings.route_reflector_client)
-            found.push(`${where}.route_reflector_client beside l2vpn-evpn, ${notBuilt}`);
+            found.push(`${where}.route_reflector_client with l2vpn-evpn: ${notBuilt} Remove one of the two.`);
         if (Derive.carriesEvpn(settings) && settings.max_prefixes !== undefined)
-            found.push(`${where}.max_prefixes beside l2vpn-evpn, ${notBuilt}`);
+            found.push(`${where}.max_prefixes with l2vpn-evpn: ${notBuilt} Remove one of the two.`);
 
         const limit = Derive.prefixLimit(settings);
         if (limit?.warn_only)
-            found.push(`${where}.max_prefixes.warn_only, the platform's alert-only also refuses every route past the limit`);
+            found.push(
+                `${where}.max_prefixes.warn_only: With alert-only, the switch also rejects each route above the limit. Remove warn_only.`
+            );
         const minutes = limit?.restart_after === undefined ? undefined : limit.restart_after / VrpBgp.SECONDS_PER_MINUTE;
         const { min, max } = VrpBgp.IDLE_MINUTES;
         if (minutes !== undefined && (!Number.isInteger(minutes) || minutes < min || minutes > max))
             found.push(
-                `${where}.max_prefixes.restart_after, the platform waits whole minutes, ${min} to ${max}: write a multiple of ${VrpBgp.SECONDS_PER_MINUTE}`
+                `${where}.max_prefixes.restart_after: The switch waits an integer number of minutes, from ${min} to ${max}. Write the seconds as a multiple of ${VrpBgp.SECONDS_PER_MINUTE}.`
             );
 
         found.push(...VrpBgp.timerGaps(where, settings));
 
         const local = settings.local_address && Address.host(settings.local_address);
         if (local && !VrpBgp.interfaceOf(device, local))
-            found.push(`${where}.local_address ${local}, no VLAN interface, loopback, or routed port of the device holds it`);
+            found.push(
+                `${where}.local_address ${local}: No VLAN interface, loopback, or routed port of the device has this address. Write an address of one of them.`
+            );
 
         return found;
     }
 
-    /** The switch sets the keepalive and the hold time together, the hold time at least three keepalives. */
     private static timerGaps(where: string, settings: NeighborSettings): string[] {
         const { hold_time: hold, keepalive } = settings;
         if (hold === undefined && keepalive === undefined) return [];
         if (hold === undefined || keepalive === undefined)
             return [
                 hold === undefined
-                    ? `${where}.keepalive, without hold_time: the platform sets both together, so write both`
-                    : `${where}.hold_time, without keepalive: the platform sets both together, so write both`,
+                    ? `${where}.keepalive without hold_time: The switch sets the two together. Write hold_time also.`
+                    : `${where}.hold_time without keepalive: The switch sets the two together. Write keepalive also.`,
             ];
 
         const holdTaken = hold === 0 || (hold >= VrpBgp.HOLD.min && hold <= VrpBgp.HOLD.max);
@@ -424,53 +390,56 @@ export class VrpBgp {
         if (holdTaken && keepaliveTaken && proportion) return [];
 
         return [
-            `${where}.hold_time ${hold} with keepalive ${keepalive}: the platform takes a hold time of 0 or ${VrpBgp.HOLD.min} to ${VrpBgp.HOLD.max}, a keepalive up to ${VrpBgp.KEEPALIVE_MAX}, and a hold time of at least three keepalives`,
+            `${where}.hold_time ${hold} with keepalive ${keepalive}: The switch accepts a hold time of 0, or from ${VrpBgp.HOLD.min} to ${VrpBgp.HOLD.max}. The maximum keepalive is ${VrpBgp.KEEPALIVE_MAX}, and the minimum hold time is three keepalives. Write values in these limits.`,
         ];
     }
 
-    /** What a rule asks that a route-policy on V200R005 can't do. */
     private static ruleGaps(device: Device, where: string, rule: RouteRule): string[] {
         const found: string[] = [];
         const match = rule.if ?? {};
         const set = rule.set ?? {};
-        const noLarge = "V200R005 has no large communities";
+        const noLarge = "V200R005 has no large communities. Remove it.";
 
         if (rule.then === undefined)
             found.push(
-                `${where}, a rule without then: V200R005 has no goto next-node, so a route ends at the first node it matches. Give the rule then: accept or reject`
+                `${where}, a rule without then: V200R005 has no \`goto next-node\`, and a route stops at the first node that it matches. Write then: accept or then: reject.`
             );
-        if (rule.description && rule.description.length > VrpPolicies.DESCRIPTION)
-            found.push(`${where}.description, over ${VrpPolicies.DESCRIPTION} characters`);
+        if (rule.description && rule.description.length > VrpPolicies.MAX_DESCRIPTION_LENGTH)
+            found.push(
+                `${where}.description: The switch accepts a maximum of ${VrpPolicies.MAX_DESCRIPTION_LENGTH} characters. Write a shorter description.`
+            );
 
         const { lists, conflict } = VrpPolicies.familyLists(device, match);
-        if (conflict) found.push(`${where}.if.${conflict}: a node matches one prefix list for each family, so write one of them`);
+        if (conflict) found.push(`${where}.if.${conflict}: A node matches one prefix list for each family. Write one of them.`);
 
-        if (match.as_path_length) found.push(`${where}.if.as_path_length, V200R005 has no if-match as-path length`);
+        if (match.as_path_length) found.push(`${where}.if.as_path_length: V200R005 has no if-match as-path length. Remove as_path_length.`);
         const fields = VrpPolicies.AS_FIELDS.filter((field) => match[field] !== undefined);
         if (fields.length > 1)
-            found.push(
-                `${where}.if.${fields[1]}, with ${fields[0]}: a node matches one AS path filter, so match each in a rule of its own`
-            );
-        if (match.rpki) found.push(`${where}.if.rpki, routing.rpki is not on this platform`);
-        if (match.large_community) found.push(`${where}.if.large_community, ${noLarge}`);
+            found.push(`${where}.if.${fields[1]} with ${fields[0]}: A node matches one AS path filter. Write a different rule for each.`);
+        if (match.rpki) found.push(`${where}.if.rpki: V200R005 has no route origin validation. Remove rpki.`);
+        if (match.large_community) found.push(`${where}.if.large_community: ${noLarge}`);
         if ([match.standard_community ?? []].flat().some((value) => value.includes("*")))
-            found.push(`${where}.if.standard_community, with *: exact communities only, not built yet`);
+            found.push(`${where}.if.standard_community with *: Circuit cannot match * on VRP at this time. Write complete communities.`);
 
         for (const key of ["large_communities", "add_large_communities", "remove_large_communities"] as const)
-            if (set[key]) found.push(`${where}.set.${key}, ${noLarge}`);
+            if (set[key]) found.push(`${where}.set.${key}: ${noLarge}`);
         if (!set.standard_communities && set.remove_standard_communities?.some((value) => value.includes("*")))
-            found.push(`${where}.set.remove_standard_communities, with *: exact communities only, not built yet`);
+            found.push(
+                `${where}.set.remove_standard_communities with *: Circuit cannot match * on VRP at this time. Write complete communities.`
+            );
         const communities = new Set([...(set.standard_communities ?? []), ...(set.add_standard_communities ?? [])]);
-        if (communities.size > VrpPolicies.COMMUNITIES)
-            found.push(`${where}.set, over ${VrpPolicies.COMMUNITIES} communities: the platform sets ${VrpPolicies.COMMUNITIES} at most`);
-        if (set.preferred_source) found.push(`${where}.set.preferred_source, BGP has no source address here`);
-        if (set.blackhole) found.push(`${where}.set.blackhole, V200R005 has no blackhole next hop`);
+        if (communities.size > VrpPolicies.MAX_COMMUNITIES)
+            found.push(
+                `${where}.set: The switch sets a maximum of ${VrpPolicies.MAX_COMMUNITIES} communities, and this rule has more. Remove the others.`
+            );
+        if (set.preferred_source)
+            found.push(`${where}.set.preferred_source: BGP on VRP does not set a source address. Remove preferred_source.`);
+        if (set.blackhole) found.push(`${where}.set.blackhole: V200R005 has no blackhole next hop. Remove blackhole.`);
 
-        // A next hop fits routes of its own family only, so the rule must keep to that family.
         const nextHop = set.next_hop ? Address.family(set.next_hop) : undefined;
         const other = nextHop === "ipv4" ? "ipv6" : "ipv4";
         if (nextHop && rule.then !== "reject" && lists[other] !== VrpPolicies.NO_ROUTE[other])
-            found.push(`${where}.set.next_hop, the rule also matches ${other} routes: match family ${nextHop} too`);
+            found.push(`${where}.set.next_hop: The rule also matches ${other} routes. Match family ${nextHop} too.`);
 
         return found;
     }

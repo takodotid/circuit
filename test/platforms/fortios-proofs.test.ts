@@ -1,5 +1,3 @@
-// What a FortiGate 3700D on FortiOS 6.2.2 printed while a feature was tested on it, and what Circuit makes of it.
-
 import { expect, test } from "bun:test";
 import type { Device, Neighbor } from "../../src/model";
 import { FortiOs } from "../../src/platforms/fortios";
@@ -9,7 +7,7 @@ const platform = new FortiOs();
 
 const firewall = Fixtures.device("platforms--example-firewall");
 
-test("circuit exec may read what LLDP received", () => {
+test("circuit exec can read the LLDP neighbors", () => {
     for (const command of [
         "diagnose lldprx neighbor summary",
         "diagnose lldprx neighbor details",
@@ -22,17 +20,18 @@ test("circuit exec may read what LLDP received", () => {
     expect(platform.readOnly("diagnose lldprx")).toBe(false);
 });
 
-test("LLDP runs on an aggregate, and is refused on a VLAN interface, which has no LLDP settings", () => {
+test("Circuit accepts LLDP on a LAG, and rejects it on a VLAN interface", () => {
     const lldp = (name: string) =>
         platform
             .unsupported({ ...firewall, switching: { ...firewall.switching, lldp: { interfaces: [name] } } })
             .filter((gap) => gap.startsWith("switching.lldp"));
 
     expect(lldp("uplink")).toEqual([]);
-    expect(lldp("guests")).toEqual(["switching.lldp.interfaces guests, a vlan_interface"]);
+    expect(lldp("guests")).toEqual([
+        "switching.lldp.interfaces guests, a vlan_interface: On FortiOS, only a port or a LAG has LLDP. Remove it.",
+    ]);
 });
 
-/** Two neighbors as `diagnose lldprx neighbor details` printed them, from a router whose LAG runs LLDP on each port. */
 const LLDP_DETAILS = `lldprx.neighbor.1.port: 38
 lldprx.neighbor.1.port.txt: port17
 lldprx.neighbor.1.mac: 02:00:00:00:00:42
@@ -81,18 +80,17 @@ lldprx.neighbor.2.ttl: 121
 lldprx.neighbor.2.system.name.len: 14
 lldprx.neighbor.2.system.name.data: example-router`;
 
-test("LLDP neighbors are read from diagnose lldprx neighbor details, by Circuit's port names", () => {
+test("Circuit reads the LLDP neighbors from the device, and gives its port names to them", () => {
     expect(FortiOs.neighborsOf(LLDP_DETAILS, firewall)).toEqual([
         { port: "10g-13", system: "example-router", remote_port: "sfp28-6" },
         { port: "10g-1", system: "example-router", remote_port: "sfp28-2" },
     ]);
 });
 
-test("no LLDP neighbor when the device received none", () => {
+test("when the device received no LLDP packets, Circuit gives no neighbors", () => {
     expect(FortiOs.neighborsOf("", firewall)).toEqual([]);
 });
 
-/** A firewall with one routed port, a static route through it, and an IPv6 one. */
 const routed: Device = {
     name: "example-firewall",
     site: "lab",
@@ -116,7 +114,6 @@ const withBfd: Device = {
     },
 };
 
-/** What `show system settings`, `show router static` and `show router static6` printed once the device took BFD. */
 const PRINTED_BFD = {
     "system settings": `config system settings
     set bfd enable
@@ -145,7 +142,6 @@ end`,
 end`,
 };
 
-/** The render of a device with some sections replaced by what the device printed. */
 function asPrinted(device: Device, sections: Record<string, string>): string {
     let text = platform.render(device);
 
@@ -160,12 +156,12 @@ function asPrinted(device: Device, sections: Record<string, string>): string {
 
 const options = { secrets: false, rollback: 10 };
 
-test("BFD timers and BFD on static routes render as the device printed them", () => {
+test("Circuit renders the BFD timers and the static routes with BFD as the device shows them", () => {
     expect(platform.unsupported(withBfd)).toEqual([]);
     expect(platform.plan(platform.render(withBfd), asPrinted(withBfd, PRINTED_BFD), options).steps).toEqual([]);
 });
 
-test("timers the device does not print, its 250 ms and 3, plan nothing", () => {
+test("when the BFD timers have their default values, the plan is empty", () => {
     const defaults: Device = { ...withBfd, routing: { ...withBfd.routing, bfd: { interval: 250, multiplier: 3 } } };
     const printed = {
         ...PRINTED_BFD,
@@ -176,7 +172,7 @@ test("timers the device does not print, its 250 ms and 3, plan nothing", () => {
     expect(platform.plan(platform.render(defaults), asPrinted(defaults, printed), options).steps).toEqual([]);
 });
 
-test("removing BFD unsets the timers while BFD still runs, then BFD, and creates each route again without it", () => {
+test("to remove BFD, the plan first removes the timers, then BFD, and then makes each route again", () => {
     const sent = platform.plan(platform.render(routed), asPrinted(withBfd, PRINTED_BFD), options).steps.flatMap((step) => step.send);
 
     expect(sent).toEqual([
@@ -207,7 +203,6 @@ test("removing BFD unsets the timers while BFD still runs, then BFD, and creates
     ]);
 });
 
-/** A multihop session from the routed port's address to a loopback behind the far end, with BFD. */
 const multihop: Device = {
     ...routed,
     routing: {
@@ -222,7 +217,6 @@ const multihop: Device = {
     },
 };
 
-/** What `show router bgp` printed once the device took the session. */
 const PRINTED_MULTIHOP = {
     "router bgp": `config router bgp
     set as 64496
@@ -261,43 +255,35 @@ const PRINTED_MULTIHOP = {
 end`,
 };
 
-test("BFD on a multihop BGP session is taken and read back, but refused: the device runs it single-hop", () => {
+test("Circuit rejects BFD on a multihop BGP session, because the device uses single-hop BFD there", () => {
     expect(platform.plan(platform.render(multihop), asPrinted(multihop, PRINTED_MULTIHOP), options).steps).toEqual([]);
 
-    // With BGP up, the device sent single-hop BFD to port 3784, and the peer multihop BFD to port 4784.
-    // ```
-    // get router info bfd requests:  src=192.0.2.2  dst=198.51.100.1  ct=08 ifi=70
-    // get router info bfd neighbor:  192.0.2.2  198.51.100.1  DOWN  port5  18/0
-    // diagnose sniffer packet:       port5 in 198.51.100.1.49197 -> 192.0.2.2.4784: udp 24
-    //                                port5 out 192.0.2.2.49162 -> 198.51.100.1.3784: udp 24
-    // ```
     expect(platform.unsupported(multihop)).toEqual([
-        "routing.bgp.neighbors.far.bfd, FortiOS 6.2 runs single-hop BFD on a multihop session, which a peer running multihop BFD never answers",
+        "routing.bgp.neighbors.far.bfd: FortiOS 6.2 uses single-hop BFD on a multihop session, and a peer with multihop BFD does not reply to it. Remove bfd.",
     ]);
 });
 
-// Tested on tako-fwl-01 (FG-3700D, 6.2.2): a loopback in VRF 1 and a route through it with BFD, applied, then an empty second plan. `get router info routing-table all` listed the route under VRF=1.
-test("BFD on a route in a VRF is built and proved", () => {
+test("Circuit accepts BFD on a static route in a VRF", () => {
     const inVrf: Device = {
         ...firewall,
         routing: { ...firewall.routing, static_routes: [{ prefix: "0.0.0.0/0", next_hop: "198.51.100.98", vrf: "guests", bfd: true }] },
     };
 
-    expect(platform.unsupported(inVrf)).not.toContain(expect.stringContaining("BFD"));
+    expect(platform.unsupported(inVrf)).not.toContainEqual(expect.stringContaining("BFD"));
     expect(platform.experimental?.(inVrf)).toEqual([]);
 });
 
-// Tried in a test VDOM on tako-fwl-01 (FG-3700D, 6.2.2): `set role provider` on a neighbor was `command parse error before 'role'`.
-test("a BGP neighbor's role is refused: the device has none", () => {
+test("Circuit rejects a role on a BGP neighbor", () => {
     const bgp = firewall.routing!.bgp!;
     const arelion: Neighbor = { address: "203.0.113.11", remote_as: 1299, role: "provider" };
     const withRole: Device = { ...firewall, routing: { ...firewall.routing, bgp: { ...bgp, neighbors: { ...bgp.neighbors, arelion } } } };
 
-    expect(platform.unsupported(withRole)).toContain("routing.bgp.neighbors.arelion.role, FortiOS 6.2 has no BGP roles (RFC 9234)");
+    expect(platform.unsupported(withRole)).toContain(
+        "routing.bgp.neighbors.arelion.role: FortiOS 6.2 has no BGP roles (RFC 9234). Remove role."
+    );
 });
 
-// Tried in a test VDOM on tako-fwl-01 (FG-3700D, 6.2.2): `set rpki enable` on a neighbor was `command parse error before 'rpki'`.
-test("RPKI, and a rule that matches it, are refused: the device has no route origin validation", () => {
+test("Circuit rejects RPKI, and a rule that matches the RPKI state", () => {
     const checked: Device = {
         ...firewall,
         routing: {
@@ -309,8 +295,8 @@ test("RPKI, and a rule that matches it, are refused: the device has no route ori
 
     expect(platform.unsupported(checked)).toEqual(
         expect.arrayContaining([
-            "routing.rpki, FortiOS 6.2 has no route origin validation: RPKI needs 8.0",
-            "routing.policies.checked[0].if.rpki, FortiOS 6.2 has no route origin validation: RPKI needs 8.0",
+            "routing.rpki: FortiOS 6.2 has no route origin validation. FortiOS 8.0 adds RPKI.",
+            "routing.policies.checked[0].if.rpki: FortiOS 6.2 has no route origin validation. FortiOS 8.0 adds RPKI.",
         ])
     );
 });

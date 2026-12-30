@@ -1,5 +1,3 @@
-// Router advertisements (RFC 4861, RFC 8106), tested on a CCR2216 with RouterOS 7.24.6, a QFX5100 with Junos 21.4R3, and a FortiGate 3700D with FortiOS 6.2.2. VRP's were tested on a CE6855 with V200R005C00SPC800. On each, the plan converged as the settings were set, changed, and taken back to `ipv6_ra: true`. The tests copy how each device prints them.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, RouterAdvertisement } from "../../src/model";
@@ -8,7 +6,6 @@ import { Fixtures } from "../fixtures";
 
 const options = { secrets: false, rollback: 10 };
 
-/** A fixture's device whose VLAN interface `name` sends `ra`. */
 function advertising(fixture: string, name: string, ra: true | RouterAdvertisement): Device {
     const device = structuredClone(Fixtures.device(fixture));
     device.interfaces!.vlan_interface![name]!.ipv6_ra = ra;
@@ -27,7 +24,7 @@ const FULL: RouterAdvertisement = {
     dns_servers: ["2001:db8:20::53", "2001:db8:20::54"],
 };
 
-test("RouterOS writes the settings on the interface's entry and the prefixes as entries of their own, as the router prints them", () => {
+test("RouterOS writes the settings in the entry of the interface and each prefix as a different entry, as the router prints them", () => {
     const routeros = Platforms.get("routeros");
     const desired = routeros.render(advertising("platforms--example-router", "servers", FULL));
 
@@ -39,7 +36,7 @@ test("RouterOS writes the settings on the interface's entry and the prefixes as 
     expect(sent("routeros", desired, desired)).toEqual([]);
 });
 
-test("RouterOS writes a lifetime of 0 as none and a prefix lifetime of all ones as infinity, and resets what the config leaves out", () => {
+test("RouterOS writes a lifetime of 0 as `none` and the maximum prefix lifetime as `infinity`, and resets the settings that are not in the config", () => {
     const routeros = Platforms.get("routeros");
     const full = routeros.render(advertising("platforms--example-router", "servers", FULL));
     const bare = routeros.render(
@@ -55,7 +52,7 @@ test("RouterOS writes a lifetime of 0 as none and a prefix lifetime of all ones 
     ]);
 });
 
-test("RouterOS waits for the prefix an address stops advertising before it adds the prefix as an entry of its own", () => {
+test("RouterOS adds a prefix as an entry only after an address stops its advertisement of the same prefix", () => {
     const routeros = Platforms.get("routeros");
     const on = routeros.render(advertising("platforms--example-router", "servers", true));
     const full = routeros.render(advertising("platforms--example-router", "servers", FULL));
@@ -70,14 +67,14 @@ test("RouterOS waits for the prefix an address stops advertising before it adds 
     );
 });
 
-test("RouterOS refuses a search list", () => {
+test("RouterOS rejects a search list", () => {
     const device = advertising("platforms--example-router", "servers", { dns_search_list: ["example.net"] });
     expect(Platforms.get("routeros").unsupported(device)).toContain(
-        "interfaces.vlan_interface.servers.ipv6_ra.dns_search_list, RouterOS announces no search domains (DNSSL)"
+        "interfaces.vlan_interface.servers.ipv6_ra.dns_search_list: RouterOS does not announce search domains (DNSSL). Remove dns_search_list."
     );
 });
 
-test("Junos writes each setting, and plans nothing against how the switch prints them", () => {
+test("Junos writes each setting, and the plan against the printed config is empty", () => {
     const junos = Platforms.get("junos");
     const desired = junos.render(
         advertising("platforms--example-aggregation-switch", "management", {
@@ -88,7 +85,6 @@ test("Junos writes each setting, and plans nothing against how the switch prints
     );
     const at = "set protocols router-advertisement interface irb.10";
 
-    // The switch prints the DNS servers before the prefixes, and a prefix's lifetimes before `no-autonomous`.
     const printed = [
         ...desired.split("\n").filter((line) => !line.startsWith(at)),
         `${at} max-advertisement-interval 60`,
@@ -107,7 +103,7 @@ test("Junos writes each setting, and plans nothing against how the switch prints
     expect(sent("junos", desired, printed)).toEqual([]);
 });
 
-test("FortiOS writes the settings and the DNS servers on each prefix, and plans nothing against how the firewall prints them", () => {
+test("FortiOS writes the settings, and the DNS servers on each prefix, and the plan against the printed config is empty", () => {
     const fortios = Platforms.get("fortios");
     const device = advertising("platforms--example-firewall", "servers", {
         ...FULL,
@@ -119,7 +115,6 @@ test("FortiOS writes the settings and the DNS servers on each prefix, and plans 
     expect(desired).toContain("set ip6-max-interval 60\n            set ip6-min-interval 20\n            set ip6-default-life 600");
     expect(desired).toContain('set dnssl "example.net" "example.org"');
 
-    // The firewall prints a space after the last DNS server.
     const printed = desired.replace(/set rdnss (.+)$/gm, "set rdnss $1 ");
     expect(sent("fortios", desired, printed)).toEqual([]);
 
@@ -127,7 +122,7 @@ test("FortiOS writes the settings and the DNS servers on each prefix, and plans 
     expect(sent("fortios", plain, desired)).toContain("unset ip6-max-interval");
 });
 
-test("validate holds a router advertisement to RFC 4861's ranges", () => {
+test("validate keeps a router advertisement in the ranges of RFC 4861", () => {
     const device = advertising("platforms--example-router", "servers", {
         interval: 2,
         lifetime: 1,
@@ -144,24 +139,23 @@ test("validate holds a router advertisement to RFC 4861's ranges", () => {
     const where = "interfaces.vlan_interface.servers.ipv6_ra";
     expect(errors).toEqual(
         expect.arrayContaining([
-            `${where}.interval 2 is not a whole number from 4 to 1800`,
-            `${where}.lifetime 1 is below interval 2: hosts would drop the router between two advertisements`,
-            `${where}.prefixes[0].prefix '192.0.2.0/24' is not an IPv6 prefix, such as 2001:db8:100:1::/64`,
-            `${where}.prefixes[1].prefix 2001:db8:20::1/64 has bits past its length: write 2001:db8:20::/64`,
-            `${where}.prefixes[2].preferred_lifetime 120 is above valid_lifetime 60, so hosts ignore the prefix`,
+            `${where}.interval 2 is not an integer from 4 to 1800.`,
+            `${where}.lifetime 1 is less than interval 2, thus hosts remove the router between two advertisements. Write a lifetime of 2 or more.`,
+            `${where}.prefixes[0].prefix '192.0.2.0/24' is not an IPv6 prefix, such as 2001:db8:100:1::/64.`,
+            `${where}.prefixes[1].prefix 2001:db8:20::1/64 has bits after its length. Write 2001:db8:20::/64.`,
+            `${where}.prefixes[2].preferred_lifetime 120 is more than valid_lifetime 60, thus hosts ignore the prefix. Write 60 or less.`,
         ])
     );
 });
 
-test("validate warns of a prefix that is not a /64, where hosts make no address of their own", () => {
+test("validate shows a warning for a prefix that is not a /64, because hosts cannot make an address from it", () => {
     const device = advertising("platforms--example-router", "servers", { prefixes: [{ prefix: "2001:db8:20::/56" }] });
     const warnings = Checks.run([device], undefined).filter((finding) => finding.level === "warning");
     expect(warnings.map((finding) => finding.message)).toContain(
-        "interfaces.vlan_interface.servers.ipv6_ra announces 2001:db8:20::/56, where hosts make no address of their own: they do only in a /64. Write disable_autoconfiguration: true for it, or announce a /64"
+        "interfaces.vlan_interface.servers.ipv6_ra announces 2001:db8:20::/56, but hosts can make their addresses only in a /64. Announce a /64, or write disable_autoconfiguration: true for the prefix."
     );
 });
 
-/** The single-site VRP switch with a VLAN interface on VLAN 3981, which no port carries, sending `ra`. */
 function vrpAdvertising(ra: true | RouterAdvertisement): Device {
     const device = structuredClone(Fixtures.device("single-site--switch"));
     device.switching!.vlans = { ...device.switching!.vlans, "ctest-a": { id: 3981 } };
@@ -180,7 +174,6 @@ const VRP_FULL: RouterAdvertisement = {
     other_config: true,
 };
 
-/** How a CE6855 on V200R005C00SPC800 printed the VLAN interface of `vrpAdvertising(VRP_FULL)`. */
 const VRP_PRINTED = `interface Vlanif3981
  ipv6 enable
  ip address 192.0.2.1 255.255.255.240
@@ -195,7 +188,7 @@ const VRP_PRINTED = `interface Vlanif3981
 #
 `;
 
-test("VRP writes each setting on the VLAN interface, and plans nothing against how a CE6855 printed them", () => {
+test("VRP writes each setting on the VLAN interface, and the plan against the config that a CE6855 printed is empty", () => {
     const vrp = Platforms.get("vrp");
     const device = vrpAdvertising(VRP_FULL);
     const desired = vrp.render(device);
@@ -206,11 +199,10 @@ test("VRP writes each setting on the VLAN interface, and plans nothing against h
     expect(printed).not.toBe(desired);
     expect(sent("vrp", desired, printed)).toEqual([]);
 
-    // Without a list, the switch announces the interface's networks. It leaves the most interval out at its default, 600 seconds.
     expect(vrp.render(vrpAdvertising({ interval: 600 }))).toContain(" ipv6 address 2001:DB8:3981::1/64\n ipv6 nd ra halt disable\n#\n");
 });
 
-test("VRP takes a changed prefix away before it announces it again, and every setting away with the advertisements", () => {
+test("VRP removes a changed prefix before it announces it again, and removes all settings with the advertisements", () => {
     const vrp = Platforms.get("vrp");
     const full = vrp.render(vrpAdvertising(VRP_FULL));
     const changed = vrp.render(
@@ -244,7 +236,7 @@ test("VRP takes a changed prefix away before it announces it again, and every se
     ]);
 });
 
-test("VRP refuses DNS servers and search domains, which V200R005 doesn't announce, and a prefix without both lifetimes", () => {
+test("VRP rejects DNS servers and search domains, because V200R005 does not announce them, and a prefix without its two lifetimes", () => {
     const device = vrpAdvertising({
         dns_servers: ["2001:db8:3981::53"],
         dns_search_list: ["example.net"],
@@ -255,10 +247,10 @@ test("VRP refuses DNS servers and search domains, which V200R005 doesn't announc
 
     expect(Platforms.get("vrp").unsupported(device)).toEqual(
         expect.arrayContaining([
-            `${where}.dns_servers, V200R005 announces no DNS servers (RDNSS)`,
-            `${where}.dns_search_list, V200R005 announces no search domains (DNSSL)`,
-            `${where}.prefixes[0], the platform announces a prefix with both lifetimes: write valid_lifetime and preferred_lifetime`,
-            "interfaces.loopback.lo.ipv6_ra, on a VLAN interface or a routed port only",
+            `${where}.dns_servers: V200R005 announces no DNS servers (RDNSS). Remove dns_servers.`,
+            `${where}.dns_search_list: V200R005 announces no search domains (DNSSL). Remove dns_search_list.`,
+            `${where}.prefixes[0]: The switch announces a prefix with its two lifetimes. Write valid_lifetime and preferred_lifetime.`,
+            "interfaces.loopback.lo.ipv6_ra: On VRP, Circuit writes router advertisements only on a VLAN interface or a routed port. Remove ipv6_ra.",
         ])
     );
 });

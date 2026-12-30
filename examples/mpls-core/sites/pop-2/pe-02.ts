@@ -1,5 +1,3 @@
-// A provider edge router, a MikroTik CCR2216. IS-IS carries its loopback to pe-01 and pe-03, and LDP labels each loopback. iBGP carries the bank's VRF to pe-01 (L3VPN), and joins the museum's sites here and there (VPLS). Pseudowires carry the clinic's frames and the ISP's to pe-01, and the TV station's to pe-03. A VXLAN segment joins the school's campuses here and at pe-03 (EVPN).
-
 import { as64500 } from "../../circuit";
 
 export default as64500.device({
@@ -40,7 +38,6 @@ export default as64500.device({
             },
         },
         loopback: { loopback: { addresses: ["10.255.0.2/32", "2001:db8:100:ffff::2/128"] } },
-        // The clinic's frames cross the core to pe-01 on this pseudowire, which has the same pw_id, MTU, and control word there.
         pseudowire: {
             "pw-clinic": {
                 description: "Clinic, to site 1 at pe-01",
@@ -58,7 +55,6 @@ export default as64500.device({
                 trunk_vlans: ["tv-studio", "tv-news"],
             },
         },
-        // The school's frames cross the core in VXLAN to pe-03, which has the same VNI and route targets. EVPN over iBGP finds pe-03 and the MAC addresses behind it, so no far end is written here.
         vxlan: {
             "vxlan-school": {
                 description: "School, to campus 3 at pe-03",
@@ -75,16 +71,11 @@ export default as64500.device({
 
     switching: {
         vlans: {
-            // The clinic's port and its pseudowire, alone in one VLAN.
             clinic: { id: 201, description: "Clinic, sites 1 and 2" },
-            // The school's port and its VXLAN segment in another.
             school: { id: 301, description: "School, campuses 2 and 3" },
-            // The ISP's own VLANs cross the core inside this one.
             isp: { id: 500, description: "ISP, handoffs 1 and 2" },
-            // The TV station's two VLANs cross the core to pe-03 on one pseudowire, each frame with its tag.
             "tv-studio": { id: 401, description: "TV station, studio" },
             "tv-news": { id: 402, description: "TV station, newsroom" },
-            // The museum's two sites share one LAN: BGP finds the other PE with the museum's route target, and sets up a pseudowire to it.
             museum: {
                 id: 303,
                 description: "Museum, sites 1 and 2",
@@ -95,13 +86,11 @@ export default as64500.device({
 
     routing: {
         router_id: "10.255.0.2",
-        // The bank's VRF, in an L3VPN with its VRF on pe-01: both export and import the bank's route target.
         vrfs: {
             bank: {
                 description: "Bank, offices 1 and 2",
                 route_distinguisher: "64500:101",
                 route_targets: { import: ["64500:101"], export: ["64500:101"] },
-                // Only the offices' networks cross the core, not the links to the bank's routers.
                 import_policy: "bank-offices",
                 export_policy: "bank-offices",
             },
@@ -110,7 +99,6 @@ export default as64500.device({
             { prefix: "10.1.2.0/24", next_hop: "172.16.2.2", vrf: "bank", description: "Bank, office 2's network" },
             { prefix: "2001:db8:b1:2::/64", next_hop: "2001:db8:b1:ff02::2", vrf: "bank", description: "Bank, office 2's IPv6 network" },
         ],
-        // The three routers are in area 49.0001, at level 2 only. The system ID is the loopback address.
         isis: {
             net: "49.0001.0102.5500.0002.00",
             level_capability: "level-2",
@@ -121,7 +109,6 @@ export default as64500.device({
                 "100g-2": { network: "point-to-point", metric: 10 },
             },
         },
-        // The LSR ID is the loopback, which IS-IS announces. LDP labels IPv4 and IPv6 routes, for the loopbacks only, on the links to pe-01 and pe-03. Its sessions run over IPv4, as on every router here, since the pseudowire runs to an LSR ID.
         mpls: {
             ldp: {
                 lsr_id: "10.255.0.2",
@@ -133,7 +120,6 @@ export default as64500.device({
                 export_policy: "loopbacks",
             },
         },
-        // The iBGP sessions to pe-01 carry the VRFs' routes, each with its label, and the museum's VPLS routes, and no other routes. IPv4 and VPLS routes go between the LSR IDs, and IPv6 routes between the IPv6 loopbacks (RFC 4659). The one to pe-03's loopback carries the EVPN routes of the school's segment, from the segment's own address.
         bgp: {
             neighbors: {
                 "pe-01": {

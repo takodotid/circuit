@@ -1,5 +1,3 @@
-// A FortiGate keeps each policy, static route, ACL entry, and virtual IP under the number it was created with, whatever its place.
-
 import { expect, test } from "bun:test";
 import type { AclRule, Device, FilterRule, NatRule, StaticRoute } from "../../src/model";
 import { FortiOs } from "../../src/platforms/fortios";
@@ -12,10 +10,8 @@ const options = { secrets: false, rollback: 10 };
 
 const firewall = Fixtures.device("platforms--example-firewall");
 
-/** The tables whose policies deny unless told otherwise. */
 const DENY_BY_DEFAULT = ["firewall policy", "firewall policy6", "firewall local-in-policy", "firewall local-in-policy6"];
 
-/** The example without its management guards, SNMP's among them, so the input chain's first rule is the first local-in policy. */
 const base: Device = { ...firewall, management: {}, monitoring: { ...firewall.monitoring, snmp: undefined } };
 
 const NO_TELNET: FilterRule = { description: "No telnet", if: { protocol: "tcp", dst_port: 23 }, then: "drop" };
@@ -58,7 +54,6 @@ function withRoutes(device: Device, change: (routes: StaticRoute[]) => void): De
     return { ...device, routing: { ...device.routing, static_routes: routes } };
 }
 
-/** Changes the rules of the ACL `lab`. */
 function withAcl(device: Device, change: (rules: AclRule[]) => void): Device {
     const rules = [...(device.switching?.acls?.lab ?? [])];
     change(rules);
@@ -66,7 +61,6 @@ function withAcl(device: Device, change: (rules: AclRule[]) => void): Device {
     return { ...device, switching: { ...device.switching, acls: { ...device.switching?.acls, lab: rules } } };
 }
 
-/** A device's config as a FortiGate prints it: a policy that denies does not print its action. */
 function printed(device: Device): string {
     const root = FortiOsTree.parse(platform.render(device));
 
@@ -79,7 +73,6 @@ function printed(device: Device): string {
     return FortiOsTree.print(root);
 }
 
-/** What a FortiGate holds after it runs a plan. An entry it does not have is created at the end of its table. */
 function applied(current: string, plan: Plan): string {
     const root = FortiOsTree.parse(current);
     const stack = [root];
@@ -139,7 +132,6 @@ function applied(current: string, plan: Plan): string {
     return FortiOsTree.print(root);
 }
 
-/** Plan `after` against a device running `before`. Planned again against what the device then holds, nothing is left. */
 function planned(before: Device, after: Device): Plan {
     const current = printed(before);
     const plan = platform.plan(platform.render(after), current, options);
@@ -149,7 +141,6 @@ function planned(before: Device, after: Device): Plan {
     return plan;
 }
 
-/** The lines of a plan that create, edit, move or delete an entry of one table, the deletions at the end included. */
 function entryLines(plan: Plan, section: string): string[] {
     return plan.steps
         .filter((step) => step.title === section || step.title === `${section}, removed`)
@@ -157,14 +148,12 @@ function entryLines(plan: Plan, section: string): string[] {
         .filter((line) => /^(?:edit|move|delete) /.test(line));
 }
 
-// A FortiGate that ran an earlier Circuit holds its policies numbered by their place.
-test("a FortiGate numbered by an earlier Circuit plans nothing", () => {
+test("when a previous version of Circuit gave the numbers, the plan is empty", () => {
     expect(platform.plan(platform.render(firewall), printed(firewall), options).steps).toEqual([]);
     expect(platform.plan(platform.render(base), printed(base), options).steps).toEqual([]);
 });
 
-// Policies 1 to 5: servers out, guests out, guests to resolvers, no SMTP out, and web in. IPv6 policies 1 and 2: servers out and no SMTP out.
-test("a forward rule added or removed changes no other policy", () => {
+test("when you add or remove a forward rule, no other policy changes", () => {
     const top = planned(
         base,
         withRules(base, "forward", (rules) => rules.unshift(NO_TELNET))
@@ -188,8 +177,7 @@ test("a forward rule added or removed changes no other policy", () => {
     expect(removed.steps.map((step) => step.title)).toEqual(["firewall policy6, removed", "firewall policy, removed"]);
 });
 
-// Local-in policies 1 to 6 in each family: management, VRRP, OSPF, BGP, ping, and the input chain's drop, which has no description.
-test("an input rule added or removed changes no other local-in policy", () => {
+test("when you add or remove an input rule, no other local-in policy changes", () => {
     const top = planned(
         base,
         withRules(base, "input", (rules) => rules.unshift(SNMP))
@@ -212,8 +200,7 @@ test("an input rule added or removed changes no other local-in policy", () => {
     expect(entryLines(removed, "firewall local-in-policy6")).toEqual(["delete 1"]);
 });
 
-// Central SNAT rules 1 and 2: guests out, servers out.
-test("a source NAT rule added or removed changes no other", () => {
+test("when you add or remove a source NAT rule, no other rule changes", () => {
     const top = planned(
         base,
         withNat(base, "source", (rules) => rules.unshift(LAB_OUT))
@@ -233,8 +220,7 @@ test("a source NAT rule added or removed changes no other", () => {
     expect(entryLines(removed, "firewall central-snat-map")).toEqual(["delete 1"]);
 });
 
-// The management guards come first: policies 1 to 4, then the input chain's rules from 5.
-test("an input rule added at the top of the chain goes after the management guards", () => {
+test("an input rule at the top of the chain goes after the management policies", () => {
     const plan = planned(
         firewall,
         withRules(firewall, "input", (rules) => rules.unshift(SNMP))
@@ -242,7 +228,7 @@ test("an input rule added at the top of the chain goes after the management guar
     expect(entryLines(plan, "firewall local-in-policy")).toEqual(["edit 11", "move 11 after 4"]);
 });
 
-test("a rule that changes is edited under its own number, found by its description", () => {
+test("when a rule changes, the plan finds it by its description and keeps its number", () => {
     const after = withRules(base, "forward", (rules) => {
         rules[2] = { ...rules[2]!, if: { src: "198.51.100.64/27", out_interface: "uplink" } };
         rules.unshift(NO_TELNET);
@@ -253,8 +239,7 @@ test("a rule that changes is edited under its own number, found by its descripti
     expect(plan.steps.find((step) => step.title === "firewall policy")!.show).toContain('+ 2: set srcaddr "198.51.100.64/27"');
 });
 
-// Which of two rules sharing a description changed cannot be told, so neither is edited into the other.
-test("rules sharing a description are created again when they change, and the old ones deleted last", () => {
+test("when rules with the same description change, the plan makes them again and deletes the previous ones last", () => {
     const policy = (id: number, source: string) => [
         `    edit ${id}`,
         `        set srcaddr "${source}"`,
@@ -271,8 +256,7 @@ test("rules sharing a description are created again when they change, and the ol
     expect(entryLines(plan, "firewall policy")).toEqual(["edit 3", "edit 4", "delete 1", "delete 2"]);
 });
 
-// Static routes 1 to 4: the default route, our space, a route with no description, and the guests' default route. IPv6 route 1 is the default route, and the lab's route is the second.
-test("a static route added or removed changes no other", () => {
+test("when you add or remove a static route, no other route changes", () => {
     const top = planned(
         base,
         withRoutes(base, (routes) => routes.unshift(LAB_ROUTE))
@@ -324,8 +308,7 @@ test("a static route added or removed changes no other", () => {
     ).toEqual(["delete 1"]);
 });
 
-// The device refuses a static route the same as another, so one that changes is deleted, then created again under its own number.
-test("a static route that changes is created again under its own number, found by its description", () => {
+test("when a static route changes, the plan finds it by its description and makes it again with its number", () => {
     const after = withRoutes(base, (routes) => {
         routes[2] = { ...routes[2]!, prefix: "198.51.100.0/25" };
         routes.unshift(LAB_ROUTE);
@@ -335,8 +318,7 @@ test("a static route that changes is created again under its own number, found b
     expect(entryLines(plan, "router static")).toEqual(["delete 2", "edit 5", "edit 2"]);
 });
 
-// Virtual IPs dnat-1 and dnat-2: the web server, and mail for partners.
-test("a destination NAT rule added or removed changes no other virtual IP", () => {
+test("when you add or remove a destination NAT rule, no other virtual IP changes", () => {
     const top = planned(
         base,
         withNat(base, "destination", (rules) => rules.unshift(LAB_WEB))
@@ -356,7 +338,7 @@ test("a destination NAT rule added or removed changes no other virtual IP", () =
     expect(entryLines(removed, "firewall vip")).toEqual(['delete "dnat-1"']);
 });
 
-test("a virtual IP without a description is found by the address it answers on", () => {
+test("the plan finds a virtual IP without a description by its external address", () => {
     const undescribed = withNat(base, "destination", (rules) =>
         rules.forEach((rule, index) => (rules[index] = { ...rule, description: undefined }))
     );
@@ -371,8 +353,7 @@ test("a virtual IP without a description is found by the address it answers on",
     expect(plan.steps.find((step) => step.title === "firewall vip")!.show).toContain('+ dnat-1: set mappedip "198.51.100.45"');
 });
 
-// Only a virtual IP named the way Circuit names them is kept, even when another holds the same.
-test("a virtual IP named by hand is deleted, and the config's own is created beside the others", () => {
+test("the plan deletes a virtual IP with a name from a person, and makes the one of the config", () => {
     const current = printed(base).replace('edit "dnat-1"', 'edit "web"');
     const plan = platform.plan(platform.render(base), current, options);
 
@@ -380,8 +361,7 @@ test("a virtual IP named by hand is deleted, and the config's own is created bes
     expect(platform.plan(platform.render(base), applied(current, plan), options).steps).toEqual([]);
 });
 
-// ACL entries 1 and 2: spoofed sources and memcached; IPv6 entry 1: memcached.
-test("an ACL rule added or removed changes no other ACL entry", () => {
+test("when you add or remove an ACL rule, no other ACL entry changes", () => {
     const top = planned(
         base,
         withAcl(base, (rules) => rules.unshift(NO_CHARGEN))

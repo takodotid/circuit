@@ -1,5 +1,3 @@
-// Routing on Junos that passed `commit check` in a private candidate on a QFX5100 with Junos 21.4R3-S8.5 (#410): next hops with their interface, tables, and policy routing. Each was set, changed, and removed there, and each plan against what the candidate printed was empty. Nothing was committed. The lines it printed are fed to the adapter, with names and addresses replaced.
-
 import { expect, test } from "bun:test";
 import type { Device, StaticRoute } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -10,17 +8,15 @@ const options = { secrets: false, rollback: 10 };
 
 const sent = (desired: string, current: string) => junos.plan(desired, current, options).steps.flatMap((step) => step.send);
 
-/** The aggregation switch with only these static routes. */
 function withRoutes(static_routes: StaticRoute[]): Device {
     const device = Fixtures.device("platforms--example-aggregation-switch");
     return { ...device, routing: { ...device.routing, static_routes } };
 }
 
-/** A render with its static routes as the candidate printed them. */
 const printed = (desired: string, routes: string) =>
     [...desired.split("\n").filter((line) => line && !/^set routing-options (rib inet6\.0 )?static /.test(line)), routes].join("\n");
 
-test("Junos writes a next hop with its interface as a qualified next hop, beside a distance too, experimentally", () => {
+test("Junos writes a next hop with its interface as `qualified-next-hop`, also with a distance, as an experimental feature", () => {
     const device = withRoutes([
         { prefix: "2001:db8:4100::/48", next_hop: "fe80::2", interface: "management" },
         { prefix: "203.0.113.0/24", next_hop: "192.0.2.2", interface: "management" },
@@ -28,7 +24,6 @@ test("Junos writes a next hop with its interface as a qualified next hop, beside
     ]);
     const desired = junos.render(device);
 
-    // As the candidate printed them: the preference before the interface, each on a line of its own.
     const routes = `set routing-options rib inet6.0 static route 2001:db8:4100::/48 qualified-next-hop fe80::2 interface irb.10
 set routing-options static route 203.0.113.0/24 qualified-next-hop 192.0.2.2 interface irb.10
 set routing-options static route 203.0.113.0/25 qualified-next-hop 192.0.2.3 preference 5
@@ -48,22 +43,20 @@ set routing-options static route 203.0.113.0/25 qualified-next-hop 192.0.2.3 int
     );
 });
 
-test("Junos refuses a link-local next hop without its interface, which the switch fails in commit check", () => {
+test("Junos rejects a link-local next hop without its interface, because commit check fails on the switch", () => {
     const device = withRoutes([{ prefix: "2001:db8:4200::/48", next_hop: "fe80::2" }]);
 
     expect(junos.unsupported(device)).toContain(
-        "routing.static_routes 2001:db8:4200::/48 next_hop fe80::2 without interface: write the interface that reaches it"
+        "routing.static_routes 2001:db8:4200::/48 next_hop fe80::2: This is a link-local address. Write the interface of the route."
     );
 });
 
-/** The aggregation switch with these tables, routes in them, and policy routing rules, and without its routed port's ACL, as an interface takes one filter of each family. */
 function withPolicyRouting(routing: Partial<NonNullable<Device["routing"]>>): Device {
     const device = structuredClone(Fixtures.device("platforms--example-aggregation-switch"));
     delete device.interfaces!.ethernet!["10g-48"]!.ingress_acl;
     return { ...device, routing: { ...device.routing, static_routes: [], ...routing } };
 }
 
-/** A table for guests out a second uplink, in both families, and one for a lab whose rule falls back to main. */
 const POLICY_ROUTING: Partial<NonNullable<Device["routing"]>> = {
     tables: { uplink2: { description: "Second uplink" }, lab: {} },
     static_routes: [
@@ -82,7 +75,6 @@ const POLICY_ROUTING: Partial<NonNullable<Device["routing"]>> = {
     ],
 };
 
-/** The tables as the candidate printed them: a description after the static routes, and the fallback first among them. */
 const TABLES_PRINTED = `set routing-instances uplink2 instance-type virtual-router
 set routing-instances uplink2 routing-options rib uplink2.inet6.0 static route ::/0 next-hop 2001:db8::2
 set routing-instances uplink2 routing-options static route 0.0.0.0/0 next-hop 192.0.2.2
@@ -99,13 +91,12 @@ set routing-options rib-groups circuit-tables-v6 import-rib inet6.0
 set routing-options rib-groups circuit-tables-v6 import-rib uplink2.inet6.0
 set routing-options rib-groups circuit-tables-v6 import-rib lab.inet6.0`;
 
-test("Junos writes a table as a virtual router with the main table's interface routes, and policy routing as a filter on each interface, experimentally", () => {
+test("Junos writes a table as a virtual router and policy routing as a filter on each interface, as an experimental feature", () => {
     const device = withPolicyRouting(POLICY_ROUTING);
     const desired = junos.render(device);
 
     for (const line of [
         ...TABLES_PRINTED.split("\n"),
-        // The interface a rule names takes a filter of its own, with the rules for every interface too.
         "set interfaces irb unit 10 family inet filter input circuit-policy-routing-irb-10",
         'set firewall family inet filter circuit-policy-routing-irb-10 term "1 guests out the second uplink" from source-address 192.0.2.128/25',
         'set firewall family inet filter circuit-policy-routing-irb-10 term "1 guests out the second uplink" then routing-instance uplink2',
@@ -114,7 +105,6 @@ test("Junos writes a table as a virtual router with the main table's interface r
         "set firewall family inet filter circuit-policy-routing-irb-10 term circuit-default then accept",
         "set interfaces irb unit 10 family inet6 filter input circuit-policy-routing-v6-irb-10",
         "set firewall family inet6 filter circuit-policy-routing-v6-irb-10 term 3 then routing-instance uplink2",
-        // The others share one, on routed ports and tunnels of the main table.
         "set interfaces xe-0/0/47 unit 0 family inet filter input circuit-policy-routing",
         "set interfaces xe-0/0/47 unit 0 family inet6 filter input circuit-policy-routing-v6",
         "set interfaces gr-0/0/0 unit 0 family inet filter input circuit-policy-routing",
@@ -123,7 +113,6 @@ test("Junos writes a table as a virtual router with the main table's interface r
     ])
         expect(desired).toContain(line);
 
-    // No interface of a VRF, no loopback, and no management port.
     expect(desired).not.toContain("irb unit 30 family inet filter input circuit-policy-routing");
     expect(desired).not.toMatch(/lo0 unit \d+ family inet filter input circuit-policy-routing/);
     expect(desired).not.toContain("routing-instances lab routing-options rib lab.inet6.0 static route ::/0 next-table");
@@ -148,7 +137,80 @@ test("Junos writes a table as a virtual router with the main table's interface r
     );
 });
 
-test("Junos refuses a BGP session's table, a rule on a VRF's interface, two fallbacks for one table, and a table's own default route beside its fallback", () => {
+test("a policy routing rule for the main table accepts its packets before the other rules", () => {
+    const device = withPolicyRouting({
+        ...POLICY_ROUTING,
+        policy_routing: [
+            { match: { dst: "192.0.2.0/24" }, routing_table: "main" },
+            { match: { src: "192.0.2.128/25" }, routing_table: "uplink2" },
+        ],
+    });
+
+    expect(
+        junos
+            .render(device)
+            .split("\n")
+            .filter((line) => line.startsWith("set firewall family inet filter circuit-policy-routing "))
+            .map((line) => line.replace("set firewall family inet filter circuit-policy-routing ", ""))
+    ).toEqual([
+        "term 1 from destination-address 192.0.2.0/24",
+        "term 1 then accept",
+        "term 2 from source-address 192.0.2.128/25",
+        "term 2 then routing-instance uplink2",
+        "term circuit-default then accept",
+    ]);
+});
+
+test("a rule that replaces the communities and adds more removes all communities, and then adds the two lists", () => {
+    const base = Fixtures.device("platforms--example-aggregation-switch");
+    const bgp = base.routing!.bgp!;
+    const novaram = { address: "192.0.2.31", remote_as: 64513, import_policy: "lab" };
+    const set = {
+        standard_communities: ["64500:1"],
+        add_standard_communities: ["64500:2"],
+        large_communities: ["64500:1:1"],
+        add_large_communities: ["64500:2:2"],
+    } as const;
+    const device = {
+        ...base,
+        routing: {
+            ...base.routing,
+            policies: { ...base.routing!.policies, lab: [{ set, then: "accept" }] },
+            bgp: { ...bgp, neighbors: { ...bgp.neighbors, novaram } },
+        },
+    } as Device;
+    const lines = junos.render(device).split("\n");
+    const added = "circuit-add-64500-1-large-64500-1-1-64500-2-large-64500-2-2";
+
+    expect(lines.filter((line) => line.includes("policy-statement lab term 1 "))).toEqual([
+        "set policy-options policy-statement lab term 1 then community delete circuit-remove-any-any",
+        "set policy-options policy-statement lab term 1 then community delete circuit-remove-large-any-any-any",
+        `set policy-options policy-statement lab term 1 then community add ${added}`,
+        "set policy-options policy-statement lab term 1 then accept",
+    ]);
+    expect(lines.filter((line) => line.startsWith(`set policy-options community ${added} `)).map((line) => line.split(" ").at(-1))).toEqual(
+        ["64500:1", "large:64500:1:1", "64500:2", "large:64500:2:2"]
+    );
+});
+
+test("a source port in an ACL of a switched port is a match on the packets of its family", () => {
+    const base = Fixtures.device("platforms--example-aggregation-switch");
+    const acls = { ...base.switching!.acls, "host-in": [{ if: { family: "ipv4", protocol: "udp", src_port: 53 }, then: "accept" }] };
+    const device = { ...base, switching: { ...base.switching, acls } } as Device;
+
+    expect(
+        junos
+            .render(device)
+            .split("\n")
+            .filter((line) => line.includes(" filter host-in term 1 "))
+    ).toEqual([
+        "set firewall family ethernet-switching filter host-in term 1 from ip-version ipv4 ip-protocol udp",
+        "set firewall family ethernet-switching filter host-in term 1 from ip-version ipv4 source-port 53",
+        "set firewall family ethernet-switching filter host-in term 1 then accept",
+    ]);
+});
+
+test("Junos rejects a table on a BGP session, a rule on a VRF interface, two fallbacks, and a default route with a fallback", () => {
     const device = withPolicyRouting({
         ...POLICY_ROUTING,
         static_routes: [...POLICY_ROUTING.static_routes!, { prefix: "0.0.0.0/0", next_hop: "192.0.2.3", routing_table: "lab" }],
@@ -164,22 +226,22 @@ test("Junos refuses a BGP session's table, a rule on a VRF's interface, two fall
     };
 
     expect(junos.unsupported(device).filter((gap) => gap.startsWith("routing."))).toEqual([
-        "routing.bgp.neighbors.hurricane-electric.routing_table, not built for Junos: a session of the main instance puts its routes in another table only through a RIB group, untried",
-        "routing.policy_routing[3].match.in_interface guests, where no routed packet of the main table arrives: Junos policy-routes on VLAN interfaces, routed ports and LAGs, and tunnels of the main table, with an address",
-        "routing.policy_routing[3].fallback none, unlike routing.policy_routing[1] to table lab: Junos falls back for a whole table, so give each rule to it one fallback",
-        "routing.static_routes 0.0.0.0/0 in table lab, whose rules fall back to main: Junos falls back through the table's default route, so remove the route or the fallback",
+        "routing.bgp.neighbors.hurricane-electric.routing_table: Circuit does not build this on Junos. A session of the main routing instance puts its routes in a different table only through a RIB group, and this was not tested.",
+        "routing.policy_routing[3].match.in_interface guests: This interface gets no routed packets of the main routing table. Write a VLAN interface, a tunnel, or a port or LAG that routes. It must have an address and be in the main routing table.",
+        "routing.policy_routing[3].fallback none: The rule routing.policy_routing[1] to table lab has a different fallback. Junos has one fallback for each table. Write the same fallback in each rule to that table.",
+        "routing.static_routes 0.0.0.0/0 in table lab: The rules of the table fall back to `main`, and Junos uses the default route of the table for this. Remove the route or the fallback.",
     ]);
 });
 
-test("Junos refuses policy routing beside marking and beside a routed port's ACL, as an interface takes one filter of each family", () => {
+test("Junos rejects policy routing with marking or with the ACL of a routed port, because an interface accepts one filter of each family", () => {
     const device = withPolicyRouting(POLICY_ROUTING);
     device.interfaces!.ethernet!["10g-48"]!.ingress_acl = "transit-in";
     device.qos = { marking: [{ if: { dst: "192.0.2.0/24" }, then: { dscp: "ef" } }] };
 
     expect(junos.unsupported(device)).toEqual(
         expect.arrayContaining([
-            "routing.policy_routing beside qos.marking: an interface takes one input filter of each family, and both need it",
-            "interfaces.ethernet.10g-48.ingress_acl beside routing.policy_routing: a routed port takes one filter of each family",
+            "routing.policy_routing together with qos.marking: An interface accepts one input filter of each family, and each of the two uses it. Write only one of them.",
+            "interfaces.ethernet.10g-48.ingress_acl: The device also has routing.policy_routing, and a port that routes accepts one filter of each family. Write only one of them.",
         ])
     );
 });

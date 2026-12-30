@@ -1,27 +1,27 @@
-// The values of index.ts, declared as globals for the editor. The project's tsconfig.json includes this file, and Circuit writes both.
-
 import type * as Circuit from "./index";
 
 declare global {
     /**
-     * Declare a network, in `circuit.ts` at the project's root: `export const as64500 = circuit({ asn, prefixes, sites, checks, integrations })`. Name it after its AS. Each device is `as64500.device({ name, include: [sources], ... })` in its own file under `sites/`, and its types come from the network. For several networks, write one `circuit()` for each.
+     * A network. Write it in `circuit.ts`, at the root of the project: `export const as64500 = circuit({ asn, prefixes, sites, checks, integrations })`. Give it the name of its AS. If you have more than one network, write one `circuit()` for each.
+     *
+     * Write each device in a file in `sites/`: `as64500.device({ name, include: [sources], ... })`. The types of the device come from the network.
      */
     const circuit: typeof Circuit.circuit;
-    /** A part written in one file and used in another: `part("device", {...})`, or a rule list such as `part("filter", [...])`. */
+    /** A part that you write in one file and use in a different file: `part("device", {...})`, or a list of rules such as `part("filter", [...])`. */
     const part: typeof Circuit.part;
-    /** Joins items into one list or one map, depending on the field it goes in. */
+    /** Joins items into one list or one map. The field that contains the result selects between the two. */
     const merge: typeof Circuit.merge;
-    /** A value written once and kept as written. */
+    /** A value that you write one time. Its type is the exact value that you wrote. */
     const literal: typeof Circuit.literal;
-    /** A secret, read by its name when Circuit connects to the device. */
+    /** A secret, by its name. Circuit reads the value when it connects to the device. */
     const secret: typeof Circuit.secret;
-    /** A secret, read from a file when Circuit connects to the device. */
+    /** A secret in a file. Circuit reads the file when it connects to the device. */
     const secretFile: typeof Circuit.secretFile;
-    /** An address set Circuit fills with every BGP neighbor address of the device. */
+    /** An address set. Circuit fills it with the addresses of all BGP neighbors of the device. */
     const bgpNeighbors: typeof Circuit.bgpNeighbors;
-    /** Values every network writes the same way, each from a public standard. */
+    /** Values that are the same in all networks. Each value comes from a public standard. */
     const presets: typeof Circuit.presets;
-    /** IP math for your own checks (RFC 4632, RFC 4291): `address.contains`, `.overlaps`, `.family`, `.host`, `.first`, `.last`. */
+    /** Address functions for your checks (RFC 4632, RFC 4291): `address.contains`, `.overlaps`, `.family`, `.host`, `.first`, `.last`. */
     const address: typeof Circuit.address;
 }
 

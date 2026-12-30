@@ -1,10 +1,8 @@
-// A Studio bookmark from before Studio had paths, such as `/#devices/edge-01`, opens the same page at its path.
-
 import { describe, expect, test } from "bun:test";
 import { OldAddress } from "../../src/studio/app/src/lib/old-address";
 
 describe("an address after #", () => {
-    test("becomes the page's path", () => {
+    test("becomes the path of the page", () => {
         expect(OldAddress.path("#devices")).toBe("/devices");
         expect(OldAddress.path("#devices/edge-01")).toBe("/devices/edge-01");
         expect(OldAddress.path("#devices/edge-01/ports")).toBe("/devices/edge-01/ports");
@@ -13,17 +11,17 @@ describe("an address after #", () => {
         expect(OldAddress.path("#compare/main")).toBe("/compare/main");
     });
 
-    test("opens the graph, and a layer named alone opens that layer", () => {
+    test("opens the graph, or one layer of the graph", () => {
         expect(OldAddress.path("#graph")).toBe("/");
         expect(OldAddress.path("#graph/l2")).toBe("/graph/l2");
         expect(OldAddress.path("#bgp")).toBe("/graph/bgp");
     });
 
-    test("opens a device named the old way", () => {
+    test("opens the page of a device", () => {
         expect(OldAddress.path("#device/edge-01")).toBe("/devices/edge-01");
     });
 
-    test("keeps a tool's form and a search in the query", () => {
+    test("keeps the data of a tool and of a search in the query", () => {
         expect(OldAddress.path("#tools/firewall/device=edge-01&chain=input&dst_port=22")).toBe(
             "/tools/firewall?device=edge-01&chain=input&dst_port=22"
         );
@@ -34,7 +32,12 @@ describe("an address after #", () => {
         expect(OldAddress.path("#search/edge%2001")).toBe("/search?q=edge+01");
     });
 
-    test("is nothing when there is none", () => {
+    test("opens the search page, also if the text of the search has an incorrect percent code", () => {
+        expect(OldAddress.path("#search")).toBe("/search");
+        expect(OldAddress.path("#search/100%")).toBe("/search?q=100%25");
+    });
+
+    test("gives no path if it is empty", () => {
         expect(OldAddress.path("")).toBeUndefined();
         expect(OldAddress.path("#")).toBeUndefined();
     });

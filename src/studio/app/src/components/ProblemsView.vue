@@ -1,4 +1,3 @@
-<!-- Everything that needs a look: what `circuit validate` finds, errors first, and every line of the graph only one end declares, such as a BGP session or a tunnel with nothing back. The top bar counts both. -->
 <script setup lang="ts">
 import { computed } from "vue";
 import { useRouter } from "vue-router";
@@ -42,8 +41,8 @@ const oneSided = computed<Row[]>(() =>
 <template>
     <h2>Problems</h2>
     <h3>Found by <code>circuit validate</code></h3>
-    <DataTable :head="['', 'Device', 'What']" :rows="findings" csv="findings" />
+    <DataTable :head="['', 'Device', 'Problem']" :rows="findings" csv="findings" />
 
     <h3>Declared at one end only</h3>
-    <DataTable :head="['Layer', 'What', 'From', 'To', 'Why', '']" :rows="oneSided" csv="one-sided" />
+    <DataTable :head="['Layer', 'Line', 'From', 'To', 'Cause', '']" :rows="oneSided" csv="one-sided" />
 </template>

@@ -1,33 +1,24 @@
-// Hardware ACLs: an advanced ACL and an ACL6, each named after the ACL, and `traffic-filter` on each port that takes it. The switch checks what arrives on the port, switched or routed, against the ACL's rules in order, and lets through what no rule matches.
-
 import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
 import type { AclRule, Device, Family, Ports, Protocol } from "../../model";
 import { VrpPolicies } from "./policies";
 
-/** One rule as the switch prints it: its match, then its description. */
 type Printed = { match: string; description?: string };
 
 export class VrpAcls {
-    /** The switch numbers rules in steps of 5. */
     private static readonly STEP = 5;
 
-    /** The longest ACL name the switch takes. */
-    private static readonly NAME_LENGTH = 32;
+    private static readonly MAX_NAME_LENGTH = 32;
 
-    /** The highest TCP or UDP port. */
     private static readonly LAST_PORT = 65535;
 
-    /** The protocols each family's ACL prints by name, by number, as the switch printed a rule of each number (TRAPS.md). It prints any other number as the number. */
     private static readonly PROTOCOL_NAMES: Record<Family, Readonly<Record<number, string>>> = {
         ipv4: { 1: "icmp", 2: "igmp", 4: "ipinip", 6: "tcp", 17: "udp", 47: "gre", 89: "ospf" },
         ipv6: { 6: "tcp", 17: "udp", 47: "gre", 50: "ipv6-esp", 51: "ipv6-ah", 58: "icmpv6", 89: "ospf" },
     };
 
-    /** What a rule without a protocol matches. */
     private static readonly ANY: Record<Family, string> = { ipv4: "ip", ipv6: "ipv6" };
 
-    /** The ports a rule prints by name, of either family, as a CE6855 on V200R005C00SPC800 printed them. */
     private static readonly PORT_NAMES: Record<"tcp" | "udp", Record<number, string>> = {
         tcp: {
             7: "echo",
@@ -90,7 +81,6 @@ export class VrpAcls {
         },
     };
 
-    /** Each ACL's blocks, an advanced ACL for its IPv4 rules and an ACL6 for its IPv6 rules. A family without rules has no block. */
     static blocks(device: Device): string[] {
         const lines: string[] = [];
 
@@ -99,7 +89,7 @@ export class VrpAcls {
                 const printed = VrpAcls.rulesOf(rules ?? [], family);
                 if (!printed.length) continue;
 
-                lines.push(`${VrpAcls.header(family)} name ${name} advance`);
+                lines.push(VrpAcls.header(name, family));
                 printed.forEach(({ match, description }, index) => {
                     const id = (index + 1) * VrpAcls.STEP;
                     lines.push(` rule ${id} ${match}`);
@@ -112,7 +102,6 @@ export class VrpAcls {
         return lines;
     }
 
-    /** A port's filters: its ACL for each family the ACL has rules of. */
     static portLines(device: Device, acl: string | undefined): string[] {
         const rules = acl ? device.switching?.acls?.[acl] : undefined;
         if (!acl || !rules) return [];
@@ -122,49 +111,51 @@ export class VrpAcls {
             .map((family) => `traffic-filter ${family === "ipv4" ? "acl" : "ipv6 acl"} ${acl} inbound`);
     }
 
-    /** What the switch's ACLs can't hold. */
     static unsupported(device: Device): string[] {
         const found: string[] = [];
 
         for (const [name, rules] of Object.entries(device.switching?.acls ?? {})) {
             const where = `switching.acls.${name}`;
-            if (name.length > VrpAcls.NAME_LENGTH || /^\d+$/.test(name) || !/^[A-Za-z0-9]/.test(name))
-                found.push(`${where}, a name the switch refuses: up to ${VrpAcls.NAME_LENGTH} characters, starting with a letter or digit`);
+            if (name.length > VrpAcls.MAX_NAME_LENGTH || /^\d+$/.test(name) || !/^[A-Za-z0-9]/.test(name))
+                found.push(
+                    `${where}: The switch does not accept this name. Write a maximum of ${VrpAcls.MAX_NAME_LENGTH} characters, with a letter or a digit first, and not only digits.`
+                );
 
             (rules ?? []).forEach((rule, index) => {
                 const at = `${where}[${index}]`;
-                if (rule.rate) found.push(`${at}.rate, a traffic filter only permits or denies`);
-                if (rule.if?.vlan) found.push(`${at}.if.vlan, an IP ACL on the switch matches no VLAN`);
+                if (rule.rate) found.push(`${at}.rate: A traffic filter on the switch only accepts or drops packets. Remove rate.`);
+                if (rule.if?.vlan) found.push(`${at}.if.vlan: An IP ACL on the switch cannot match a VLAN. Remove vlan.`);
 
                 const protocol = rule.if?.protocol;
                 const ported = rule.if?.src_port !== undefined || rule.if?.dst_port !== undefined;
                 if (ported && protocol && protocol !== "tcp" && protocol !== "udp")
-                    found.push(`${at}.if, ports with protocol ${protocol}: only TCP and UDP have ports`);
+                    found.push(
+                        `${at}.if, ports with protocol ${protocol}: Only TCP and UDP have ports. Remove the ports, or write tcp or udp.`
+                    );
             });
         }
 
-        // The switch prints a rule of protocol 0 as `ip`, or `ipv6`: a rule for any protocol (TRAPS.md).
         for (const { where } of Derive.protocolMatches(device).filter(({ match }) => match.protocol === 0))
-            found.push(`${where}.if.protocol 0, which the switch takes as any protocol`);
+            found.push(`${where}.if.protocol 0: The switch reads 0 as all protocols. Remove protocol.`);
 
         for (const [port, settings] of Object.entries(device.interfaces?.ethernet ?? {})) {
             if (!settings?.ingress_acl) continue;
 
             const where = `interfaces.ethernet.${port}.ingress_acl`;
-            if (settings.in_lag) found.push(`${where} on a LAG member: the switch filters no port of a LAG`);
-            if (settings.ethertypes) found.push(`${where} with ethertypes, which the switch filters with a layer 2 ACL of its own`);
+            if (settings.in_lag) found.push(`${where} on a LAG member: The switch does not filter the ports of a LAG. Remove ingress_acl.`);
+            if (settings.ethertypes)
+                found.push(
+                    `${where} with ethertypes: The switch filters ethertypes with a different ACL, of layer 2. Remove one of the two.`
+                );
         }
 
         return found;
     }
 
-    private static header(family: Family): string {
-        return family === "ipv4" ? "acl" : "acl ipv6";
+    static header(name: string, family: Family): string {
+        return `acl ${family === "ipv6" ? "ipv6 " : ""}name ${name} advance`;
     }
 
-    /**
-     * A family's rules as the switch prints them, without their numbers. A list in a match is one rule per value: source, then destination, then source port, then destination port. A port without a protocol is a TCP rule and a UDP rule. A rule that repeats an earlier one's match is left out: the switch refuses it, and the earlier one decides anyway.
-     */
     private static rulesOf(rules: readonly AclRule[], family: Family): Printed[] {
         const printed: Printed[] = [];
         const seen = new Set<string>();
@@ -181,7 +172,6 @@ export class VrpAcls {
         return printed;
     }
 
-    /** What one rule matches in a family, one line for each combination of the values in its lists, or none when the rule is the other family's. */
     static matchesOf(rule: AclRule, family: Family): string[] {
         const match = rule.if;
         if (match?.family && match.family !== family) return [];
@@ -213,7 +203,6 @@ export class VrpAcls {
         );
     }
 
-    /** The match's addresses of one family, `[undefined]` for any, or nothing when the match has addresses of the other family only. Every address is any address, so it is left out. */
     private static addressesOf(value: string | readonly string[] | undefined, family: Family): (string | undefined)[] | undefined {
         if (value === undefined) return [undefined];
 
@@ -223,7 +212,6 @@ export class VrpAcls {
         return ofFamily.map((prefix) => (prefix.includes("/") && Address.split(prefix).len === 0 ? undefined : prefix));
     }
 
-    /** An IPv4 prefix with its wildcard, `0` for one address. An IPv6 prefix with its length, in capitals. */
     private static address(prefix: string): string {
         const length = prefix.includes("/") ? Address.split(prefix).len : Address.bits(Address.family(prefix));
 
@@ -234,7 +222,6 @@ export class VrpAcls {
         return `${network} ${length === Address.bits("ipv4") ? "0" : Address.wildcard(length)}`;
     }
 
-    /** Each port or range, `[undefined]` for any. Every port is any port, so it is left out, as the switch prints it. */
     private static portsOf(ports: Ports | undefined): ({ min: number; max: number } | undefined)[] {
         if (ports === undefined) return [undefined];
 
@@ -244,13 +231,11 @@ export class VrpAcls {
             .map((range) => (range.min === 0 && range.max === VrpAcls.LAST_PORT ? undefined : range));
     }
 
-    /** A protocol as a family's ACL prints it: by its name where the switch has one, or else by its number. `icmp` in an IPv6 rule is ICMPv6. */
     private static protocol(protocol: Protocol | number, family: Family): string {
         const number = Derive.protocolNumber(protocol, family);
         return VrpAcls.PROTOCOL_NAMES[family][number] ?? String(number);
     }
 
-    /** A port or a range as the switch prints it. A well-known port is printed by its name, a range from 0 as `lt`, and one up to the last port as `gt`. */
     private static port({ min, max }: { min: number; max: number }, protocol: Protocol | number | undefined): string {
         const names = protocol === "tcp" || protocol === "udp" ? VrpAcls.PORT_NAMES[protocol] : {};
 

@@ -1,12 +1,9 @@
-// Three RouterOS CHRs, which the devices workflow boots, the first linked to the other two. edge-01 runs Netwatch probes: to cpe-01 over IPv4 and IPv6, to host-01 in a VRF, and to an address nothing answers. Each comes up or goes down, a change converges, and a removed probe is gone. Skipped without the three CHRs.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-/** Each CHR's SSH, as `host:port`. Each has the user `operator`, with the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const edgeChr = process.env.CIRCUIT_TEST_CHR;
 const cpeChr = process.env.CIRCUIT_TEST_CHR_B;
 const hostChr = process.env.CIRCUIT_TEST_CHR_C;
@@ -15,23 +12,18 @@ const password = process.env.CIRCUIT_TEST_CHR_PASSWORD ?? "";
 const repo = join(import.meta.dir, "..", "..");
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-chr-probes-")));
 
-/** A test applies to three routers, and waits for the probes. */
 const TEST_MS = 600_000;
 
-/** How long the probes have to settle. Netwatch starts no probe until 5 minutes after the router boots (TRAPS.md). */
 const WAIT_MS = 420_000;
 
 const POLL_MS = 5000;
 
 const VRF = "lab";
-/** edge-01's ends of its links, and the far ends. */
 const EDGE = { v4: "192.0.2.1", v6: "2001:db8:0:1::1", vrf: "192.0.2.5" };
 const CPE = { v4: "192.0.2.2", v6: "2001:db8:0:1::2" };
 const HOST = "192.0.2.6";
-/** Addresses nothing answers: edge-01 has no route to them. */
 const NOWHERE = ["203.0.113.9", "198.51.100.9"];
 
-/** Runs Circuit from the sources in the lab project, and prints what it printed, so the job's log shows each plan. */
 function circuit(...args: string[]): { status: number | null; output: string } {
     const run = spawnSync("bun", [join(repo, "src", "cli", "index.ts"), ...args], {
         cwd: folder,
@@ -43,7 +35,6 @@ function circuit(...args: string[]): { status: number | null; output: string } {
     return { status: run.status, output };
 }
 
-/** Whether `check` holds within `WAIT_MS`, asking every `POLL_MS`. */
 function eventually(check: () => boolean): boolean {
     const deadline = Date.now() + WAIT_MS;
     while (!check()) {
@@ -53,13 +44,11 @@ function eventually(check: () => boolean): boolean {
     return true;
 }
 
-/** A file of the lab project. */
 function write(path: string, text: string): void {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
 }
 
-/** A device of the lab project on `chr`, with these groups. */
 function writeDevice(name: string, chr: string, groups: string): void {
     const [host, port] = chr.split(":");
     write(
@@ -78,7 +67,6 @@ export default lab.device({
     );
 }
 
-/** edge-01 with these probes, or none. */
 function writeEdge(probes: string | undefined): void {
     writeDevice(
         "edge-01",
@@ -97,7 +85,6 @@ function writeEdge(probes: string | undefined): void {
     );
 }
 
-/** Each probe's status on edge-01, by name: `up`, `down`, or `unknown`. */
 function statuses(): Record<string, string> {
     const printed = circuit("exec", "edge-01", "/tool netwatch print terse without-paging").output;
     const found: Record<string, string> = {};
@@ -108,14 +95,13 @@ function statuses(): Record<string, string> {
     return found;
 }
 
-/** Applies edge-01, and says whether `diff` then finds nothing to change. */
 function converges(): boolean {
     circuit("diff", "edge-01");
     expect(circuit("apply", "edge-01", "--confirm").status).toBe(0);
     return circuit("diff", "edge-01").status === 0;
 }
 
-describe.skipIf(!edgeChr || !cpeChr || !hostChr)("Netwatch probes on a CHR", () => {
+describe.skipIf(!edgeChr || !cpeChr || !hostChr)("The probes of a CHR", () => {
     beforeAll(() => {
         write("circuit.ts", `export const lab = circuit({ sites: { lab: { description: "Three CHRs, linked port to port." } } });\n`);
 
@@ -156,7 +142,7 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("Netwatch probes on a CHR", () 
     afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
     test(
-        "the probes are set, and diff then finds nothing to change",
+        "The apply sets the probes, and then the diff has no changes",
         () => {
             for (const device of ["cpe-01", "host-01"]) {
                 circuit("diff", device);
@@ -170,7 +156,7 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("Netwatch probes on a CHR", () 
     );
 
     test(
-        "a probe to an address that answers comes up, and one to an address nothing answers goes down",
+        "If an address answers, its probe goes up, and if it does not answer, its probe goes down",
         () => {
             const expected = { "to-cpe": "up", "to-cpe-v6": "up", "to-host": "up", nowhere: "down" };
             const settled = () => {
@@ -185,9 +171,8 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("Netwatch probes on a CHR", () 
     );
 
     test(
-        "a changed probe converges, and a removed one is gone",
+        "A changed probe converges, and the apply removes a probe that is not in the config",
         () => {
-            // Another interval and a source for one, no source for another, a new target for a third, and one fewer.
             writeEdge(
                 `{
         "to-cpe": { target: "${CPE.v4}", interval: 7, source_address: "${EDGE.v4}" },

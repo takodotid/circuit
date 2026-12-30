@@ -1,5 +1,3 @@
-// What one device declares about another has to agree with what the other declares.
-
 import { X509Certificate } from "node:crypto";
 import { Address } from "../core/address";
 import type {
@@ -21,29 +19,23 @@ import { DeviceChecks } from "./device";
 import { Topology } from "../core/topology";
 import type { Holder } from "../core/topology";
 
-/** What a port's settings are kept on, as a path: the LAG when the port is in one, otherwise the port. */
 type Carrier = { where: string; settings: Routed & Switched & { mtu?: number } };
 
 type TunnelEnd = { device: Device; where: string; kind: "gre" | "vxlan" | "ipsec"; tunnel: Gre | Vxlan | IpsecTunnel };
 
 export class CrossChecks {
-    /** An interface's MTU when the config gives none. */
     private static readonly ETHERNET_MTU = 1500;
-    /** The TPID of a port's tags when the config gives none: 802.1Q's customer tag. */
     private static readonly TPID = "0x8100";
-    /** IANA's VXLAN port (RFC 7348), when the config gives none. */
     private static readonly VXLAN_PORT = 4789;
 
     private static readonly TUNNEL_NAMES: Record<TunnelEnd["kind"], string> = { gre: "GRE", vxlan: "VXLAN", ipsec: "IPsec" };
 
-    /** What both ends of an IPsec tunnel must agree on: everything in `ike` and `esp` but the lifetimes, which each end keeps for itself (RFC 7296). */
     private static algorithms(tunnel: IpsecTunnel): unknown {
         const { lifetime: _ike, ...ike } = tunnel.ike;
         const { lifetime: _esp, ...esp } = tunnel.esp;
         return { ike, esp };
     }
 
-    /** Both ends of an IPsec tunnel authenticate the same way, and with certificates each end's CA signed the other's certificate. A file that can't be read is reported where it is written. */
     private static authentication(end: TunnelEnd, mirror: TunnelEnd): string | undefined {
         const ours = end.tunnel as IpsecTunnel;
         const theirs = mirror.tunnel as IpsecTunnel;
@@ -51,7 +43,7 @@ export class CrossChecks {
         const way = (tunnel: IpsecTunnel) => (tunnel.pre_shared_key ? "pre_shared_key" : "a certificate");
 
         if (way(ours) !== way(theirs))
-            return `it authenticates with ${way(ours)}, and ${far} ${mirror.where} with ${way(theirs)}. Write the same way at both ends`;
+            return `this end uses ${way(ours)} to authenticate, but ${far} ${mirror.where} uses ${way(theirs)}. Write the same authentication at the two ends.`;
         if (!ours.ca_certificate || !theirs.certificate) return undefined;
 
         const pem = (device: Device, name: string): X509Certificate | undefined => {
@@ -66,10 +58,9 @@ export class CrossChecks {
         const certificate = pem(mirror.device, theirs.certificate);
         if (!ca || !certificate || (certificate.checkIssued(ca) && certificate.verify(ca.publicKey))) return undefined;
 
-        return `ca_certificate ${ours.ca_certificate} did not sign ${far}'s certificate ${theirs.certificate}. Write the CA that signed it`;
+        return `ca_certificate ${ours.ca_certificate} did not sign certificate ${theirs.certificate} of ${far}. Write the CA that signed it.`;
     }
 
-    /** Two policy-based ends carry the same traffic: each selector of one is a selector of the other, its prefixes swapped. A route-based end takes any selectors. */
     private static selectors(end: TunnelEnd, mirror: TunnelEnd): string | undefined {
         const ours = (end.tunnel as Partial<PolicyIpsec>).traffic_selectors;
         const theirs = (mirror.tunnel as Partial<PolicyIpsec>).traffic_selectors;
@@ -80,7 +71,7 @@ export class CrossChecks {
         const missing = ours.find((selector: TrafficSelector) => !mirrored.has(key(selector.local_prefix, selector.remote_prefix)));
         if (!missing) return undefined;
 
-        return `traffic_selectors take ${missing.local_prefix} to ${missing.remote_prefix}, and ${mirror.device.name} ${mirror.where} has no selector from ${missing.remote_prefix} to ${missing.local_prefix}. Write the same selectors at both ends, each from its own side`;
+        return `traffic_selectors has ${missing.local_prefix} to ${missing.remote_prefix}, but ${mirror.device.name} ${mirror.where} has no selector from ${missing.remote_prefix} to ${missing.local_prefix}. Write the same selectors at the two ends, with local_prefix and remote_prefix interchanged.`;
     }
 
     static run(devices: readonly Device[]): Finding[] {
@@ -102,7 +93,6 @@ export class CrossChecks {
         ];
     }
 
-    /** The VLAN ids a port or LAG carries, by how it carries them, so two ends can be compared across devices. */
     private static carried(device: Device, settings: Switched) {
         const id = (vlan: string | undefined) => (vlan ? CrossChecks.cableId(device, settings, vlan) : undefined);
         return {
@@ -112,12 +102,10 @@ export class CrossChecks {
         };
     }
 
-    /** The ID a VLAN has on the port's cable: the one `vlan_translation` gives it, or its own. */
     private static cableId(device: Device, settings: Switched, vlan: string): number | undefined {
         return settings.vlan_translation?.find((translation) => translation.to === vlan)?.from ?? device.switching?.vlans?.[vlan]?.id;
     }
 
-    /** How a port carries its VLANs, in words: "VLANs 10, 20 tagged and VLAN 30 untagged as native". */
     private static describeCarried({ access, native, trunk }: ReturnType<typeof CrossChecks.carried>): string {
         const parts: string[] = [];
         const tagged = trunk.filter((id) => id !== undefined);
@@ -129,7 +117,6 @@ export class CrossChecks {
         return parts.length ? parts.join(" and ") : "no VLANs";
     }
 
-    /** VLAN names by the ID each has on the cable, for the VLANs a port or LAG carries. */
     private static vlanNames(device: Device, settings: Switched): Map<number, string> {
         const names = [settings.access_vlan, settings.native_vlan, ...(settings.trunk_vlans ?? [])].filter((name) => name !== undefined);
 
@@ -149,40 +136,35 @@ export class CrossChecks {
         return { where: `interfaces.ethernet.${portName}`, settings: port };
     }
 
-    /** The plain addresses of one family on an interface, leaving out point-to-point ones. */
     private static plainAddresses(settings: Routed, family: string): string[] {
         return (settings.addresses ?? []).filter(
             (entry): entry is Prefix => typeof entry === "string" && Address.isCidr(entry) && Address.family(entry) === family
         );
     }
 
-    /** Why the two ends of a cable cannot reach each other by address, or undefined when they can. */
     private static addressDisagreement(here: Routed, there: Routed, far: Device, farWhere: string): string | undefined {
         for (const family of ["ipv4", "ipv6"]) {
             const ours = CrossChecks.plainAddresses(here, family);
             const theirs = CrossChecks.plainAddresses(there, family);
             if (!ours.length || !theirs.length) continue;
 
-            // A prefix includes its length, so 10.0.0.0/24 and 10.0.0.0/25 are not one.
             const theirPrefixes = new Set(theirs.map(Address.prefixOf));
             if (!ours.some((address) => theirPrefixes.has(Address.prefixOf(address)))) {
-                return `has ${ours.join(", ")}, and ${far.name} ${farWhere} has ${theirs.join(", ")}: not one prefix of one length`;
+                return `has ${ours.join(", ")}, but ${far.name} ${farWhere} has ${theirs.join(", ")}. Write addresses of the same prefix, with the same length, at the two ends.`;
             }
         }
 
-        // A point-to-point address names the far end's own address as its peer.
         const farHosts = new Set((there.addresses ?? []).map((entry) => Topology.keyOf(Address.host(DeviceChecks.addressOf(entry)))));
 
         for (const entry of here.addresses ?? []) {
             if (typeof entry === "string" || !Topology.keyOf(entry.peer_address) || farHosts.has(Topology.keyOf(entry.peer_address)))
                 continue;
-            return `${entry.address} gives peer ${entry.peer_address}, which ${far.name} ${farWhere} does not hold`;
+            return `${entry.address} gives peer ${entry.peer_address}, but ${far.name} ${farWhere} does not have it. Write the address of the far end in peer_address.`;
         }
 
         return undefined;
     }
 
-    /** Both ends of a link carry the same VLANs the same way, through a LAG on both ends or neither, with the same MTU, speed and addresses. */
     private static links(devices: readonly Device[]): Finding[] {
         const findings: Finding[] = [];
         const byName = new Map(devices.map((device) => [device.name, device]));
@@ -192,7 +174,6 @@ export class CrossChecks {
                 const link = port.link;
                 if (!link) continue;
 
-                // Reading the project stops on a far end that is missing or doesn't link back.
                 const far = byName.get(link.device);
                 const farPort = far?.interfaces?.ethernet?.[link.port];
                 if (!far || !farPort || farPort.link?.device !== device.name || farPort.link.port !== portName) continue;
@@ -204,51 +185,54 @@ export class CrossChecks {
                 const away = CrossChecks.carrierOf(far, link.port);
                 const farPortWhere = `${link.device} interfaces.ethernet.${link.port}`;
 
-                // A LAG's VLANs are on the LAG, so its member ports are compared by what their LAGs carry.
                 const inLag = near.where !== `interfaces.ethernet.${portName}`;
                 const farInLag = away.where !== `interfaces.ethernet.${link.port}`;
                 if (inLag !== farInLag) {
                     report(
                         inLag
-                            ? `is in LAG ${port.in_lag}, and ${farPortWhere} is in no LAG`
-                            : `is in no LAG, and ${farPortWhere} is in LAG ${farPort.in_lag}`
+                            ? `this port is in LAG ${port.in_lag}, but ${farPortWhere} is not in a LAG. Put the two ports in a LAG, or remove in_lag.`
+                            : `this port is not in a LAG, but ${farPortWhere} is in LAG ${farPort.in_lag}. Put the two ports in a LAG, or remove in_lag.`
                     );
                 }
 
-                // Behind a QinQ port, the far end's VLANs are the customer's own.
                 const here = CrossChecks.carried(device, near.settings);
                 const there = CrossChecks.carried(far, away.settings);
                 const qinq = near.settings.qinq_vlan || away.settings.qinq_vlan;
                 if (!qinq && JSON.stringify(here) !== JSON.stringify(there)) {
                     report(
-                        `${near.where} carries ${CrossChecks.describeCarried(here)}, and ${link.device} ${away.where} carries ${CrossChecks.describeCarried(there)}`
+                        `${near.where} has ${CrossChecks.describeCarried(here)}, but ${link.device} ${away.where} has ${CrossChecks.describeCarried(there)}. Write the same VLANs at the two ends.`
                     );
                 }
 
-                // A tag of another TPID counts as no tag, so each end would take the other's tagged frames as untagged.
                 const tpid = near.settings.tpid ?? CrossChecks.TPID;
                 const farTpid = away.settings.tpid ?? CrossChecks.TPID;
                 if (!qinq && tpid !== farTpid)
                     report(
-                        `${near.where} tags with TPID ${tpid}, and ${link.device} ${away.where} with ${farTpid}: write the same tpid at both ends`
+                        `${near.where} has TPID ${tpid}, but ${link.device} ${away.where} has ${farTpid}. Write the same tpid at the two ends.`
                     );
 
                 if (port.speed && farPort.speed && port.speed !== farPort.speed) {
-                    report(`speed ${port.speed}, and ${farPortWhere} is ${farPort.speed}`);
+                    report(`the speed is ${port.speed}, but ${farPortWhere} has ${farPort.speed}. Write the same speed at the two ends.`);
                 }
 
                 const mtu = near.settings.mtu ?? CrossChecks.ETHERNET_MTU;
                 const farMtu = away.settings.mtu ?? CrossChecks.ETHERNET_MTU;
-                if (mtu !== farMtu) report(`MTU ${mtu} on ${near.where}, and ${link.device} ${away.where} has ${farMtu}`);
+                if (mtu !== farMtu)
+                    report(
+                        `${near.where} has MTU ${mtu}, but ${link.device} ${away.where} has ${farMtu}. Write the same mtu at the two ends.`
+                    );
 
                 const disagreement = CrossChecks.addressDisagreement(near.settings, away.settings, far, away.where);
                 if (disagreement) report(`${near.where} ${disagreement}`);
 
-                // One VLAN under two names works, but reads as two VLANs.
                 const farNames = CrossChecks.vlanNames(far, away.settings);
                 for (const [id, name] of CrossChecks.vlanNames(device, near.settings)) {
                     const farName = farNames.get(id);
-                    if (farName && farName !== name) report(`VLAN ${id} is ${name} here and ${farName} on ${link.device}`, "warning");
+                    if (farName && farName !== name)
+                        report(
+                            `VLAN ${id} is ${name} here, but ${farName} on ${link.device}. Give the VLAN one name on the two devices.`,
+                            "warning"
+                        );
                 }
             }
         }
@@ -256,7 +240,6 @@ export class CrossChecks {
         return findings;
     }
 
-    /** No address is held by two devices in one VRF. Two loopbacks may hold one on purpose, for anycast, so that is a warning. */
     private static addresses(holders: Holder[]): Finding[] {
         const findings: Finding[] = [];
         const first = new Map<string, Holder>();
@@ -270,7 +253,6 @@ export class CrossChecks {
                 continue;
             }
 
-            // Two on one device are reported by the device's own checks.
             if (earlier.device === holder.device) continue;
 
             const anycast = earlier.loopback && holder.loopback;
@@ -278,14 +260,13 @@ export class CrossChecks {
             findings.push({
                 level: anycast ? "warning" : "error",
                 device: holder.device.name,
-                message: `${Address.host(holder.address)} on ${holder.where} is also on ${earlier.device.name} ${earlier.where}${anycast ? ", which is right only for anycast" : ""}`,
+                message: `${Address.host(holder.address)} on ${holder.where} is also on ${earlier.device.name} ${earlier.where}. ${anycast ? "This is correct only for anycast." : "Give each interface a different address."}`,
             });
         }
 
         return findings;
     }
 
-    /** Each BGP neighbor's address, AS and source, with what it takes from its group. */
     private static sessionsOf(device: Device) {
         const bgp = device.routing?.bgp;
 
@@ -301,7 +282,6 @@ export class CrossChecks {
         });
     }
 
-    /** A BGP session to an address another of our devices holds needs that device's session back, in the AS it expects, from the address it uses. */
     private static sessions(devices: readonly Device[], owners: Map<string, Holder>): Finding[] {
         const findings: Finding[] = [];
 
@@ -315,33 +295,32 @@ export class CrossChecks {
 
                 const farBgp = far.routing?.bgp;
                 if (!farBgp) {
-                    report(`${session.address} is ${far.name}'s, which runs no BGP`);
+                    report(
+                        `${session.address} is an address of ${far.name}, but ${far.name} does not run BGP. Write routing.bgp there, or correct the address.`
+                    );
                     continue;
                 }
 
-                // A confederation shows its identifier to every router outside it (RFC 5065).
                 const identifier = farBgp.confederation?.identifier;
                 const inside = identifier === undefined || device.routing?.bgp?.confederation?.identifier === identifier;
                 const farAs = inside ? farBgp.asn : identifier;
                 if (session.remoteAs !== undefined && session.remoteAs !== farAs) {
-                    report(`expects AS${session.remoteAs}, and ${far.name} is AS${farAs}`);
+                    report(`remote_as is ${session.remoteAs}, but ${far.name} is AS${farAs}. Write remote_as: ${farAs}.`);
                 }
 
-                // Two routers often hold one session per family, and a session of the other family does not answer this one.
                 const back = CrossChecks.sessionsOf(far).find(
                     (other) =>
                         owners.get(Topology.keyOf(other.address) ?? "")?.device === device &&
                         Address.family(other.address) === Address.family(session.address)
                 );
                 if (!back) {
-                    report(`${far.name} has no session back to ${device.name}`);
+                    report(`${far.name} has no session to ${device.name}. Write a neighbor for it there.`);
                     continue;
                 }
 
-                // The far end only accepts the session from the address it uses.
                 if (session.localAddress && Topology.keyOf(session.localAddress) !== Topology.keyOf(back.address)) {
                     report(
-                        `starts from ${session.localAddress}, and ${far.name}'s routing.bgp.neighbors.${back.name} expects ${back.address}`
+                        `local_address is ${session.localAddress}, but routing.bgp.neighbors.${back.name} on ${far.name} has the address ${back.address}. Write the same address at the two ends.`
                     );
                 }
             }
@@ -350,7 +329,6 @@ export class CrossChecks {
         return findings;
     }
 
-    /** On one segment, a VRRP id has one address and an address has one id, on every device. */
     private static vrrp(holders: Holder[]): Finding[] {
         const findings: Finding[] = [];
         const bySegment = new Map<string, { holder: Holder; id: number; address: string }[]>();
@@ -378,7 +356,7 @@ export class CrossChecks {
                     findings.push({
                         level: "error",
                         device: member.holder.device.name,
-                        message: `VRRP ${member.id} on ${member.holder.where} is ${member.address}, and on ${sameId.holder.device.name} ${sameId.holder.where} it is ${sameId.address}`,
+                        message: `VRRP ${member.id} on ${member.holder.where} has the address ${member.address}, but on ${sameId.holder.device.name} ${sameId.holder.where} it has ${sameId.address}. Write the same address for one VRRP group.`,
                     });
                 }
 
@@ -389,7 +367,7 @@ export class CrossChecks {
                     findings.push({
                         level: "error",
                         device: member.holder.device.name,
-                        message: `VRRP address ${member.address} is id ${member.id} on ${where}, and id ${sameAddress.id} on ${sameAddress.holder.device.name} ${sameAddress.holder.where}`,
+                        message: `VRRP address ${member.address} has the ID ${member.id} on ${where}, but the ID ${sameAddress.id} on ${sameAddress.holder.device.name} ${sameAddress.holder.where}. Write the same ID for one VRRP group.`,
                     });
                 }
             }
@@ -398,7 +376,6 @@ export class CrossChecks {
         return findings;
     }
 
-    /** Each of our LDP routers by its LSR ID. */
     private static byLsrId(devices: readonly Device[]): Map<string, Device> {
         return new Map(
             devices.flatMap((device) => {
@@ -408,7 +385,6 @@ export class CrossChecks {
         );
     }
 
-    /** A pseudowire to the LSR ID of another of our PEs has one back there, with the same `pw_id` and `mtu` (RFC 8077). The two carry the same VLANs tagged, or both carry them untagged. */
     private static pseudowires(devices: readonly Device[]): Finding[] {
         const byLsrId = CrossChecks.byLsrId(devices);
 
@@ -428,17 +404,16 @@ export class CrossChecks {
                     {
                         level: "error",
                         device: device.name,
-                        message: `interfaces.pseudowire.${name}: ${pseudowire.peer} is ${far.name}'s LSR ID, and ${far.name} has no pseudowire to ${own} with pw_id ${pseudowire.pw_id}. Write one there, or fix peer and pw_id here`,
+                        message: `interfaces.pseudowire.${name}: ${pseudowire.peer} is the LSR ID of ${far.name}, but ${far.name} has no pseudowire to ${own} with pw_id ${pseudowire.pw_id}. Write one there, or correct peer and pw_id here.`,
                     },
                 ];
             });
         });
     }
 
-    /** What a pseudowire's way back at the far PE has otherwise, after the pseudowire's own path, or nothing. A tagged frame keeps its VLAN ID across, so both ends carry the same IDs tagged, or both carry none (RFC 4448, section 3). */
     private static pseudowireBack(device: Device, far: Device, pseudowire: Pseudowire, back: Pseudowire): string | undefined {
         if (back.mtu !== pseudowire.mtu)
-            return `.mtu is ${pseudowire.mtu ?? "left out"}, and ${far.name}'s pseudowire back has ${back.mtu ?? "none"}: a pseudowire runs only with the same MTU at both ends (RFC 8077). Write the same mtu at both`;
+            return `.mtu is ${pseudowire.mtu ?? "not set"}, but the mtu of the pseudowire on ${far.name} is ${back.mtu ?? "not set"}. A pseudowire starts only with the same MTU at the two ends (RFC 8077). Write the same mtu at the two ends.`;
 
         const ids = (owner: Device, vlans: readonly string[]) =>
             vlans
@@ -448,17 +423,12 @@ export class CrossChecks {
         const near = pseudowire.trunk_vlans && ids(device, pseudowire.trunk_vlans);
         const away = back.trunk_vlans && ids(far, back.trunk_vlans);
         if (near === away) return undefined;
-        const tagged = "both ends tagged, or both untagged. Write trunk_vlans at both ends, or at neither";
-        if (near === undefined)
-            return ` carries its frames untagged, and ${far.name}'s pseudowire back carries VLANs tagged: RFC 4448 wants ${tagged}`;
-        if (away === undefined)
-            return `.trunk_vlans carries VLANs tagged, and ${far.name}'s pseudowire back carries its frames untagged: RFC 4448 wants ${tagged}`;
-        return `.trunk_vlans carries VLAN IDs ${near}, and ${far.name}'s pseudowire back carries ${away}: a frame keeps its VLAN ID across. Write the same VLAN IDs at both ends`;
+        const tagged = "The two ends must be the same (RFC 4448). Write trunk_vlans at the two ends, or remove it at the two ends.";
+        if (near === undefined) return ` has untagged frames, but the pseudowire on ${far.name} has tagged VLANs. ${tagged}`;
+        if (away === undefined) return `.trunk_vlans has tagged VLANs, but the pseudowire on ${far.name} has untagged frames. ${tagged}`;
+        return `.trunk_vlans has VLAN IDs ${near}, but the pseudowire on ${far.name} has ${away}. A pseudowire does not change the VLAN ID of a frame. Write the same VLAN IDs at the two ends.`;
     }
 
-    /**
-     * Two PEs of one VPLS, where one takes the routes of the other, set up its pseudowires alike. Each has a site ID of its own (RFC 4761, section 3.2.1), or each has the same VPLS-id (RFC 6074, section 3.2.1).
-     */
     private static vplsSites(devices: readonly Device[]): Finding[] {
         const vlans = devices.flatMap((device) =>
             Object.entries(device.switching?.vlans ?? {}).flatMap(([name, vlan]) => (vlan?.vpls ? [{ device, name, vpls: vlan.vpls }] : []))
@@ -470,16 +440,16 @@ export class CrossChecks {
                 const takes = far.vpls.route_targets.export?.some((target) => vpls.route_targets.import?.includes(target));
                 if (far.device === device || !takes) return [];
 
-                const there = `${far.device.name}'s VLAN ${far.name}, whose VPLS routes this VLAN takes`;
+                const there = `VLAN ${far.name} of ${far.device.name}, in the same VPLS,`;
                 if ((vpls.site_id === undefined) !== (far.vpls.site_id === undefined))
                     return [
-                        `${at} has ${vpls.site_id === undefined ? "vpls_id" : "site_id"}, and ${there}, has ${far.vpls.site_id === undefined ? "vpls_id" : "site_id"}: BGP and LDP set up no pseudowire between the two. Write the same one at every PE of the VPLS`,
+                        `${at} has ${vpls.site_id === undefined ? "vpls_id" : "site_id"}, but ${there} has ${far.vpls.site_id === undefined ? "vpls_id" : "site_id"}. BGP and LDP cannot make a pseudowire between the two. Write the same key at each PE of the VPLS.`,
                     ];
                 if (vpls.site_id !== undefined && vpls.site_id === far.vpls.site_id)
-                    return [`${at}.site_id ${vpls.site_id} is also the site_id of ${there}. Give each PE of the VPLS its own site_id`];
+                    return [`${at}.site_id ${vpls.site_id} is also the site_id of ${there}. Give each PE of the VPLS a different site_id.`];
                 if (vpls.vpls_id !== undefined && vpls.vpls_id !== far.vpls.vpls_id)
                     return [
-                        `${at}.vpls_id ${vpls.vpls_id}, and ${there}, has ${far.vpls.vpls_id}: LDP sets up no pseudowire between the two. Write the same vpls_id at every PE of the VPLS`,
+                        `${at}.vpls_id is ${vpls.vpls_id}, but ${there} has ${far.vpls.vpls_id}. LDP cannot make a pseudowire between the two. Write the same vpls_id at each PE of the VPLS.`,
                     ];
                 return [];
             });
@@ -487,7 +457,6 @@ export class CrossChecks {
         });
     }
 
-    /** A target that is another of our routers has a target back there. A router may ignore targeted hellos from one it doesn't target (RFC 5036, section 2.4.2), as RouterOS does. */
     private static ldpTargets(devices: readonly Device[]): Finding[] {
         const byLsrId = CrossChecks.byLsrId(devices);
 
@@ -501,14 +470,13 @@ export class CrossChecks {
                     {
                         level: "error",
                         device: device.name,
-                        message: `routing.mpls.ldp.targets ${target} is ${far.name}'s LSR ID, and ${far.name} has no target back to ${ldp.lsr_id}, so it may ignore this router's targeted hellos. Write ${ldp.lsr_id} in its routing.mpls.ldp.targets`,
+                        message: `routing.mpls.ldp.targets ${target} is the LSR ID of ${far.name}, but ${far.name} has no target to ${ldp.lsr_id}. Thus it can ignore the targeted hellos of this router. Write ${ldp.lsr_id} in routing.mpls.ldp.targets of ${far.name}.`,
                     },
                 ];
             });
         });
     }
 
-    /** Each router of ours that a tunnel crosses or ends at runs RSVP-TE, or the tunnel never comes up (RFC 3209). */
     private static rsvpTeTunnels(devices: readonly Device[], owners: ReadonlyMap<string, Holder>): Finding[] {
         const byLsrId = CrossChecks.byLsrId(devices);
 
@@ -536,7 +504,7 @@ export class CrossChecks {
                               {
                                   level: "error",
                                   device: device.name,
-                                  message: `${where} is ${far.name}'s, which runs no RSVP-TE, so the tunnel never comes up. Write routing.mpls.rsvp_te.interfaces on ${far.name}`,
+                                  message: `${where} is an address of ${far.name}, but ${far.name} does not run RSVP-TE. Thus the tunnel does not start. Write routing.mpls.rsvp_te.interfaces on ${far.name}.`,
                               },
                           ]
                         : []
@@ -545,7 +513,6 @@ export class CrossChecks {
         );
     }
 
-    /** An admin group is one bit on every router, which OSPF tells the others (RFC 3630): a name with another bit elsewhere keeps a path to links it never meant. */
     private static adminGroups(devices: readonly Device[]): Finding[] {
         const first = new Map<string, { device: string; bit: number }>();
         return devices.flatMap((device) =>
@@ -561,14 +528,13 @@ export class CrossChecks {
                     {
                         level: "error",
                         device: device.name,
-                        message: `routing.mpls.rsvp_te.admin_groups.${name} is bit ${bit}, and bit ${seen.bit} on ${seen.device}. Write the same bit on every router`,
+                        message: `routing.mpls.rsvp_te.admin_groups.${name} is bit ${bit}, but it is bit ${seen.bit} on ${seen.device}. Write the same bit on each router.`,
                     },
                 ];
             })
         );
     }
 
-    /** An OSPF virtual link to the router ID of another of our devices has one back there, across the same area (RFC 2328, section 15). */
     private static virtualLinks(devices: readonly Device[]): Finding[] {
         const backbone = (device: Device) => device.routing?.ospf?.areas["0.0.0.0"]?.virtual_links ?? [];
         const byRouterId = new Map(
@@ -588,14 +554,13 @@ export class CrossChecks {
                     {
                         level: "error",
                         device: device.name,
-                        message: `routing.ospf.areas.0.0.0.0.virtual_links[${index}]: ${link.router_id} is ${far.name}'s router ID, and ${far.name} has no virtual link across ${link.transit_area_id} to ${own}. Write one there, or fix router_id and transit_area_id here`,
+                        message: `routing.ospf.areas.0.0.0.0.virtual_links[${index}]: ${link.router_id} is the router ID of ${far.name}, but ${far.name} has no virtual link through ${link.transit_area_id} to ${own}. Write one there, or correct router_id and transit_area_id here.`,
                     },
                 ];
             });
         });
     }
 
-    /** A GRE, VXLAN, or IPsec tunnel to another of our devices has a tunnel back there, with the endpoints mirrored. VXLAN's has the same VNI and port, and IPsec's the same algorithms. */
     private static tunnels(devices: readonly Device[], owners: Map<string, Holder>): Finding[] {
         const findings: Finding[] = [];
 
@@ -603,7 +568,6 @@ export class CrossChecks {
             ...Object.entries(device.interfaces?.gre ?? {}).flatMap(([name, tunnel]) =>
                 tunnel ? [{ device, where: `interfaces.gre.${name}`, kind: "gre" as const, tunnel }] : []
             ),
-            // A VXLAN segment in EVPN has no far end of its own: BGP finds its VTEPs.
             ...Object.entries(device.interfaces?.vxlan ?? {}).flatMap(([name, tunnel]) =>
                 tunnel && !tunnel.evpn ? [{ device, where: `interfaces.vxlan.${name}`, kind: "vxlan" as const, tunnel }] : []
             ),
@@ -626,7 +590,6 @@ export class CrossChecks {
                 findings.push({ level: "error", device: end.device.name, message: `${end.where}: ${message}` });
             const kind = CrossChecks.TUNNEL_NAMES[end.kind];
 
-            // Two routers may run several VXLAN tunnels between them, one for each VNI, so a tunnel pairs with the one of its own VNI first.
             const back = ends.filter(
                 (other) =>
                     other.device === far &&
@@ -638,7 +601,7 @@ export class CrossChecks {
 
             if (!mirror) {
                 report(
-                    `${end.tunnel.remote_address} is ${far.name}'s, which has no ${kind} tunnel from there back to ${end.tunnel.local_address}`
+                    `${end.tunnel.remote_address} is an address of ${far.name}, but ${far.name} has no ${kind} tunnel from it to ${end.tunnel.local_address}. Write the tunnel there, or correct the addresses here.`
                 );
                 continue;
             }
@@ -646,7 +609,9 @@ export class CrossChecks {
             if (end.kind === "ipsec") {
                 const algorithms = (tunnel: IpsecTunnel) => JSON.stringify(CrossChecks.algorithms(tunnel));
                 if (algorithms(end.tunnel as IpsecTunnel) !== algorithms(mirror.tunnel as IpsecTunnel))
-                    report(`its algorithms differ from ${far.name} ${mirror.where}'s. Write the same ike and esp, but for their lifetimes`);
+                    report(
+                        `the algorithms are different from ${far.name} ${mirror.where}. Write the same ike and esp at the two ends. Only the lifetimes can be different.`
+                    );
 
                 const authentication = CrossChecks.authentication(end, mirror);
                 if (authentication) report(authentication);
@@ -659,11 +624,13 @@ export class CrossChecks {
 
             const ours = end.tunnel as Vxlan;
             const theirs = mirror.tunnel as Vxlan;
-            if (ours.vni !== theirs.vni) report(`VNI ${ours.vni}, and ${far.name} ${mirror.where} has ${theirs.vni}`);
+            if (ours.vni !== theirs.vni)
+                report(`the VNI is ${ours.vni}, but ${far.name} ${mirror.where} has ${theirs.vni}. Write the same vni at the two ends.`);
 
             const port = ours.port ?? CrossChecks.VXLAN_PORT;
             const farPort = theirs.port ?? CrossChecks.VXLAN_PORT;
-            if (port !== farPort) report(`UDP port ${port}, and ${far.name} ${mirror.where} has ${farPort}`);
+            if (port !== farPort)
+                report(`the UDP port is ${port}, but ${far.name} ${mirror.where} has ${farPort}. Write the same port at the two ends.`);
         }
 
         return findings;

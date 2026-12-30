@@ -1,5 +1,3 @@
-// The leaf switch of hall 1's first row, a Huawei CloudEngine, on level 1 of hall 1's area only. It is the gateway of the row's servers, whose VLAN IS-IS announces without a neighbor there.
-
 import { dc } from "../../circuit";
 
 export default dc.device({
@@ -36,7 +34,6 @@ export default dc.device({
             mgmt: { id: 10, description: "Management" },
             servers: { id: 111, description: "Row 1's servers" },
         },
-        // The switch routes its uplink to the spine on a VLAN of its own, from this range.
         reserved_vlans: { min: 4000, max: 4063 },
     },
 
@@ -47,7 +44,6 @@ export default dc.device({
             level_capability: "level-1",
             address_families: ["ipv4", "ipv6"],
             multi_topology: true,
-            // The device runs level 1 only, so its one key is hall 1's.
             authentication: { algorithm: "hmac-sha-256", key_id: 1, key: secret("ISIS_HALL_1_KEY") },
             interfaces: {
                 "40g-1": { metric: 10, bfd: true },

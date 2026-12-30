@@ -1,5 +1,3 @@
-// BGP, route policies, and IS-IS on a RAX721 on ROS 6.5.2, as tako-mmr-01 printed them after Circuit's plans applied each (#418). The tests used VLANs with no port, and sessions to documentation addresses routed to null, so no session or adjacency came up.
-
 import { expect, test } from "bun:test";
 import type { Device, PolicyRule } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -13,7 +11,6 @@ const plan = (desired: string, current: string) => platform.plan(desired, curren
 const sent = (desired: string, current: string) => plan(desired, current).steps.flatMap((step) => step.send);
 const secret = (name: string) => ({ secret: name });
 
-/** The core switch with two test VLANs, their VLAN interfaces, and a route to null for the test neighbors, and `routing` added. */
 function device(routing: Record<string, unknown> = {}): Device {
     return {
         ...core,
@@ -54,7 +51,6 @@ const POLICIES: Record<string, PolicyRule[]> = {
     "ctest-leak": [{ if: { prefix_set: "ctest-customers" }, then: "accept" }, { then: "reject" }],
 };
 
-/** Every BGP, policy, and IS-IS setting Raisecom ROS writes. */
 const routed = device({
     router_id: "198.51.100.1",
     prefix_sets: { "ctest-customers": { prefixes: ["192.0.2.128/25", "203.0.113.0/24", "0.0.0.0/0", "2001:db8::/32"] } },
@@ -98,7 +94,6 @@ const routed = device({
     },
 });
 
-// Tested on tako-mmr-01, 2026-11-27: what the switch printed of `routed`, after the plan from nothing applied it.
 const PRINTED = `ip prefix-list ctest-customers seq 10 permit 192.0.2.128/25 le 32
 ip prefix-list ctest-customers seq 20 permit 203.0.113.0/24 le 32
 ip prefix-list ctest-customers seq 30 permit any
@@ -208,15 +203,14 @@ ip community-list standard del-ctest-export-10 permit 64500:100
 ip community-list standard del-ctest-export-10 permit 64500:200
 `;
 
-/** What the switch prints for the test VLANs and the route to null alone, as the core switch renders them, the route in capitals. */
 const unrouted = platform.render(device()).replace("ip route 192.0.2.0 255.255.255.0 null 0", "ip route 192.0.2.0 255.255.255.0 NULL 0 ");
 
-test("BGP, route policies, and IS-IS render as the switch printed them", () => {
+test("the configuration of BGP, route policies, and IS-IS agrees with the output of the switch", () => {
     expect(platform.unsupported(routed)).toEqual([]);
     expect(sent(platform.render(routed), `${unrouted}${PRINTED}`)).toEqual([]);
 });
 
-test("the plan from nothing writes the lists, then the route-maps, then the interfaces, IS-IS, and BGP", () => {
+test("the plan for an empty switch writes the lists first, then the route-maps, the interfaces, IS-IS, and BGP", () => {
     const steps = plan(platform.render(routed), unrouted).steps.map((step) => step.title);
 
     expect(steps[0]).toBe("(top level)");
@@ -225,14 +219,13 @@ test("the plan from nothing writes the lists, then the route-maps, then the inte
     expect(steps.indexOf("router isis 1")).toBeLessThan(steps.indexOf("router bgp 64500"));
 });
 
-test("only what the switch prints is compared: the keys it prints in clear are hidden", () => {
+test("the text that Circuit reads does not contain the keys that the switch prints in clear text", () => {
     const answer = "router bgp 64500\n neighbor 192.0.2.2 password s3cret\nrouter isis 1\n  area-password md5 k3y\n";
     expect(platform.scrubOutput!(answer)).toBe(
         "router bgp 64500\n neighbor 192.0.2.2 password <redacted>\nrouter isis 1\n  area-password md5 <redacted>\n"
     );
 });
 
-/** `routed` changed: a prefix replaced, a rule gone and one that rejects now, other communities, a new AS for a session, IS-IS on level 2 alone. */
 const changed = device({
     router_id: "198.51.100.1",
     prefix_sets: { "ctest-customers": { prefixes: ["192.0.2.128/25", "198.51.100.0/24", "0.0.0.0/0", "2001:db8::/32"] } },
@@ -283,10 +276,9 @@ const changed = device({
     },
 });
 
-test("a change is sent as the switch took it: a new AS renews the session, and what goes goes after what uses it", () => {
+test("a new AS makes the session again, and Circuit removes a list after its users", () => {
     const steps = sent(platform.render(changed), `${unrouted}${PRINTED}`);
 
-    // The switch refuses a new AS for a session it has, `The neighbor already exists in AS 64496`.
     const renewed = steps.indexOf("no neighbor 192.0.2.2");
     expect(renewed).toBeGreaterThan(-1);
     expect(steps.slice(renewed + 1, renewed + 4)).toEqual([
@@ -296,12 +288,10 @@ test("a change is sent as the switch took it: a new AS renews the session, and w
     ]);
     expect(steps).toContain("neighbor 192.0.2.2 password <secret:CTEST_BGP_KEY>");
 
-    // `no isis bfd enable` is refused at `enable`, and `no isis bfd` is incomplete.
     expect(steps).toContain("isis bfd disable");
     expect(steps).toContain("no redistribute isis ip level-2 into level-1");
     expect(steps).toContain("is-type level-2-only");
 
-    // A route-map entry that changes from permit to deny goes first; one that is gone, after the sessions let go of it.
     expect(steps.indexOf("no route-map ctest-export permit 20")).toBeLessThan(steps.indexOf("route-map ctest-export deny 20"));
     expect(steps.slice(-8)).toEqual([
         "no route-map ctest-leak deny 20",
@@ -315,7 +305,7 @@ test("a change is sent as the switch took it: a new AS renews the session, and w
     ]);
 });
 
-test("IS-IS goes once its interfaces let go of it, and BGP before its route-maps and lists", () => {
+test("Circuit removes IS-IS after its interface settings, and BGP before its route-maps and lists", () => {
     const withoutIsis = sent(
         platform.render({ ...changed, routing: { ...changed.routing, isis: undefined } } as Device),
         platform.render(changed)
@@ -338,7 +328,6 @@ test("IS-IS goes once its interfaces let go of it, and BGP before its route-maps
     expect(withoutBgp.at(-1)).toBe("no ip prefix-list ctest-customers");
 });
 
-// Tested on tako-mmr-01, 2026-11-27: `show ip bgp summary` with the two sessions of `routed`, which never came up.
 const SUMMARY = `BGP router identifier 198.51.100.1, local AS number 64500
 Peers 2, using 34 KiB of memory
 
@@ -347,7 +336,7 @@ Neighbor                                  V         AS MsgRcvd MsgSent  InQ OutQ
  192.0.2.3                                4      64500       0       0    0    0 never    Idle
 `;
 
-test("circuit bgp reads each session's state from the summary", async () => {
+test("circuit bgp reads the state of each session from the summary", async () => {
     const answers = {
         "show ip bgp summary": SUMMARY.replace(
             "192.0.2.3                                4      64500       0       0    0    0 never    Idle",
@@ -364,7 +353,7 @@ test("circuit bgp reads each session's state from the summary", async () => {
     expect(RaisecomRosBgpSessions.rows(SUMMARY.replace(/never {4}Idle/, "never    Idle (Admin)"))[0]?.state).toBe("Idle (Admin)");
 });
 
-test("what the switch has no setting for, or refuses, is refused with why", () => {
+test("Circuit rejects each BGP field that the switch does not have or rejects, and tells the cause", () => {
     const refused = (routing: Record<string, unknown>) => platform.unsupported(device({ router_id: "198.51.100.1", ...routing }));
     const bgp = (neighbor: Record<string, unknown>) => ({
         asn: 64500,
@@ -372,19 +361,18 @@ test("what the switch has no setting for, or refuses, is refused with why", () =
     });
 
     expect(refused({ bgp: bgp({ graceful_restart: true, max_prefixes: 100, passive: true }) })).toEqual([
-        "routing.bgp.neighbors.ctest-transit.passive, ROS 6.5.2 has none",
-        "routing.bgp.neighbors.ctest-transit.max_prefixes, ROS 6.5.2 has none",
-        "routing.bgp.neighbors.ctest-transit.graceful_restart, ROS 6.5.2 sets only graceful restart's timers, and no line turns it on",
+        "routing.bgp.neighbors.ctest-transit.passive: ROS 6.5.2 does not have this. Remove it.",
+        "routing.bgp.neighbors.ctest-transit.max_prefixes: ROS 6.5.2 does not have this. Remove it.",
+        "routing.bgp.neighbors.ctest-transit.graceful_restart: ROS 6.5.2 sets only the timers of graceful restart, and no command enables it. Remove graceful_restart.",
     ]);
     expect(refused({ bgp: bgp({ keepalive: 30000, hold_time: 90000 }) })).toEqual([
-        "routing.bgp.neighbors.ctest-transit.keepalive 30000, the switch takes 0 to 21845",
-        "routing.bgp.neighbors.ctest-transit.hold_time 90000, the switch takes 0 to 65535",
+        "routing.bgp.neighbors.ctest-transit.keepalive 30000: The switch accepts 0 to 21845. Write a value in this range.",
+        "routing.bgp.neighbors.ctest-transit.hold_time 90000: The switch accepts 0 to 65535. Write a value in this range.",
     ]);
 
-    // The switch takes a route-map's name and a prefix list's of 20 characters at most.
     const long = "ctest-import-from-transit";
     expect(refused({ policies: { [long]: [{ then: "reject" }] }, bgp: bgp({ import_policy: long }) })).toEqual([
-        `routing.policies.${long}, a name the switch refuses: a route-map's takes 20 characters`,
+        `routing.policies.${long}: The switch rejects this name, because a route-map has a maximum of 20 characters in its name. Write a shorter name.`,
     ]);
     expect(
         refused({
@@ -392,9 +380,9 @@ test("what the switch has no setting for, or refuses, is refused with why", () =
             bgp: bgp({ import_policy: "ctest-import" }),
         })
     ).toEqual([
-        "routing.policies.ctest-import[0], a rule without then: a route-map here has no continue, so a route ends at the first entry it matches. Give the rule then: accept or reject",
-        "routing.policies.ctest-import[0].if.family ipv6, BGP carries IPv4 here",
-        "routing.policies.ctest-import[0].if.large_community, ROS 6.5.2 has no large communities",
+        'routing.policies.ctest-import[0], a rule without then: A route-map on this platform has no continue, thus a route stops at the first entry that it matches. Write then: "accept" or then: "reject".',
+        "routing.policies.ctest-import[0].if.family ipv6: BGP is only for IPv4 on this platform. Remove this rule.",
+        "routing.policies.ctest-import[0].if.large_community: ROS 6.5.2 has no large communities. Remove this field.",
     ]);
 
     expect(
@@ -407,12 +395,12 @@ test("what the switch has no setting for, or refuses, is refused with why", () =
             },
         })
     ).toEqual([
-        "routing.isis.address_families ipv6, IS-IS runs for IPv4 here",
-        "routing.router_id without routing.ospf or routing.bgp, only they use it here",
+        "routing.isis.address_families ipv6: IS-IS runs only for IPv4 on this platform. Remove ipv6.",
+        "routing.router_id without routing.ospf or routing.bgp: Only OSPF and BGP use the router ID on this platform. Remove router_id.",
     ]);
 });
 
-test("a prefix set from a registry not fetched keeps what the device holds, and a blackhole route goes to null", () => {
+test("a prefix set without registry data does not change the device, and a blackhole route goes to null", () => {
     const fromRegistry = device({
         router_id: "198.51.100.1",
         prefix_sets: { "ctest-customers": { source: { registry: "ripe-stat", query: "AS64500", family: "ipv4" } } },
@@ -427,4 +415,167 @@ test("a prefix set from a registry not fetched keeps what the device holds, and 
     expect(sent(platform.render({ ...fromRegistry, routing: undefined } as Device), unrouted)).toContain(
         "no ip route 192.0.2.0 255.255.255.0 null 0"
     );
+});
+
+test("a BGP session has the settings of its neighbor group, and its settings replace those of the group", () => {
+    const rendered = platform.render(
+        device({
+            bgp: {
+                asn: 64500,
+                neighbor_groups: { transit: { remote_as: 64496, description: "group", hold_time: 30, keepalive: 10 } },
+                neighbors: { one: { address: "192.0.2.2", neighbor_group: "transit", description: "one" } },
+            },
+        })
+    );
+
+    expect(rendered).toContain(" neighbor 192.0.2.2 remote-as 64496\n neighbor 192.0.2.2 description one\n");
+    expect(rendered).toContain(" neighbor 192.0.2.2 timers 10 30\n");
+});
+
+test("Circuit rejects IPv6 in each part of BGP, because the switch has BGP only for IPv4", () => {
+    const found = platform.unsupported(
+        device({
+            router_id: "2001:db8::1",
+            prefix_sets: { "ctest-v6": { prefixes: ["2001:db8::/32"] } },
+            policies: {
+                "ctest-import": [
+                    { if: { prefix: "2001:db8::/32" }, then: "reject" },
+                    { if: { prefix_set: "ctest-v6" }, set: { next_hop: "2001:db8::2" }, then: "accept" },
+                ],
+            },
+            bgp: {
+                asn: 64500,
+                originated_prefixes: ["2001:db8::/32"],
+                aggregates: [{ prefix: "2001:db8::/32" }],
+                neighbors: {
+                    "ctest-transit": {
+                        address: "2001:db8::2",
+                        local_address: "2001:db8::1",
+                        remote_as: 64496,
+                        address_families: ["ipv4", "ipv6"],
+                        import_policy: "ctest-import",
+                    },
+                },
+            },
+        })
+    );
+
+    expect(found).toEqual([
+        "routing.router_id, IPv6: BGP accepts only an IPv4 router ID. Write an IPv4 address.",
+        "routing.bgp.originated_prefixes 2001:db8::/32: BGP is only for IPv4 on this platform. Remove this prefix.",
+        "routing.bgp.aggregates[0]: BGP is only for IPv4 on this platform. Remove this aggregate.",
+        "routing.bgp.neighbors.ctest-transit.address, IPv6: BGP is only for IPv4 on this platform. Write an IPv4 address.",
+        "routing.bgp.neighbors.ctest-transit.address_families: BGP is only for IPv4 on this platform. Write only ipv4.",
+        "routing.bgp.neighbors.ctest-transit.local_address, IPv6: BGP is only for IPv4 on this platform. Write an IPv4 address.",
+        "routing.policies.ctest-import[0].if.prefix 2001:db8::/32: BGP is only for IPv4 on this platform. Remove this rule.",
+        "routing.policies.ctest-import[1].if.prefix_set ctest-v6: The set contains no IPv4 prefix. BGP is only for IPv4 on this platform. Remove this rule.",
+        "routing.policies.ctest-import[1].set.next_hop, IPv6: BGP is only for IPv4 on this platform. Write an IPv4 address.",
+    ]);
+});
+
+test("Circuit rejects the settings of a BGP session that the switch does not have or cannot use", () => {
+    const found = platform.unsupported(
+        device({
+            router_id: "198.51.100.1",
+            bgp: {
+                confederation: { asn: 64500, members: [64512] },
+                neighbors: {
+                    "ctest-transit": {
+                        address: "192.0.2.2",
+                        remote_as: 64496,
+                        role: "customer",
+                        ttl_security: true,
+                        vrf: "customers",
+                        routing_table: "transit",
+                        route_reflector_client: true,
+                        hold_time: 90,
+                    },
+                },
+            },
+        })
+    );
+
+    expect(found.filter((message) => message.startsWith("routing.bgp"))).toEqual(
+        expect.arrayContaining([
+            "routing.bgp.asn: The AS number of the device is missing. Write it in this file or in circuit.ts.",
+            "routing.bgp.confederation: ROS 6.5.2 does not have this. Remove it.",
+            "routing.bgp.neighbors.ctest-transit.role: ROS 6.5.2 does not have this. Remove it.",
+            "routing.bgp.neighbors.ctest-transit.ttl_security: ROS 6.5.2 does not have this. Remove it.",
+            "routing.bgp.neighbors.ctest-transit.vrf: Circuit does not build BGP in a VRF on Raisecom ROS at this time. Remove vrf.",
+            "routing.bgp.neighbors.ctest-transit.routing_table: BGP runs only in the main routing table on this platform. Remove routing_table.",
+            "routing.bgp.neighbors.ctest-transit.route_reflector_client: This field is only for iBGP neighbors. Remove route_reflector_client.",
+            "routing.bgp.neighbors.ctest-transit.hold_time: The switch sets hold_time and keepalive together. Write both of them.",
+        ])
+    );
+});
+
+test("Circuit rejects the matches and the changes of a route policy that a route-map does not have", () => {
+    const rules = [
+        { communities: { import: ["64500:100"] } },
+        { if: { prefix: "192.0.2.0/24", prefix_length: { max: 24 }, first_as: 64496, origin_as: 64497 }, then: "accept" },
+        { if: { as_path_length: { max: 5 }, rpki: "invalid", standard_community: "64500:*" }, then: "reject" },
+        {
+            description: "a".repeat(81),
+            set: {
+                add_large_communities: ["64500:1:1"],
+                remove_standard_communities: ["64500:*"],
+                preferred_source: "198.51.100.1",
+                blackhole: true,
+                prepend: 1,
+            },
+            then: "accept",
+        },
+    ];
+    const where = "routing.policies.ctest-import";
+
+    expect(platform.unsupported(device({ policies: { "ctest-import": rules } }))).toEqual([
+        `${where}[0].communities: Circuit does not build this rule on Raisecom ROS at this time. Remove this rule.`,
+        `${where}[1].if.prefix_length with prefix: An entry of a route-map matches one prefix list. Write only one of them.`,
+        `${where}[1].if.origin_as with first_as: An entry of a route-map matches one AS path list. Write each match in a different rule.`,
+        `${where}[2].if.as_path_length: Circuit does not build this on Raisecom ROS at this time. Remove as_path_length.`,
+        `${where}[2].if.rpki: Raisecom ROS does not have routing.rpki. Remove rpki.`,
+        `${where}[2].if.standard_community with *: Circuit accepts only full communities on Raisecom ROS at this time. Write each community in full.`,
+        `${where}[3].set.add_large_communities: ROS 6.5.2 has no large communities. Remove this field.`,
+        `${where}[3].set.remove_standard_communities with *: Circuit accepts only full communities on Raisecom ROS at this time. Write each community in full.`,
+        `${where}[3].set.preferred_source: BGP on this platform cannot set the source address of a route. Remove preferred_source.`,
+        `${where}[3].set.blackhole: Circuit does not build this on Raisecom ROS at this time. Remove blackhole.`,
+        `${where}[3].set.prepend without routing.bgp.asn: Circuit has no AS number to prepend. Write routing.bgp.asn.`,
+        `${where}[3].description: The switch accepts a maximum of 80 characters. Write a shorter description.`,
+    ]);
+});
+
+test("Circuit rejects a prefix set with a long name and more than 500 AS path lists", () => {
+    const long = "ctest-customers-of-transit";
+    const rules = Array.from({ length: 501 }, (_, index) => ({ if: { first_as: 65000 + index }, then: "accept" }));
+    const found = platform.unsupported(
+        device({
+            prefix_sets: { [long]: { prefixes: ["192.0.2.0/24"] } },
+            policies: { "ctest-import": rules },
+            bgp: { asn: 64500, neighbors: { "ctest-transit": { address: "192.0.2.2", remote_as: 64496, import_policy: "ctest-import" } } },
+        })
+    );
+
+    expect(found).toEqual([
+        `routing.prefix_sets.${long}: The switch rejects this name, because a prefix list has a maximum of 20 characters in its name. Write a shorter name.`,
+        "routing.policies, 501 different AS matches: The switch has a maximum of 500 AS path lists. Remove the others.",
+    ]);
+});
+
+test("Circuit rejects the IS-IS settings that the switch does not have", () => {
+    const isis = {
+        net: "49.0001.1980.5110.0001.00",
+        level_capability: "level-2",
+        address_families: ["ipv4"],
+        multi_topology: true,
+        levels: { "level-2": { authentication: { algorithm: "hmac-md5", key: secret("ISIS_KEY") } } },
+        authentication: { algorithm: "hmac-sha-256", key: secret("ISIS_KEY") },
+        interfaces: { "10g-1": {} },
+    };
+
+    expect(platform.unsupported(device({ isis }))).toEqual([
+        "routing.isis.multi_topology: ROS 6.5.2 has no multi-topology IS-IS. Remove multi_topology.",
+        "routing.isis.levels: The switch signs the hellos of an interface with one key for the two levels. Write routing.isis.authentication.",
+        "routing.isis.authentication with hmac-sha-256: The switch signs IS-IS only with HMAC-MD5. Write algorithm hmac-md5.",
+        "routing.isis.interfaces.10g-1: IS-IS runs only on routed ports, loopbacks, and VLAN interfaces on this platform. Remove this interface.",
+    ]);
 });

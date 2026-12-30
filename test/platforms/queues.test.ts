@@ -1,5 +1,3 @@
-// Classes and schedulers (RFC 2475, RFC 4594), a queue's depth and RED (RFC 2309, RFC 7567), and a marking rule's class. RouterOS is applied on CHRs in CI, and edge-01 counts what each queue sends under load (routeros-chr-queues.test.ts).
-
 import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,7 +9,6 @@ import { Project, ProjectError } from "../../src/project";
 
 const options = { secrets: false, rollback: 10 };
 
-/** RFC 4594's classes, as the owner's sample has them. */
 const CLASSES = {
     network: { dscp: ["cs6", "cs7"] },
     voice: { dscp: ["ef"] },
@@ -28,7 +25,6 @@ const QUEUES = [
     { class: "bulk", share: 10 },
 ];
 
-/** A router of `platform` whose port `uplink` takes the scheduler `uplink`, with these groups. */
 function device(platform: string, model: string, port: string, more: object = {}): Device {
     const written = {
         name: "edge-01",
@@ -46,7 +42,6 @@ function device(platform: string, model: string, port: string, more: object = {}
 
 const queues = (found: string[]) => found.filter((field) => /qos[._]|scheduler/.test(field));
 
-/** The lines of `menu` in a render. */
 function menu(text: string, name: string): string[] {
     const start = text.indexOf(`${name}\n`);
     return text
@@ -55,7 +50,7 @@ function menu(text: string, name: string): string[] {
         .slice(1);
 }
 
-test("RouterOS marks each class as it leaves the port, and queues it under the scheduler's rate", () => {
+test("RouterOS puts a mark for its class on each packet that goes out of the port, and queues it at the rate of the scheduler", () => {
     const sample = device("routeros", "CHR", "virtual-2");
     const adapter = Platforms.get("routeros");
 
@@ -65,7 +60,6 @@ test("RouterOS marks each class as it leaves the port, and queues it under the s
 
     const mark = (dscp: string, queue: string) =>
         `add action=mark-packet chain=postrouting ${dscp}new-packet-mark=ether2-uplink-${queue} out-interface=ether2 passthrough=no`;
-    // No port trusts the DSCP, so each routed packet is marked as trusting nothing, and takes the default class.
     const marks = [
         "add action=mark-packet chain=forward new-packet-mark=qos-trust-none packet-mark=no-mark",
         mark("", "best-effort").replace("passthrough", "packet-mark=qos-trust-none passthrough"),
@@ -82,7 +76,6 @@ test("RouterOS marks each class as it leaves the port, and queues it under the s
     expect(menu(text, "/ip firewall mangle")).toEqual(marks);
     expect(menu(text, "/ipv6 firewall mangle")).toEqual(marks);
 
-    // The strict queues keep their max, 160k, and the weighted ones share the other 240k: 40, 50, and 10 percent.
     const leaf = (queue: string, rest: string) =>
         `add ${rest.replace("NAME", `name=ether2-uplink-${queue} packet-mark=ether2-uplink-${queue} parent=ether2-uplink`)}`;
     expect(menu(text, "/queue tree")).toEqual([
@@ -95,7 +88,7 @@ test("RouterOS marks each class as it leaves the port, and queues it under the s
     ]);
 });
 
-test("RouterOS marks a class by the PCP a packet arrives with after every DSCP, and the default class's lists need no rule", () => {
+test("RouterOS selects a class by the PCP of a received packet after all DSCPs, and the lists of the default class have no rule", () => {
     const sample = device("routeros", "CHR", "virtual-2", {
         qos: {
             classes: {
@@ -133,7 +126,7 @@ test("RouterOS marks a class by the PCP a packet arrives with after every DSCP, 
     expect(menu(text, "/ipv6 firewall mangle")).toEqual(marks);
 });
 
-test("RouterOS marks in the forward chain what each in-interface trusts, and sorts by DSCP or PCP only what arrived where it is trusted", () => {
+test("RouterOS records the trust of each in-interface in the forward chain, and classifies by DSCP or PCP only the packets from a trusted interface", () => {
     const sample = device("routeros", "CHR", "virtual-2", {
         interfaces: {
             ethernet: {
@@ -172,7 +165,6 @@ test("RouterOS marks in the forward chain what each in-interface trusts, and sor
     const mark = (match: string, queue: string, trust = "") =>
         `add action=mark-packet chain=postrouting ${match}new-packet-mark=ether2-uplink-${queue} out-interface=ether2 ${trust}passthrough=no`;
     const mangle = menu(text, "/ip firewall mangle");
-    // A rule that writes a DSCP a class lists gives its class. One that writes another DSCP, or only a PCP, leaves what the port trusts.
     expect(mangle).toEqual([
         "add action=mark-packet chain=forward in-interface=ether3 new-packet-mark=qos-trust-dscp",
         "add action=mark-packet chain=forward in-interface=ether4 new-packet-mark=qos-trust-pcp",
@@ -190,7 +182,7 @@ test("RouterOS marks in the forward chain what each in-interface trusts, and sor
     ]);
 });
 
-test("RouterOS schedules a LAG and a VLAN interface by their own names", () => {
+test("RouterOS schedules a LAG and a VLAN interface by their names", () => {
     const sample = device("routeros", "CCR2216-1G-12XS-2XQ", "25g-1", {
         switching: { vlans: { customers: { id: 20 } } },
         interfaces: {
@@ -209,7 +201,7 @@ test("RouterOS schedules a LAG and a VLAN interface by their own names", () => {
     ]);
 });
 
-test("RouterOS gives a queue with a depth a queue type of its own: a FIFO, or RED in whole packets", () => {
+test("RouterOS gives a different queue type to each queue with a depth: a FIFO, or RED in full packets", () => {
     const sample = device("routeros", "CHR", "virtual-2", {
         qos: {
             classes: CLASSES,
@@ -236,7 +228,6 @@ test("RouterOS gives a queue with a depth a queue type of its own: a FIFO, or RE
 
     expect(queues(adapter.unsupported(sample))).toEqual([]);
     const text = adapter.render(sample);
-    // A packet is 1500 bytes, the thresholds are rounded down, and the burst is the lower threshold twice and the upper one once, over 3.
     expect(menu(text, "/queue type")).toEqual([
         "add kind=pfifo name=ether2-uplink-video pfifo-limit=50",
         "add kind=red name=ether2-uplink-best-effort red-avg-packet=1500 red-burst=100 red-limit=200 red-max-threshold=180 red-min-threshold=60",
@@ -251,12 +242,11 @@ test("RouterOS gives a queue with a depth a queue type of its own: a FIFO, or RE
         "ether2-uplink-bulk",
     ]);
 
-    // The device's export leaves out what a queue type holds as it is made: 50 packets in a FIFO.
     const exported = text.replace("pfifo-limit=50", "");
     expect(adapter.plan(text, exported, options).steps).toEqual([]);
 });
 
-test("RouterOS refuses RED whose thresholds come to the same whole packets", () => {
+test("RouterOS rejects RED when its thresholds are the same number of full packets", () => {
     const sample = device("routeros", "CHR", "virtual-2", {
         qos: {
             classes: CLASSES,
@@ -273,11 +263,11 @@ test("RouterOS refuses RED whose thresholds come to the same whole packets", () 
         },
     });
     expect(queues(Platforms.get("routeros").unsupported(sample))).toEqual([
-        "qos.schedulers.uplink.queues[4].red: of 10 packets, both thresholds come to 2 whole packets, and RouterOS needs the lower one below the other. Set them further apart, or deepen the queue",
+        "qos.schedulers.uplink.queues[4].red: With 10 packets, the two thresholds become 2 full packets, but the lower threshold must be less than the upper threshold. Increase the difference between them, or increase depth_packets.",
     ]);
 });
 
-test("RouterOS gives a packet a marking rule's class: a mark of the class's name, which each scheduler takes before any DSCP", () => {
+test("RouterOS gives a packet the class of a marking rule, with the class name as the mark, which each scheduler uses before a DSCP", () => {
     const sample = device("routeros", "CHR", "virtual-2", {
         qos: {
             marking: [
@@ -312,7 +302,7 @@ test("RouterOS gives a packet a marking rule's class: a mark of the class's name
     );
 });
 
-test("RouterOS refuses a scheduler it can't build, or whose packets would skip the queues", () => {
+test("RouterOS rejects a scheduler that it cannot build, or a scheduler with packets that bypass the queues", () => {
     const sample = device("routeros", "CCR2216-1G-12XS-2XQ", "25g-1", {
         system: { users: {}, hardware_offload: true },
         switching: { vlans: { customers: { id: 20 } } },
@@ -332,28 +322,28 @@ test("RouterOS refuses a scheduler it can't build, or whose packets would skip t
     });
 
     expect(queues(Platforms.get("routeros").unsupported(sample))).toEqual([
-        "qos.schedulers.uplink without rate: RouterOS holds packets in the queues only when more comes than a rate. Write rate, a little below the speed of each interface that takes it",
-        "qos.schedulers.uplink.queues[0] strict without max: RouterOS sends a queue first only up to a rate it keeps for it. Write max, the most the class may send",
-        "interfaces.ethernet.25g-1.qos_trust on a switched port or LAG, whose routed packets arrive through a VLAN interface: write it there",
-        "interfaces.ethernet.25g-1.scheduler on a switched port or LAG, whose routed packets leave through a VLAN interface: write it there",
-        "interfaces.ethernet.25g-1.scheduler beside a fast_path rule, whose flows skip the mangle table and the queues: take fast_path off",
-        "interfaces.ethernet.25g-1.scheduler while system.hardware_offload is on, whose routed traffic skips the queues: schedule a VLAN interface with hardware_offload: false",
-        "interfaces.vlan_interface.customers.scheduler beside a fast_path rule, whose flows skip the mangle table and the queues: take fast_path off",
-        "interfaces.vlan_interface.office.scheduler beside a fast_path rule, whose flows skip the mangle table and the queues: take fast_path off",
-        "interfaces.vlan_interface.office.scheduler while system.hardware_offload is on, whose routed traffic skips the queues: schedule a VLAN interface with hardware_offload: false",
+        "qos.schedulers.uplink without rate: RouterOS holds packets in the queues only when the traffic is more than a rate. Write a rate that is slightly less than the speed of each interface with this scheduler.",
+        "qos.schedulers.uplink.queues[0] strict without max: RouterOS sends a strict queue first only up to the rate that it keeps for the queue. Write max, the maximum rate of the class.",
+        "interfaces.ethernet.25g-1.qos_trust on a switched port or LAG: Its routed packets come through a VLAN interface. Write qos_trust on that interface.",
+        "interfaces.ethernet.25g-1.scheduler on a switched port or LAG: Its routed packets go out through a VLAN interface. Write scheduler on that interface.",
+        "interfaces.ethernet.25g-1.scheduler with a fast_path rule: The flows of that rule skip the mangle table and the queues. Remove fast_path.",
+        "interfaces.ethernet.25g-1.scheduler with system.hardware_offload: The traffic that the switch chip routes skips the queues. Write scheduler on a VLAN interface with hardware_offload: false.",
+        "interfaces.vlan_interface.customers.scheduler with a fast_path rule: The flows of that rule skip the mangle table and the queues. Remove fast_path.",
+        "interfaces.vlan_interface.office.scheduler with a fast_path rule: The flows of that rule skip the mangle table and the queues. Remove fast_path.",
+        "interfaces.vlan_interface.office.scheduler with system.hardware_offload: The traffic that the switch chip routes skips the queues. Write scheduler on a VLAN interface with hardware_offload: false.",
     ]);
 });
 
-test("Raisecom ROS builds classes and refuses schedulers, as it has no queue scheduler to set", () => {
+test("Raisecom ROS builds classes and rejects schedulers, because it has no queue scheduler", () => {
     const noScheduler =
-        "ROS 6.5.2 has no queue scheduler to set: a port's flow-queue profile shapes each queue alone, and `mls qos queue` is refused";
+        "ROS 6.5.2 has no queue scheduler. The flow-queue profile of a port shapes each queue independently, and the switch rejects `mls qos queue`. Remove the scheduler.";
     expect(queues(Platforms.get("raisecom-ros").unsupported(device("raisecom-ros", "RAX721-C-6C48", "10g-1")))).toEqual([
-        `qos.schedulers.uplink, ${noScheduler}`,
-        `interfaces.ethernet.10g-1.scheduler, ${noScheduler}`,
+        `qos.schedulers.uplink: ${noScheduler}`,
+        `interfaces.ethernet.10g-1.scheduler: ${noScheduler}`,
     ]);
 });
 
-test("validate says what is wrong in classes and schedulers", () => {
+test("validate finds each error in classes and schedulers", () => {
     const sample = device("routeros", "CHR", "virtual-2", {
         interfaces: {
             ethernet: { "virtual-2": { addresses: ["198.51.100.1/30"], scheduler: "uplink", shaping: { algorithm: "cake", mbps: 1 } } },
@@ -390,28 +380,28 @@ test("validate says what is wrong in classes and schedulers", () => {
 
     const messages = Checks.run([sample], undefined).map((finding) => finding.message);
     expect(messages.filter((message) => /qos\.|scheduler/.test(message))).toEqual([
-        "qos.classes without default_class: write the class of every packet no other class takes, one of network, voice, video, best-effort, bulk, empty, none",
-        "qos.classes.voice.dscp: cs6 is in qos.classes.network too. A DSCP is in one class at most",
-        "qos.classes.video.pcp: 5 is in qos.classes.voice too. A PCP is in one class at most",
-        "qos.classes.video.pcp 9 is not a whole number from 0 to 7",
-        'qos.classes.empty.dscp lists no DSCP: write at least one, such as ["ef"], or leave it out',
-        'qos.classes.none lists no DSCP and no PCP: write at least one, such as dscp: ["ef"]',
-        "qos.schedulers.uplink.rate fast is not a rate above 0, such as 200M, 1.5G, or 64k",
-        'qos.schedulers.uplink.queues[1].priority "first" is not one: write "strict", or a share instead',
-        "qos.schedulers.uplink.queues[2].class voice has a queue already: write one queue for each class",
-        "qos.schedulers.uplink.queues[3].share 40.5 is not a whole percent from 1 to 100",
-        'qos.schedulers.uplink.queues[4] is neither strict nor weighted: write priority: "strict", or a share',
-        "qos.schedulers.uplink.queues has no queue for best-effort, empty, none: write one for each class, so none is left out",
-        "qos.schedulers.uplink.queues: the shares add up to 40. Make them add up to 100",
-        "qos.schedulers.small.queues has no queue for voice, video, best-effort, empty, none: write one for each class, so none is left out",
-        "qos.schedulers.small: the strict queues' max add up to the rate, 1M, or more, which leaves the weighted queues nothing. Lower a max, or raise the rate",
-        "interfaces.ethernet.virtual-2.scheduler beside shaping, which also shapes what leaves: write the scheduler's rate, and leave shaping out",
-        'qos.classes: no port or interface trusts the DSCP, so a packet that arrives takes network, voice, video, best-effort, bulk only through a marking rule. Write qos_trust: ["dscp"] on each port whose DSCP you trust',
-        'qos.classes: no port or interface trusts the PCP, so a packet that arrives takes voice, video only through a marking rule. Write qos_trust: ["pcp"] on each port whose PCP you trust',
+        "qos.classes is set without default_class, which is the class for all other packets. Write default_class, with one of network, voice, video, best-effort, bulk, empty, none.",
+        "qos.classes.voice.dscp: cs6 is also in qos.classes.network. A DSCP can be in only one class. Remove it from one of the two.",
+        "qos.classes.video.pcp: 5 is also in qos.classes.voice. A PCP can be in only one class. Remove it from one of the two.",
+        "qos.classes.video.pcp 9 is not an integer from 0 to 7.",
+        'qos.classes.empty.dscp has no DSCP. Write a minimum of one, such as ["ef"], or remove dscp.',
+        'qos.classes.none has no DSCP and no PCP. Write a minimum of one, such as dscp: ["ef"].',
+        "qos.schedulers.uplink.rate fast is not a rate of more than 0, such as 200M, 1.5G, or 64k.",
+        'qos.schedulers.uplink.queues[1].priority "first" is not a priority. Write "strict", or write share.',
+        "qos.schedulers.uplink.queues[2].class voice has two queues. Write only one queue for each class.",
+        "qos.schedulers.uplink.queues[3].share 40.5 is not an integer from 1 to 100, in percent.",
+        'qos.schedulers.uplink.queues[4] has no priority and no share. Write priority: "strict", or write share.',
+        "qos.schedulers.uplink.queues has no queue for best-effort, empty, none. Write one queue for each class.",
+        "qos.schedulers.uplink.queues: the sum of the shares is 40. Change the shares until the sum is 100.",
+        "qos.schedulers.small.queues has no queue for voice, video, best-effort, empty, none. Write one queue for each class.",
+        "qos.schedulers.small: the sum of max on the strict queues is not less than the rate, 1M, thus the weighted queues get no bandwidth. Decrease a max, or increase the rate.",
+        "interfaces.ethernet.virtual-2.scheduler is set with shaping, but each of them shapes the output. Write rate in the scheduler, and remove shaping.",
+        'qos.classes: no port or interface trusts the DSCP, thus only a marking rule can put a packet in network, voice, video, best-effort, bulk. Write qos_trust: ["dscp"] on each port that has a DSCP that you trust.',
+        'qos.classes: no port or interface trusts the PCP, thus only a marking rule can put a packet in voice, video. Write qos_trust: ["pcp"] on each port that has a PCP that you trust.',
     ]);
 });
 
-test("validate says what is wrong in a queue's depth and RED", () => {
+test("validate finds each error in the depth and the RED of a queue", () => {
     const sample = device("routeros", "CHR", "virtual-2", {
         qos: {
             classes: CLASSES,
@@ -438,20 +428,20 @@ test("validate says what is wrong in a queue's depth and RED", () => {
 
     const messages = Checks.run([sample], undefined).map((finding) => finding.message);
     expect(messages.filter((message) => /qos\.|scheduler/.test(message))).toEqual([
-        "qos.schedulers.uplink.queues[0].depth_packets 0 is not a whole number of packets above 0",
-        "qos.schedulers.uplink.queues[1].depth_packets 2.5 is not a whole number of packets above 0",
-        "qos.schedulers.uplink.queues[2].red without depth_packets: write the queue's depth, which the thresholds are percents of",
-        "qos.schedulers.uplink.queues[3].red.min_threshold_percent 80 is not below max_threshold_percent, 20: lower it, or raise the other",
-        "qos.schedulers.uplink.queues[4].red.min_threshold_percent -1 is not a whole percent from 0 to 100",
-        "qos.schedulers.uplink.queues[4].red.max_threshold_percent 100.5 is not a whole percent from 0 to 100",
-        'qos.classes: no port or interface trusts the DSCP, so a packet that arrives takes network, voice, video, bulk only through a marking rule. Write qos_trust: ["dscp"] on each port whose DSCP you trust',
+        "qos.schedulers.uplink.queues[0].depth_packets 0 is not an integer of 1 or more, in packets.",
+        "qos.schedulers.uplink.queues[1].depth_packets 2.5 is not an integer of 1 or more, in packets.",
+        "qos.schedulers.uplink.queues[2].red is set without depth_packets. Write depth_packets, because each threshold is a percentage of it.",
+        "qos.schedulers.uplink.queues[3].red.min_threshold_percent 80 is not less than max_threshold_percent 20. Decrease min_threshold_percent, or increase max_threshold_percent.",
+        "qos.schedulers.uplink.queues[4].red.min_threshold_percent -1 is not an integer from 0 to 100, in percent.",
+        "qos.schedulers.uplink.queues[4].red.max_threshold_percent 100.5 is not an integer from 0 to 100, in percent.",
+        'qos.classes: no port or interface trusts the DSCP, thus only a marking rule can put a packet in network, voice, video, bulk. Write qos_trust: ["dscp"] on each port that has a DSCP that you trust.',
     ]);
 });
 
 const folder = mkdtempSync(join(tmpdir(), "circuit-queues-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-test("a scheduler and a class are names the device declares", async () => {
+test("the device must declare the names of its schedulers and classes", async () => {
     const router = device("routeros", "CHR", "virtual-2", {
         interfaces: { ethernet: { "virtual-2": { addresses: ["198.51.100.1/30"], scheduler: "uplnk" } } },
         qos: {
@@ -473,8 +463,8 @@ test("a scheduler and a class are names the device declares", async () => {
         (error: unknown) => (error instanceof ProjectError ? error.lines : [String(error)])
     );
     expect(lines.map((line) => line.replace(/^.*?edge-01: /, ""))).toEqual([
-        "interfaces.ethernet.virtual-2.scheduler: no scheduler uplnk. Did you mean uplink?",
-        "qos.schedulers.uplink.queues[4].class: no class bulky. Did you mean bulk?",
-        "qos.marking[0].then.class: no class voise. Did you mean voice?",
+        "interfaces.ethernet.virtual-2.scheduler: the device has no scheduler uplnk. The nearest name is uplink.",
+        "qos.schedulers.uplink.queues[4].class: the device has no class bulky. The nearest name is bulk.",
+        "qos.marking[0].then.class: the device has no class voise. The nearest name is voice.",
     ]);
 });

@@ -1,5 +1,3 @@
-// FortiOS administrators and the profiles Circuit writes for their roles (#485). The profiles below are how a FG-3700D on FortiOS 6.2.2, in multi-VDOM mode, printed the render's, under test names, so a device that runs the config plans nothing.
-
 import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { FortiOs } from "../../src/platforms/fortios";
@@ -7,7 +5,6 @@ import { FortiOs } from "../../src/platforms/fortios";
 const platform = new FortiOs();
 const options = { secrets: false, rollback: 10 };
 
-/** A firewall managed through a management VDOM, with a user of each role. */
 const firewall: Device = {
     name: "fw-01",
     site: "lab",
@@ -80,7 +77,6 @@ const PRINTED = `config system accprofile
 end
 `;
 
-/** The profiles Circuit wrote before #485, as the device printed them: no scope, and every group whole. */
 const BEFORE = `config system accprofile
     edit "circuit-operator"
         set secfabgrp read-write
@@ -111,25 +107,24 @@ const BEFORE = `config system accprofile
 end
 `;
 
-/** The render with its profiles replaced by `profiles`, as the device printed them. */
 const printed = (device: Device, profiles: string) => platform.render(device).replace(PROFILES, profiles);
 
 const sent = (desired: string, current: string) => platform.plan(desired, current, options).steps.flatMap((step) => step.send);
 
-test("in multi-VDOM mode each profile reaches the whole device, and plans nothing against what the device printed", () => {
+test("in multi-VDOM mode, each profile has the global scope, and the plan is empty", () => {
     const desired = platform.render(firewall);
 
     expect(desired.match(PROFILES)?.[0]).toBe(PRINTED);
     expect(sent(desired, printed(firewall, PRINTED))).toEqual([]);
 });
 
-test("in single-VDOM mode a profile has no scope, as before", () => {
+test("in single-VDOM mode, a profile has no scope", () => {
     const profiles = platform.render(singleVdom).match(PROFILES)?.[0];
 
     expect(profiles).toBe(PRINTED.replaceAll("        set scope global\n", ""));
 });
 
-test("a profile Circuit wrote before turns global and custom in place, each group before its parts", () => {
+test("when a profile has the previous format, the plan changes it, and sets each group before its parts", () => {
     expect(sent(platform.render(firewall), printed(firewall, BEFORE))).toEqual([
         "config global",
         "config system accprofile",
@@ -166,7 +161,7 @@ test("a profile Circuit wrote before turns global and custom in place, each grou
     ]);
 });
 
-test("a permission given by hand is taken back, and a group set back whole is split again", () => {
+test("the plan removes a permission that a person added, and divides a full group into its parts again", () => {
     const byHand = PRINTED.replace(
         "            set cfg read-write\n        end\n    next",
         "            set cfg read-write\n            set mnt read-write\n        end\n    next"

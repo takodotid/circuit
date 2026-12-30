@@ -1,23 +1,17 @@
-// ICMP probes on VRP, which Huawei calls NQA (RFC 4560's ping test): an ICMP test of Circuit's own administrator, named after the probe, started at once. A CE6855 on V200R005C00SPC800 committed them, and ran them (TRAPS.md).
-
 import { Address } from "../../core/address";
 import type { Device } from "../../model";
 import { LineDiff } from "../line-diff";
 import type { Dialect, Group } from "../line-diff";
 
 export class VrpProbes {
-    /** The administrator every test of Circuit's is under, `nqa test-instance circuit <name>`. */
     private static readonly ADMIN = "circuit";
 
-    /** A test name the switch takes: it refused a `-` ("includes invalid character"), and a name of 36 characters. */
     private static readonly NAME = /^[A-Za-z0-9_]{1,32}$/;
 
     private static readonly HEADER = `nqa test-instance ${VrpProbes.ADMIN} `;
 
-    /** The line that runs a test, from now on. */
     private static readonly START = "start now";
 
-    /** Each probe's test: ICMP to its target, from its source, in its VRF, every `interval` seconds, started now. */
     static lines(device: Device): string[] {
         const lines: string[] = [];
 
@@ -32,27 +26,26 @@ export class VrpProbes {
         return lines;
     }
 
-    /** What the switch can't probe as the config says. */
     static unsupported(device: Device): string[] {
         const found: string[] = [];
 
         for (const [name, probe] of Object.entries(device.monitoring?.probes ?? {})) {
             const where = `monitoring.probes.${name}`;
             if (!VrpProbes.NAME.test(name))
-                found.push(`${where}, a test name of letters, digits, and '_', 32 characters at most: the switch refuses a '-'`);
+                found.push(
+                    `${where}: The name of a test has only letters, digits, and '_', and a maximum of 32 characters. The switch rejects a '-'. Write a different name.`
+                );
             for (const [field, address] of [
                 ["target", probe.target],
                 ["source_address", probe.source_address],
             ] as const)
-                if (address && Address.family(address) === "ipv6") found.push(`${where}.${field}, IPv6 is not tested`);
+                if (address && Address.family(address) === "ipv6")
+                    found.push(`${where}.${field}: IPv6 is not tested on a switch. Write an IPv4 address.`);
         }
 
         return found;
     }
 
-    /**
-     * A running test can't change without a question, and can't be deleted at all: "The test is in progress, and it cannot be deleted". So a test that changes is stopped first and started again last, and one that goes is stopped, then deleted after every other step. Gives the tests to delete.
-     */
     static order(groups: Group[], desired: string, current: string, dialect: Dialect): string[] {
         const headers = (text: string) =>
             new Set(
@@ -80,11 +73,9 @@ export class VrpProbes {
         return gone;
     }
 
-    /** `start now` is undone as `undo start`, and a setting by its keyword. Undefined for any other line. */
     static undo(line: string, path: readonly string[]): string | undefined {
         if (!path[0]?.startsWith(VrpProbes.HEADER)) return undefined;
         if (line === VrpProbes.START) return "undo start";
-        // `undo source-address ipv4` is `Too many parameters`.
         const keyword = /^(source-address|vpn-instance) /.exec(line);
         return keyword ? `undo ${keyword[1]}` : undefined;
     }

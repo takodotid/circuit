@@ -1,12 +1,9 @@
-// IPsec remote access, `services.ipsec_remote_access`. RouterOS was proven on a CHR with 7.24.6, with strongSwan as the laptop (test/platforms/routeros-chr-remote-access.test.ts). The other platforms refuse it.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, IpsecRemoteAccess, PolicyIpsec } from "../../src/model";
 import { Platforms } from "../../src/platforms";
 import { Fixtures } from "../fixtures";
 
-/** Remote access on the router fixture's uplink, to its servers, whose users log in with EAP. */
 const ACCESS: IpsecRemoteAccess = {
     description: "Staff laptops",
     local_address: "203.0.113.2",
@@ -19,7 +16,6 @@ const ACCESS: IpsecRemoteAccess = {
     esp: { encryption: "aes-256-cbc", integrity: "hmac-sha2-256-128", lifetime: 3600 },
 };
 
-/** A fixture's device with this remote access, and a CA for users' certificates: any certificate file, as the render reads only its fingerprint. */
 function withAccess(fixture: string, access: Record<string, IpsecRemoteAccess>): Device {
     const device = Fixtures.device(fixture);
     const ca = { certificate_file: "platforms--example-router.web.pem" };
@@ -34,7 +30,7 @@ const routeros = Platforms.get("routeros");
 const options = { secrets: false, rollback: 10 };
 const messages = (device: Device) => Checks.run([device], undefined).map((finding) => finding.message);
 
-test("RouterOS writes a pool, a profile, a proposal, a mode config, a policy group, a passive peer, and an identity of the entry's name, a template for each selector and prefix of the pool, and the RADIUS servers", () => {
+test("RouterOS writes all entries for IPsec remote access with one name, a template for each selector and pool prefix, and the RADIUS servers", () => {
     const desired = routeros.render(withAccess("platforms--example-router", { staff: ACCESS }));
 
     expect(desired).toContain("add name=staff ranges=203.0.113.130-203.0.113.140\n");
@@ -60,7 +56,7 @@ add auth-method=eap-radius certificate=web generate-policy=port-strict mode-conf
     expect(routeros.plan(desired, desired, options)).toEqual({ steps: [], problems: [] });
 });
 
-test("RouterOS takes users' certificates as a digital signature, and gives no DNS servers without dns", () => {
+test("RouterOS accepts user certificates as a digital signature, and gives no DNS servers without dns", () => {
     const access = { ...ACCESS, radius: undefined, ca_certificate: "staff-ca", dns: undefined } as IpsecRemoteAccess;
     const desired = routeros.render(withAccess("platforms--example-router", { staff: access }));
 
@@ -72,7 +68,7 @@ test("RouterOS takes users' certificates as a digital signature, and gives no DN
     expect(routeros.plan(desired, desired, options).steps).toEqual([]);
 });
 
-test("RouterOS adds the entries in order, and removes them in the reverse order", () => {
+test("RouterOS adds the entries in sequence, and removes them in the opposite sequence", () => {
     const without = routeros.render(withAccess("platforms--example-router", {}));
     const withAccessRender = routeros.render(withAccess("platforms--example-router", { staff: ACCESS }));
 
@@ -103,7 +99,7 @@ test("RouterOS adds the entries in order, and removes them in the reverse order"
     ]);
 });
 
-test("RouterOS refuses a second remote access, a fast path, a name it takes for its own entries or another's, two selectors, AES-GCM in IKE, an address in a VRF, and a CA beside another", () => {
+test("RouterOS rejects each remote access that it cannot build, with a second entry, a fast path, or a name that is in use", () => {
     const device = withAccess("platforms--example-router", {
         default: {
             ...ACCESS,
@@ -134,28 +130,28 @@ test("RouterOS refuses a second remote access, a fast path, a name it takes for 
 
     expect(routeros.unsupported(device)).toEqual(
         expect.arrayContaining([
-            "services.ipsec_remote_access.branch-1: Circuit runs one remote access on a RouterOS router, as tested. Write one",
-            "services.ipsec_remote_access beside a fast_path rule, whose flows skip IPsec's policies: take fast_path off",
-            "services.ipsec_remote_access.default: the name of an IPsec entry RouterOS has itself, which the remote access's take. Write another name",
-            "services.ipsec_remote_access.default.traffic_selectors holds 2: RouterOS narrows a client that asks for all its traffic to the first alone (TRAPS.md). Write one prefix that holds them",
-            "services.ipsec_remote_access.default.ike.encryption aes-256-gcm: RouterOS's IKE has no AES-GCM. Write aes-128-cbc or aes-256-cbc, with integrity",
-            "services.ipsec_remote_access.branch-1, named as firewall.ipsec.branch-1: RouterOS names the IPsec entries of each after it. Give each its own name",
-            "services.ipsec_remote_access.branch-1.local_address 198.51.100.129, on interfaces.vlan_interface.guests in VRF guests: RouterOS runs IKE in the main table only (TRAPS.md)",
-            "services.ipsec_remote_access.branch-1.ca_certificate staff-ca: RouterOS takes a peer's certificate that any certificate it holds signed, and it holds syslog-ca too. Keep staff-ca the only certificate without a private key",
+            "services.ipsec_remote_access.branch-1: Circuit supports only one remote access on a RouterOS router, because only one was tested. Write one.",
+            "services.ipsec_remote_access with a fast_path rule: The flows of that rule skip the IPsec policies. Remove fast_path.",
+            "services.ipsec_remote_access.default: RouterOS has an IPsec entry with this name. Write a different name.",
+            "services.ipsec_remote_access.default.traffic_selectors with 2 entries: If a client requests all traffic, RouterOS gives it only the first selector. Write one prefix that contains them all.",
+            "services.ipsec_remote_access.default.ike.encryption aes-256-gcm: The IKE of RouterOS has no AES-GCM. Write aes-128-cbc or aes-256-cbc, with integrity.",
+            "services.ipsec_remote_access.branch-1: The name is also in firewall.ipsec.branch-1, and the IPsec entries of each get that name. Give each a different name.",
+            "services.ipsec_remote_access.branch-1.local_address 198.51.100.129: interfaces.vlan_interface.guests has this address in VRF guests, and RouterOS runs IKE only in the main routing table. Write an address that is not in a VRF.",
+            "services.ipsec_remote_access.branch-1.ca_certificate staff-ca: RouterOS accepts the certificate of a peer if one of its certificates signed it. It also holds syslog-ca. Keep staff-ca the only certificate without a private key.",
         ])
     );
 });
 
-test("Junos, VRP, and Raisecom ROS refuse remote access, since the switches don't encrypt what they forward", () => {
+test("Junos, VRP, and Raisecom ROS reject remote access, because the switches do not encrypt transit traffic", () => {
     for (const fixture of ["platforms--example-aggregation-switch", "platforms--example-switch", "platforms--example-core-switch"]) {
         const device = withAccess(fixture, { staff: ACCESS });
         expect(Platforms.get(device.platform).unsupported(device)).toContainEqual(
-            expect.stringMatching(/^services\.ipsec_remote_access, IPsec: .* does not encrypt the traffic it forwards$/)
+            expect.stringMatching(/^services\.ipsec_remote_access[:,] .*(?:cannot|does not) encrypt the traffic (?:that )?it forwards/)
         );
     }
 });
 
-test("validate takes a pool of IPv4 addresses without the gateway's, whole IPv4 selectors, and RADIUS or a CA, one of the two", () => {
+test("validate accepts an IPv4 pool without the gateway address, full IPv4 prefixes as selectors, and RADIUS or a CA, but not the two", () => {
     const device = withAccess("platforms--example-router", {
         staff: {
             ...ACCESS,
@@ -169,19 +165,19 @@ test("validate takes a pool of IPv4 addresses without the gateway's, whole IPv4 
 
     expect(messages(device)).toEqual(
         expect.arrayContaining([
-            "services.ipsec_remote_access.staff.pool starts at 203.0.113.140, after its last address 203.0.113.130",
-            "services.ipsec_remote_access.staff.dns: '2001:db8::53' is not an IPv4 address, such as 192.0.2.1",
-            "services.ipsec_remote_access.staff.traffic_selectors[0].local_prefix 198.51.100.65/26 has bits past its length: write 198.51.100.64/26",
-            "services.ipsec_remote_access.staff.traffic_selectors[1].local_prefix: '2001:db8::/32' is not an IPv4 prefix with its length, such as 198.51.100.0/24",
-            "services.ipsec_remote_access.staff: write radius, for users who log in with EAP, or ca_certificate, for users with certificates",
-            "services.ipsec_remote_access.guests.local_address 203.0.113.2 is in pool: write a pool without it",
-            "services.ipsec_remote_access.guests.traffic_selectors is empty: write the local_prefix of each network clients reach",
-            "services.ipsec_remote_access.guests.radius is empty: write the RADIUS servers that check users",
+            "services.ipsec_remote_access.staff.pool has the first address 203.0.113.140, which is after the last address 203.0.113.130. Write the lower address first.",
+            "services.ipsec_remote_access.staff.dns: '2001:db8::53' is not an IPv4 address, such as 192.0.2.1.",
+            "services.ipsec_remote_access.staff.traffic_selectors[0].local_prefix 198.51.100.65/26 has bits after its length. Write 198.51.100.64/26.",
+            "services.ipsec_remote_access.staff.traffic_selectors[1].local_prefix: '2001:db8::/32' is not an IPv4 prefix with its length, such as 198.51.100.0/24.",
+            "services.ipsec_remote_access.staff must have only one of radius and ca_certificate. For users that log in with EAP, write radius. For users with certificates, write ca_certificate.",
+            "services.ipsec_remote_access.guests.local_address 203.0.113.2 is in pool. Write a pool that does not contain it.",
+            "services.ipsec_remote_access.guests.traffic_selectors is empty. Write the local_prefix of each network that the clients can connect to.",
+            "services.ipsec_remote_access.guests.radius is empty. Write the RADIUS servers that authenticate the users.",
         ])
     );
 });
 
-test("validate refuses a pool that a policy-based tunnel's remote prefix holds, for the same local prefix", () => {
+test("validate rejects a pool in the remote prefix of a policy-based tunnel with the same local prefix", () => {
     const device = withAccess("platforms--example-router", { staff: ACCESS });
     device.firewall = {
         ...device.firewall,
@@ -198,6 +194,6 @@ test("validate refuses a pool that a policy-based tunnel's remote prefix holds, 
     };
 
     expect(messages(device)).toContain(
-        "services.ipsec_remote_access.staff: clients from pool reach 198.51.100.64/26, and firewall.ipsec.branch-1 takes traffic from 198.51.100.64/27 to 203.0.113.128/25 too. Give the pool addresses outside 203.0.113.128/25"
+        "services.ipsec_remote_access.staff: clients from pool can connect to 198.51.100.64/26, but firewall.ipsec.branch-1 also selects the traffic from 198.51.100.64/27 to 203.0.113.128/25. Write a pool that is not in 203.0.113.128/25."
     );
 });

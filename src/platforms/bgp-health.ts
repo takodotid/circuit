@@ -3,9 +3,7 @@ import { BgpWait } from "./bgp-wait";
 import type { WaitLimits } from "./bgp-wait";
 import type { HealthCheck, HealthOptions, Platform, ReadOptions, ReadSession } from "./platform";
 
-/** The BGP part of the checks after an apply, alike on every platform that reads BGP sessions: each session established before must be established again. */
 export class BgpHealth {
-    /** The checks of a platform whose only check is BGP. The sessions established now are read before the plan is sent. */
     static async check(platform: Platform, device: Device, options: HealthOptions = {}): Promise<HealthCheck> {
         const limits = options.bgp ?? BgpWait.AFTER_APPLY;
         const establishedBefore = await BgpHealth.established(platform, device, options);
@@ -28,7 +26,6 @@ export class BgpHealth {
         };
     }
 
-    /** The names of the configured neighbors whose session is established now. None, without logging in, on a device without BGP neighbors. */
     static async established(platform: Platform, device: Device, options: ReadOptions): Promise<string[]> {
         if (!platform.bgpSessions || !Object.keys(device.routing?.bgp?.neighbors ?? {}).length) return [];
 
@@ -42,7 +39,6 @@ export class BgpHealth {
         }
     }
 
-    /** Wait until every one of these neighbors is established again, and give a problem for each that is not when time runs out. */
     static async back(
         platform: Platform,
         device: Device,
@@ -52,7 +48,9 @@ export class BgpHealth {
     ): Promise<string[]> {
         if (!neighbors.length || !platform.bgpSessions) return [];
 
-        console.log(`  BGP: ${neighbors.length} session(s) were established before; waiting up to ${limits.seconds} s for them`);
+        console.log(
+            `  BGP: ${neighbors.length} session(s) were established before. Circuit waits a maximum of ${limits.seconds} s for them`
+        );
 
         const read = async () => (await platform.bgpSessions!(device, session)).filter((bgp) => neighbors.includes(bgp.neighbor));
         const after = await BgpWait.until(
@@ -61,7 +59,7 @@ export class BgpHealth {
             limits,
             (sessions) =>
                 console.log(
-                    `  BGP: ${BgpWait.upCount(sessions)}/${neighbors.length} established again, checking again in ${limits.every} s`
+                    `  BGP: ${BgpWait.upCount(sessions)}/${neighbors.length} established again. The next read is in ${limits.every} s`
                 )
         );
 
@@ -71,7 +69,6 @@ export class BgpHealth {
             return [];
         }
 
-        // A platform without --clear-limit or --log is pointed at what it has.
         const clear = (neighbor: string) =>
             platform.bgpClearLimit
                 ? `circuit bgp ${device.name} --neighbors '^${neighbor}$' --clear-limit`
@@ -80,7 +77,7 @@ export class BgpHealth {
 
         return down.map((bgp) =>
             bgp.limit
-                ? `BGP session ${bgp.neighbor} was established before the apply and closed on its limit${bgp.limit.max !== undefined ? ` of ${bgp.limit.max} prefixes` : ""}: the neighbor sends more than it may. Find out why, then: ${clear(bgp.neighbor)}`
+                ? `BGP session ${bgp.neighbor} was established before the apply and closed on its limit${bgp.limit.max !== undefined ? ` of ${bgp.limit.max} prefixes` : ""}: the neighbor sends more prefixes than its limit. Find the cause, then: ${clear(bgp.neighbor)}`
                 : `BGP session ${bgp.neighbor} was established before the apply and is not ${limits.seconds} s after it (${bgp.reason ?? (bgp.uptime === "no session" ? "no session" : "not established")}). Look with: ${look}`
         );
     }

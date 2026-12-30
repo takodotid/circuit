@@ -14,7 +14,6 @@ import type { ProjectRead } from "../project";
 import type { AddressRow, Cable, Session, StudioData, StudioError } from "./types";
 
 export class StudioDataReader {
-    /** Read the project and gather what Studio shows, or what stopped the read. */
     static async gather(root: string): Promise<StudioData | StudioError> {
         let read: ProjectRead;
         try {
@@ -69,8 +68,10 @@ export class StudioDataReader {
                 devices.map((device) => [
                     device.name,
                     StudioDataReader.attempt(
-                        () => Platforms.find(device.platform)?.render(device) ?? `Cannot be rendered: no platform ${device.platform}`,
-                        (error) => `Cannot be rendered: ${error.message}`
+                        () =>
+                            Platforms.find(device.platform)?.render(device) ??
+                            `Circuit cannot render this device. There is no platform ${device.platform}.`,
+                        (error) => `Circuit cannot render this device: ${error.message}`
                     ),
                 ])
             ),
@@ -86,7 +87,6 @@ export class StudioDataReader {
         };
     }
 
-    /** The space each network owns, from `circuit({ prefixes })`, named as `circuit addresses` names it. */
     private static ownedOf(read: ProjectRead): OwnedPrefixes {
         const owned: Record<string, Record<string, string>> = {};
 
@@ -131,14 +131,13 @@ export class StudioDataReader {
             const far = ownerOf(session.address);
 
             if (far && far !== device) {
-                // The session back is one of the same family: a v4 session back does not answer a v6 session.
-                const back = all.some(
+                const hasSessionBack = all.some(
                     (other) =>
                         other.device === far &&
                         ownerOf(other.address) === device &&
                         Address.family(other.address) === Address.family(session.address)
                 );
-                return { ...base, far: far.name, ...(back ? {} : { oneSided: true as const }) };
+                return { ...base, far: far.name, ...(hasSessionBack ? {} : { oneSided: true as const }) };
             }
 
             return { ...base, ...(session.remoteAs ? { far: `AS${session.remoteAs}` } : {}) };

@@ -1,5 +1,3 @@
-// SNMP, flow export, and probes, rendered and refused.
-
 import { Address } from "../../core/address";
 import { Secrets } from "../../core/secrets";
 import type { Device } from "../../model";
@@ -11,13 +9,10 @@ type Snmp = NonNullable<NonNullable<Device["monitoring"]>["snmp"]>;
 export class RouterOsMonitoring {
     private static readonly SNMP_PRIVACY = { aes128: "AES", des: "DES" } as const;
 
-    /** Every kind of trap the platform sends: a port going up or down, SNMP starting, and the temperature too high. */
     private static readonly TRAP_GENERATORS = "interfaces,start-trap,temp-exception";
 
-    /** The SNMP trap port (RFC 3417), the only one `trap-target` sends to. */
     private static readonly TRAP_PORT = 162;
 
-    /** The platform keeps one community it will not delete. With version 2c it becomes the read community; without, it is disabled. Version 3 users are communities of their own. */
     static snmp(render: RouterOsRender, device: Device): void {
         const snmp = device.monitoring?.snmp;
 
@@ -44,7 +39,6 @@ export class RouterOsMonitoring {
             render.add("/snmp community", "add", {
                 addresses: allow,
                 "authentication-password": Secrets.marker(user.auth_password),
-                // SHA1 only: unsupported() refuses sha256, so it is never written as SHA1.
                 "authentication-protocol": "SHA1",
                 "encryption-password": Secrets.marker(user.privacy_password),
                 "encryption-protocol": RouterOsMonitoring.SNMP_PRIVACY[user.privacy],
@@ -54,7 +48,6 @@ export class RouterOsMonitoring {
         }
     }
 
-    /** One community or user for every receiver, on port 162, as `unsupported()` requires. A version 2c trap carries the read community, named by its value. */
     private static trapSettings(snmp: Snmp): Record<string, Value> {
         const traps = snmp.traps ?? [];
         const [first] = traps;
@@ -69,7 +62,6 @@ export class RouterOsMonitoring {
         };
     }
 
-    /** NetFlow version 9 and IPFIX through traffic flow. The platform has no sFlow, which `unsupported()` reports. */
     static flowExport(render: RouterOsRender, device: Device): void {
         const flow = device.monitoring?.flow_export;
         if (!flow) {
@@ -96,7 +88,6 @@ export class RouterOsMonitoring {
         }
     }
 
-    /** Netwatch's ICMP probes, each known by its name. A probe in a VRF names it after the target, `<target>@<vrf>`. */
     static probes(render: RouterOsRender, device: Device): void {
         for (const [name, probe] of Object.entries(device.monitoring?.probes ?? {})) {
             render.add("/tool netwatch", "add", {
@@ -119,7 +110,7 @@ export class RouterOsMonitoring {
         for (const [name, user] of Object.entries(snmp?.users ?? {})) {
             if (user.auth !== "sha1") {
                 found.push(
-                    `monitoring.snmp.users.${name}.auth ${user.auth}: Circuit writes SHA1 only on RouterOS (SHA-2 comes with RouterOS 7.26, not tested yet)`
+                    `monitoring.snmp.users.${name}.auth ${user.auth}: On RouterOS, Circuit writes only SHA1. RouterOS 7.26 adds SHA-2, and that version was not tested. Write auth: "sha1".`
                 );
             }
         }
@@ -129,25 +120,28 @@ export class RouterOsMonitoring {
         traps.forEach((target, index) => {
             const where = `monitoring.snmp.traps[${index}]`;
             if (target.port !== undefined && target.port !== RouterOsMonitoring.TRAP_PORT)
-                found.push(`${where}.port, the platform sends traps to port 162`);
+                found.push(`${where}.port: RouterOS sends traps only to port 162. Remove port.`);
             if (sender(target) !== sender(traps[0]!))
-                found.push(`${where}, with another community or user than traps[0]: the platform sends every trap with one`);
+                found.push(
+                    `${where}: Its community or user is different from that of traps[0]. RouterOS sends all traps with one community or user. Write the same community or user for each trap.`
+                );
             if (target.community && (!snmp?.community || Secrets.referenceOf(target.community) !== Secrets.referenceOf(snmp.community)))
                 found.push(
-                    `${where}.community, other than monitoring.snmp.community: the platform sends traps with one of its communities`
+                    `${where}.community: It is different from monitoring.snmp.community. RouterOS sends traps only with one of its communities. Write the same community in the two keys.`
                 );
         });
 
         (monitoring?.syslog ?? []).forEach((collector, index) => {
             if (collector.transport_security)
                 found.push(
-                    `monitoring.syslog[${index}].transport_security, RouterOS sends each message over TLS without the framing of RFC 5425, no length before it and no line feed after it (TRAPS.md)`
+                    `monitoring.syslog[${index}].transport_security: RouterOS sends each message through TLS, but not in the format of RFC 5425. It sends no length before the message, and no line feed after it. Remove transport_security.`
                 );
         });
 
-        if (monitoring?.transceivers === false) found.push("monitoring.transceivers false, it is always on");
+        if (monitoring?.transceivers === false)
+            found.push("monitoring.transceivers false: RouterOS always monitors its transceivers. Remove transceivers.");
         if (monitoring?.flow_export?.protocol === "sflow")
-            found.push("monitoring.flow_export.protocol sflow, the platform exports NetFlow and IPFIX");
+            found.push("monitoring.flow_export.protocol sflow: RouterOS exports only NetFlow and IPFIX. Write a different protocol.");
 
         return found;
     }

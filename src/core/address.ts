@@ -1,5 +1,3 @@
-// Addresses are parsed to bigint, so IPv4 and IPv6 share one code path.
-
 import type { Family, IP, IPv4, IPv6, Prefix } from "../model";
 
 export class Address {
@@ -11,9 +9,6 @@ export class Address {
     private static readonly IPV6_GROUP_BITS = 16;
     private static readonly HEX = 16;
 
-    /**
-     * Whether another network can reach each block: the Globally Reachable column of IANA's IPv4 and IPv6 Special-Purpose Address Registries (RFC 6890), checked 2026-11-18. IPv4 multicast (RFC 5771) and IPv6 outside 2000::/3 are not global. A block the registry leaves blank, or that says the same as the block around it, is left out.
-     */
     private static readonly GLOBALLY_REACHABLE: Readonly<Record<string, boolean>> = {
         "0.0.0.0/0": true,
         "0.0.0.0/8": false,
@@ -68,7 +63,6 @@ export class Address {
             return octets.reduce((value, octet) => (value << 8n) | BigInt(octet), 0n);
         }
 
-        // The last 32 bits may be written as an IPv4 address, as in `::ffff:192.0.2.1` (RFC 4291, section 2.2).
         const lastColon = address.lastIndexOf(":");
         const embedded = address.slice(lastColon + 1);
         if (embedded.includes(".")) {
@@ -88,7 +82,6 @@ export class Address {
         const leading = groupsOf(before);
         const trailing = groupsOf(after);
 
-        // `::` stands for as many zero groups as make eight.
         const zeros = after === undefined ? 0 : Address.IPV6_GROUPS - leading.length - trailing.length;
         const groups = [...leading, ...Array(zeros).fill("0"), ...trailing];
 
@@ -98,7 +91,6 @@ export class Address {
         return groups.reduce((value, group) => (value << 16n) | BigInt(parseInt(group, Address.HEX)), 0n);
     }
 
-    /** `10.0.0.1/24` to its parts. Throws when it is not an address with a length. */
     static split(cidr: string): { addr: string; len: number; family: Family } {
         const [address, lengthText] = cidr.split("/");
         const family = Address.family(address!);
@@ -110,7 +102,7 @@ export class Address {
             Number.isInteger(length) &&
             length >= 0 &&
             length <= Address.bits(family);
-        if (!valid) throw new Error(`'${cidr}' is not an address with a length`);
+        if (!valid) throw new Error(`'${cidr}' is not an address with a length.`);
 
         return { addr: address!, len: length, family };
     }
@@ -143,7 +135,6 @@ export class Address {
             ((value >> BigInt(Address.IPV6_BITS - (index + 1) * Address.IPV6_GROUP_BITS)) & 0xffffn).toString(Address.HEX)
         );
 
-        // Compress the longest run of zero groups, as RFC 5952 asks.
         let longestStart = -1;
         let longestLength = 0;
 
@@ -167,11 +158,9 @@ export class Address {
         return `${head}::${tail}`;
     }
 
-    /** An address, with or without its length, in one spelling: IPv6 as RFC 5952 writes it, so `2001:DB8:0:0::1` and `2001:db8::1` compare equal. Text that is not an address comes back as it is. */
     static canonical(text: string): string {
         const [address, length, ...rest] = text.split("/");
         const value = Address.toNumber(address!);
-        // A list, `10.0.2.0/24,198.51.100.0/30`, is not one address, so it too comes back whole.
         const oneAddress = value !== null && !rest.length && (length === undefined || /^\d+$/.test(length));
         if (!oneAddress) return text;
 
@@ -179,19 +168,16 @@ export class Address {
         return length === undefined ? spelled : `${spelled}/${length}`;
     }
 
-    /** An address or prefix with its length, `/32` or `/128` for one address, IPv6 as RFC 5952 writes it. */
     static withLength(text: string): string {
         const canonical = Address.canonical(text);
         return canonical.includes("/") ? canonical : `${canonical}/${Address.bits(Address.family(canonical))}`;
     }
 
-    /** `10.0.0.1/24` to `10.0.0.0/24`. */
     static prefixOf(cidr: string): Prefix {
         const { addr, len, family } = Address.split(cidr);
         return `${Address.fromNumber(Address.toNumber(addr)! & Address.mask(len, family), family)}/${len}`;
     }
 
-    /** Is the address or prefix `inner` inside `outer`? */
     static contains(outer: string, inner: string): boolean {
         const outerParts = Address.split(outer);
         const [innerAddress, innerLengthText] = inner.split("/");
@@ -212,13 +198,11 @@ export class Address {
         return { first, last: first | hostBits, family };
     }
 
-    /** The fewest prefixes that cover every address from `first` to `last` and nothing else. */
     static prefixesBetween(first: bigint, last: bigint, family: Family): Prefix[] {
         const bits = Address.bits(family);
         const prefixes: Prefix[] = [];
 
         for (let start = first; start <= last;) {
-            // The largest block that starts here on its own boundary and does not pass `last`.
             let size = 0;
             while (size < bits && start % (1n << BigInt(size + 1)) === 0n && start + (1n << BigInt(size + 1)) - 1n <= last) size++;
 
@@ -229,12 +213,10 @@ export class Address {
         return prefixes;
     }
 
-    /** `/25` to `255.255.255.128`. */
     static netmask(length: number): IPv4 {
         return Address.fromNumber(Address.mask(length, "ipv4"), "ipv4") as IPv4;
     }
 
-    /** `/24` to `0.0.0.255`, the inverted mask some ACLs take. */
     static wildcard(length: number): IPv4 {
         return Address.fromNumber(Address.mask(length, "ipv4") ^ 0xffffffffn, "ipv4") as IPv4;
     }
@@ -243,7 +225,6 @@ export class Address {
         return cidr.split("/")[0]! as IP;
     }
 
-    /** Whether another network can reach the address: the longest block of `GLOBALLY_REACHABLE` that holds it decides. */
     static isGlobal(address: string): boolean {
         const blocks = Object.keys(Address.GLOBALLY_REACHABLE).filter((block) => Address.contains(block, address));
         const longest = blocks.reduce((best, block) => (Address.split(block).len > Address.split(best).len ? block : best));

@@ -1,5 +1,3 @@
-// EVPN over VXLAN on VRP, tried on a CE6855 on V200R005C00SPC800 with `commit trial`, on new VLANs with no ports and a far VTEP that does not exist. The next plan was empty. A change of targets and the removal went into a candidate. `PRINTED` is what the switch printed.
-
 import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Vrp } from "../../src/platforms/vrp/index";
@@ -22,7 +20,6 @@ const segment: Segment = {
 
 const session: Session = { address: "192.0.2.18", remote_as: 64500, local_address: "192.0.2.17", address_families: ["l2vpn-evpn"] };
 
-/** The single-site switch with a segment on a VLAN of its own, a VTEP on a VLAN interface, and an iBGP session to the far VTEP. */
 function evpn(vxlan: Segment = segment, neighbor: Session = session): Device {
     return {
         ...base,
@@ -36,7 +33,6 @@ function evpn(vxlan: Segment = segment, neighbor: Session = session): Device {
     };
 }
 
-/** What the switch printed, with this file's names: `policy vpn-target`, its default, and the IPv4 family the session leaves. */
 const PRINTED = `evpn-overlay enable
 #
 bridge-domain 3973
@@ -66,7 +62,6 @@ bgp 64500
 #
 `;
 
-/** The render with the segment, the NVE interface, and BGP as the switch printed them. */
 const printed = (render: string) =>
     `${render
         .replace(/^evpn-overlay enable\n#\n/m, "")
@@ -74,18 +69,17 @@ const printed = (render: string) =>
         .replace(/^interface Nve1\n[\s\S]*?^#\n/m, "")
         .replace(/^bgp 64500\n[\s\S]*?^#\n(?! )/m, "")}${PRINTED}`;
 
-test("VRP writes a segment as a bridge domain of its VLAN, sent by the NVE interface to the VTEPs BGP finds, as the switch prints it", () => {
+test("VRP writes a segment as a bridge domain of its VLAN, and BGP finds the VTEPs of the NVE interface", () => {
     const desired = vrp.render(evpn());
 
     expect(desired).toContain("bridge-domain 3973\n description School segment\n l2 binding vlan 3973\n vxlan vni 3973\n evpn\n");
-    // A session for EVPN alone exchanges no IPv4 routes, so it needs no route-policy.
     expect(desired).not.toContain("route-policy");
     expect(vrp.plan(desired, printed(desired), options).steps).toEqual([]);
     expect(vrp.unsupported(evpn())).toEqual([]);
     expect(vrp.experimental(evpn())).toEqual(["interfaces.vxlan.school", "routing.bgp.neighbors.vtep-b.address_families l2vpn-evpn"]);
 });
 
-test("VRP changes a segment's targets in place, and refuses a new route distinguisher in the same plan", () => {
+test("VRP changes the targets of a segment but does not remove the segment, and rejects a new route distinguisher in the same plan", () => {
     const current = printed(vrp.render(evpn()));
     const targets = {
         ...segment,
@@ -106,12 +100,12 @@ test("VRP changes a segment's targets in place, and refuses a new route distingu
     expect(vrp.plan(vrp.render(evpn(moved)), current, options)).toEqual({
         steps: [],
         problems: [
-            "the route distinguisher of bridge-domain 3973 changes: the switch takes a new one only once the old is gone, so remove the segment in one apply and add it in the next",
+            "The route distinguisher of bridge-domain 3973 changes, and the switch accepts a new one only after you remove the previous one. Remove the segment and apply. Then add the segment and apply again.",
         ],
     });
 });
 
-test("VRP refuses what the switch can't take, or what no switch here has run", () => {
+test("VRP rejects the settings that the switch cannot accept, or that are not tested on a switch", () => {
     const refused = evpn(
         { ...segment, vni: 16000001, port: 4790, mac: "02:00:00:00:00:01", local_address: "198.51.100.1" } as Segment,
         {
@@ -127,13 +121,13 @@ test("VRP refuses what the switch can't take, or what no switch here has run", (
 
     expect(vrp.unsupported(routed)).toEqual(
         expect.arrayContaining([
-            "interfaces.vxlan.school.vni 16000001, the switch takes 16000000 at most",
-            "interfaces.vxlan.school.port, not built yet",
-            "interfaces.vxlan.school.mac, the switch gives the NVE interface its own",
-            "interfaces.vxlan.school.local_address 198.51.100.1, no VLAN interface or loopback of the device holds it",
-            "interfaces.vlan_interface.school, on the VLAN of interfaces.vxlan.school: a VLAN in a bridge domain is not routed here yet",
-            "routing.bgp.neighbors.vtep-b.route_reflector_client beside l2vpn-evpn, not built yet",
-            "routing.bgp.neighbors.vtep-b.max_prefixes beside l2vpn-evpn, not built yet",
+            "interfaces.vxlan.school.vni 16000001: The maximum on the switch is 16000000. Write a smaller number.",
+            "interfaces.vxlan.school.port: Circuit cannot do this on VRP at this time. Remove port.",
+            "interfaces.vxlan.school.mac: The switch sets the MAC address of the NVE interface. Remove mac.",
+            "interfaces.vxlan.school.local_address 198.51.100.1: No VLAN interface or loopback of the device has this address. Write an address of one of them.",
+            "interfaces.vlan_interface.school, on the VLAN of interfaces.vxlan.school: Circuit cannot route a VLAN of a bridge domain on VRP at this time. Remove the VLAN interface.",
+            "routing.bgp.neighbors.vtep-b.route_reflector_client with l2vpn-evpn: Circuit cannot do this on VRP at this time. Remove one of the two.",
+            "routing.bgp.neighbors.vtep-b.max_prefixes with l2vpn-evpn: Circuit cannot do this on VRP at this time. Remove one of the two.",
         ])
     );
 });

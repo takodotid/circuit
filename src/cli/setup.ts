@@ -11,7 +11,6 @@ import { Versions } from "./versions";
 
 export type ProjectSetup = {
     folder: string;
-    /** Simple: the binary alone. Full: Circuit as a package in the project, its version pinned in package.json. */
     kind: "simple" | "full";
     asn: number;
     git: boolean;
@@ -19,7 +18,6 @@ export type ProjectSetup = {
 };
 
 export class Setup {
-    /** The package a full install adds to the project. */
     static readonly PACKAGE = "@takodotid/circuit";
 
     static readonly GITIGNORE = `node_modules/
@@ -30,14 +28,19 @@ export class Setup {
 
     private static readonly NOTICE_TEXT = `# Do not edit
 
-Circuit writes everything in this folder. Don't edit it by hand: change the project's own files, or use the command named below.
+Circuit writes all files in this folder. Do not change them manually. Change the other files of the project, or use the commands below.
 
-- \`version\`: the Circuit version this project runs. \`circuit update\` changes it. (Not in a full install: \`package.json\` pins the version.)
-- \`secrets\`: the project's secrets, each value encrypted, so it is committed. Change them with \`circuit secrets\`.
-- \`types/\`: what your editor reads to complete and check the project's files. Written again on each update. (Not in a full install: the types come from the package in \`node_modules\`.)
-- \`hooks/\`: the git hook that checks each commit: every secret encrypted, and a project that validates.
-- \`cache/\`: temporary, ignored by git.
+- \`version\`: the version of Circuit that this project runs. To change it, use \`circuit update\`. A full install does not have this file, because \`package.json\` sets the version.
+- \`secrets\`: the encrypted secrets of the project. Commit this file. To change a secret, use \`circuit secrets\`.
+- \`types/\`: the types that your editor reads. Each update of Circuit writes them again. A full install does not have this folder, because the package in \`node_modules\` has the types.
+- \`hooks/\`: the git hook that checks each commit. The hook stops a commit if a secret is not encrypted, or if \`circuit validate\` finds an error.
+- \`cache/\`: temporary files. Git ignores them.
 `;
+
+    static readonly SITES_README =
+        "Each site has one folder, with its name from `circuit.ts`. Each device has one file in it: `sites/<site>/<device>.ts`.\n";
+    static readonly TENANTS_README =
+        "Each tenant has one file, with the config that it shares with your devices. The file `tenants/index.ts` merges them.\n";
 
     private static readonly JSON_INDENT = 4;
 
@@ -45,118 +48,116 @@ Circuit writes everything in this folder. Don't edit it by hand: change the proj
         return !spawnSync(command, ["--version"], { encoding: "utf8", shell: process.platform === "win32" }).error;
     }
 
-    /**
-     * A full install's package.json, before `bun add` puts Circuit in it. With no `circuit` script, `bun circuit` would run the project's own circuit.ts instead of the package's `circuit`.
-     */
     static packageJson(folder: string): string {
         const name = folder.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
         return `${JSON.stringify({ name, private: true, scripts: { circuit: "circuit" }, devDependencies: {} }, null, Setup.JSON_INDENT)}\n`;
     }
 
-    /** The file to run a full install's Circuit from. */
     static localCircuit(root: string): string | undefined {
         const path = join(root, "node_modules", ...Setup.PACKAGE.split("/"), "src", "cli", "index.ts");
         return existsSync(path) ? path : undefined;
     }
 
-    /** What Circuit keeps current in a project, each time it runs in it: the editor's types, the git hook, and a warning for a secret in plain text. */
     static prepare(root: string): void {
         const full = Boolean(Setup.pinned(root));
 
-        // A full install's editor reads the types from the package in node_modules.
         if (!full && !EditorTypes.current(root)) {
             EditorTypes.write(root);
-            Ui.done(`Wrote the editor types for Circuit ${VERSION}.`);
+            Ui.done(`Circuit wrote the editor types of version ${VERSION}.`);
         }
         Setup.writeNotice(root);
 
-        const hooks = GitHooks.install(root);
-        if (hooks) Ui.done(`${hooks[0]!.toUpperCase()}${hooks.slice(1)}.`);
+        const hookChanges = GitHooks.install(root);
+        if (hookChanges) Ui.done(hookChanges);
 
         if (!full && !Versions.pinned(root)) {
             Versions.pin(root, VERSION);
-            Ui.done(`Pinned this project to Circuit ${VERSION} in ${Versions.FILE}. Commit it.`);
+            Ui.done(`This project uses Circuit ${VERSION}. Commit ${Versions.FILE}.`);
         }
 
         const plain = SecretsFile.at(root).plaintext();
         if (plain.length)
-            Ui.warn(`${SecretsFile.DEFAULT} holds ${plain.join(", ")} in plain text. Run circuit secrets encrypt before you commit.`);
+            Ui.warn(
+                `These secrets in ${SecretsFile.DEFAULT} are not encrypted: ${plain.join(", ")}. Before you commit, run \`circuit secrets encrypt\`.`
+            );
     }
 
     static async ask(folder?: string, chosen?: ProjectSetup["kind"]): Promise<ProjectSetup> {
-        Ui.intro("A new Circuit project");
+        Ui.intro("New Circuit project");
 
         const name =
             folder ??
-            (await Ui.text("Project folder", {
-                // An empty folder takes the project itself; elsewhere, a new folder in it.
+            (await Ui.text("Type the name of the project folder.", {
                 initial: readdirSync(process.cwd()).length ? "network" : ".",
                 check: (value) => {
                     if (!value.trim()) return "Type a folder name.";
                     const path = resolve(process.cwd(), value.trim());
-                    return existsSync(path) && readdirSync(path).length ? "That folder isn't empty. Pick another." : undefined;
+                    return existsSync(path) && readdirSync(path).length ? "This folder is not empty. Type a different name." : undefined;
                 },
             }));
 
         const kind =
             chosen ??
-            (await Ui.select<ProjectSetup["kind"]>("How should this project run Circuit?", [
-                { value: "simple", label: "Simple (recommended)", hint: "the circuit app, its version pinned in .circuit/version" },
-                { value: "full", label: "Full", hint: "Circuit as a package in the project, run with bun circuit" },
+            (await Ui.select<ProjectSetup["kind"]>("Select the type of install.", [
+                { value: "simple", label: "Simple (recommended)", hint: "use the circuit app, with its version in .circuit/version" },
+                { value: "full", label: "Full", hint: "install Circuit as a package in the project, and run bun circuit" },
             ]));
 
         if (kind === "full") {
-            await Ui.select("Runtime", [
+            await Ui.select("Select the runtime.", [
                 { value: "bun", label: "Bun (recommended)" },
-                { value: "node", label: "Node.js and npm", hint: "coming later", disabled: true },
-                { value: "deno", label: "Deno", hint: "coming later", disabled: true },
+                { value: "node", label: "Node.js and npm", hint: "not available at this time", disabled: true },
+                { value: "deno", label: "Deno", hint: "not available at this time", disabled: true },
             ]);
             if (!Setup.installed("bun")) await Setup.offerBun();
         }
 
         const asn = Number(
-            await Ui.text("Your network's AS number", {
+            await Ui.text("Type the AS number of your network.", {
                 initial: "64500",
                 check: (value) => (/^\d+$/.test(value.trim()) ? undefined : "Type a number, such as 64500."),
             })
         );
 
         let git = false;
-        if (GitHooks.gitInstalled()) git = await Ui.confirm("Start a git repository to track changes?", true);
-        else Ui.warn("git is not installed, so the project is not a git repository. Install git, then run git init in the folder.");
+        if (GitHooks.gitInstalled()) git = await Ui.confirm("Start a git repository for the project?", true);
+        else
+            Ui.warn(
+                "The project is not a git repository, because git is not installed. Install git, and then run `git init` in the folder."
+            );
 
         const openInEditor = Setup.installed("code") && (await Ui.confirm("Open the project in VS Code?", true));
 
         return { folder: name.trim(), kind, asn, git, openInEditor };
     }
 
-    /** Runs Bun's own installer, when the person agrees. */
     private static async offerBun(): Promise<void> {
-        if (!(await Ui.confirm("Bun is not installed. Install it now from bun.sh?", true))) {
-            Ui.fail("A full install needs Bun. Install it from https://bun.sh, or pick Simple.");
+        if (!(await Ui.confirm("Bun is not installed. Install it from bun.sh?", true))) {
+            Ui.fail("Bun is necessary for a full install. Install Bun from https://bun.sh, or select `Simple`.");
         }
 
         const windows = process.platform === "win32";
         const result = windows
             ? spawnSync("powershell", ["-NoProfile", "-Command", "irm bun.sh/install.ps1 | iex"], { stdio: "inherit" })
             : spawnSync("sh", ["-c", "curl -fsSL https://bun.sh/install | bash"], { stdio: "inherit" });
-        if (result.status !== 0) Ui.fail("Bun's installer did not finish. Install Bun from https://bun.sh, then run this again.");
+        if (result.status !== 0)
+            Ui.fail("The installer of Bun stopped with an error. Install Bun from https://bun.sh, and then run this command again.");
     }
 
     static async create(setup: ProjectSetup): Promise<string> {
         const root = resolve(process.cwd(), setup.folder);
 
-        await Ui.step("Writing the project", async () => {
+        await Ui.step("Write the project", async () => {
             mkdirSync(join(root, "sites"), { recursive: true });
             mkdirSync(join(root, "tenants"), { recursive: true });
 
             writeFileSync(
                 join(root, "circuit.ts"),
-                `// The network: its AS, its sites, and the checks Circuit runs on it. Each device is a file under sites/<site>/.
+                `// The network: its AS number, its sites, and its checks. Put each device in a file in sites/<site>/.
 
 export const as${setup.asn} = circuit({
     asn: ${setup.asn},
-    // Each site by its name, such as "jakarta-1": { description: "Jakarta, rack 12" }. Its devices go in sites/jakarta-1/.
+    // Write each site as "jakarta-1": { description: "Jakarta, rack 12" }, and put its devices in sites/jakarta-1/.
     sites: {},
     checks: {
         exports_end_in_reject: true,
@@ -165,14 +166,8 @@ export const as${setup.asn} = circuit({
 });
 `
             );
-            writeFileSync(
-                join(root, "sites", "README.md"),
-                "One folder per site, named as in circuit.ts, with one file per device: sites/<site>/<device>.ts.\n"
-            );
-            writeFileSync(
-                join(root, "tenants", "README.md"),
-                "What tenants share with your devices, one file each, merged in `tenants/index.ts`.\n"
-            );
+            writeFileSync(join(root, "sites", "README.md"), Setup.SITES_README);
+            writeFileSync(join(root, "tenants", "README.md"), Setup.TENANTS_README);
             writeFileSync(join(root, ".gitignore"), Setup.GITIGNORE);
             writeFileSync(join(root, "tsconfig.json"), setup.kind === "full" ? EditorTypes.TSCONFIG_FULL : EditorTypes.TSCONFIG);
             Setup.writeEditor(root);
@@ -184,18 +179,18 @@ export const as${setup.asn} = circuit({
         });
 
         if (setup.kind === "full") {
-            await Ui.step(`Adding Circuit ${VERSION} to the project with Bun`, async () => {
+            await Ui.step(`Add Circuit ${VERSION} to the project with Bun`, async () => {
                 const result = spawnSync("bun", ["add", "--dev", "--exact", `${Setup.PACKAGE}@${VERSION}`], {
                     cwd: root,
                     encoding: "utf8",
                     shell: process.platform === "win32",
                 });
-                if (result.status !== 0) throw new Error(`bun add failed: ${(result.stderr || result.stdout).trim()}`);
+                if (result.status !== 0) throw new Error(`\`bun add\` stopped with an error: ${(result.stderr || result.stdout).trim()}`);
             });
         }
 
         if (setup.git) {
-            await Ui.step("Starting the git repository", async () => {
+            await Ui.step("Start the git repository", async () => {
                 GitHooks.init(root);
                 GitHooks.install(root);
             });
@@ -210,57 +205,55 @@ export const as${setup.asn} = circuit({
         const run = setup.kind === "full" ? "bun circuit" : "circuit";
         return [
             ...(setup.folder === "." ? [] : [`cd ${setup.folder}`]),
-            "Add a site in circuit.ts, then a device in sites/<site>/<device>.ts. Your editor completes each field.",
+            "Add a site in `circuit.ts`. Then add a device in `sites/<site>/<device>.ts`. Your editor shows the available fields.",
             `${run} secrets          add secrets, such as a device password`,
             `${run} validate         check the project`,
-            `${run} diff <device>    see what would change on the device`,
-            `${run} apply <device>   make the device match`,
+            `${run} diff <device>    show the changes to the device`,
+            `${run} apply <device>   send the changes to the device`,
             "",
-            `Read more at https://circuit.tako.id. Project: ${root}`,
+            `The project is in ${root}. The documentation is at https://circuit.tako.id.`,
         ].join("\n");
     }
 
     static async run(folder: string | undefined, options: { existing: "ready" | "refuse"; kind?: ProjectSetup["kind"] }): Promise<void> {
-        // In a project already, such as a fresh clone: set it up as it is, with no questions.
         const here = resolve(process.cwd(), folder ?? ".");
         if (existsSync(join(here, "circuit.ts"))) {
-            if (options.existing === "refuse") Ui.fail(`${here} holds a project already. Pick another folder.`);
+            if (options.existing === "refuse") Ui.fail(`${here} has a Circuit project. Give a different folder.`);
             await Setup.ready(here);
             return;
         }
 
-        if (!Ui.interactive) Ui.fail("Starting a project asks a few questions, so it needs a terminal.");
+        if (!Ui.interactive) Ui.fail("A terminal is necessary to start a project, because Circuit shows prompts.");
 
         const setup = await Setup.ask(folder, options.kind);
         const root = await Setup.create(setup);
 
         Ui.note(Setup.nextSteps(root, setup), "Next");
-        Ui.outro("The project is ready.");
+        Ui.outro("The project is prepared.");
     }
 
-    /** A project Circuit did not start here, such as a clone: its editor types, its git hook, and, in a full install, its packages. */
     static async ready(root: string): Promise<void> {
         Setup.prepare(root);
 
         if (Setup.pinned(root)) {
-            await Ui.step("Installing the project's packages with Bun", async () => {
+            await Ui.step("Install the packages of the project with Bun", async () => {
                 const result = spawnSync("bun", ["install"], { cwd: root, encoding: "utf8", shell: process.platform === "win32" });
-                if (result.status !== 0) throw new Error(`bun install failed: ${(result.stderr || result.stdout).trim()}`);
+                if (result.status !== 0)
+                    throw new Error(`\`bun install\` stopped with an error: ${(result.stderr || result.stdout).trim()}`);
             });
         }
 
-        Ui.done(`${root} is ready. Run circuit in it.`);
+        Ui.done(`The project in ${root} is prepared. Run \`circuit\` in that folder.`);
     }
 
-    /** Also removes the README an older Circuit wrote in `.circuit`. */
     static writeNotice(root: string): void {
         mkdirSync(join(root, ".circuit"), { recursive: true });
         const path = join(root, ".circuit", Setup.NOTICE);
         if (!existsSync(path) || readFileSync(path, "utf8") !== Setup.NOTICE_TEXT) writeFileSync(path, Setup.NOTICE_TEXT);
-        rmSync(join(root, ".circuit", "README.md"), { force: true });
+        const previousNotice = join(root, ".circuit", "README.md");
+        rmSync(previousNotice, { force: true });
     }
 
-    /** The editor's settings: the style in `.editorconfig`, which the Prettier extension and `circuit fmt` both read, and format on save in VS Code. A file the project has already is kept. */
     static writeEditor(root: string): void {
         const json = (value: unknown) => `${JSON.stringify(value, null, Setup.JSON_INDENT)}\n`;
         const files: Record<string, string> = {
@@ -283,7 +276,6 @@ export const as${setup.asn} = circuit({
         }
     }
 
-    /** The version pinned in a full install's package.json, if the project has one. */
     static pinned(root: string): string | undefined {
         const path = join(root, "package.json");
         if (!existsSync(path)) return undefined;

@@ -1,4 +1,3 @@
-<!-- Every BGP session of the project, with what it takes from its group, and what is at its far end. -->
 <script setup lang="ts">
 import { computed } from "vue";
 import type { StudioData } from "../../../types";

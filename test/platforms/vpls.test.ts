@@ -1,5 +1,3 @@
-// VPLSs whose PEs BGP finds in the MPLS core example: the museum's between pe-01 and pe-02 (RFC 4761), and the library's between pe-01 and pe-03 (RFC 6074). RouterOS 7.24.6 ran both on three CHRs (test/platforms/routeros-chr-vpls.test.ts), and the lines it printed there are fed to the adapter here. Every other platform refuses them.
-
 import { beforeAll, expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -8,32 +6,28 @@ import { Fixtures } from "../fixtures";
 const options = { secrets: false, rollback: 10 };
 const routeros = Platforms.get("routeros");
 
-/** The PEs of the MPLS core example. pe-01 has both VLANs in a VPLS. */
 let core: Record<string, Device>;
 
 beforeAll(async () => {
     core = await Fixtures.example("mpls-core");
 });
 
-/** pe-01 with the museum's VLAN as written here. */
 function withMuseum(vlan: NonNullable<NonNullable<Device["switching"]>["vlans"]>[string]): Device {
     const pe01 = core["pe-01"]!;
     return { ...pe01, switching: { ...pe01.switching, vlans: { ...pe01.switching!.vlans, museum: vlan } } };
 }
 
-test("RouterOS writes a VLAN's VPLS as a BGP VPLS entry named after the VLAN, whose pseudowires join the VLAN in the pseudowires' split horizon", () => {
+test("RouterOS writes the VPLS of a VLAN as a BGP VPLS entry with the name of the VLAN, and its pseudowires share one split-horizon", () => {
     const desired = routeros.render(core["pe-01"]!);
 
     expect(desired).toContain(
         '/routing bgp vpls\nadd bridge=bridge bridge-horizon=2 bridge-pvid=303 export-route-targets=64500:303 import-route-targets=64500:303 name=museum rd=64500:303 site-id=1\nadd bridge=bridge bridge-horizon=2 bridge-pvid=302 cisco-id="10.255.0.1&64500:302" export-route-targets=64500:302 import-route-targets=64500:302 name=library rd=64500:302\n'
     );
-    // One family carries both kinds of VPLS route, which RouterOS tells apart, and the session's chain takes both.
     expect(desired).toContain(
         'add afi="l2vpn,l2vpn-cisco" as=64500 comment="pe-03, VPLS routes" input.filter=VPN instance=default local.address=10.255.0.1 local.role=ibgp name=pe-03 output.filter-chain=VPN remote.address=10.255.0.3/32 remote.as=64500\n'
     );
     expect(desired).toContain('add chain=VPN rule="if (afi l2vpn) { accept }"\nadd chain=VPN rule="if (afi l2vpn-cisco) { accept }"\n');
 
-    // As the CHRs printed them: the families in one word, and the VPLS-id after the address.
     const printed = desired
         .replace('afi="l2vpn,l2vpn-cisco,vpnv4"', "afi=l2vpn,l2vpn-cisco,vpnv4")
         .replace('afi="l2vpn,l2vpn-cisco"', "afi=l2vpn,l2vpn-cisco")
@@ -41,7 +35,7 @@ test("RouterOS writes a VLAN's VPLS as a BGP VPLS entry named after the VLAN, wh
     expect(routeros.plan(desired, printed, options).steps).toEqual([]);
 });
 
-test("RouterOS changes a VPLS's site ID, route distinguisher, and route targets in place", () => {
+test("RouterOS changes the site ID, the route distinguisher, and the route targets of a VPLS without a new entry", () => {
     const desired = routeros.render(core["pe-01"]!);
     const museum = core["pe-01"]!.switching!.vlans!.museum!;
     const changed = routeros.render(
@@ -60,18 +54,18 @@ test("RouterOS changes a VPLS's site ID, route distinguisher, and route targets 
     ]);
 });
 
-test("RouterOS wants each VLAN interface beside a VPLS that BGP sets up at an MTU of 1496 or less, as beside a pseudowire", () => {
+test("RouterOS accepts a VLAN interface with a BGP VPLS only at a maximum MTU of 1496, as it does with a pseudowire", () => {
     const pe01 = core["pe-01"]!;
     const routed: Device = {
         ...pe01,
         interfaces: { ...pe01.interfaces, vlan_interface: { "vlan-museum": { vlan: "museum", addresses: ["203.0.113.1/26"] } } },
     };
     expect(routeros.unsupported(routed)).toEqual([
-        "interfaces.vlan_interface.vlan-museum.mtu left out, 1500 beside a pseudowire: RouterOS lowers it to 1496 once the pseudowire runs, and refuses more. Write mtu: 1496 or less",
+        "interfaces.vlan_interface.vlan-museum.mtu 1500 (the default) with a pseudowire: When the pseudowire runs, RouterOS decreases the MTU to 1496, and accepts no larger MTU. Write mtu: 1496 or less.",
     ]);
 });
 
-test("RouterOS refuses a pseudowire written in a VLAN whose PEs BGP finds, as every pseudowire there shares one split horizon", () => {
+test("RouterOS rejects a static pseudowire in a VLAN with a BGP VPLS, because all pseudowires there share one split-horizon", () => {
     const pe01 = core["pe-01"]!;
     const spoke: Device = {
         ...pe01,
@@ -81,16 +75,16 @@ test("RouterOS refuses a pseudowire written in a VLAN whose PEs BGP finds, as ev
         },
     };
     expect(routeros.unsupported(spoke)).toEqual([
-        "interfaces.pseudowire.pw-museum in VLAN museum, a VPLS whose PEs BGP finds: its pseudowires and this one share one split horizon, so no frame passes between them. Put this pseudowire in another VLAN, or remove vpls there",
+        "interfaces.pseudowire.pw-museum in VLAN museum: BGP finds the PEs of the VPLS in this VLAN. Its pseudowires and this one are in one split-horizon group, thus no frame goes between them. Put this pseudowire in a different VLAN, or remove vpls from the VLAN.",
     ]);
 });
 
-test("Junos, FortiOS, VRP, and Raisecom ROS refuse a VPLS that BGP sets up, each saying why", () => {
+test("Junos, FortiOS, VRP, and Raisecom ROS reject a BGP VPLS, and each error gives the cause", () => {
     const reasons: Record<string, string> = {
-        junos: "a VPLS by BGP, not built for Junos yet: its MPLS is experimental, untested on a router that runs it",
-        fortios: "a VPLS: FortiOS has no MPLS",
-        vrp: "a VPLS: V200R005 on a CE6855 has none, as `display vsi` and a VLAN interface's `l2 binding vsi` are not commands",
-        "raisecom-ros": "a VPLS by BGP, not built yet",
+        junos: ": Circuit does not build a VPLS with BGP on Junos at this time. MPLS was not tested on a Junos router.",
+        fortios: ", a VPLS: FortiOS has no MPLS. Remove it.",
+        vrp: ", a VPLS: V200R005 on a CE6855 has none. `display vsi` is not a command, and `l2 binding vsi` is not a command on a VLAN interface. Remove it.",
+        "raisecom-ros": ": Circuit does not build a VPLS with BGP on Raisecom ROS at this time. Remove it.",
     };
     const museum = core["pe-01"]!.switching!.vlans!.museum!;
 
@@ -107,6 +101,6 @@ test("Junos, FortiOS, VRP, and Raisecom ROS refuse a VPLS that BGP sets up, each
         };
         const refused = Platforms.get(platform).unsupported(withVpls);
         for (const where of ["switching.vlans.museum.vpls", "routing.bgp.neighbor_groups.pe.address_families l2vpn-vpls"])
-            expect(refused).toContain(`${where}, ${reason}`);
+            expect(refused).toContain(`${where}${reason}`);
     }
 });

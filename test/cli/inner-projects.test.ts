@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { Format } from "../../src/cli/format";
 import { GitHooks } from "../../src/cli/git-hooks";
 import { Setup } from "../../src/cli/setup";
+import { removeGitVariables } from "./git-variables";
 
-// Inside a git hook, such as this repository's own, git's variables point every git command at this repository instead of the test's.
-for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name];
+removeGitVariables();
 
 const parent = mkdtempSync(join(tmpdir(), "circuit-inner-"));
 const cli = join(import.meta.dir, "..", "..", "src", "cli", "index.ts");
@@ -39,7 +39,7 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(parent, { recursive: true, force: true }));
 
-test("the projects inside a project are found, and none inside those", () => {
+test("Circuit finds the projects in a project, but not the projects in those", () => {
     mkdirSync(join(inner, "nested"), { recursive: true });
     writeFileSync(join(inner, "nested", "circuit.ts"), "");
 
@@ -49,7 +49,7 @@ test("the projects inside a project are found, and none inside those", () => {
     rmSync(join(inner, "nested"), { recursive: true });
 });
 
-test("the commit hook stops a secret in plain text in a project inside", () => {
+test("the hook stops a commit if a project in the project has a secret that is not encrypted", () => {
     writeFileSync(join(inner, ".circuit", "secrets"), 'TOKEN="in plain text"\n');
     git("add", "-A");
 
@@ -57,7 +57,7 @@ test("the commit hook stops a secret in plain text in a project inside", () => {
     expect(stopped.status).toBe(1);
     expect(stopped.stdout).toContain("The project in customers/aluxis");
     expect(stopped.stderr).toContain("customers/aluxis/.circuit/secrets");
-    expect(stopped.stderr).toContain("Commit stopped by the project in customers/aluxis.");
+    expect(stopped.stderr).toContain("The project in customers/aluxis stopped the commit.");
 
     rmSync(join(inner, ".circuit", "secrets"));
     git("add", "-A");
@@ -66,7 +66,7 @@ test("the commit hook stops a secret in plain text in a project inside", () => {
     expect(passed.status).toBe(0);
 });
 
-test("a file of a project inside takes the outer project's style", async () => {
+test("a file of an inner project gets the style of the outer project", async () => {
     const file = join(inner, "circuit.ts");
     writeFileSync(file, "export const aluxis = circuit({sites:{home:{description:'Aluxis Inc'}}})\n");
 
@@ -75,7 +75,7 @@ test("a file of a project inside takes the outer project's style", async () => {
     expect(readFileSync(file, "utf8")).toBe('export const aluxis = circuit({ sites: { home: { description: "Aluxis Inc" } } });\n');
 });
 
-test("a file named outside the project is formatted in its own folder's style", async () => {
+test("a file that is not in the project gets the style of its folder", async () => {
     const shared = join(root, "customers", "shared.ts");
     writeFileSync(shared, "export const shared = {\nname:'aluxis'}\n");
 

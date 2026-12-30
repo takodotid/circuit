@@ -1,5 +1,3 @@
-// The devices are faked: a read finds nothing, and an apply sends nowhere. The router's platform checks the device after the change, and the switch's doesn't.
-
 import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,10 +9,12 @@ import { PathCheck } from "../../src/transport/path-check";
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-apply-result-")));
 const before = process.cwd();
 const printed: string[] = [];
+let commands: ProjectCommands;
 
-beforeAll(() => {
+beforeAll(async () => {
     cpSync(join(import.meta.dir, "..", "..", "examples", "single-site"), folder, { recursive: true });
     process.chdir(folder);
+    commands = await ProjectCommands.open();
 
     spyOn(PathCheck, "measure").mockResolvedValue(undefined);
     spyOn(console, "log").mockImplementation((...line: unknown[]) => void printed.push(line.join(" ")));
@@ -34,14 +34,30 @@ afterAll(() => {
     rmSync(folder, { recursive: true, force: true });
 });
 
-test("apply ends on a line that says the device was applied", async () => {
-    const commands = await ProjectCommands.open();
-
+test("the last line of apply shows that the device has the changes", async () => {
     printed.length = 0;
     await commands.apply("switch", true, false);
-    expect(printed.at(-1)).toBe("✔ switch applied.");
+    expect(printed.at(-1)).toBe("✔ Circuit applied the changes to switch.");
 
     printed.length = 0;
     await commands.apply("router", true, false);
-    expect(printed.at(-1)).toBe("✔ router applied. No problems found.");
+    expect(printed.at(-1)).toBe("✔ Circuit applied the changes to router, and found no problems.");
+});
+
+test("a path with packet loss stops apply before Circuit reads the device, but not with `--force`", async () => {
+    const read = spyOn(Platforms.get("routeros"), "read");
+    const path = spyOn(PathCheck, "measure").mockResolvedValue({ sent: 10, times: [1, 1, 1, 1, 1] });
+    spyOn(console, "error").mockImplementation(() => {});
+    const exit = spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("exit");
+    });
+
+    read.mockClear();
+    await expect(commands.apply("router", true, false)).rejects.toThrow("exit");
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(read).not.toHaveBeenCalled();
+
+    await commands.apply("router", true, true);
+    expect(read).toHaveBeenCalled();
+    path.mockResolvedValue(undefined);
 });

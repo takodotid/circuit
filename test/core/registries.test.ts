@@ -1,5 +1,3 @@
-// `diff` and `apply` fetch a prefix set a registry fills, then plan it like any list written out.
-
 import { afterEach, expect, test } from "bun:test";
 import { Registries } from "../../src/core/registries";
 import type { Device } from "../../src/model";
@@ -11,7 +9,6 @@ afterEach(() => {
     globalThis.fetch = realFetch;
 });
 
-/** RIPEstat answering `prefixes`, and the queries asked of it. */
 function ripeStat(prefixes: string[], status = 200): string[] {
     const asked: string[] = [];
     globalThis.fetch = Object.assign(
@@ -24,7 +21,6 @@ function ripeStat(prefixes: string[], status = 200): string[] {
     return asked;
 }
 
-// The example router, with only the sets it writes out, then with one set a registry fills.
 const example = Fixtures.device("platforms--example-router");
 const written = Object.fromEntries(Object.entries(example.routing?.prefix_sets ?? {}).filter(([, set]) => set && "prefixes" in set));
 const router: Device = { ...example, routing: { ...example.routing, prefix_sets: written } };
@@ -36,7 +32,7 @@ const device: Device = {
     },
 };
 
-test("a set a registry fills becomes the prefixes it gave, of its family only", async () => {
+test("a set with a registry as its source gets the prefixes of the registry, only in its family", async () => {
     const asked = ripeStat(["198.51.100.0/24", "203.0.113.0/24", "2001:db8:1::/48"]);
     const told: string[] = [];
 
@@ -44,11 +40,11 @@ test("a set a registry fills becomes the prefixes it gave, of its family only", 
 
     expect(asked).toEqual(["https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS64501"]);
     expect(fetched.routing?.prefix_sets?.["as64501-v4"]).toEqual({ prefixes: ["198.51.100.0/24", "203.0.113.0/24"] });
-    expect(told).toEqual(["as64501-v4: 2 ipv4 prefix(es) from ripe-stat AS64501"]);
+    expect(told).toEqual(["as64501-v4: ripe-stat AS64501 gave 2 ipv4 prefixes"]);
     expect(device.routing?.prefix_sets?.["as64501-v4"]).toEqual({ source: { registry: "ripe-stat", query: "AS64501", family: "ipv4" } });
 });
 
-test("on RouterOS the fetched prefixes are entries of the list, which the plan adds one by one", async () => {
+test("on RouterOS, the registry prefixes are entries of the list, and the plan adds them one at a time", async () => {
     ripeStat(["198.51.100.0/24", "203.0.113.0/24"]);
     const platform = Platforms.get("routeros");
     const fetched = await Registries.resolve(device);
@@ -67,22 +63,26 @@ test("on RouterOS the fetched prefixes are entries of the list, which the plan a
     expect(sent).not.toContain("remove");
 });
 
-test("nothing to go on stops before anything is sent: no answer, an empty one, or too many prefixes", async () => {
+test("Circuit stops before it sends a command when the registry gives no answer, an empty answer, or too many prefixes", async () => {
     ripeStat([], 200);
     await expect(Registries.resolve(device)).rejects.toThrow(
-        "routing.prefix_sets.as64501-v4: ripe-stat gave no ipv4 prefix for AS64501, so nothing was sent"
+        "routing.prefix_sets.as64501-v4: ripe-stat gave no ipv4 prefix for AS64501. Circuit sent no commands to the device."
     );
 
     ripeStat([], 503);
-    await expect(Registries.resolve(device)).rejects.toThrow("routing.prefix_sets.as64501-v4: ripe-stat AS64501: ripe-stat answered 503");
+    await expect(Registries.resolve(device)).rejects.toThrow(
+        "routing.prefix_sets.as64501-v4: ripe-stat AS64501: ripe-stat replied with status 503."
+    );
 
     ripeStat(
         Array.from({ length: Registries.MAX_PREFIXES + 1 }, (_, index) => `10.${index >> 16}.${(index >> 8) & 255}.${index & 255}/32`)
     );
-    await expect(Registries.resolve(device)).rejects.toThrow(`more than ${Registries.MAX_PREFIXES}: check the query`);
+    await expect(Registries.resolve(device)).rejects.toThrow(
+        `The limit is ${Registries.MAX_PREFIXES}. Make sure that the query is correct.`
+    );
 });
 
-test("a device with no such set is left as it is, without asking any registry", async () => {
+test("Circuit does not change a device without such a set, and sends no query to a registry", async () => {
     const asked = ripeStat(["198.51.100.0/24"]);
     expect(await Registries.resolve(router)).toBe(router);
     expect(asked).toEqual([]);

@@ -1,103 +1,314 @@
 # Junos traps
 
-Seen on a QFX5100-48S-6Q running Junos 21.4R3.
+We saw these facts on a QFX5100-48S-6Q with Junos 21.4R3, unless an entry gives a different source. If an entry gives a version, the entry is about that version. If an entry has the text (no source), it comes from a comment in the code, and its source is not known.
 
-- Changes stage in a candidate and apply at `commit`. `commit confirmed N` applies them and rolls them back after N minutes unless another `commit` confirms them. `commit` also saves: there is no separate save.
-- `load set terminal` reports a refused statement as `terminal:12:(8) syntax error: ...`, then says `load complete` and keeps every statement it accepted. Circuit discards the whole candidate on any refusal.
-- A value is cut at `(`, `&`, or `|` unless it is quoted: `description a|b` is stored as `a`, with an error. The render quotes every value that is not a plain word.
-- The device decides for itself which values it prints in quotes: `noc@example.com` comes back quoted, `"Router"` comes back plain. The plan compares values without their quotes.
-- The device prints only the longest form of a statement. `set protocols rstp interface xe-0/0/0` disappears once `... xe-0/0/0 edge` is set, so the render leaves it out too.
-- A delete cannot stop at a list whose entries are named: `delete interfaces xe-0/0/1 unit` is refused with `syntax error, expecting <identifier>`, while `unit 0` works. `show` refuses the same way. A list of plain values, such as `vlan members` or `ciphers`, can go whole.
-- `delete` with a value removes the statement only when the value matches. Otherwise it says `warning: statement not found` and changes nothing.
-- A `?` shows help and is not executed, but the Enter after it sends the line typed so far, which may be a complete command.
-- `operator`, `daemon`, `bind`, `kmem`, `nobody`, `sshd`, `tty`, and `uucp` are system accounts. A user with one of those names fails the commit check: `user name is used by a system account`.
-- Root logs in to a shell, `root@:RE:0%`, and reaches the CLI with `cli`. Every other user lands in the CLI.
-- A password set with `plain-text-password-value` prints as a `$6$` hash. SNMPv3 passwords print as `$9$` keys, which can be turned back into the password. The read redacts both.
-- An SNMP community prints in clear, and its value is also its name, so a new value is a second community. Circuit deletes the old communities by name, looked up during the apply and never printed, then sends the new one. A version 2c trap group is named by the community its traps carry, and is handled the same way.
-- A version 3 trap receiver's port is `snmp v3 target-address <name> port`; `address-port` is a syntax error. `system syslog host <host> transport tls` passes `commit check` with no CA at all (21.4R3-S8.5).
-- A firewall filter name is unique across families, so the services filter is `circuit-services` for IPv4 and `circuit-services-v6` for IPv6.
-- A VLAN interface's MTU higher than what its ports carry commits with only a warning: `mtu 9000 is bigger than member link`.
-- There is no `protocols stp`. Plain STP is RSTP limited with `force-version stp`.
-- sFlow interfaces print with their unit, `xe-0/0/0.0`.
-- The factory VLAN `default` can be deleted.
-- BGP without a license commits with only a warning, `requires 'bgp' license`, and sessions establish. The same is true for the other licensed features.
-- Junos accepts and announces every route over eBGP unless a policy says otherwise: `Default eBGP mode: advertise - accept, receive - accept`. A session without a policy is given `circuit-reject-all`.
-- An export policy sees every active route, not only BGP's. Every export starts with `circuit-bgp-origin`, which passes on BGP's routes, the prefixes in `routing.bgp.originated_prefixes`, and the aggregates, and rejects the rest.
-- `routing-options confederation` exists only for the whole router: under a routing instance it is `syntax error: confederation`. It prints as `confederation <identifier>` and one `confederation members <AS>` line per member. Junos's documentation lists every member AS, its own too, and so does the render. `show bgp neighbor` shows a neighbor in another member AS with the option `Confed` and `Local: AS <member AS>`, and an external one with `Local: AS <identifier>`.
-- An aggregate counts every more specific active route, direct routes too. `circuit-aggregate-contributors` keeps BGP's routes and the originated prefixes. There is no summary-only: `circuit-bgp-origin` rejects the routes inside an aggregate with `summary_only`.
-- No setting sends one neighbor a default route. Circuit adds `aggregate route 0.0.0.0/0 passive preference 4294967295`, which is always there and loses to any other default route, so forwarding stays as it was. The session's export starts with `circuit-default-route`, which announces the active default route. A static default through the neighbor itself went out with the neighbor's own address as next hop, so the term sets `next-hop self`.
-- A policy's or a filter's terms are kept in order, and `set` adds a new term at the end. A change to one rewrites it whole.
-- One policy term cannot filter IPv4 and IPv6 prefixes together: `invalid prefix ::/0 for family inet`. A rule for both families becomes a term for each, and so do the prefixes a policy of Circuit's own lists, such as `networks` and `networks-v6`.
-- A port filter cannot match the VLAN a frame is switched in: `learn-vlan-id not supported on ingress interface`.
-- IPv4 routes over an IPv6 session need a local IPv4 address under the family: `Local IPv4 address must be configured`.
-- A DHCP server and a DHCP relay cannot share an interface: `Interface irb.10 already configured`.
-- A port's MTU counts the Ethernet header. `mtu 9018` carries 9000-byte packets with a VLAN tag, and a VLAN interface's 9000 then commits without a warning.
-- The serial console has no flow control. Statements pasted into `load set terminal` at once overrun it: some arrive garbled and the load reports syntax errors. The `^D` that ends the load can be lost, leaving the console in it. Circuit sends each statement after the echo of the one before.
-- After a login the console prints `Last login: ...`, which ends in `login: ` like the login prompt. Only a `login: ` on a line of its own is the prompt.
-- A factory-default switch runs Auto Image Upgrade, which prints on the console every few seconds until `delete chassis auto-image-upgrade` is committed.
-- `show lldp neighbors` has no column for the far port: its `Port info` is the far port's description. `show lldp neighbors detail | display xml` has the port in `lldp-remote-port-id`, and Circuit reads that. There `lldp-local-port-id` is a number, `520`; the port's name is in `lldp-local-interface`.
-- BFD on a BGP group, an OSPF interface, and a static route takes `bfd-liveness-detection minimum-interval N` and `multiplier N`. It prints both as sent, even the default `multiplier 3`. A multihop group takes it without a `local-address`.
-- BFD on a BGP session starts only once the session is up: `show bfd session` lists nothing for a session in `Connect`, though the session shows `<BfdEnabled>`.
-- A static route with BFD is withdrawn while its next hop does not answer BFD, so `show route` shows nothing for it. A session that is down sends every 2 seconds, `Transmit Interval 2.000`, whatever the interval.
-- `bfd-liveness-detection` on a static route also watches a `qualified-next-hop`: a session to that address starts.
-- `set switch-options interface xe-0/0/1 interface-mac-limit 1 packet-action drop` is stored on the logical interface, in two statements: `... interface xe-0/0/1.0 interface-mac-limit 1` and `... interface-mac-limit packet-action drop`. The render writes those two.
-- An `ethernet-switching` filter takes `from ether-type ipv4`, `ipv6`, and `arp` by name. Ethertypes and an `ingress_acl` would both be the port's `filter input`, so Circuit refuses the two on one port rather than merge them.
-- An `ethernet-switching` filter matches an IPv4 source as `from ip-source-address`, but an IPv6 one only under `from ip-version ipv6 ip6-source-address`; `from ip6-source-address` is a syntax error. A MAC address prints back with its length, `02:00:00:00:00:01/48`. A port bound to its hosts gets one filter, `circuit-bound-xe-0-0-1`, written in that form.
-- A filter's `protocol` and `next-header`, and an `ethernet-switching` filter's `ip-protocol` and `next-header`, took every protocol number from 0 to 255, and showed each as written, `protocol 4`, not by a name. `commit check` passed them all (21.4R3-S8.5, in a candidate).
-- An `ethernet-switching` filter has no match on what an ARP packet says, only `arp-type` request or reply. A bound port takes ARP from its hosts' MAC addresses, but cannot stop one of them claiming a neighbor's address in it.
-- A filter on a port with no optic in it commits, but `show pfe filter hw filter-name <filter>` says `No hardware instance present` until the port exists. On a port in use it says `Programmed: YES`.
-- A bound port drops what doesn't match at once. With a wrong address bound, the host's pings go unanswered. With a wrong MAC bound, its ARP is dropped too, so the gateway answers `Destination host unreachable`.
-- LLDP sends a port's SNMP index as its port ID, `PortIdSubtype: local`, `PortId: 520`, so a neighbor cannot tell which port it is. `set protocols lldp port-id-subtype interface-name` makes it send `et-0/0/52`, and the render sets it wherever LLDP runs.
-- `rpf-check mode loose` under `family inet` or `inet6` commits without a warning. Yet Juniper's Feature Explorer lists loose mode for the QFX5120 and later only. A QFX5100 on Junos 16.1 was reported to check in loose mode as in strict ([juniper-nsp, March 2017](https://puck.nether.net/pipermail/juniper-nsp/2017-March/033968.html)). Circuit refuses loose. With `rpf-check`, `show interfaces irb.<unit> extensive` lists `uRPF` in the family's flags and counts `RPF Failures`.
-- Graceful restart is on only with `routing-options graceful-restart`, for every BGP group at once: `show bgp neighbor` then lists `GracefulRestart` in its options. `graceful-restart` on a group, or under `protocols bgp`, turns nothing on alone. Without any of them, BGP still helps a neighbor that restarts: a group's `graceful-restart disable` adds `GracefulRestartHelperDisabled`. So Circuit refuses graceful restart on only some neighbors.
-- Two `as-path` names in one term match a route when either matches. `as-path-neighbors`, `as-path-origins`, and `as-path-transits`, each with an `as-list`, join `as-path` by AND, and `as-path-transits` matches the first and the last AS too. An `as-list` refuses AS 0, `RPD Policy: Invalid AS 0`, and AS 4294967295, `Restricted AS value (4294967295) not permitted`. An AS path regular expression takes both, and an alternation with ranges, `(23456|64496-64511)`, but a set of several, `[23456 64496-64511]`, fails the commit check: `invalid character class`. Checked with `test policy` against static routes with `as-path path` and `community`.
-- `display set` prints `authentication-order` and `accounting events` one value a line, in their order. `delete system tacplus-server` takes every server at once. `accounting destination tacplus` without a TACACS+ server fails the commit check. With `authentication-order [ password tacplus ]` and the servers unreachable, a local user still logs in (21.4R3-S8.5).
-- An OSPF MD5 key is 16 characters at most. A longer one fails `commit check` with `ospf authentication-key "<the key>"(24) longer than 16 characters`, the key in clear. The switch prints the key as `$9$...`, and `stub` or `nssa` only through what it holds, such as `nssa default-lsa default-metric 15`.
-- A VLAN with a `vlan-id` takes no unit with `vlan-id-list` or `input-vlan-map`: `interface with vlan-id-list/inner-list cannot be added to a vlan with a vlan-id/vlan-tags configured`, and no unit 0 trunk joins a VLAN without one. So a QinQ VLAN has no ID, and each trunk joins it with `unit <id> encapsulation vlan-bridge` and `vlan-id <id>`, beside its unit 0 under `encapsulation flexible-ethernet-services` (21.4R3-S8.5).
-- `vlan-rewrite translate <from> <to>` on a trunk's unit 0 needs the VLAN of ID `to` among its `vlan members`, or `commit check` fails. It fails too when `from` is the ID of a member VLAN, and when two translations share a `to`: `Ambiguous to-vlan-id statement present`. Beside `native-vlan-id`, it passes with `native-vlan configured shouldn't have VLAN translation configured under trunk`. A second `translate` of one `from` replaces the first (QFX5100, 21.4R3-S8.5, in a candidate). No traffic was tried here, and a [2018 juniper-nsp report](https://puck.nether.net/pipermail/juniper-nsp/2018-May/035614.html) says a QFX5100 on 17.4 did not translate with it under `ethernet-switching`, so Circuit keeps it experimental.
-- RA guard takes `router-advertisement-guard vlans <name>` alone: `stateless` and `stateful` after it are syntax errors. A port is `interface <unit> mark-interface block` or `trusted`. In DHCP snooping, `group <name> overrides trusted` or `untrusted` commits without a warning (21.4R3-S8.5).
-- `display set` prints a router advertisement's prefix alone only when it has no option, such as `no-autonomous`, and prints the DNS servers before the prefixes. On an IRB unit whose VLAN has no port up, `show ipv6 router-advertisement interface` says `Router advertisement not running` (21.4R3-S8.5).
-- An address-assignment pool holds one family: `family inet` set on a pool with `family inet6` replaces it. An inet6 `range` takes `low` and `high` with their length, `2001:db8::1000/128`; without it, `missing required prefix length`. `dhcp-local-server dhcpv6` commits on a QFX5100, with `delegated-pool` and `process-inform pool` under a group's `overrides`. `display set` prints a pool's `maximum-lease-time` before its DNS servers (21.4R3).
-- Right after a commit, a new SSH login can be reset with `ECONNRESET` for some seconds. It reset Circuit's proof login after commits that deleted a DHCPv6 group, its pools, and a router advertisement interface. Some deleted an IRB unit and its VLAN too. It also reset the first login of an apply 5 seconds after a commit that added them. A login 10 to 20 seconds later passed (QFX5100, 21.4R3).
-- IS-IS commits and runs on a QFX5100 without its license, with `warning: requires 'isis' license`. The switch takes its NET from `lo0.0`'s `family iso address`. `show isis interface` lists `lo0.0` as passive with or without `passive` (21.4R3-S8.5).
-- With `protocols isis topologies ipv6-unicast`, an interface's IPv6 metric is `level <n> ipv6-unicast-metric`, apart from its `metric`, so Circuit writes both from the one metric. `commit check` passes `topologies ipv6-unicast` beside `no-ipv6-routing` without a word, so `circuit validate` refuses `multi_topology` without IPv6 (QFX5100, 21.4R3-S8.5, in a candidate).
-- An IS-IS export policy with `from protocol isis`, `from level 2`, `to protocol isis`, and `to level 1` is Juniper's way to leak level 2 routes into level 1. One that also runs a policy as a subroutine, `from policy <name>`, passes `commit check` (QFX5100, 21.4R3-S8.5, in a candidate).
-- An IS-IS level takes HMAC-SHA-1 from a key chain, `level <n> authentication-key-chain <chain>`, and a key needs `options isis-enhanced` to send RFC 5310's packets. A key chain name that ends in a number is refused at `set`: `Keychain name must not end with number.` A key's ID is 0 to 63: `Value 64 is not within range (0..63)`. `algorithm hmac-sha2-256` is a syntax error. A key's `start-time` prints in the switch's time zone, `"2001-1-1.00:00:00 +0700"`, and its `secret` as a `$9$` cipher. `commit check` passed a key chain on level 2 beside an MD5 key on level 1 (QFX5100, 21.4R3-S8.5, in a candidate).
-- A BGP group in a `virtual-router` routing instance takes the main instance's AS. Its router ID is the address of one of the instance's own interfaces, unless the instance sets `routing-options router-id`. The instance's own `routing-options graceful-restart` turns graceful restart on for its groups (21.4R3-S8.5).
-- `routing-options instance-import` takes routes from other routing instances by a policy whose terms match `from instance <name>`, or `master` for the main one. `from policy <name>` runs another policy as a subroutine there. A QFX5100 commits both without a license warning (21.4R3-S8.5).
-- `system services ssh` takes no `routing-instance`: a syntax error. `system name-server <address> routing-instance <instance>` fails `commit check` with `Only routing-instance supported is mgmt_junos`. A syslog host, an NTP server, a RADIUS or TACACS+ server, and a trap group in a routing instance pass it. So do a DHCP local server and its address pool under `routing-instances <instance>` (21.4R3-S8.5).
-- A policer's `bandwidth-limit` and `burst-size-limit`, and a port's `shaping-rate`, print with `k`, `m`, or `g` only when that leaves a whole number below 1000. `250000` prints as `250k`, `2000000` as `2m`, and `1500m` as `1500000000`, while `1250000` stays. A port's `shaping-rate` takes no `burst-size`: `syntax error`. A two-color policer in a filter of the switching family passed `commit check` (QFX5100, 21.4R3, in a candidate).
-- `show class-of-service` notes statements a QFX5100 ignores, which `display set` and `commit check` don't: `## Warning: statement ignored: unsupported platform (qfx5100-48s-6q)`. A port's `shaping-rate` gets it, alone or beside a scheduler map, and so do a scheduler's `buffer-size exact` and `temporal`, and a drop profile's `fill-level 20 drop-probability 0` without `interpolate`. `show firewall` notes `prefix-action` the same way, as `configuration block ignored`. An `interpolate` drop profile takes 2 fill levels at most: `Max 2 fill levels and probabilities are allowed` (21.4R3-S8.5, in a candidate).
-- A classifier's code points print as written, one a line: `000000` as `000000`, `ef` as `ef`. `delete class-of-service classifiers dscp` and `... forwarding-class <class> loss-priority` are `syntax error, expecting <identifier>`, while `... forwarding-class <class>` deletes the class. A classifier goes on a switched port's `unit 0` or on a routed port itself, and a scheduler map on the port. A scheduler map with two `strict-high` queues, a forwarding class named `best-effort` on queue 2, and eight classes on queues 0 to 7 passed `commit check` (21.4R3-S8.5, in a candidate).
-- A second pair of classifiers named `circuit-untrusted` passed `commit check` beside `circuit`: each puts all its code points in one forwarding class. A switched port's unit 0, a routed port, and a LAG each took one pair or the other, and a change from one to the other or the removal left an empty plan (21.4R3-S8.5, in a candidate).
-- A filter's `then dscp` is for `family inet`: `family inet6` takes `then traffic-class`, and `then dscp` there is a syntax error. `then forwarding-class` passed beside `then dscp` and `then accept` in the input filter of an IRB unit. The device prints a term's actions in its own order, `loss-priority`, `forwarding-class`, `accept`, then `dscp` (21.4R3-S8.5, in a candidate).
-- MPLS and LDP pass `commit check` on a QFX5100 without their licenses, with `warning: requires 'mpls' license` and `warning: requires 'ldp' license`, on a port's unit and on an IRB unit. Nothing was committed, so whether LDP runs without them is not known (21.4R3-S8.5).
-- Without BGP configured, `show bgp neighbor` and `show bgp summary` say `BGP is not running`. With `| display json` that is the `data` of an `output` element, and the text form's `Warning: License key missing; requires 'bgp' license` is left out (21.4R3-S8.5).
-- An RPM test to an IPv6 target is `probe-type icmp6-ping` with `target inet6-address`, and its source is `inet6-options source-address`. `target address 2001:db8::1` is refused with `invalid ip address or hostname`, and a test without a target fails `commit check` with `Target address is mandatory test parameter`. A test name is 1 to 32 characters. Only `commit check` ran (21.4R3-S8.5).
-- EVPN-VXLAN in the default switch passes `commit check` without its licenses, with `warning: requires 'evpn-vxlan' license` on `protocols evpn encapsulation vxlan` and `warning: requires 'vxlan' license` on a VLAN's `vxlan`. Nothing was committed, so whether it runs without them is not known. `from family evpn` matches EVPN routes in a policy term (21.4R3-S8.5, in a candidate).
-- `switch-options vtep-source-interface` takes a loopback unit only: `irb.3511` is refused with `Prefix must be lo`. A VLAN's `vxlan` takes no `udp-port`. `switch-options vrf-target` takes an `import` and an `export` target apart, and fails `commit check` without either: `vrf-import or vrf-target must be configured for evpn instance default-switch`. `protocols evpn vni-options vni <vni> vrf-target import` is a syntax error. An IRB on the VLAN of a VXLAN segment passes `commit check`, though Juniper documents a QFX5100 as a VTEP that routes no VXLAN (21.4R3-S8.5, in a candidate).
-- A route distinguisher or target with an AS above 65535 prints with `L`: `route-distinguisher 4200000000:351` comes back as `4200000000L:351`, and `target:4200000000:10351` as `target:4200000000L:10351` (21.4R3-S8.5, in a candidate).
-- An OSPF `area-range` takes `override-metric` from 1: `override-metric 0` is refused with `Value 0 is not within range (1..16777215)`. A delete names the range, `delete ... area-range 192.0.2.0/26`: `delete ... area-range` alone is `syntax error, expecting <identifier>`. `delete ... area-range 192.0.2.0/26 restrict` takes off `restrict` alone (21.4R3-S8.5, in a candidate).
-- An OSPF `virtual-link` is named by both its words, `neighbor-id 192.0.2.2 transit-area 0.0.0.1`, and a delete names both: `delete ... virtual-link` and `delete ... virtual-link neighbor-id 192.0.2.2` are `syntax error, expecting <flag-value> or <attribute-value>`. `ospf3` takes virtual links and IPv6 `area-range`s too, in a `virtual-router` instance as well (21.4R3-S8.5, in a candidate).
-- OSPF `interface-type nbma` and `p2mp` pass `commit check` on an IRB unit. An NBMA neighbor is `neighbor 198.51.100.2 eligible`, and `delete ... neighbor 198.51.100.2 eligible` takes off `eligible` alone. Juniper's reference says a neighbor without `eligible` is not eligible to become the DR. On `p2mp`, `dynamic-neighbors` learns the neighbors, and Juniper's example otherwise lists each one, as there is no discovery (21.4R3-S8.5, in a candidate).
-- A static route's next hop with its interface is `qualified-next-hop <address> interface <unit>`. The switch prints a preference beside it on a line of its own, before the interface. A link-local IPv6 next hop needs it: `next-hop fe80::2` alone fails `commit check` with `RT: link-local next-hop must be configured with an interface using qualified-next-hop` (21.4R3-S8.5, in a candidate).
-- A BGP group's `ttl 255` passes `commit check` on a single-hop eBGP group. With `multihop` it fails with `This option is valid only for single-hop EBGP neighbor`. A filter on `lo0` takes `ttl-except 255` and `hop-limit-except 255`, which Juniper's table of QFX match conditions doesn't list, and `ttl` and `ttl-except` in one term replace each other. Juniper says to accept BGP from a single-hop neighbor only with TTL 255, but a script in Juniper's community drops below 254 on `lo0`. Whether a QFX5100's loopback filter sees 255 or 254 was not tried (21.4R3-S8.5, in a candidate).
-- Two `dhcp-local-server` groups on one interface fail `commit check` with `Interface irb.3541 already configured.` One group on it, with a pool of the interface's network and a pool of a relay's clients' network, passes. Juniper's server takes the pool whose network holds a relayed request's `giaddr` (21.4R3-S8.5, in a candidate).
-- `routing-instances <name> instance-type forwarding` is `syntax error, expecting <data>`. Filter-based forwarding passes `commit check` into a `virtual-router` instance without interfaces: its static routes, one with `next-table inet.0` and one through an IRB unit of the main table, `interface-routes rib-group inet` and `inet6` with `rib-groups <group> import-rib` listing `inet.0` and then `<name>.inet.0`, and a filter of each family with `then routing-instance <name>` on IRB units. `display set` prints a routing instance's description after its routes, and `import-rib` one table a line, in order (21.4R3-S8.5, in a candidate).
-- RFC 9234's BGP roles are `otc-local-role` on a group or a neighbor. Juniper's route leak page gives them to MX routers and Junos OS Evolved from 25.2R1. On 21.4R3-S8.5, `set protocols bgp group <g> neighbor <n> otc-local-role provider` is a `syntax error`.
-- Proxy ARP on an IRB unit is `proxy-arp restricted` or `unrestricted`, and both pass `commit check`. Juniper's proxy ARP page says `restricted` answers no request whose source and target are in one subnet, and `unrestricted` every request it has a route for, even through the same interface. A static ARP entry with `publish`, `family inet address <a> arp <ip> mac <mac> publish`, fails `commit check` on an IRB: `Static arp on an irb interface needs to specify l2-interface`. With `l2-interface xe-0/0/40.0` it passes, and prints as three lines, `l2-interface`, `mac`, and `publish`. Juniper doesn't say which MAC such an entry answers with (21.4R3-S8.5, in a candidate).
-- Syslog over TLS passes `commit check` with no CA certificate on the switch: `system syslog host <h> transport tls`, `tlsdetails trusted-ca-group <g> ca-profiles <p>`, and `security pki ca-profile <p> ca-identity <p>`. A CA certificate comes onto the switch with an operational command, `request security pki ca-certificate load ca-profile <p> filename <file>`, on a file copied there first, so it is in no statement. Juniper's 21.2R1 release notes give syslog over TLS to the QFX Series, but its Feature Explorer lists it for no QFX5100 (21.4R3-S8.5, in a candidate).
-- The list of the certificates a CA revoked is `security pki ca-profile <p> revocation-check crl url http://...`, which passes `commit check` without the certificate of the CA. That certificate is loaded with `request security pki ca-certificate load`, as for syslog over TLS. Juniper's reference of `revocation-check` names services routers and their service cards, and its Feature Explorer lists revocation lists for no QFX (21.4R3-S8.5, in a candidate).
-- IPFIX passes `commit check`: a `services flow-monitoring version-ipfix template` with `flow-active-timeout` and `flow-inactive-timeout`, a `forwarding-options sampling instance` whose `flow-server` takes the template and whose output is `inline-jflow`, `chassis fpc 0 sampling-instance`, and `sampling input` on a routed port. Juniper's Feature Explorer lists inline flow monitoring and IPFIX for no QFX5100, only sFlow, so Circuit exports sFlow, which has no flows to time out, as for loose uRPF above (21.4R3-S8.5, in a candidate).
-- `system services rest routing-instance <instance>` passes `commit check` with a `virtual-router` instance. Juniper's reference says the REST API is then reached through that instance, and the other management services take no routing instance (21.4R3-S8.5, in a candidate).
-- `snmp routing-instance-access` and `snmp community <c> routing-instance <instance> clients <prefix>` pass `commit check`. Juniper's pages on SNMP for routing instances say a request that arrives in a routing instance carries the community `<instance>@<community>`, and that its requests and answers still go through the main instance, so Circuit refuses `monitoring.snmp.vrf` (21.4R3-S8.5, in a candidate).
-- A routed unit with two tags passes `commit check`: `flexible-vlan-tagging`, `encapsulation flexible-ethernet-services`, and `unit <n> vlan-tags outer <o> inner <i>` with `family inet address`. Juniper's Q-in-Q page says two tags with `family inet` are not supported on QFX5000 switches, and IRB interfaces on Q-in-Q VLANs only on switches without ELS, so Circuit refuses `inner_vlan_id` (21.4R3-S8.5, in a candidate).
-- `commit confirmed` in a private candidate, `configure private`, is refused: `error: commit confirmed not supported for private configuration`. Juniper's CLI guide says `[edit private]` takes it, from 11.4. Circuit applies from `configure exclusive` (21.4R3-S8.5).
-- A login class prints its `permissions` one a line, in alphabetical order whatever order they were set in, then `allow-commands`, `deny-commands`, `allow-configuration`, and `deny-configuration`, quoted. `show cli authorization` shows a user its class's permissions and expressions (21.4R3-S8.5).
-- A user without the `secret` permission sees passwords, SSH keys, and SNMPv3 and OSPF keys as `/* SECRET-DATA */`, but an SNMP community's name in clear. `deny-configuration "(snmp community)|(snmp trap-group)"` hides them: `show configuration snmp community` is then a `syntax error` (21.4R3-S8.5).
-- What a class may not run is `unknown command.` or `syntax error`, and a statement it may not set is `syntax error.`. Juniper's reference doesn't match the switch: a class with `view`, `trace`, and `view-configuration` alone ran `file list` and was offered `clear evpn`, `clear lacp`, `load dhcp-security-snoop`, `op url`, and `request system malware-scan`, while `test interface restart-auto-negotiation` needs only `view`. Circuit's classes deny those by `deny-commands` (21.4R3-S8.5).
-- `allow-commands "(^request system reboot)"` beside `deny-commands "(^request)"` leaves `request system reboot` alone: the longer match wins. A class without the `rollback` permission gets `error: Permission denied: only 'rollback 0' allowed` for `rollback 1`. `[edit system login message]` needs `admin-control`, and `allow-configuration "system login message"` gives it alone (21.4R3-S8.5).
-- Neither class Circuit writes reads a log file: `show log messages` says `error: could not open 'messages'`, and a path out of the log folder `operation not permitted for user`. SFTP is refused, `subsystem request failed on channel 0`. Legacy SCP connects, and `/config/juniper.conf.gz` is `Permission denied`: others may read only public host keys, some daemon logs, and login records (21.4R3-S8.5).
-- `request pfe execute target fpc0 command "show sfp list"` runs over SSH without a shell, for a user of class `super-user`. It answers in about 7 seconds, after a line `SENT: Ukern command: show sfp list`, and lists each SFP by an index that counts only the ports with a module, from 1: `sfp-0/0/9(9)` is index 9 and `sfp-0/0/46(46)` index 10. The 40G ports are not in it (21.4R3-S8.5).
-- A 10G cage comes up as `ge-0/0/N` with a module `show chassis pic fpc-slot 0 pic-slot 0` calls `GIGE 1000T` or `GIGE 1000SX`, and as `xe-0/0/N` with `10GBASE LR` or `10GBASE ACU 3M`, whatever the config says. That command lists the ports from 0 and leaves an empty cage out. A port with `speed: "1g"` that got a 10G module stayed down, as its `xe-` was `disable`. `diff` and `apply` warn about it. Juniper's [Gigabit Ethernet page](https://networkingdocs.hpe.com/documentation/us/en/software/junos/interfaces-ethernet-switches/topics/topic-map/switches-interface-gigabit.html) says its copper 10G module, JNP-SFPP-10GE-T, comes up as `ge-` and runs at 100M, 1G, or 10G, so a `10GBASE T` module gives no warning (21.4R3-S8.5).
-- The CLI runs every command on a line over SSH: `show system users | count; show version` ran both. `circuit exec` refuses a `;` (QFX5100-48S-6Q, 21.4R3-S8.5).
+## Candidate and commit
+
+- Junos puts each change in a candidate, and applies the candidate at `commit`.
+    - `commit confirmed N` applies the candidate. If no second `commit` comes in N minutes, Junos restores the previous config.
+    - `commit` also saves the config. There is no other command to save it.
+- `load set terminal` shows a rejected statement as `terminal:12:(8) syntax error: ...`. Then it shows `load complete`, and keeps each statement that it accepted. If Junos rejects a statement, Circuit discards the full candidate.
+- Junos rejects `commit confirmed` in a private candidate, `configure private`: `error: commit confirmed not supported for private configuration`. The CLI guide of Juniper shows that `[edit private]` accepts it, from 11.4. Circuit applies from `configure exclusive` (21.4R3-S8.5).
+- For some seconds after a commit, the switch can reset a new SSH login with `ECONNRESET` (QFX5100, 21.4R3).
+    - It reset the proof login of Circuit after commits that deleted a DHCPv6 group, its pools, and a router advertisement interface. Some of these commits also deleted an IRB unit and its VLAN.
+    - It also reset the first login of an apply, 5 seconds after a commit that added them.
+    - The switch accepted a login 10 to 20 seconds after that.
+
+## Statements
+
+- Junos cuts a value at `(`, `&`, or `|`, unless the value is in quotation marks. For example, it stores `description a|b` as `a`, with an error. If a value contains a character other than a letter, a digit, or one of `_.:/@-`, the renderer puts quotation marks around it.
+- The device selects the values that it shows in quotation marks. It shows `noc@example.com` with them, and `"Router"` without them. The plan compares the values without their quotation marks.
+- The device shows only the longest version of a statement. When you set `... xe-0/0/0 edge`, the device does not show `set protocols rstp interface xe-0/0/0` again. Thus the renderer does not write the short statement.
+- A delete cannot stop at a list that has entries with names. Junos rejects `delete interfaces xe-0/0/1 unit` with `syntax error, expecting <identifier>`, but it accepts `unit 0`. It rejects the same words after `show`. You can delete a full list of values, such as `vlan members` or `ciphers`.
+- `delete` with a value removes the statement only if the value is the same. If the value is different, Junos shows `warning: statement not found` and changes no statement.
+- `display set` shows `authentication-order` and `accounting events` with one value on each line, in their sequence.
+
+## CLI, SSH, and console
+
+- A `?` shows help, and Junos does not run it. But the Enter after it sends the line that you typed before it. That line can be a full command.
+- The CLI runs each command on a line that comes through SSH: for `show system users | count; show version`, it runs the two commands. `circuit exec` rejects a `;` (QFX5100-48S-6Q, 21.4R3-S8.5).
+- `| display json` writes each item as a list of objects, and the value is in `data`.
+- Root logs in to a shell, `root@:RE:0%`, and enters the CLI with `cli`. All other users start in the CLI.
+- The serial console has no flow control.
+    - If you paste all the statements into `load set terminal` at the same time, the console gets too many characters. Some statements then have incorrect characters, and the load shows syntax errors.
+    - The console does not always receive the `^D` that ends the load. Then it stays in the load.
+    - On the console, Circuit sends each statement after the echo of the previous statement.
+    - On a console, the line `{master:0}` comes before each prompt (no source).
+- After a login, the console shows `Last login: ...`. This line ends in `login: `, the same as the login prompt. Only a `login: ` on a line without other text is the prompt.
+- A switch with the factory config runs Auto Image Upgrade. This function writes on the console at intervals of some seconds, until you commit `delete chassis auto-image-upgrade`.
+- `request pfe execute target fpc0 command "show sfp list"` runs through SSH without a shell, for a user of the class `super-user` (21.4R3-S8.5).
+    - The answer comes after approximately 7 seconds, after the line `SENT: Ukern command: show sfp list`.
+    - The answer gives an index to each SFP. The index starts at 1, and counts only the ports that have a module. Thus `sfp-0/0/9(9)` has index 9, and `sfp-0/0/46(46)` has index 10. The list does not contain the 40G ports.
+
+## Users and login classes
+
+- `operator`, `daemon`, `bind`, `kmem`, `nobody`, `sshd`, `tty`, and `uucp` are system accounts. If a user has one of those names, the commit check rejects it: `user name is used by a system account`.
+- Junos shows a password that you set with `plain-text-password-value` as a `$6$` hash. It shows an SNMPv3 password as a `$9$` key, and a person can get the password from that key. Circuit redacts the two when it reads the config.
+- A login class shows its `permissions` with one on each line. They are in the sequence from A to Z. The sequence in which you set them has no effect. After them come `allow-commands`, `deny-commands`, `allow-configuration`, and `deny-configuration`, in quotation marks. `show cli authorization` shows a user the permissions and the expressions of their class (21.4R3-S8.5).
+- A user without the permission `secret` sees `/* SECRET-DATA */` for passwords, SSH keys, SNMPv3 keys, and OSPF keys. But this user sees the name of an SNMP community in clear text. `deny-configuration "(snmp community)|(snmp trap-group)"` prevents this: `show configuration snmp community` is then a `syntax error` (21.4R3-S8.5).
+- If a class must not run a command, the switch answers `unknown command.` or `syntax error`. If a class must not set a statement, the switch answers `syntax error.`. The reference of Juniper does not agree with the switch (21.4R3-S8.5):
+    - A class with only `view`, `trace`, and `view-configuration` can run `file list`. The switch also shows it `clear evpn`, `clear lacp`, `load dhcp-security-snoop`, `op url`, and `request system malware-scan`.
+    - `test interface restart-auto-negotiation` needs only `view`.
+    - The classes of Circuit deny those commands with `deny-commands`.
+- If `allow-commands` and `deny-commands` match the same command, the longer match applies. `allow-commands "(^request system reboot)"` together with `deny-commands "(^request)"` lets a user run only `request system reboot` (21.4R3-S8.5).
+    - If a class does not have the permission `rollback`, the answer to `rollback 1` is `error: Permission denied: only 'rollback 0' allowed`.
+    - `[edit system login message]` needs `admin-control`. `allow-configuration "system login message"` gives only that part.
+- The two classes that Circuit writes cannot read a log file (21.4R3-S8.5).
+    - The answer to `show log messages` is `error: could not open 'messages'`. The answer to a path out of the log folder is `operation not permitted for user`.
+    - The switch rejects SFTP: `subsystem request failed on channel 0`. The legacy SCP protocol connects, and the answer for `/config/juniper.conf.gz` is `Permission denied`.
+    - Other users can read only public host keys, the logs of some daemons, and login records.
+- `delete system tacplus-server` removes all the servers together.
+    - `commit check` rejects `accounting destination tacplus` without a TACACS+ server.
+    - With `authentication-order [ password tacplus ]`, a local user can log in when the switch cannot connect to its servers (21.4R3-S8.5).
+
+## Ports and modules
+
+- The module gives a 10G cage its name, not the config. `show chassis pic fpc-slot 0 pic-slot 0` shows the type of the module and counts the ports from 0. It does not show an empty cage (21.4R3-S8.5).
+    - With `GIGE 1000T` or `GIGE 1000SX`, the name of the cage is `ge-0/0/N`. With `10GBASE LR` or `10GBASE ACU 3M`, the name is `xe-0/0/N`.
+    - A port with `speed: "1g"` got a 10G module, and stayed down, because its `xe-` name was `disable`. `diff` and `apply` show a warning for this.
+    - Juniper has a copper 10G module, JNP-SFPP-10GE-T. The [Gigabit Ethernet page](https://networkingdocs.hpe.com/documentation/us/en/software/junos/interfaces-ethernet-switches/topics/topic-map/switches-interface-gigabit.html) shows that its name is `ge-` and that it runs at 100M, 1G, or 10G. Thus Circuit shows no warning for a `10GBASE T` module.
+- The MTU of a port includes the Ethernet header. `mtu 9018` is enough for packets of 9000 bytes with a VLAN tag. With it, an MTU of 9000 on a VLAN interface commits without a warning.
+- Junos commits a VLAN interface that has a larger MTU than its ports. It shows only a warning: `mtu 9000 is bigger than member link`.
+- Junos has no `protocols stp`. For STP, use RSTP with the limit `force-version stp`.
+- You can delete the factory VLAN `default`.
+- The native VLAN must also be in `vlan members`. If it is not, the switch drops the frames without a tag (no source).
+- `chassis aggregated-devices ethernet device-count N` makes the LAG interfaces `ae0` to `ae<N-1>` (no source).
+- A VRRP group preempts, unless it has `no-preempt` (no source).
+- Junos stores `set switch-options interface xe-0/0/1 interface-mac-limit 1 packet-action drop` on the unit of the port, in two statements. They are `... interface xe-0/0/1.0 interface-mac-limit 1` and `... interface-mac-limit packet-action drop`. The renderer writes those two.
+- LLDP sends the SNMP index of a port as its port ID, `PortIdSubtype: local`, `PortId: 520`. From this, a neighbor cannot identify the port. With `set protocols lldp port-id-subtype interface-name`, LLDP sends `et-0/0/52`. The renderer sets this on each switch that runs LLDP.
+- `show lldp neighbors` has no column for the port of the neighbor. Its `Port info` is the description of that port.
+    - `show lldp neighbors detail | display xml` gives the port in `lldp-remote-port-id`. Circuit reads that field.
+    - In the same output, `lldp-local-port-id` is a number, `520`. The name of the local port is in `lldp-local-interface`.
+- `commit check` accepts a routed unit with two tags: `flexible-vlan-tagging`, `encapsulation flexible-ethernet-services`, and `unit <n> vlan-tags outer <o> inner <i>` with `family inet address` (21.4R3-S8.5, in a candidate). But Circuit rejects `inner_vlan_id`, because the Q-in-Q page of Juniper shows these limits:
+    - QFX5000 switches do not have two tags with `family inet`.
+    - Only switches without ELS have IRB interfaces on Q-in-Q VLANs.
+- Proxy ARP on an IRB unit is `proxy-arp restricted` or `unrestricted`. `commit check` accepts the two (21.4R3-S8.5, in a candidate).
+    - The proxy ARP page of Juniper shows that `restricted` does not answer a request that has its source and its target in one subnet. It shows that `unrestricted` answers each request for which it has a route, also through the same interface.
+    - `commit check` rejects a static ARP entry with `publish` on an IRB, `family inet address <a> arp <ip> mac <mac> publish`. The error is `Static arp on an irb interface needs to specify l2-interface`.
+    - With `l2-interface xe-0/0/40.0`, `commit check` accepts the entry. The switch shows it as three lines: `l2-interface`, `mac`, and `publish`. The documentation of Juniper does not give the MAC address in the answer of such an entry.
+
+## QinQ and VLAN translation
+
+- A VLAN with a `vlan-id` does not accept a unit with `vlan-id-list` or `input-vlan-map` (21.4R3-S8.5). The error is `interface with vlan-id-list/inner-list cannot be added to a vlan with a vlan-id/vlan-tags configured`.
+    - A trunk on unit 0 cannot join a VLAN without a `vlan-id`. Thus a QinQ VLAN has no ID.
+    - Each trunk joins the QinQ VLAN with `unit <id> encapsulation vlan-bridge` and `vlan-id <id>`. The trunk also keeps its unit 0, and has `encapsulation flexible-ethernet-services`.
+- For `vlan-rewrite translate <from> <to>` on unit 0 of a trunk, the `vlan members` must contain the VLAN with the ID `to`. If they do not, `commit check` rejects it.
+    - `commit check` also rejects it if `from` is the ID of a member VLAN, or if two translations have the same `to`: `Ambiguous to-vlan-id statement present`.
+    - Together with `native-vlan-id`, `commit check` accepts it, with `native-vlan configured shouldn't have VLAN translation configured under trunk`.
+    - A second `translate` of one `from` replaces the first (QFX5100, 21.4R3-S8.5, in a candidate).
+    - We did not test this with traffic. A [2018 juniper-nsp report](https://puck.nether.net/pipermail/juniper-nsp/2018-May/035614.html) shows that a QFX5100 on 17.4 did not translate with it in `ethernet-switching`. Thus it stays experimental in Circuit.
+
+## Filters and port protection
+
+- Two families cannot have a firewall filter with the same name. Thus the services filter is `circuit-services` for IPv4 and `circuit-services-v6` for IPv6.
+- Junos keeps the sequence of the terms in a policy or a filter, and `set` adds a new term at the end. Thus, to change a policy or a filter, Circuit writes all of it again.
+- A port filter cannot match the VLAN in which the port switches a frame: `learn-vlan-id not supported on ingress interface`.
+- An `ethernet-switching` filter accepts `from ether-type ipv4`, `ipv6`, and `arp` by name. A port has only one `filter input`. Ethertypes use it, and an `ingress_acl` also uses it. Circuit does not merge them: it rejects the two on one port.
+- An `ethernet-switching` filter matches an IPv4 source as `from ip-source-address`.
+    - It matches an IPv6 source only in `from ip-version ipv6 ip6-source-address`. `from ip6-source-address` is a syntax error.
+    - The switch shows a MAC address with its length, `02:00:00:00:00:01/48`.
+    - A port that is bound to its hosts gets one filter with these statements, `circuit-bound-xe-0-0-1`.
+- An `ethernet-switching` filter cannot match the data in an ARP packet. It matches only the `arp-type`, which is a request or a reply. A bound port accepts ARP from the MAC addresses of its hosts. But the port cannot stop one of those hosts if the host uses the address of a neighbor in ARP.
+- A bound port immediately drops the traffic that does not match. With an incorrect address in the binding, the host gets no answer to its pings. With an incorrect MAC address in the binding, the port also drops the ARP of the host. The gateway then answers `Destination host unreachable`.
+- The switch accepted each protocol number from 0 to 255 in the filter fields below. It showed each number as we wrote it, `protocol 4`, not as a name. `commit check` accepted all of them (21.4R3-S8.5, in a candidate).
+    - The `protocol` and `next-header` of a filter
+    - The `ip-protocol` and `next-header` of an `ethernet-switching` filter.
+- Junos commits a filter on a port that has no optic. But `show pfe filter hw filter-name <filter>` shows `No hardware instance present` until the port is there. On a port that is in use, it shows `Programmed: YES`.
+- `rpf-check mode loose` in `family inet` or `inet6` commits without a warning. But the Feature Explorer of Juniper shows the loose mode only for the QFX5120 and the models after it.
+    - One report shows that a QFX5100 on Junos 16.1 uses the same check in the loose mode as in the strict mode ([juniper-nsp, March 2017](https://puck.nether.net/pipermail/juniper-nsp/2017-March/033968.html)). Circuit rejects the loose mode.
+    - With `rpf-check`, `show interfaces irb.<unit> extensive` shows `uRPF` in the flags of the family, and counts `RPF Failures`.
+- For RA guard, write only `router-advertisement-guard vlans <name>`. `stateless` or `stateful` after it is a syntax error. A port is `interface <unit> mark-interface block` or `trusted`. In DHCP snooping, `group <name> overrides trusted` or `untrusted` commits without a warning (21.4R3-S8.5).
+- `protocols layer2-control bpdu-block interface <port>` applies to one interface. `bpdu-block-on-edge` applies to all edge ports (no source).
+- By default, DHCP snooping trusts a trunk, and does not trust an access port. ARP inspection trusts the same ports as DHCP snooping (no source).
+- A storm-control profile has one threshold for all types of traffic (no source).
+- Junos limits the traffic to the CPU for each protocol group, in packets each second: `system ddos-protection protocols`. The source is the guide of Juniper.
+- `then dscp` in a filter is for `family inet` (21.4R3-S8.5, in a candidate).
+    - `family inet6` accepts `then traffic-class`, and `then dscp` there is a syntax error.
+    - `commit check` accepted `then forwarding-class` together with `then dscp` and `then accept` in the input filter of an IRB unit.
+    - The device sets the sequence in which it shows the actions of a term: `loss-priority`, `forwarding-class`, `accept`, and then `dscp`.
+
+## Policers and class of service
+
+- Junos shows the `bandwidth-limit` and `burst-size-limit` of a policer with `k`, `m`, or `g` only if the result is an integer below 1000. The same is true for the `shaping-rate` of a port (QFX5100, 21.4R3, in a candidate).
+    - It shows `250000` as `250k`, `2000000` as `2m`, and `1500m` as `1500000000`. It does not change `1250000`.
+    - The `shaping-rate` of a port does not accept a `burst-size`: `syntax error`.
+    - `commit check` accepted a two-color policer in a filter of the switching family.
+- `show class-of-service` marks the statements that a QFX5100 ignores: `## Warning: statement ignored: unsupported platform (qfx5100-48s-6q)`. `display set` and `commit check` do not show this (21.4R3-S8.5, in a candidate).
+    - It marks the `shaping-rate` of a port, also when the port has a scheduler map.
+    - It marks the `buffer-size exact` and `temporal` of a scheduler.
+    - It marks the `fill-level 20 drop-probability 0` of a drop profile without `interpolate`.
+    - `show firewall` marks `prefix-action` with `configuration block ignored`.
+    - An `interpolate` drop profile accepts a maximum of 2 fill levels: `Max 2 fill levels and probabilities are allowed`.
+- Junos shows the code points of a classifier as you write them, with one on each line: `000000` as `000000`, and `ef` as `ef` (21.4R3-S8.5, in a candidate).
+    - `delete class-of-service classifiers dscp` and `... forwarding-class <class> loss-priority` are `syntax error, expecting <identifier>`. `... forwarding-class <class>` deletes the class.
+    - On a switched port, a classifier is on `unit 0`. On a routed port, it is on the port, not on a unit. A scheduler map is on the port.
+    - If a port has the two types of classifier, the DSCP classifier applies to IP packets. An IRB unit accepts no classifier. The source is the documentation of Juniper.
+    - `commit check` accepted a scheduler map with two `strict-high` queues. It accepted a forwarding class with the name `best-effort` on queue 2, and eight classes on queues 0 to 7.
+- `commit check` accepted a second pair of classifiers with the name `circuit-untrusted` together with `circuit` (21.4R3-S8.5, in a candidate).
+    - Each classifier of the second pair puts all its code points in one forwarding class.
+    - Unit 0 of a switched port, a routed port, and a LAG each accepted one of the two pairs.
+    - After a change from one pair to the other, and after the removal, the plan was empty.
+- A QFX5100 has 8 unicast queues, 0 to 7. It puts broadcast, multicast, and flooded packets in different queues. The source is the documentation of Juniper.
+- On a LAG, a QFX shapes each member to the rate. A VLAN interface has no shaper. The source is the port shaping page of Juniper.
+
+## Routing policy
+
+- An export policy applies to each active route, not only the routes of BGP. Before the export policy of a session, the renderer puts `circuit-bgp-origin`. This policy accepts these routes, and rejects all other routes:
+    - The routes of BGP
+    - The prefixes in `routing.bgp.originated_prefixes`
+    - The aggregates.
+- An aggregate counts each active route that has a longer prefix in its range. This includes the routes with the protocol Direct. `circuit-aggregate-contributors` keeps the routes of BGP and the originated prefixes. Junos has no summary-only setting. If an aggregate has `summary_only`, `circuit-bgp-origin` rejects the routes in it.
+- One policy term cannot filter IPv4 and IPv6 prefixes together: `invalid prefix ::/0 for family inet`. Thus a rule for the two families becomes one term for each family. The prefixes in the policies of Circuit also become two lists, such as `networks` and `networks-v6`.
+- `as-path-neighbors`, `as-path-origins`, and `as-path-transits` start with Junos 21.3 (no source).
+- If one term has two `as-path` names, it matches a route when one of the two matches.
+    - `as-path-neighbors`, `as-path-origins`, and `as-path-transits` each have an `as-list`. Junos joins them to `as-path` with AND. `as-path-transits` also matches the first AS and the last AS.
+    - An `as-list` rejects AS 0, `RPD Policy: Invalid AS 0`, and AS 4294967295, `Restricted AS value (4294967295) not permitted`. An AS path regular expression accepts the two.
+    - An AS path regular expression also accepts alternatives with ranges, `(23456|64496-64511)`. But the commit check rejects a set with more than one item, `[23456 64496-64511]`: `invalid character class`.
+    - For these facts, we used `test policy` with static routes that had `as-path path` and `community`.
+
+## BGP
+
+- Junos commits BGP without a license, with only a warning, `requires 'bgp' license`, and its sessions become established. The same is true for the other features that have a license.
+- Without BGP in the config, `show bgp neighbor` and `show bgp summary` show `BGP is not running`. With `| display json`, that text is the `data` of an `output` item. The JSON does not contain the `Warning: License key missing; requires 'bgp' license` of the text output (21.4R3-S8.5).
+- The documentation of Juniper gives these facts about the BGP state. We did not have a switch with a BGP session to test this code.
+    - `show bgp neighbor` does not give the time in the state. Only `show bgp summary` has it, as `elapsed-time`, but the summary does not give the routing instance.
+    - While the session is up, `peer-address` has the TCP port after it, such as `192.0.2.1+179`.
+    - A session that is closed at its prefix limit has the flag `PrefixLimitIdle`.
+- Without `teardown`, `prefix-limit` only writes a log message. `idle-timeout` is in full minutes, with a maximum of 2400 (no source).
+- Junos accepts and announces each route through eBGP, unless a policy changes this: `Default eBGP mode: advertise - accept, receive - accept`. Circuit gives `circuit-reject-all` to a session without a policy.
+- `routing-options confederation` is only for the full router. In a routing instance, it is `syntax error: confederation`.
+    - Junos shows it as `confederation <identifier>`, and one line `confederation members <AS>` for each member. The Junos documentation includes each member AS, and also the member AS of the router. The renderer does the same.
+    - `show bgp neighbor` shows a neighbor in a different member AS with the option `Confed` and `Local: AS <member AS>`. It shows an external neighbor with `Local: AS <identifier>`.
+- Junos has no setting that sends a default route to one neighbor.
+    - For each family of the session, Circuit adds `aggregate route 0.0.0.0/0 passive preference 4294967295`, or the same for `::/0`. This route is always there, but the switch prefers all other default routes. Thus the forwarding does not change.
+    - `circuit-default-route` announces the active default route. In the export of the session, it comes before `circuit-bgp-origin`.
+    - The switch announced a static default route through the neighbor with the address of that neighbor as the next hop. Thus the term sets `next-hop self`.
+- For IPv4 routes through an IPv6 session, the family needs a local IPv4 address: `Local IPv4 address must be configured`.
+- Graceful restart is enabled only with `routing-options graceful-restart`, for all BGP groups together. `show bgp neighbor` then shows `GracefulRestart` in its options.
+    - Without that statement, `graceful-restart` on a group, or in `protocols bgp`, does not enable it.
+    - Without all of them, BGP continues to help a neighbor that restarts. `graceful-restart disable` on a group adds `GracefulRestartHelperDisabled`.
+    - Thus Circuit rejects graceful restart on only some neighbors.
+- A BGP group in a `virtual-router` routing instance uses the AS of the `master` instance (21.4R3-S8.5).
+    - Its router ID is the address of one of the interfaces of the instance, unless the instance sets `routing-options router-id`.
+    - `routing-options graceful-restart` in the instance enables graceful restart for the groups of the instance.
+- `commit check` accepts `ttl 255` on a single-hop eBGP group. With `multihop`, it shows the error `This option is valid only for single-hop EBGP neighbor` (21.4R3-S8.5, in a candidate).
+    - A filter on `lo0` accepts `ttl-except 255` and `hop-limit-except 255`. The Juniper table of QFX match conditions does not contain them. In one term, `ttl` and `ttl-except` replace each other.
+    - Juniper tells you to accept BGP from a single-hop neighbor only with TTL 255. But a script in the community of Juniper drops the values below 254 on `lo0`. We did not test if the loopback filter of a QFX5100 gets 255 or 254.
+- The BGP roles of RFC 9234 are `otc-local-role` on a group or a neighbor. The route leak page of Juniper gives them to MX routers and Junos OS Evolved from 25.2R1. On 21.4R3-S8.5, `set protocols bgp group <g> neighbor <n> otc-local-role provider` is a `syntax error`.
+
+## BFD
+
+- A BGP group, an OSPF interface, and a static route accept `bfd-liveness-detection minimum-interval N` and `multiplier N`. Junos shows the two as we sent them, also the default `multiplier 3`. A multihop group accepts them without a `local-address`.
+- `bfd-liveness-detection` has no default interval. The default multiplier is 3 (no source).
+- BFD on a BGP session starts only when the session is up. `show bfd session` shows no session for a neighbor in `Connect`, although the neighbor shows `<BfdEnabled>`.
+- Junos withdraws a static route with BFD while its next hop does not answer BFD. Thus `show route` does not show the route. A session that is down sends at intervals of 2 seconds, `Transmit Interval 2.000`. The interval in the config does not change this.
+- `bfd-liveness-detection` on a static route also monitors a `qualified-next-hop`: a session to that address starts.
+
+## OSPF
+
+- An OSPF MD5 key has a maximum of 16 characters. `commit check` rejects a longer key with `ospf authentication-key "<the key>"(24) longer than 16 characters`, and shows the key in clear text. The switch shows the key in the config as `$9$...`.
+- Junos shows `stub` or `nssa` only through the settings in it, such as `nssa default-lsa default-metric 15`.
+- The border router of an NSSA announces its default route only with `default-lsa` (no source).
+- An OSPF `area-range` accepts `override-metric` from 1. Junos rejects `override-metric 0` with `Value 0 is not within range (1..16777215)` (21.4R3-S8.5, in a candidate).
+    - A delete must contain the range, `delete ... area-range 192.0.2.0/26`. Without the range, `delete ... area-range` is `syntax error, expecting <identifier>`.
+    - `delete ... area-range 192.0.2.0/26 restrict` removes only `restrict`.
+- The name of an OSPF `virtual-link` has two parts, `neighbor-id 192.0.2.2 transit-area 0.0.0.1`. A delete must contain the two parts (21.4R3-S8.5, in a candidate).
+    - `delete ... virtual-link` and `delete ... virtual-link neighbor-id 192.0.2.2` are `syntax error, expecting <flag-value> or <attribute-value>`.
+    - `ospf3` also accepts virtual links and an IPv6 `area-range`, and also in a `virtual-router` instance.
+- `commit check` accepts OSPF `interface-type nbma` and `p2mp` on an IRB unit (21.4R3-S8.5, in a candidate).
+    - An NBMA neighbor is `neighbor 198.51.100.2 eligible`. `delete ... neighbor 198.51.100.2 eligible` removes only `eligible`. The reference of Juniper shows that a neighbor without `eligible` cannot become the DR.
+    - On `p2mp`, `dynamic-neighbors` learns the neighbors. Without it, the example of Juniper contains each neighbor, because there is no discovery.
+
+## IS-IS
+
+- IS-IS commits and runs on a QFX5100 without its license, with `warning: requires 'isis' license`. The switch uses the `family iso address` of `lo0.0` as its NET. `show isis interface` shows `lo0.0` as passive, with `passive` and without it (21.4R3-S8.5).
+- With `protocols isis topologies ipv6-unicast`, an interface has two metrics: `metric`, and `level <n> ipv6-unicast-metric` for IPv6. Thus Circuit writes the two from the one metric of the project. `commit check` accepts `topologies ipv6-unicast` together with `no-ipv6-routing`, and shows no message. Thus `circuit validate` rejects `multi_topology` without IPv6 (QFX5100, 21.4R3-S8.5, in a candidate).
+- To leak level 2 routes into level 1, Juniper uses an IS-IS export policy. The policy has `from protocol isis`, `from level 2`, `to protocol isis`, and `to level 1`. `commit check` also accepts such a policy when it runs a different policy as a subroutine, `from policy <name>` (QFX5100, 21.4R3-S8.5, in a candidate).
+- To delete the levels of an IS-IS interface, give the number of each level: `delete protocols isis interface <name> level 1`. Without the number, `delete protocols isis interface <name> level` is a syntax error (QFX5100, 21.4R3).
+- An IS-IS level gets HMAC-SHA-1 from a key chain, `level <n> authentication-key-chain <chain>` (QFX5100, 21.4R3-S8.5, in a candidate).
+    - To send the packets of RFC 5310, a key needs `options isis-enhanced`. Without this option, a key signs as in RFC 5304. The source is the documentation of Juniper.
+    - At `set`, Junos rejects a key chain name that ends in a number: `Keychain name must not end with number.`
+    - The ID of a key is 0 to 63: `Value 64 is not within range (0..63)`. `algorithm hmac-sha2-256` is a syntax error. The documentation of Juniper gives HMAC-SHA2 for key chains from 24.2R1.
+    - Junos shows the `start-time` of a key in the time zone of the switch, `"2001-1-1.00:00:00 +0700"`. It shows the `secret` as a `$9$` cipher.
+    - A key signs from its `start-time`. Circuit writes 2001-1-1, which is before the time on each switch. Thus the key signs immediately (no source).
+    - `commit check` accepted a key chain on level 2 together with an MD5 key on level 1.
+- The key of an IS-IS level signs the hellos, the link-state packets, and the sequence number packets (no source).
+
+## Static routes and routing instances
+
+- A static route that has a next hop and an interface is `qualified-next-hop <address> interface <unit>` (21.4R3-S8.5, in a candidate).
+    - The switch shows a preference for it on a different line, before the interface.
+    - A link-local IPv6 next hop must use this statement. `commit check` rejects `next-hop fe80::2` without it: `RT: link-local next-hop must be configured with an interface using qualified-next-hop`.
+- `routing-options instance-import` gets routes from other routing instances through a policy. The terms of the policy match `from instance <name>`, and `master` is the main instance. `from policy <name>` runs a different policy as a subroutine there. A QFX5100 commits the two without a license warning (21.4R3-S8.5).
+- `routing-instances <name> instance-type forwarding` is `syntax error, expecting <data>`. `commit check` accepts filter-based forwarding into a `virtual-router` instance without interfaces (21.4R3-S8.5, in a candidate).
+    - `display set` shows the description of a routing instance after its routes. It shows `import-rib` with one table on each line, in sequence.
+    - The instance had static routes. One had `next-table inet.0`, and one went through an IRB unit of the main routing table.
+    - The config had `interface-routes rib-group inet` and `inet6`. In `rib-groups <group> import-rib`, `inet.0` came first, and then `<name>.inet.0`.
+    - Each family had a filter with `then routing-instance <name>` on IRB units.
+- `system services ssh` does not accept `routing-instance`: it is a syntax error. `commit check` rejects `system name-server <address> routing-instance <instance>` with `Only routing-instance supported is mgmt_junos`. It accepts these in a routing instance (21.4R3-S8.5):
+    - A syslog host, an NTP server, a RADIUS or TACACS+ server, and a trap group
+    - A DHCP local server and its address pool, in `routing-instances <instance>`.
+- `commit check` accepts `system services rest routing-instance <instance>` with a `virtual-router` instance. The reference of Juniper shows that users then connect to the REST API through that instance. It also shows that the other management services do not accept a routing instance (21.4R3-S8.5, in a candidate).
+
+## MPLS and EVPN
+
+- `commit check` accepts MPLS and LDP on a QFX5100 without their licenses, on the unit of a port and on an IRB unit. The warnings are `warning: requires 'mpls' license` and `warning: requires 'ldp' license`. We did not commit the config. Thus we do not know if LDP runs without the licenses (21.4R3-S8.5).
+- Junos has no LSR ID for LDP in the main instance. LDP uses the router ID (no source).
+- `commit check` accepts EVPN-VXLAN in the default switch without its licenses (21.4R3-S8.5, in a candidate).
+    - `protocols evpn encapsulation vxlan` shows `warning: requires 'evpn-vxlan' license`. The `vxlan` of a VLAN shows `warning: requires 'vxlan' license`.
+    - We did not commit the config. Thus we do not know if EVPN-VXLAN runs without the licenses.
+    - `from family evpn` matches EVPN routes in a policy term.
+- `switch-options vtep-source-interface` accepts only a loopback unit. Junos rejects `irb.3511` with `Prefix must be lo` (21.4R3-S8.5, in a candidate).
+    - The `vxlan` of a VLAN does not accept a `udp-port`.
+    - `switch-options vrf-target` accepts an `import` target and a different `export` target. Without either target, `commit check` rejects the config: `vrf-import or vrf-target must be configured for evpn instance default-switch`.
+    - `protocols evpn vni-options vni <vni> vrf-target import` is a syntax error.
+    - `commit check` accepts an IRB on the VLAN of a VXLAN segment. But the documentation of Juniper shows a QFX5100 as a VTEP that does not route VXLAN.
+- If the AS in a route distinguisher or a route target is above 65535, Junos shows it with `L` (21.4R3-S8.5, in a candidate). It shows `route-distinguisher 4200000000:351` as `4200000000L:351`, and `target:4200000000:10351` as `target:4200000000L:10351`.
+
+## DHCP and router advertisements
+
+- One interface cannot have a DHCP server and a DHCP relay: `Interface irb.10 already configured`.
+- `commit check` rejects two `dhcp-local-server` groups on one interface with `Interface irb.3541 already configured.` (21.4R3-S8.5, in a candidate).
+    - It accepts one group on the interface that has two pools. One pool is for the network of the interface, and one is for the network of the clients of a relay.
+    - The server of Juniper uses the pool with the network that contains the `giaddr` of the request from the relay.
+- An address-assignment pool holds one family. If you set `family inet` on a pool with `family inet6`, it replaces `family inet6` (21.4R3).
+    - An inet6 `range` accepts `low` and `high` with their length, `2001:db8::1000/128`. Without the length, the answer is `missing required prefix length`.
+    - `dhcp-local-server dhcpv6` commits on a QFX5100, with `delegated-pool` and `process-inform pool` in the `overrides` of a group.
+    - `display set` shows the `maximum-lease-time` of a pool before its DNS servers.
+- `relay-option-82` needs `circuit-id` or `remote-id`. If it has only `circuit-id`, the value is the port and its VLAN. The source is the reference of Juniper.
+- `display set` shows the prefix of a router advertisement on a line without options only if the prefix has no option, such as `no-autonomous`. It shows the DNS servers before the prefixes. If the VLAN of an IRB unit has no port that is up, `show ipv6 router-advertisement interface` shows `Router advertisement not running` (21.4R3-S8.5).
+- If the config has no `min-advertisement-interval`, Junos uses a third of the maximum, as in RFC 4861 (no source).
+
+## SNMP
+
+- Junos shows an SNMP community in clear text. The value of the community is also its name. Thus a new value is a second community.
+    - During the apply, Circuit finds the previous communities, and does not show them. It deletes them by name, and then sends the new community.
+    - The name of a version 2c trap group is the community in its traps. Circuit does the same for it. Such a group has one port (no source).
+- The port of a version 3 trap receiver is `snmp v3 target-address <name> port`. `address-port` is a syntax error. The receiver is a target address that sends as its user (no source).
+- `commit check` accepts `snmp routing-instance-access` and `snmp community <c> routing-instance <instance> clients <prefix>` (21.4R3-S8.5, in a candidate). But Circuit rejects `monitoring.snmp.vrf`, because the SNMP pages of Juniper for routing instances show this behavior:
+    - A request that comes in a routing instance contains the community `<instance>@<community>`.
+    - The requests and the answers continue to go through the main instance.
+
+## Syslog and certificates
+
+- Junos has no debug level for syslog. Circuit writes `any`, which accepts all messages (no source).
+- `commit check` accepts `system syslog host <host> transport tls` when the switch has no CA certificate (21.4R3-S8.5, in a candidate).
+    - The statements are `system syslog host <h> transport tls`, `tlsdetails trusted-ca-group <g> ca-profiles <p>`, and `security pki ca-profile <p> ca-identity <p>`.
+    - The command `request security pki ca-certificate load ca-profile <p> filename <file>` installs a CA certificate. It loads a file that you copied to the switch before. Thus no statement contains the certificate.
+    - The 21.2R1 release notes of Juniper show syslog through TLS for the QFX Series. But the Feature Explorer of Juniper does not show it for a QFX5100.
+- The revocation list of a CA is `security pki ca-profile <p> revocation-check crl url http://...`. `commit check` accepts it without the certificate of the CA (21.4R3-S8.5, in a candidate).
+    - `request security pki ca-certificate load` loads that certificate, the same as for syslog through TLS.
+    - The reference of Juniper for `revocation-check` contains only services routers and their service cards. The Feature Explorer of Juniper shows no revocation lists for a QFX.
+
+## Flow export and probes
+
+- Junos shows an sFlow interface with its unit, `xe-0/0/0.0`.
+- `commit check` accepts IPFIX (21.4R3-S8.5, in a candidate). But for a QFX5100, the Feature Explorer of Juniper does not contain inline flow monitoring or IPFIX, only sFlow. Circuit obeys the Feature Explorer here, as it does for the loose mode of uRPF. Thus Circuit exports sFlow, which has no flows with a timeout. `commit check` accepted these statements:
+    - A `services flow-monitoring version-ipfix template` with `flow-active-timeout` and `flow-inactive-timeout`
+    - A `forwarding-options sampling instance` that has the template in its `flow-server`, and `inline-jflow` as its output
+    - `chassis fpc 0 sampling-instance`, and `sampling input` on a routed port.
+- An RPM test to an IPv6 target is `probe-type icmp6-ping` with `target inet6-address`. Its source is `inet6-options source-address`. We used only `commit check` for these facts (21.4R3-S8.5).
+    - Junos rejects `target address 2001:db8::1` with `invalid ip address or hostname`.
+    - `commit check` rejects a test without a target: `Target address is mandatory test parameter`.
+    - The name of a test has 1 to 32 characters.
+    - Junos identifies a test with an owner and a name, as in RFC 4560 (no source).

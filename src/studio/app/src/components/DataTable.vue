@@ -1,4 +1,3 @@
-<!-- A table of rows, each cell text, a link, several device links, badges or an action, that can be saved as CSV. -->
 <script setup lang="ts">
 import type { RouteLocationRaw } from "vue-router";
 import { Export } from "../lib/export";
@@ -15,14 +14,12 @@ export type Cell =
     | { badges: Badge[] }
     | { action: () => void; label: string };
 export type Row = { cells: Cell[]; muted?: boolean; id?: string };
-/** A column: its label, or a label with the doc of the device field it shows, read when the pointer is on it. */
 export type Column = string | { label: string; field?: boolean; doc?: string };
 
 const props = defineProps<{ head: Column[]; rows: Row[]; csv?: string }>();
 
 const labelOf = (column: Column) => (typeof column === "string" ? column : column.label);
 
-/** What a cell says, as the CSV has it. An action says nothing there. */
 function textOf(cell: Cell): string {
     if (cell === undefined) return "";
     if (typeof cell !== "object") return String(cell);

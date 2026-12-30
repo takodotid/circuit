@@ -1,5 +1,3 @@
-// What a RAX721 on ROS 6.5.2 printed when each feature was tested on it, with names and addresses changed.
-
 import { expect, test } from "bun:test";
 import { Platforms } from "../../src/platforms";
 import { RaisecomRosLldp } from "../../src/platforms/raisecom-ros/lldp";
@@ -8,7 +6,6 @@ import { Fixtures } from "../fixtures";
 
 const coreSwitch = Fixtures.device("platforms--example-core-switch");
 
-/** `show lldp remote detail`, cut to a few ports: a Junos neighbor that sends its port as a number, and a ROS neighbor that sends the port's name. */
 const LLDP_REMOTE_DETAIL = `hundredgige1/1/3 has  0 remotes:
 hundredgige1/1/4 has  1 remotes:
 Remote 1
@@ -60,14 +57,14 @@ LLDPDU TTL:                   120
 tengigabitethernet1/3/4 has  0 remotes:
 `;
 
-test("LLDP neighbors come from the detail form, by Circuit's port names, with the far port as the neighbor sends it", () => {
+test("the LLDP neighbors have the port names of Circuit and the remote port that the neighbor sends", () => {
     expect(RaisecomRosLldp.remotes(LLDP_REMOTE_DETAIL.replace(/\n/g, "\r\n"), coreSwitch)).toEqual([
         { port: "100g-4", system: "tor-1", remote_port: "520" },
         { port: "10g-3", system: "PROVIDER-SWITCH-1", remote_port: "tengigabitethernet1/3/10" },
     ]);
 });
 
-test("a port with no remotes gives no neighbor", () => {
+test("a port without remotes gives no neighbor", () => {
     expect(RaisecomRosLldp.remotes("hundredgige1/1/1 has  0 remotes:\n", coreSwitch)).toEqual([]);
 });
 
@@ -89,7 +86,7 @@ const withLogs: Device = {
 const sent = (desired: string, current: string) =>
     platform.plan(desired, current, { secrets: false, rollback: 0 }).steps.flatMap((step) => step.send);
 
-test("a log host prints its level as a number and its UDP port as `udpport`, and neither when it is the default", () => {
+test("a log host prints its level and `udpport` only when they are not the default", () => {
     const rendered = platform.render(withLogs);
 
     expect(rendered).toContain("logging host 192.0.2.50\n");
@@ -97,8 +94,7 @@ test("a log host prints its level as a number and its UDP port as `udpport`, and
     expect(sent(rendered, rendered)).toEqual([]);
 });
 
-test("a log host that is gone is removed by its address, even when another one takes its place", () => {
-    // As the device printed them: `logging host 10.99.0.81` at the defaults, `... 7 udpport 515` otherwise.
+test("Circuit removes a log host with its address, also when a different host replaces it", () => {
     const current = `${platform.render(noLogs)}logging host 192.0.2.60\nlogging host 192.0.2.61 7 udpport 515\n`;
 
     expect(sent(platform.render(withLogs), current).filter((line) => line.includes("logging"))).toEqual([
@@ -109,7 +105,7 @@ test("a log host that is gone is removed by its address, even when another one t
     ]);
 });
 
-test("SNMP with its own sources takes access-list 1001, bound before the old one is let go, since SNMP holds both", () => {
+test("SNMP with different sources uses access-list 1001, and Circuit binds it before it removes the previous binding", () => {
     const desired = platform.render(example);
 
     expect(desired).toContain("access-list 1001\n  description snmp\n  rule 10 permit 192.0.2.10 255.255.255.255\n  rule 100 deny any\n");
@@ -123,7 +119,7 @@ test("SNMP with its own sources takes access-list 1001, bound before the old one
     expect(steps.indexOf("no snmp-server access-list 1000")).toBeGreaterThan(steps.indexOf("snmp-server access-list 1001"));
 });
 
-test("a changed SNMP access-list is let go first, as it cannot change while in use, and a gone one is removed last", () => {
+test("Circuit removes the binding of an SNMP access-list before it changes the list, and removes the list last", () => {
     const current = platform.render(example);
     const moved: Device = { ...example, monitoring: { ...example.monitoring, snmp: { users: snmpUsers, allow: ["198.51.100.0/24"] } } };
 
@@ -142,7 +138,6 @@ test("a changed SNMP access-list is let go first, as it cannot change while in u
     expect(back.at(-1)).toBe("no access-list 1001");
 });
 
-/** A spare port with port security and a MAC access-list, as the device printed it after an apply. */
 const PORT_PRINTED = `access-list 3007 
   rule 10 permit any any ethertype ip 
   rule 20 permit any any ethertype 86dd ffff 
@@ -166,18 +161,17 @@ const portBlocks = (config: string) =>
         .map((block) => `${block.trimStart()}!\n`)
         .join("");
 
-test("a MAC limit is port security with a maximum, and an ethertype filter a MAC access-list of the port's own", () => {
+test("a MAC limit is port security with a maximum, and an ethertype filter is a MAC access-list for one port", () => {
     const device = portDevice({ description: "proof", mac_limit: 1, ethertypes: ["ipv4", "ipv6", "arp"] });
     const rendered = platform.render(device);
 
     expect(platform.unsupported(device)).toEqual([]);
-    // The same lines: the device prints the filter before port security, and `portswitch` is the plan's.
     const lines = (config: string) => config.replace(/ \n/g, "\n").replace("portswitch\n", "").split("\n").sort();
     expect(lines(portBlocks(rendered))).toEqual(lines(PORT_PRINTED));
     expect(sent(portBlocks(rendered), PORT_PRINTED)).toEqual([]);
 });
 
-test("a changed ethertype filter lets the port go first, as the list cannot change while a port uses it", () => {
+test("Circuit removes an ethertype filter from the port before it changes the list", () => {
     const device = portDevice({ description: "proof", mac_limit: 2, ethertypes: ["ipv4", "arp"] });
 
     expect(sent(portBlocks(platform.render(device)), PORT_PRINTED)).toEqual([
@@ -199,7 +193,7 @@ test("a changed ethertype filter lets the port go first, as the list cannot chan
     ]);
 });
 
-test("a port without them drops port security and its filter, and the list goes last", () => {
+test("a port without a MAC limit and ethertypes removes port security and the filter, and the list is last", () => {
     const steps = sent("interface twenty-fivegige 1/2/1\nshutdown\n!\n", PORT_PRINTED);
 
     expect(steps).toEqual([
@@ -214,18 +208,17 @@ test("a port without them drops port security and its filter, and the list goes 
     ]);
 });
 
-test("port security takes 1 to 1024, and 1024, its default, prints nothing", () => {
+test("port security accepts 1 to 1024, and the default 1024 prints no line", () => {
     expect(platform.render(portDevice({ mac_limit: 1024 }))).toContain("switchport port-security\n!\n");
     expect(platform.unsupported(portDevice({ mac_limit: 1025 }))).toEqual([
-        "interfaces.ethernet.25g-1.mac_limit 1025, port security takes 1 to 1024",
+        "interfaces.ethernet.25g-1.mac_limit 1025: Port security accepts 1 to 1024. Write a value in this range.",
     ]);
 });
 
-test("the hostname is the device's name, set outside configuration mode, where `hostname` is refused", () => {
+test("the hostname is the name of the device, and Circuit sends it at the privileged prompt", () => {
     const rendered = platform.render(example);
     expect(rendered).toContain("hostname example-core-switch\n");
 
-    // An unset hostname prints nothing, and the switch sends `Raisecom` over LLDP.
     const unset = rendered.replace("hostname example-core-switch\n", "");
     expect(platform.plan(rendered, unset, { secrets: false, rollback: 0 }).steps).toEqual([
         { title: "hostname", show: ["+ hostname example-core-switch"], send: ["exit", "hostname example-core-switch", "config"] },
@@ -234,8 +227,7 @@ test("the hostname is the device's name, set outside configuration mode, where `
     expect(sent(rendered, rendered)).toEqual([]);
 });
 
-// Tested on tako-mmr-01 (ROS 6.5.2), 2026-10-24: OSPF BFD on a VLAN interface, and a static route tracking a BFD session bound to the next hop (#107).
-test("OSPF BFD and a static route watched by BFD render as the switch printed them, and go in order", () => {
+test("the configuration of OSPF BFD and of a static route with BFD agrees with the output of the switch", () => {
     const platform = Platforms.get("raisecom-ros");
     const watched: Device = {
         ...coreSwitch,
@@ -257,50 +249,97 @@ test("OSPF BFD and a static route watched by BFD render as the switch printed th
     expect(rendered).toContain("ip route 198.51.100.0 255.255.255.0 198.18.10.2 track bfd 1");
     expect(platform.unsupported(watched)).toEqual([]);
 
-    // How the switch printed them.
     const printed = rendered.replace("session enable", "  session enable").replace("track bfd 1", "track bfd-session 1 ");
     expect(platform.plan(rendered, printed, { secrets: false, rollback: 10 }).steps).toEqual([]);
 
-    // Taken away, the route goes before the session it tracks.
     const sent = platform.plan(platform.render(coreSwitch), printed, { secrets: false, rollback: 10 }).steps.flatMap((step) => step.send);
     const route = sent.indexOf("no ip route 198.51.100.0 255.255.255.0 198.18.10.2");
     expect(route).toBeGreaterThanOrEqual(0);
     expect(sent.indexOf("no bfd 1")).toBeGreaterThan(route);
 });
 
-test("a static route watched by BFD needs its next hop on a VLAN interface's network", () => {
+test("the next hop of a static route with BFD must be in the network of a VLAN interface", () => {
     const astray: Device = {
         ...coreSwitch,
         routing: { ...coreSwitch.routing, static_routes: [{ prefix: "198.51.100.0/24", next_hop: "203.0.113.1", bfd: true }] },
     } as Device;
 
     expect(Platforms.get("raisecom-ros").unsupported(astray)).toContain(
-        "routing.static_routes 198.51.100.0/24 bfd, the next hop must be on a VLAN interface's network"
+        "routing.static_routes 198.51.100.0/24 bfd: The next hop must be on the network of a VLAN interface. Write a different next hop, or remove bfd."
     );
 });
 
-test("the deny rule of the management access-list comes after every permit rule, also with 10 sources or more", () => {
-    const denyOf = (count: number) => {
-        const allow = Array.from({ length: count }, (_, index) => `198.51.100.${index + 1}/32` as const);
-        const rendered = Platforms.get("raisecom-ros").render({ ...coreSwitch, management: { ...coreSwitch.management, allow } });
-        const list = rendered.slice(rendered.indexOf("access-list 1000\n"));
-        return list
-            .slice(0, list.indexOf("\n!"))
-            .split("\n")
-            .slice(-2)
-            .map((line) => line.trim());
-    };
-
-    expect(denyOf(9)).toEqual(["rule 90 permit 198.51.100.9 255.255.255.255", "rule 100 deny any"]);
-    expect(denyOf(12)).toEqual(["rule 120 permit 198.51.100.12 255.255.255.255", "rule 130 deny any"]);
+test("an LLDP neighbor without a name has its chassis ID, and Circuit ignores a port that is not in the catalog", () => {
+    const nameless = LLDP_REMOTE_DETAIL.replace(/^SysName: .*tor-1\n/m, "").replace("tengigabitethernet1/3/3 has", "fastethernet1/0/1 has");
+    expect(RaisecomRosLldp.remotes(nameless, coreSwitch)).toEqual([{ port: "100g-4", system: "0200.0000.0100", remote_port: "520" }]);
 });
 
-test("an IPv6 prefix in the allowed sources is refused, as their rules take an IPv4 mask", () => {
-    const allow = ["198.51.100.0/24", "2001:db8::/32"];
-    const mixed = { ...coreSwitch, management: { ...coreSwitch.management, allow }, monitoring: { snmp: { users: {}, allow } } } as Device;
+const withSources = (count: number): Device => ({
+    ...plain,
+    management: { ...plain.management, allow: Array.from({ length: count }, (_, index) => `198.51.100.${index + 1}/32` as const) },
+});
+const rulesOf = (config: string) => {
+    const lines = config.split("\n");
+    const start = lines.indexOf("access-list 1000");
+    return lines.slice(start + 2, lines.indexOf("!", start)).map((line) => line.trim());
+};
 
-    const found = Platforms.get("raisecom-ros")
-        .unsupported(mixed)
-        .filter((message) => message.includes("2001:db8::/32"));
-    expect(found.map((message) => message.split(" ")[0])).toEqual(["management.allow", "monitoring.snmp.allow"]);
+test("the deny rule of the management access-list comes after all permit rules, also with 10 sources or more", () => {
+    expect(rulesOf(platform.render(withSources(12)))).toEqual([
+        "rule 10 permit 198.51.100.1 255.255.255.255",
+        "rule 20 permit 198.51.100.2 255.255.255.255",
+        "rule 30 permit 198.51.100.3 255.255.255.255",
+        "rule 40 permit 198.51.100.4 255.255.255.255",
+        "rule 50 permit 198.51.100.5 255.255.255.255",
+        "rule 60 permit 198.51.100.6 255.255.255.255",
+        "rule 70 permit 198.51.100.7 255.255.255.255",
+        "rule 80 permit 198.51.100.8 255.255.255.255",
+        "rule 90 permit 198.51.100.9 255.255.255.255",
+        "rule 100 permit 198.51.100.10 255.255.255.255",
+        "rule 110 permit 198.51.100.11 255.255.255.255",
+        "rule 120 permit 198.51.100.12 255.255.255.255",
+        "rule 130 deny any",
+    ]);
+    expect(rulesOf(platform.render(withSources(9))).slice(-2)).toEqual([
+        "rule 90 permit 198.51.100.9 255.255.255.255",
+        "rule 100 deny any",
+    ]);
+});
+
+test("Circuit removes the deny rule before a permit rule gets its number, and adds a new deny rule last", () => {
+    const steps = sent(platform.render(withSources(10)), platform.render(withSources(9)));
+    const list = steps.slice(steps.indexOf("access-list 1000"), steps.indexOf("exit", steps.indexOf("access-list 1000")));
+
+    expect(list).toEqual(["access-list 1000", "no rule 100", "rule 100 permit 198.51.100.10 255.255.255.255", "rule 110 deny any"]);
+});
+
+test("an SNMPv3 user authenticates only with SHA1", () => {
+    const user = { ...snmpUsers!.monitor, auth: "sha256" };
+    const device = { ...example, monitoring: { ...example.monitoring, snmp: { users: { monitor: user } } } } as Device;
+
+    expect(platform.unsupported(device)).toEqual([
+        'monitoring.snmp.users.monitor.auth sha256: Circuit writes only SHA1 on Raisecom ROS. Write auth: "sha1".',
+    ]);
+});
+
+test("the lists of the permitted sources reject an IPv6 prefix, because their rules have an IPv4 mask", () => {
+    const allow = ["198.51.100.0/24", "2001:db8::/32"];
+    const mixed = { ...plain, management: { ...plain.management, allow }, monitoring: { snmp: { users: {}, allow } } } as unknown as Device;
+    const found = platform.unsupported(mixed).filter((message) => message.includes("2001:db8::/32"));
+    expect(found).toEqual(
+        ["management.allow", "monitoring.snmp.allow"].map(
+            (where) => `${where} 2001:db8::/32: Circuit writes only IPv4 rules in this list on Raisecom ROS. Remove this prefix.`
+        )
+    );
+});
+
+test("the remote login without encryption uses the management access-list, and an address set cannot be the list without its addresses", () => {
+    const rendered = platform.render({ ...plain, management: { ...plain.management, telnet: {} } });
+    expect(rendered).toContain("telnet-server enable\ntelnet-server access-list 1000\n");
+    expect(rendered).not.toContain("telnet-server disable");
+
+    const named = { ...plain, management: { ...plain.management, allow: "admins" } } as unknown as Device;
+    expect(() => platform.render(named)).toThrow(
+        `${plain.name}: \`management.allow\` is the address set admins, and not the addresses of the set`
+    );
 });

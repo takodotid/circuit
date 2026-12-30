@@ -1,5 +1,3 @@
-// PPPoE servers for subscribers (RFC 2516), checked by RADIUS. The exports here copy how a CHR on 7.24.6 printed them, in test/platforms/routeros-chr-pppoe.test.ts.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, PppoeServer } from "../../src/model";
@@ -20,7 +18,6 @@ const OLT: PppoeServer = {
     dynamic_authorization: true,
 };
 
-/** The example router with these PPPoE servers. */
 function serving(servers: Record<string, PppoeServer>): Device {
     const device = structuredClone(Fixtures.device("platforms--example-router"));
     device.services = { ...device.services, pppoe_server: servers };
@@ -62,7 +59,7 @@ test("RouterOS adds the pool before the profile, and the profile before the serv
     expect(at("/ppp profile add")).toBeLessThan(at("/interface pppoe-server server add"));
 });
 
-test("RouterOS makes a set the sessions join an interface list, which the profile and the firewall name", () => {
+test("RouterOS makes an interface list from a set that the sessions join, and the profile and the firewall use its name", () => {
     const routeros = Platforms.get("routeros");
     const joining = (set: string | undefined) => {
         const device = serving({ "olt-1": { ...OLT, interface_set: set } });
@@ -80,7 +77,6 @@ test("RouterOS makes a set the sessions join an interface list, which the profil
     expect(desired).toContain("add action=drop chain=input in-interface-list=subscribers protocol=icmp");
     expect(sent(desired, desired)).toEqual([]);
 
-    // The list exists before the profile points to it, and its member comes after the interface it holds.
     const added = sent(desired, routeros.render(serving({})));
     const at = (start: string) => added.findIndex((line) => line.startsWith(start));
     expect(at("/interface list add")).toBeLessThan(at("/ppp profile add"));
@@ -92,7 +88,7 @@ test("RouterOS makes a set the sessions join an interface list, which the profil
     expect(after("/interface list remove")).toBeGreaterThan(after("/ppp profile unset"));
 });
 
-test("RouterOS removes what the config doesn't hold: local secrets, profiles, servers, and a subscriber's static interface", () => {
+test("RouterOS removes local secrets, profiles, servers, and static subscriber interfaces that are not in the config", () => {
     const routeros = Platforms.get("routeros");
     const desired = routeros.render(serving({ "olt-1": OLT }));
     const current = `${desired}/interface pppoe-server
@@ -124,7 +120,7 @@ add name=stray service=pppoe
     expect(plan.filter((line) => line.includes("olt-1"))).toEqual([]);
 });
 
-test("RouterOS sets a server's MTU back to auto once the config has none", () => {
+test("RouterOS sets the MTU of a server back to auto when the config has no MTU", () => {
     const routeros = Platforms.get("routeros");
     const { mtu: _mtu, ...withoutMtu } = OLT;
     const plan = sent(routeros.render(serving({ "olt-1": withoutMtu })), routeros.render(serving({ "olt-1": OLT })));
@@ -134,7 +130,7 @@ test("RouterOS sets a server's MTU back to auto once the config has none", () =>
     );
 });
 
-test("RouterOS sets back the router-wide PPP settings once no server needs them", () => {
+test("RouterOS resets the global PPP settings when no server uses them", () => {
     const routeros = Platforms.get("routeros");
     const plan = sent(routeros.render(serving({})), routeros.render(serving({ "olt-1": OLT })));
 
@@ -143,7 +139,7 @@ test("RouterOS sets back the router-wide PPP settings once no server needs them"
     expect(plan.indexOf("/ip pool remove [ find name=olt-1 ]")).toBe(plan.length - 1);
 });
 
-test("RouterOS takes RADIUS requests in the VRF its servers are reached through", () => {
+test("RouterOS accepts RADIUS requests in the VRF through which it connects to its servers", () => {
     const radius = [{ address: "192.0.2.10" as const, secret_key: { secret: "RADIUS" }, vrf: "guests" }];
     const desired = Platforms.get("routeros").render(serving({ "olt-1": { ...OLT, radius } }));
 
@@ -151,7 +147,7 @@ test("RouterOS takes RADIUS requests in the VRF its servers are reached through"
     expect(desired).toContain("/radius incoming\nset accept=yes vrf=guests");
 });
 
-test("RouterOS refuses servers that differ in what the router has one setting for, and names it shares with others", () => {
+test("RouterOS rejects servers with different values for one global setting, and server names that other entries use", () => {
     const device = serving({
         "olt-1": OLT,
         "olt-2": { ...OLT, interfaces: ["guests"], acct_interim_interval: 600 },
@@ -161,25 +157,27 @@ test("RouterOS refuses servers that differ in what the router has one setting fo
     const refused = Platforms.get("routeros").unsupported(device);
 
     expect(refused).toContain(
-        "services.pppoe_server.olt-2, RouterOS has one RADIUS setting for all its PPPoE servers: write the radius, acct_interim_interval, and dynamic_authorization of services.pppoe_server.olt-1"
+        "services.pppoe_server.olt-2: RouterOS has one RADIUS setting for all its PPPoE servers. Write the radius, acct_interim_interval, and dynamic_authorization of services.pppoe_server.olt-1."
     );
     expect(refused).toContain(
-        "services.pppoe_server.servers, named as services.dhcp_server.servers: RouterOS names the address pool of each after it. Give each its own name"
+        "services.pppoe_server.servers: The name is also in services.dhcp_server.servers, and the address pool of each gets that name. Give each a different name."
     );
-    expect(refused).toContain("services.pppoe_server.default, the name of a PPP profile RouterOS has itself: give it another name");
+    expect(refused).toContain(
+        "services.pppoe_server.default: RouterOS has a PPP profile with this name. Give the server a different name."
+    );
 });
 
-test("RouterOS refuses dynamic authorization from RADIUS servers in different VRFs", () => {
+test("RouterOS rejects dynamic authorization from RADIUS servers in different VRFs", () => {
     const radius = [
         { address: "192.0.2.10" as const, secret_key: { secret: "RADIUS" } },
         { address: "192.0.2.11" as const, secret_key: { secret: "RADIUS" }, vrf: "guests" },
     ];
     expect(Platforms.get("routeros").unsupported(serving({ "olt-1": { ...OLT, radius } }))).toContain(
-        "services.pppoe_server.olt-1.dynamic_authorization, with RADIUS servers in different VRFs: RouterOS takes their requests in one VRF"
+        "services.pppoe_server.olt-1.dynamic_authorization with RADIUS servers in different VRFs: RouterOS accepts their requests only in one VRF. Put the RADIUS servers in one VRF, or remove dynamic_authorization."
     );
 });
 
-test("the other platforms refuse a PPPoE server, each with its reason", () => {
+test("the other platforms reject a PPPoE server, and each error gives the cause", () => {
     for (const platform of ["junos", "vrp", "fortios", "raisecom-ros"]) {
         const [fixture] = Fixtures.ofPlatform(platform);
         const device = structuredClone(Fixtures.device(fixture ?? ""));
@@ -190,30 +188,30 @@ test("the other platforms refuse a PPPoE server, each with its reason", () => {
             .unsupported(device)
             .filter((path) => path.startsWith("services.pppoe_server"));
         expect(refused.length, platform).toBe(1);
-        expect(refused[0], platform).toMatch(/^services\.pppoe_server, .+/);
+        expect(refused[0], platform).toMatch(/^services\.pppoe_server[:,] .+/);
     }
 });
 
-test("validate checks the addresses, the sizes, and that each interface answers once for a service name", () => {
+test("validate checks the addresses and the sizes, and accepts one server for each interface and service name", () => {
     const device = serving({
         "olt-1": { ...OLT, local_address: "100.64.0.9", mtu: 1500, acct_interim_interval: 30 },
         "olt-2": { ...OLT, pool: ["100.64.1.9", "100.64.1.2"], dns: ["2001:db8::53" as never], radius: [] },
     });
 
     expect(findings(device, "error")).toEqual([
-        "services.pppoe_server.olt-1.local_address 100.64.0.9 is in pool: write a pool without it",
-        "services.pppoe_server.olt-1.mtu 1500 is not a whole number from 576 to 1492, the most RFC 2516 allows",
-        "services.pppoe_server.olt-1.acct_interim_interval 30 is not a whole number of seconds from 60, the least RFC 2869 allows",
-        "services.pppoe_server.olt-2 and services.pppoe_server.olt-1 both answer on servers: give each its own service_name",
-        "services.pppoe_server.olt-2.dns: '2001:db8::53' is not an IPv4 address, such as 192.0.2.1",
-        "services.pppoe_server.olt-2.pool starts at 100.64.1.9, after its last address 100.64.1.2",
-        "services.pppoe_server.olt-2.radius is empty: write the RADIUS servers that check subscribers",
+        "services.pppoe_server.olt-1.local_address 100.64.0.9 is in pool. Write a pool that does not contain it.",
+        "services.pppoe_server.olt-1.mtu 1500 is not an integer from 576 to 1492, which is the maximum of RFC 2516.",
+        "services.pppoe_server.olt-1.acct_interim_interval 30 is not an integer of 60 or more, in seconds. This is the minimum of RFC 2869.",
+        "services.pppoe_server.olt-2 and services.pppoe_server.olt-1 are on the same interface, servers. Give each server a different service_name.",
+        "services.pppoe_server.olt-2.dns: '2001:db8::53' is not an IPv4 address, such as 192.0.2.1.",
+        "services.pppoe_server.olt-2.pool has the first address 100.64.1.9, which is after the last address 100.64.1.2. Write the lower address first.",
+        "services.pppoe_server.olt-2.radius is empty. Write the RADIUS servers that authenticate the subscribers.",
     ]);
 });
 
-test("validate warns of a server without mtu", () => {
+test("validate shows a warning for a server without mtu", () => {
     const { mtu: _mtu, ...withoutMtu } = OLT;
     expect(findings(serving({ "olt-1": withoutMtu }), "warning")).toContain(
-        "services.pppoe_server.olt-1 has no mtu, so the platform picks one, which may be below the 1492 RFC 2516 allows. Write mtu: 1492"
+        "services.pppoe_server.olt-1 has no mtu, thus the platform uses its default. This can be less than 1492, the maximum of RFC 2516. Write mtu: 1492."
     );
 });

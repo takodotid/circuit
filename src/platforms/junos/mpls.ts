@@ -2,7 +2,6 @@ import type { Device } from "../../model";
 import type { JunosNames } from "./names";
 import type { JunosStatements } from "./statements";
 
-/** MPLS and LDP in the main instance. LDP knows the device by its router ID, so `unsupported()` requires the LSR ID to be the router ID. */
 export class JunosMpls {
     static render(out: JunosStatements, device: Device, names: JunosNames): void {
         const ldp = device.routing?.mpls?.ldp;
@@ -17,7 +16,6 @@ export class JunosMpls {
         }
     }
 
-    /** Junos has no LSR ID of its own for LDP in the main instance: it is the router ID. LDP for IPv6, targeted LDP, LDP's policies, the device's and its neighbors', and RSVP-TE wait for a router that runs MPLS. */
     static unsupported(device: Device): string[] {
         const mpls = device.routing?.mpls;
         const ldp = mpls?.ldp;
@@ -29,10 +27,10 @@ export class JunosMpls {
         const found = [
             ...[...(ldp.address_families?.includes("ipv6") ? ["address_families ipv6"] : []), ...keys].map((key) => `ldp.${key}`),
             ...(mpls.rsvp_te ? ["rsvp_te"] : []),
-        ].map((key) => `routing.mpls.${key}, not built for Junos yet: its MPLS is experimental, untested on a router that runs it`);
+        ].map((key) => `routing.mpls.${key}: Circuit does not build this on Junos at this time. MPLS was not tested on a Junos router.`);
         if (ldp.lsr_id !== device.routing?.router_id)
             found.push(
-                `routing.mpls.ldp.lsr_id ${ldp.lsr_id}, Junos takes the LSR ID from routing.router_id: write the same address in both`
+                `routing.mpls.ldp.lsr_id ${ldp.lsr_id}: Junos uses routing.router_id as the LSR ID. Write the same address in the two keys.`
             );
         return found;
     }

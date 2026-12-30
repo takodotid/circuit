@@ -1,5 +1,3 @@
-// A firewall rule whose `src` and `dst` lists hold both families. RouterOS refuses an IPv6 dst on its IPv4 filter, and a refused command mid-apply restores the backup and reboots the router.
-
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,7 +41,7 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-test("a src and a dst of different families are left out, and a rule with nothing else is reported", () => {
+test("Circuit ignores a src and a dst of different families, and gives a warning for a rule that has no other match", () => {
     const device = read.networks[0]?.devices.r1;
     expect(device?.firewall?.filter?.forward?.rules).toEqual([
         { description: "operators", if: { src: "10.0.20.0/24", dst: "192.0.2.2/32" }, then: "accept" },
@@ -53,6 +51,8 @@ test("a src and a dst of different families are left out, and a rule with nothin
     ]);
 
     const messages = device ? Checks.run([device], undefined).map((finding) => finding.message) : [];
-    expect(messages).toContain("firewall.filter.forward.rules (never): src and dst differ in family, so no packet matches both");
-    expect(messages.filter((message) => message.includes("differ in family"))).toHaveLength(1);
+    expect(messages).toContain(
+        "firewall.filter.forward.rules (never): src and dst are of different families, thus no packet can match the rule. Write two IPv4 prefixes or two IPv6 prefixes."
+    );
+    expect(messages.filter((message) => message.includes("are of different families"))).toHaveLength(1);
 });

@@ -15,10 +15,9 @@ export class Platforms {
         return Platforms.BY_NAME.get(name);
     }
 
-    /** Throws when there is none. */
     static get(name: string): Platform {
         const platform = Platforms.find(name);
-        if (!platform) throw new Error(`no adapter for platform ${name}`);
+        if (!platform) throw new Error(`Circuit has no adapter for platform ${name}.`);
 
         return platform;
     }

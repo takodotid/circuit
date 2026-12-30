@@ -1,43 +1,31 @@
-// What `circuit nat lookup` answers. It reads only the project, so it is right for a day in the past only if the config was the same then. A dynamic pool's blocks are in the device's log, not the config, so for one it says where to look.
-
 import type { DeterministicPoolNatRule, Device, PortRange, Prefix } from "../model";
 import { Address } from "./address";
 import { Derive } from "./derive";
 
-/** One subscriber of a pool address, and the ports it leaves with. */
 export type NatBlock = { subscriber: string; ports: PortRange };
 
-/** What the config says about one address, on one device. */
 export type NatAnswer = {
     device: string;
     to_pool: string;
-    /** The subscribers' prefix, `if.src`. */
     src: string;
     port_set_size: number;
     pool_address: string;
-    /** The one subscriber, when the address was a subscriber's, or the port was given. */
     subscriber?: string;
-    /** The one subscriber's ports. */
     ports?: PortRange;
-    /** Every subscriber that shares the pool address, when asked for the address alone. */
     subscribers?: NatBlock[];
 };
 
 export type NatFound = {
     answers: NatAnswer[];
-    /** Why an address a pool holds still has no subscriber, such as a port below 1024. */
     notes: string[];
-    /** Every pool of the project, to say what exists when nothing matched. */
     pools: string[];
 };
 
 type Mapping = { device: string; rule: DeterministicPoolNatRule; src: Prefix };
 
 export class NatLookup {
-    /** How many subscribers of one pool address the text lists. */
     private static readonly LISTED = 64;
 
-    /** Deterministic pool rules `validate` accepts: IPv4 prefixes, a pool no larger than the subscribers, and blocks that fit. One for each distinct pool, since an interface set makes a rule per interface. */
     private static mappings(devices: readonly Device[]): Mapping[] {
         const available = Derive.POOL_PORTS.max - Derive.POOL_PORTS.min + 1;
         const found = new Map<string, Mapping>();
@@ -69,7 +57,6 @@ export class NatLookup {
         return { min, max: min + size - 1 };
     }
 
-    /** The mapping of one subscriber: RFC 7422's sequential one, as `Derive.poolAddresses` lists it. */
     private static block(mapping: Mapping, subscriber: bigint): NatBlock & { pool_address: string } {
         const { rule, src } = mapping;
         const perAddress = BigInt(Derive.subscribersPerAddress(src, rule.to_pool));
@@ -82,12 +69,10 @@ export class NatLookup {
         };
     }
 
-    /** `1024-3039`. */
     static range(ports: PortRange): string {
         return `${ports.min}-${ports.max}`;
     }
 
-    /** The answers as lines. A pool address alone lists its subscribers, the first `listed` of them. */
     static text(answers: readonly NatAnswer[], address: string, port: number | undefined, listed = NatLookup.LISTED): string {
         const lines: string[] = [];
 
@@ -98,25 +83,23 @@ export class NatLookup {
                 const shown = answer.subscribers.slice(0, listed);
                 const more = answer.subscribers.length - shown.length;
                 lines.push(
-                    `${answer.device}: ${address} is shared by ${answer.subscribers.length} subscribers (${pool}, port_set_size ${answer.port_set_size})`
+                    `${answer.device}: ${answer.subscribers.length} subscribers share ${address} (${pool}, port_set_size ${answer.port_set_size})`
                 );
                 for (const each of shown) lines.push(`    ${each.subscriber}  ports ${NatLookup.range(each.ports)}`);
-                if (more > 0) lines.push(`    and ${more} more. Give a port to find one, or use --format json for all.`);
+                if (more > 0)
+                    lines.push(`    There are ${more} more. Give a port to find one subscriber, or use --format json to show all.`);
             } else if (port !== undefined && answer.subscriber && answer.ports) {
                 lines.push(
                     `${answer.device}: ${answer.pool_address}:${port} is ${answer.subscriber} (${pool}, ports ${NatLookup.range(answer.ports)})`
                 );
             } else if (answer.ports) {
-                lines.push(
-                    `${answer.device}: ${address} leaves as ${answer.pool_address}, ports ${NatLookup.range(answer.ports)} (${pool})`
-                );
+                lines.push(`${answer.device}: ${address} uses ${answer.pool_address}, ports ${NatLookup.range(answer.ports)} (${pool})`);
             }
         }
 
         return `${lines.join("\n")}\n`;
     }
 
-    /** Dynamic pools that hold `address`: the config can't say who had it, only the device's log of its blocks can. */
     private static dynamic(devices: readonly Device[], address: string): { notes: string[]; pools: string[] } {
         const notes: string[] = [];
         const pools: string[] = [];
@@ -129,7 +112,7 @@ export class NatLookup {
                 if (!pools.includes(pool)) pools.push(pool);
                 if (!Address.contains(rule.to_pool, address)) continue;
 
-                const note = `${device.name}: ${address} is in to_pool ${rule.to_pool}, which gives blocks of ports as subscribers need them, so the config can't say who had it. Find the address and port in the device's log of the blocks it gave, at the time of the report.`;
+                const note = `${device.name}: ${address} is in to_pool ${rule.to_pool}, a dynamic pool, thus the config does not show its subscribers. The device records each block of ports in its log. Find the address, the port, and the time there.`;
                 if (!notes.includes(note)) notes.push(note);
             }
         }
@@ -137,7 +120,6 @@ export class NatLookup {
         return { notes, pools };
     }
 
-    /** Where `address` is in the pools: as a subscriber, or as a pool address, with or without a port. */
     static find(devices: readonly Device[], address: string, port?: number): NatFound {
         const mappings = NatLookup.mappings(devices);
         const dynamic = NatLookup.dynamic(devices, address);
@@ -151,7 +133,7 @@ export class NatLookup {
 
             if (Address.contains(src, address)) {
                 if (port !== undefined) {
-                    notes.push(`${device}: ${address} is a subscriber of ${src}, not a pool address. Leave the port out.`);
+                    notes.push(`${device}: ${address} is a subscriber of ${src}, and not a pool address. Remove the port.`);
                     continue;
                 }
 
@@ -177,14 +159,14 @@ export class NatLookup {
 
             const where = `${device}: ${address} is in to_pool ${rule.to_pool}, but port ${port}`;
             const last = NatLookup.ports(rule.port_set_size, perAddress - 1).max;
-            const blocks = `The blocks run from ${Derive.POOL_PORTS.min} to ${last}.`;
+            const blocks = `The blocks are from ${Derive.POOL_PORTS.min} to ${last}.`;
 
             if (port < Derive.POOL_PORTS.min) {
-                notes.push(`${where} is below ${Derive.POOL_PORTS.min}, so no block holds it. ${blocks}`);
+                notes.push(`${where} is less than ${Derive.POOL_PORTS.min}, thus no block contains it. ${blocks}`);
                 continue;
             }
             if (port > last) {
-                notes.push(`${where} is past the last block. ${blocks}`);
+                notes.push(`${where} is after the last block. ${blocks}`);
                 continue;
             }
 

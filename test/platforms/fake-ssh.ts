@@ -1,24 +1,19 @@
-// A fake device over SSH. It takes one password, for one user or each of a list, such as a user with and without RouterOS's flags. `answer` answers each exec command and each line typed into the shell, and `commands` keeps them. SFTP reads `files`.
-
 import { generateKeyPairSync } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { Server, utils } from "ssh2";
 import type { SFTPWrapper } from "ssh2";
 
 export type FakeShell = {
-    /** What the shell prints when it opens, prompt included. */
     banner: string;
-    /** What it prints after each answer. */
     prompt: () => string;
 };
 
-/** An answer that arrives in parts, each after a pause, as on a slow or lossy path. */
 export type FakeParts = { parts: { text: string; after: number }[] };
 
 export class FakeSshDevice {
     static readonly PASSWORD = "lab-pass";
 
-    /** One RSA host key for every fake device: a port the system gives again in the same run then shows the key known_hosts holds for it. */
+    /** All devices have one key, because the system can give the same port again in one run. */
     private static readonly HOST_KEY = generateKeyPairSync("rsa", {
         modulusLength: 2048,
         privateKeyEncoding: { type: "pkcs1", format: "pem" },
@@ -26,9 +21,7 @@ export class FakeSshDevice {
     }).privateKey;
 
     readonly commands: string[] = [];
-    /** The lines typed into a shell, which `commands` holds too. */
     readonly shellLines: string[] = [];
-    /** What SFTP reads, by path. */
     readonly files = new Map<string, Buffer>();
     private readonly server: Server;
 
@@ -73,7 +66,6 @@ export class FakeSshDevice {
                         stream.on("data", (chunk: Buffer) => {
                             typed += chunk.toString("utf8");
 
-                            // A terminal sends each line on its own; answer each one whole, with its echo, as a device does.
                             for (let end = typed.search(/\r?\n|\r/); end >= 0; end = typed.search(/\r?\n|\r/)) {
                                 const line = typed.slice(0, end);
                                 typed = typed.slice(end).replace(/^\r?\n|^\r/, "");
@@ -85,7 +77,6 @@ export class FakeSshDevice {
                                     continue;
                                 }
 
-                                // Each part waits its pause after the one before; the prompt follows the last.
                                 stream.write(`${line}\r\n`);
                                 let delay = 0;
                                 for (const part of answer.parts) {
@@ -103,25 +94,35 @@ export class FakeSshDevice {
         });
     }
 
-    /** An answer in parts, all at once, for an exec. */
     private static whole(answer: string | FakeParts): string {
         return typeof answer === "string" ? answer : answer.parts.map((part) => part.text).join("");
     }
 
-    /** Reads of `files`, as a device's SFTP server answers them. Each handle is a file's place among those opened. */
     private serveFiles(sftp: SFTPWrapper): void {
         const { STATUS_CODE } = utils.sftp;
         const opened: Buffer[] = [];
         const contentOf = (handle: Buffer) => opened[handle.readUInt32BE(0)];
 
-        sftp.on("OPEN", (request, path) => {
-            const content = this.files.get(path);
+        const written = new Map<number, string>();
+
+        sftp.on("OPEN", (request, path, flags) => {
+            const writes = Boolean(flags & utils.sftp.OPEN_MODE.WRITE) && !path.endsWith("/");
+            const content = writes ? Buffer.alloc(0) : this.files.get(path);
             if (!content) return sftp.status(request, STATUS_CODE.NO_SUCH_FILE);
 
             const handle = Buffer.alloc(4);
-            handle.writeUInt32BE(opened.push(content) - 1);
+            const number = opened.push(content) - 1;
+            handle.writeUInt32BE(number);
+            if (writes) written.set(number, path);
             sftp.handle(request, handle);
         });
+        sftp.on("WRITE", (request, handle, _offset, data) => {
+            const number = handle.readUInt32BE(0);
+            opened[number] = Buffer.concat([opened[number]!, data]);
+            this.files.set(written.get(number)!, opened[number]);
+            sftp.status(request, STATUS_CODE.OK);
+        });
+        sftp.on("FSETSTAT", (request) => sftp.status(request, STATUS_CODE.OK));
         sftp.on("FSTAT", (request, handle) => {
             const size = contentOf(handle)?.length ?? 0;
             sftp.attrs(request, { mode: 0o644, uid: 0, gid: 0, size, atime: 0, mtime: 0 });
@@ -139,7 +140,6 @@ export class FakeSshDevice {
         return this.answer(command);
     }
 
-    /** Listen on a free port on 127.0.0.1, and give the port. */
     listen(): Promise<number> {
         return new Promise((done) => this.server.listen(0, "127.0.0.1", () => done((this.server.address() as AddressInfo).port)));
     }

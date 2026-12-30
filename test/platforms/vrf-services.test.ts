@@ -1,11 +1,8 @@
-// The device's own services in a VRF. RouterOS was tested on the CI CHRs (test/platforms/routeros-chr-vrf-services.test.ts). A QFX5100 with Junos 21.4R3 committed a syslog collector in a VRF, and passed NTP, RADIUS, and a DHCP server there in `commit check`. A CE6855 with VRP V200R005C00SPC800 committed NTP, DNS, syslog, and RADIUS servers in one, and took SNMP there in a candidate.
-
 import { expect, test } from "bun:test";
 import type { Device, RadiusServer } from "../../src/model";
 import { Platforms } from "../../src/platforms";
 import { Fixtures } from "../fixtures";
 
-/** A fixture's device with its `management` VLAN interface in VRF `mgmt`, and every service of its own there. */
 function inVrf(fixture: string): Device {
     const device = Fixtures.device(fixture);
     const vrf = "mgmt";
@@ -29,7 +26,7 @@ function inVrf(fixture: string): Device {
     };
 }
 
-test("RouterOS puts each service in the VRF, and a server's address names it", () => {
+test("RouterOS puts each service in the VRF, and the address of a server contains the VRF", () => {
     const desired = Platforms.get("routeros").render(inVrf("platforms--example-router"));
 
     for (const line of [
@@ -43,13 +40,15 @@ test("RouterOS puts each service in the VRF, and a server's address names it", (
         expect(desired).toMatch(line);
 });
 
-test("RouterOS refuses FTP in a VRF", () => {
+test("RouterOS rejects FTP in a VRF", () => {
     const device = inVrf("platforms--example-router");
     const ftp = { ...device, management: { ...device.management, ftp: { vrf: "mgmt" } } };
-    expect(Platforms.get("routeros").unsupported(ftp)).toContain("management.ftp.vrf, the platform answers FTP in the main table only");
+    expect(Platforms.get("routeros").unsupported(ftp)).toContain(
+        "management.ftp.vrf: RouterOS has FTP only in the main routing table. Remove vrf."
+    );
 });
 
-test("Junos reaches syslog, NTP, and RADIUS servers through the routing instance, and serves DHCP in it", () => {
+test("Junos connects to syslog, NTP, and RADIUS servers through the routing instance, and has its DHCP server in the instance", () => {
     const junos = Platforms.get("junos");
     const device = inVrf("platforms--example-aggregation-switch");
     const desired = junos.render(device);
@@ -70,15 +69,14 @@ test("Junos reaches syslog, NTP, and RADIUS servers through the routing instance
     ]);
     expect(junos.unsupported(device)).toEqual(
         expect.arrayContaining([
-            "management.ssh.vrf, Junos runs it in the main table only: of the management services, only the REST API takes a routing instance",
-            "system.dns.vrf, Junos 21.4 reaches a resolver through mgmt_junos only",
-            "monitoring.snmp.vrf, as a manager in a routing instance sends Junos the community <instance>@<community>, not the one written",
+            "management.ssh.vrf: Junos runs this service only in the main routing table. Of the management services, only the REST API can use a routing instance. Remove vrf.",
+            "system.dns.vrf: Junos 21.4 connects to a resolver only through mgmt_junos. Remove vrf.",
+            "monitoring.snmp.vrf: A manager in a routing instance sends the community <instance>@<community> to Junos, not the community in the config. Remove vrf.",
         ])
     );
 });
 
-// As a QFX5100 on 21.4R3-S8.5 printed it in a private candidate, which passed `commit check`. Nothing was committed.
-test("Junos runs the REST API in a VRF, experimentally, as the only management service with a routing instance", () => {
+test("Junos has the REST API in a VRF, with `--experimental`, and no other management service can use a routing instance", () => {
     const junos = Platforms.get("junos");
     const device = inVrf("platforms--example-aggregation-switch");
     device.management = { ...device.management, ssh: {}, api: { vrf: "mgmt" } };
@@ -88,23 +86,21 @@ test("Junos runs the REST API in a VRF, experimentally, as the only management s
     expect(junos.unsupported(device).filter((gap) => gap.startsWith("management."))).toEqual([]);
 });
 
-// On a FG-3700D with 6.2.2, SSH answered on an interface in VRF 1 of a test VDOM, and not on one in VRF 0 without it. A RADIUS server's request with a source address in VRF 1 left by VRF 0's route.
-test("FortiOS answers SSH, and SNMP experimentally, on the interfaces of their VRF, and refuses the rest of the services in a VRF", () => {
+test("FortiOS answers SSH, and experimental SNMP, on the interfaces of their VRF, and rejects all other services in a VRF", () => {
     const fortios = Platforms.get("fortios");
     const device = inVrf("platforms--example-firewall");
     const desired = fortios.render(device);
     const access = (name: string) =>
         new RegExp(`edit "${name}"\\n(?:(?! {4}next)[^\\n]*\\n)*? {8}set allowaccess ([^\\n]*)\\n`).exec(desired)?.[1];
 
-    // `management` is in VRF mgmt, with SSH and SNMP; `servers` in the main table, with HTTPS and FortiManager's protocol.
     expect(access("management")).toBe("ping ssh snmp");
     expect(access("servers")).toBe("ping https fgfm");
     expect(fortios.experimental!(device)).toContain("monitoring.snmp.vrf");
     expect(fortios.unsupported(device).filter((gap) => /vrf|traps/.test(gap))).toEqual([
-        "system.ntp.vrf, FortiOS 6.2 has no VRF setting for it: vrf-select comes in 7.6.1",
-        "system.dns.vrf, FortiOS 6.2 has no VRF setting for it: vrf-select comes in 7.6.1",
-        "monitoring.syslog[0].vrf, FortiOS 6.2 has no VRF setting for it: vrf-select comes in 7.6.1",
-        "system.aaa.radius[0].vrf, FortiOS 6.2 has no VRF setting for it: vrf-select comes in 7.6.1",
+        "system.ntp.vrf: FortiOS 6.2 has no VRF setting for this. FortiOS 7.6.1 adds vrf-select. Remove vrf.",
+        "system.dns.vrf: FortiOS 6.2 has no VRF setting for this. FortiOS 7.6.1 adds vrf-select. Remove vrf.",
+        "monitoring.syslog[0].vrf: FortiOS 6.2 has no VRF setting for this. FortiOS 7.6.1 adds vrf-select. Remove vrf.",
+        "system.aaa.radius[0].vrf: FortiOS 6.2 has no VRF setting for this. FortiOS 7.6.1 adds vrf-select. Remove vrf.",
     ]);
 
     const trapping: Device = {
@@ -112,11 +108,11 @@ test("FortiOS answers SSH, and SNMP experimentally, on the interfaces of their V
         monitoring: { ...device.monitoring, snmp: { ...device.monitoring!.snmp!, traps: [{ address: "192.0.2.15" }] } },
     };
     expect(fortios.unsupported(trapping)).toContain(
-        "monitoring.snmp.traps, beside monitoring.snmp.vrf: FortiOS 6.2 has no VRF setting for traps, only a source address"
+        "monitoring.snmp.traps with monitoring.snmp.vrf: FortiOS 6.2 has a source address for traps, but no VRF setting. Remove one of the two."
     );
 });
 
-test("VRP names the VRF on each server, takes SNMP into it as experimental, and refuses a login service there", () => {
+test("VRP writes the VRF on each server, has SNMP in the VRF as experimental, and rejects a login service there", () => {
     const vrp = Platforms.get("vrp");
     const device = inVrf("platforms--example-switch");
     const desired = vrp.render(device);
@@ -131,11 +127,10 @@ test("VRP names the VRF on each server, takes SNMP into it as experimental, and 
         expect(desired).toContain(`${line}\n`);
 
     expect(vrp.unsupported(device).filter((gap) => /\.vrf\b/.test(gap))).toEqual([
-        "management.ssh.vrf, the switch binds a login service to one interface, not to a VRF",
+        "management.ssh.vrf: The switch binds a login service to one interface, and not to a VRF. Remove vrf.",
     ]);
     expect(vrp.experimental!(device)).toContain("monitoring.snmp.vrf");
 
-    // A secondary server is undone by its VRF too, without its key.
     const second: RadiusServer = { address: "192.0.2.12", secret_key: { secret: "RADIUS_KEY" }, vrf: "mgmt" };
     const two = {
         ...device,

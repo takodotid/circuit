@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { EosBgp } from "../../src/platforms/eos/bgp";
 
-/** A switch with a loopback and a routed port, whose BGP is `bgp`, with the other routing keys of `routing`. */
 function switchWith(bgp: object, routing: object = {}): Device {
     return {
         name: "edge-7060",
@@ -20,7 +19,7 @@ function switchWith(bgp: object, routing: object = {}): Device {
 
 const REJECT = "route-map circuit-reject-all deny 10";
 
-test("a transit session is written whole, in the form EOS prints, with the prefixes the device originates", () => {
+test("a transit session has all its lines in the format of EOS, with the prefixes that the device originates", () => {
     const device = switchWith(
         {
             asn: 64500,
@@ -67,7 +66,7 @@ test("a transit session is written whole, in the form EOS prints, with the prefi
     expect(EosBgp.refused(device)).toEqual([]);
 });
 
-test("a session with no policy denies every route and has no route limit, since EOS permits all and stops at 256000 routes", () => {
+test("a session without a policy denies all routes and has no route limit, because EOS stops a session at 256000 routes", () => {
     const device = switchWith({ asn: 64500, neighbors: { terramix: { address: "192.0.2.0", remote_as: 64497 } } });
 
     expect(EosBgp.lines(device)).toEqual([
@@ -81,7 +80,7 @@ test("a session with no policy denies every route and has no route limit, since 
     ]);
 });
 
-test("a neighbor group is a peer group, and a member writes only what differs from it", () => {
+test("a neighbor group is a peer group, and a member has only the settings that are different", () => {
     const device = switchWith({
         asn: 64500,
         neighbor_groups: {
@@ -110,13 +109,12 @@ test("a neighbor group is a peer group, and a member writes only what differs fr
         "   neighbor 192.0.2.0 peer group transit",
         "   neighbor 192.0.2.2 peer group transit",
         "   neighbor 192.0.2.2 description Backup",
-        // The group has a keepalive, the member a hold time: one line holds both.
         "   neighbor 192.0.2.2 timers 30 90",
         "   neighbor 192.0.2.2 route-map backup-out out",
     ]);
 });
 
-test("an IPv6 session is activated in the IPv6 address family, and each family's networks move into its own block", () => {
+test("an IPv6 session is active in the IPv6 address family, and the networks of each family are in its block", () => {
     const device = switchWith({
         asn: 64500,
         originated_prefixes: ["198.51.100.0/24", "2001:db8:100::/48"],
@@ -142,7 +140,7 @@ test("an IPv6 session is activated in the IPv6 address family, and each family's
     ]);
 });
 
-test("a session of EVPN alone opens the IPv4 block, so the IPv4 networks print there", () => {
+test("a session with only EVPN opens the IPv4 block, thus the IPv4 networks print there", () => {
     const device = switchWith({
         asn: 64500,
         originated_prefixes: ["198.51.100.0/24"],
@@ -160,7 +158,7 @@ test("a session of EVPN alone opens the IPv4 block, so the IPv4 networks print t
     expect(lines).not.toContain("   network 198.51.100.0/24");
 });
 
-test("a session in a VRF is written whole inside the VRF's block, and its group is no peer group", () => {
+test("a session in a VRF has all its lines in the block of the VRF, and its group is not a peer group", () => {
     const device = switchWith(
         {
             asn: 64500,
@@ -196,7 +194,7 @@ test("a session in a VRF is written whole inside the VRF's block, and its group 
     ]);
 });
 
-test("a route reflector, a confederation, and multihop write the lines EOS prints for them", () => {
+test("a route reflector, a confederation, and multihop give the lines that EOS prints for them", () => {
     const device = switchWith({
         asn: 65001,
         cluster_id: "192.0.2.100",
@@ -218,15 +216,15 @@ test("a route reflector, a confederation, and multihop write the lines EOS print
     expect(lines).toContain("   neighbor 203.0.113.9 update-source Loopback0");
 });
 
-test("without BGP, or without an AS to run it in, nothing is rendered", () => {
+test("without BGP, or without an AS number for it, the render is empty", () => {
     expect(EosBgp.lines({ ...switchWith({}), routing: {} } as Device)).toEqual([]);
 
     const noAs = switchWith({ neighbors: { terramix: { address: "192.0.2.0", remote_as: 64497 } } });
     expect(EosBgp.lines(noAs)).toEqual([]);
-    expect(EosBgp.refused(noAs)).toEqual(["routing.bgp.asn, absent: write it here or in circuit.ts"]);
+    expect(EosBgp.refused(noAs)).toEqual(["routing.bgp.asn: The AS number is missing. Write it here or in circuit.ts."]);
 });
 
-test("what EOS can't take is refused with what to write instead", () => {
+test("Circuit rejects the settings that EOS cannot accept, and tells the user the correction", () => {
     const device = switchWith(
         {
             asn: 64500,
@@ -250,27 +248,38 @@ test("what EOS can't take is refused with what to write instead", () => {
     );
 
     expect(EosBgp.refused(device)).toEqual([
-        "routing.bgp.neighbor_groups.transit.address_families vpnv4, VPN routes are not built on EOS yet: remove vpnv4",
-        "routing.bgp.neighbors.provider.role provider, EOS has no BGP roles (RFC 9234): remove role, and keep a route leak out in the import_policy and export_policy",
-        "routing.bgp.neighbors.provider.passive false, its group transit writes true: EOS keeps what a group sets, and an override is not built yet. Remove passive from the group, and write it on the neighbors that need it",
-        "routing.bgp.neighbors.stub-v6.local_address 203.0.113.77, no port or interface of this device holds it: EOS takes an interface as the source of a session, so write an address of one",
-        "routing.bgp.neighbors.stub-v6.address_families ipv4, a session to an ipv6 address carries ipv4 routes only with a next hop of ipv4, which Circuit has no key for: write a session for each family",
-        "routing.bgp.neighbors.limited.max_prefixes, EOS keeps a session closed on its route limit until `clear ip bgp`, and Arista doesn't say that a restart timer opens it again: write a number, or warn_only: true",
-        "routing.bgp.neighbors.limited.bfd, BFD on a multihop session is not built on EOS yet: remove bfd, or remove multihop",
-        "routing.bgp.neighbors.table.routing_table transit-only, EOS routes in VRFs, not in tables: write vrf with a VRF of routing.vrfs",
-        "routing.bgp.originated_prefixes, with a neighbor in VRF aluxis: EOS takes them in the default table's BGP only, and Circuit doesn't build them for a VRF yet",
+        "routing.bgp.neighbor_groups.transit.address_families vpnv4: Circuit does not build VPN routes on EOS at this time. Remove vpnv4.",
+        "routing.bgp.neighbors.provider.role provider: EOS has no BGP roles (RFC 9234). Remove role, and prevent route leaks with import_policy and export_policy.",
+        "routing.bgp.neighbors.provider.passive false: The group transit has true. EOS keeps the setting of a group, and Circuit does not build an override at this time. Remove passive from the group, and write it on the neighbors that need it.",
+        "routing.bgp.neighbors.stub-v6.local_address 203.0.113.77: No port or interface of this device has this address. EOS uses an interface as the source of a session. Write the address of an interface.",
+        "routing.bgp.neighbors.stub-v6.address_families ipv4: A session to an ipv6 address needs an ipv4 next hop for ipv4 routes. Circuit has no key for this. Write a session for each family.",
+        "routing.bgp.neighbors.limited.max_prefixes: At its route limit, EOS keeps a session closed until `clear ip bgp`. Arista does not tell if a restart timer opens it again. Write a number, or `warn_only: true`.",
+        "routing.bgp.neighbors.limited.bfd: Circuit does not build BFD on a multihop session on EOS at this time. Remove bfd, or remove multihop.",
+        "routing.bgp.neighbors.table.routing_table transit-only: EOS routes in VRFs, not in tables. Write vrf with a VRF of routing.vrfs.",
+        "routing.bgp.originated_prefixes: A neighbor is in VRF aluxis. EOS accepts this key only for BGP in the default table, and Circuit does not build it for a VRF at this time.",
     ]);
 });
 
-test("a timer written alone is refused, since EOS takes keepalive and hold time in one line", () => {
+test("Circuit rejects timers above the maximum of EOS, and a link-local address with its interface", () => {
+    const timers = { keepalive: 3601, hold_time: 7201 };
+    const device = switchWith({ asn: 64500, neighbors: { terramix: { address: "fe80::1%100g-1", remote_as: 64497, ...timers } } });
+
+    expect(EosBgp.refused(device)).toEqual([
+        "routing.bgp.neighbors.terramix.keepalive 3601: EOS accepts 0 to 3600 seconds.",
+        "routing.bgp.neighbors.terramix.hold_time 7201: EOS accepts 0, or 3 to 7200 seconds.",
+        "routing.bgp.neighbors.terramix.address fe80::1%100g-1: The address has a scope. EOS writes the interface differently, and Circuit does not build that at this time.",
+    ]);
+});
+
+test("Circuit rejects one timer without the other, because EOS sets the keepalive and the hold time in one line", () => {
     const device = switchWith({ asn: 64500, neighbors: { terramix: { address: "192.0.2.0", remote_as: 64497, hold_time: 90 } } });
 
     expect(EosBgp.refused(device)).toEqual([
-        "routing.bgp.neighbors.terramix.hold_time, EOS sets both timers in one line: write keepalive and hold_time",
+        "routing.bgp.neighbors.terramix.hold_time: EOS sets the two timers in one line. Write keepalive and hold_time.",
     ]);
 });
 
-test("an EVPN session is activated in the EVPN family, and one that carries no IPv4 routes is taken out of the IPv4 family", () => {
+test("an EVPN session is active in the EVPN family, and is not in the IPv4 family when it has no IPv4 routes", () => {
     const device = switchWith({
         asn: 64500,
         neighbors: {
@@ -310,7 +319,7 @@ test("an EVPN session is activated in the EVPN family, and one that carries no I
     expect(EosBgp.refused(device)).toEqual([]);
 });
 
-test("a session of EVPN alone gets no route map that denies all, which would deny its EVPN routes too", () => {
+test("a session with only EVPN has no route map that denies all, because it also denies the EVPN routes", () => {
     const device = switchWith({
         asn: 64500,
         neighbors: {
@@ -326,13 +335,13 @@ test("a session of EVPN alone gets no route map that denies all, which would den
     ]);
 });
 
-test("EVPN routes in a VRF's session are refused, since EOS carries them in the default table's BGP", () => {
+test("Circuit rejects EVPN routes in a session of a VRF, because EOS sends them only in the default table", () => {
     const device = switchWith({
         asn: 64500,
         neighbors: { aluxis: { address: "192.0.2.10", remote_as: 64498, vrf: "aluxis", address_families: ["l2vpn-evpn"] } },
     });
 
     expect(EosBgp.refused(device)).toEqual([
-        "routing.bgp.neighbors.aluxis.address_families l2vpn-evpn, in VRF aluxis: EOS carries EVPN routes in the default table's BGP only",
+        "routing.bgp.neighbors.aluxis.address_families l2vpn-evpn: The session is in VRF aluxis. EOS sends EVPN routes only in the default table. Remove l2vpn-evpn, or remove vrf.",
     ]);
 });

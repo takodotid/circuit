@@ -1,5 +1,3 @@
-// Studio's build reads the doc comment of every device field from src/config/, so the page shows it when the pointer is on the field. Only the build runs this file: the `circuit` binary has no TypeScript compiler.
-
 import { join } from "node:path";
 import ts from "typescript-6";
 import type { FieldTree, PackedFieldDocs } from "./app/src/lib/field-docs.ts";
@@ -7,9 +5,7 @@ import type { FieldTree, PackedFieldDocs } from "./app/src/lib/field-docs.ts";
 export class FieldDocsReader {
     private static readonly MAX_DEPTH = 12;
 
-    /**
-     * Every field of a device, by path, with its doc comment: `routing.bgp.neighbors.*.remote_as`. `*` stands for any name in a map keyed by name, and for any item of a list.
-     */
+    /** Reads the documentation of each field, with `*` in its path for a name or a list item. */
     static read(configFolder = join(import.meta.dirname, "..", "config")): Record<string, string> {
         const file = join(configFolder, "device.ts");
         const program = ts.createProgram([file], {
@@ -26,14 +22,13 @@ export class FieldDocsReader {
         const source = program.getSourceFile(file);
         const module = source && checker.getSymbolAtLocation(source);
         const device = module && checker.getExportsOfModule(module).find((symbol) => symbol.name === "AnyDevice");
-        if (!device) throw new Error(`no AnyDevice in ${file}`);
+        if (!device) throw new Error(`${file} has no type AnyDevice.`);
 
         const docs: Record<string, string> = {};
         FieldDocsReader.walk(checker, checker.getDeclaredTypeOfSymbol(device), "", docs, []);
         return docs;
     }
 
-    /** The object types a field's value can be: each member of a union, each item of a list, each value of a map. */
     private static shapes(checker: ts.TypeChecker, type: ts.Type): { type: ts.Type; stars: string }[] {
         const members = type.isUnion() ? type.types : [type];
 
@@ -47,7 +42,6 @@ export class FieldDocsReader {
             }
             if (!(member.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) || member.getCallSignatures().length) return [];
 
-            // A map keyed by name, such as VLANs: each value as the item.
             const byName = checker.getIndexInfoOfType(member, ts.IndexKind.String);
             if (byName && !checker.getPropertiesOfType(member).length)
                 return FieldDocsReader.shapes(checker, byName.type).map((shape) => ({ ...shape, stars: `${shape.stars}.*` }));
@@ -57,13 +51,11 @@ export class FieldDocsReader {
     }
 
     private static walk(checker: ts.TypeChecker, type: ts.Type, path: string, docs: Record<string, string>, seen: ts.Type[]): void {
-        // A type inside itself, such as a nested group, is read once.
         if (seen.includes(type) || seen.length > FieldDocsReader.MAX_DEPTH) return;
 
         for (const property of checker.getPropertiesOfType(type)) {
             const at = path ? `${path}.${property.name}` : property.name;
             const doc = ts.displayPartsToString(property.getDocumentationComment(checker)).replace(/\s+/g, " ").trim();
-            // The members of a union may each say it their own way: each is kept, once.
             if (doc && !docs[at]?.includes(doc)) docs[at] = docs[at] ? `${docs[at]} ${doc}` : doc;
 
             const value = checker.getNonNullableType(checker.getTypeOfSymbol(property));
@@ -72,7 +64,6 @@ export class FieldDocsReader {
         }
     }
 
-    /** The docs as the page carries them: each text once, and the paths as a tree, so a path shared by many fields is written once. A secret's own fields are left out: Studio shows a secret as `secret("NAME")`. */
     static pack(docs: Readonly<Record<string, string>>): PackedFieldDocs {
         const texts: string[] = [];
         const tree: Record<string, FieldTree> = {};
@@ -92,7 +83,6 @@ export class FieldDocsReader {
             if (node) node[0] = texts.indexOf(doc);
         }
 
-        // A field with nothing inside keeps no empty map.
         const prune = (node: FieldTree): void => {
             if (!node[1]) return;
             if (!Object.keys(node[1]).length) node.length = 1;

@@ -1,21 +1,16 @@
-// `NAME="value"` lines, each value encrypted, so the file is safe to commit. A value is AES-256-GCM, with a key made from the file's password by scrypt, and bound to its name. The password is never in the file. Where it comes from is in docs/guide/secrets.md, and the crypto in SECURITY.md.
-
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { OnePassword } from "./one-password";
 
-/** What a value in a secrets file is: encrypted, a 1Password reference, empty, or plain text, which Circuit refuses. */
 export type SecretKind = "encrypted" | "1password" | "empty" | "not encrypted";
 
 export class SecretsFile {
-    /** Where a network's secrets are when `circuit()` names no file. */
     static readonly DEFAULT = ".circuit/secrets";
-    /** The name that holds the password: in the environment as the password or a 1Password reference, in the file only as a 1Password reference. */
     static readonly PASSWORD = "CIRCUIT_SECRETS_PASSWORD";
     static readonly HEADER =
-        "# Circuit's secrets, each value encrypted, so this file is safe to commit. Change them with: circuit secrets\n";
+        "# The secrets of Circuit. Each value is encrypted, thus you can commit this file. To change a secret, use circuit secrets.\n";
 
     private static readonly ENCRYPTED = "encrypted:";
     private static readonly VERSION = 1;
@@ -23,19 +18,13 @@ export class SecretsFile {
     private static readonly IV_BYTES = 12;
     private static readonly TAG_BYTES = 16;
     private static readonly KEY_BYTES = 32;
-    /** 24 bytes are 32 characters in base64url, 192 bits. */
     private static readonly PASSWORD_BYTES = 24;
-    /** Scrypt's cost, OWASP's minimum: N = 2^17, r = 8, p = 1. About 0.2 s, once per run. It needs 128 MiB, above Node's default `maxmem` of 32 MiB, so `maxmem` is 256 MiB. */
     static readonly SCRYPT = { N: 131_072, r: 8, p: 1, maxmem: 268_435_456 };
 
-    /** A name at the start of a line, `NAME=` or `export NAME=`. */
     private static readonly ASSIGNMENT = /^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=(.*)$/;
 
-    /** One file per path, so a password typed once opens it for the whole run. */
     private static readonly opened = new Map<string, SecretsFile>();
-    /** Passwords typed in an earlier run that Circuit remembers after a yes, by the file's full path. */
     private static readonly held = new Map<string, string>();
-    /** Whether a remembered password was used in this run. */
     static usedHeld = false;
 
     readonly path: string;
@@ -44,7 +33,6 @@ export class SecretsFile {
 
     private constructor(
         readonly root: string,
-        /** The path as the project writes it, relative to its root. */
         readonly name: string
     ) {
         this.path = join(root, name);
@@ -57,24 +45,20 @@ export class SecretsFile {
         return file;
     }
 
-    /** A new run starts with no password. */
     static forget(): void {
         SecretsFile.opened.clear();
         SecretsFile.held.clear();
         SecretsFile.usedHeld = false;
     }
 
-    /** Passwords Circuit remembers, by the file's full path, so this run opens those files without asking. */
     static hold(passwords: Readonly<Record<string, string>>): void {
         for (const [path, password] of Object.entries(passwords)) SecretsFile.held.set(resolve(path), password);
     }
 
-    /** Whether Circuit already remembers this password for the file at `path`. */
     static holds(path: string, password: string): boolean {
         return SecretsFile.held.get(resolve(path)) === password;
     }
 
-    /** A `circuit secrets` command for the file `name`, with `--file` when it isn't `.circuit/secrets`. */
     static command(name: string, command: string): string {
         return `circuit secrets ${command}${name === SecretsFile.DEFAULT ? "" : ` --file ${name}`}`;
     }
@@ -90,7 +74,6 @@ export class SecretsFile {
         return "not encrypted";
     }
 
-    /** What stops a commit of a secrets file's text: a value in plain text, or a password written as itself. Empty when it may be committed. */
     static problemsIn(text: string, name: string): string[] {
         const problems: string[] = [];
         const plain: string[] = [];
@@ -99,13 +82,15 @@ export class SecretsFile {
             if (key === SecretsFile.PASSWORD) {
                 if (!value.startsWith("op://"))
                     problems.push(
-                        `${name} holds its own password. Only a 1Password reference may be written there: ${SecretsFile.PASSWORD}="op://vault/item/field". Delete the line.`
+                        `${name} contains the password of the file. The file can contain only a 1Password reference to it: ${SecretsFile.PASSWORD}="op://vault/item/field". Delete the line.`
                     );
             } else if (SecretsFile.kindOf(value) === "not encrypted") plain.push(key);
         }
 
         if (plain.length)
-            problems.unshift(`${name} holds ${plain.join(", ")} in plain text. Encrypt it with ${SecretsFile.command(name, "encrypt")}.`);
+            problems.unshift(
+                `${name} contains ${plain.join(", ")}, which is not encrypted. Encrypt the file with ${SecretsFile.command(name, "encrypt")}.`
+            );
         return problems;
     }
 
@@ -117,12 +102,10 @@ export class SecretsFile {
         return this.exists() ? readFileSync(this.path, "utf8") : "";
     }
 
-    /** Every name and value in the file, as written. */
     values(): Record<string, string> {
         return parseEnv(this.source()) as Record<string, string>;
     }
 
-    /** The secrets' names: every name but the password's. */
     names(): string[] {
         return Object.keys(this.values()).filter((name) => name !== SecretsFile.PASSWORD);
     }
@@ -141,34 +124,29 @@ export class SecretsFile {
         return Object.entries(this.values()).filter(([name, value]) => name !== SecretsFile.PASSWORD && SecretsFile.isEncrypted(value));
     }
 
-    /** Whether a value in the file is encrypted, so only its password opens the file. */
     hasEncrypted(): boolean {
         return this.encrypted().length > 0;
     }
 
-    /** Where the password comes from without anyone typing it: the environment first, then a 1Password reference in the file. */
     private passwordSource(): { where: string; value: string } | undefined {
         const fromEnvironment = process.env[SecretsFile.PASSWORD];
-        if (fromEnvironment) return { where: `the environment, ${SecretsFile.PASSWORD}`, value: fromEnvironment };
+        if (fromEnvironment) return { where: `the environment variable ${SecretsFile.PASSWORD}`, value: fromEnvironment };
 
         const inFile = this.values()[SecretsFile.PASSWORD];
         if (inFile?.startsWith("op://")) return { where: this.name, value: inFile };
         return undefined;
     }
 
-    /** Where the password comes from, said without reading it. Undefined when someone has to type it. */
     passwordLocation(): string | undefined {
         const source = this.passwordSource();
         if (!source) return undefined;
-        return source.value.startsWith("op://") ? `1Password, ${source.value} (set in ${source.where})` : source.where;
+        return source.value.startsWith("op://") ? `1Password, ${source.value} (from ${source.where})` : source.where;
     }
 
-    /** Whether a value of the file can be read now: the password is known, or there is nothing encrypted. */
     unlocked(): boolean {
         return this.password !== undefined;
     }
 
-    /** Open the file with the password from the environment or 1Password, when there is one. False when someone has to type it. */
     tryUnlock(): boolean {
         if (this.unlocked()) return true;
 
@@ -180,7 +158,6 @@ export class SecretsFile {
         return true;
     }
 
-    /** Open the file with a password typed in an earlier run that Circuit remembers. One that no longer opens it is dropped. */
     private unlockHeld(): boolean {
         const password = SecretsFile.held.get(resolve(this.path));
         if (password === undefined) return false;
@@ -195,7 +172,6 @@ export class SecretsFile {
         return true;
     }
 
-    /** Open the file with a password. It must open the values already encrypted; a file with none takes any password. */
     unlock(password: string, from?: string): void {
         if (!password) throw new Error(`The password of ${this.name} cannot be empty.`);
 
@@ -204,14 +180,13 @@ export class SecretsFile {
             try {
                 this.open(first[0], first[1], password);
             } catch {
-                throw new Error(`${from ? `The password from ${from}` : "That password"} does not open ${this.name}.`);
+                throw new Error(`${from ? `The password from ${from}` : "This password"} does not open ${this.name}.`);
             }
         }
 
         this.password = password;
     }
 
-    /** A password made for a person who left it empty. */
     static generatePassword(): string {
         return randomBytes(SecretsFile.PASSWORD_BYTES).toString("base64url");
     }
@@ -223,7 +198,6 @@ export class SecretsFile {
         return key;
     }
 
-    /** A value, encrypted for `name`: `encrypted:` then base64 of the version, salt, IV, ciphertext and tag. */
     private seal(name: string, value: string, password: string, salt: Buffer): string {
         const iv = randomBytes(SecretsFile.IV_BYTES);
         const cipher = createCipheriv("aes-256-gcm", this.key(password, salt), iv);
@@ -240,7 +214,7 @@ export class SecretsFile {
         const bytes = Buffer.from(value.slice(SecretsFile.ENCRYPTED.length), "base64");
         const head = 1 + SecretsFile.SALT_BYTES + SecretsFile.IV_BYTES;
         if (bytes[0] !== SecretsFile.VERSION || bytes.length < head + SecretsFile.TAG_BYTES)
-            throw new Error("not a value Circuit encrypted");
+            throw new Error("Circuit did not encrypt this value.");
 
         return {
             salt: bytes.subarray(1, 1 + SecretsFile.SALT_BYTES),
@@ -258,7 +232,6 @@ export class SecretsFile {
         return Buffer.concat([decipher.update(body), decipher.final()]).toString("utf8");
     }
 
-    /** The salt new values take: the one the file's values have, so one key opens them all. A file without one gets a new one. */
     private salt(): Buffer {
         const first = this.encrypted()[0];
         return first ? Buffer.from(SecretsFile.partsOf(first[1]).salt) : randomBytes(SecretsFile.SALT_BYTES);
@@ -267,32 +240,32 @@ export class SecretsFile {
     private needPassword(): string {
         if (this.password === undefined && !this.tryUnlock())
             throw new Error(
-                `${this.name} is encrypted, and Circuit has no password for it. Type it when Circuit asks, or give it in ${SecretsFile.PASSWORD}.`
+                `${this.name} is encrypted, and Circuit has no password for it. Type the password when Circuit shows the prompt, or give it in ${SecretsFile.PASSWORD}.`
             );
         return this.password!;
     }
 
-    /** The value of a name: decrypted, or read from 1Password. A value in plain text is refused: it has to be encrypted first. */
     reveal(name: string): string {
         const value = this.values()[name];
-        if (value === undefined || name === SecretsFile.PASSWORD) throw new Error(`${name} is not in ${this.name}`);
+        if (value === undefined || name === SecretsFile.PASSWORD) throw new Error(`${name} is not in ${this.name}.`);
         return this.decrypt(name, value);
     }
 
-    /** A value as written under `name`, decrypted or read from 1Password. */
     decrypt(name: string, value: string): string {
         const kind = SecretsFile.kindOf(value);
         if (kind === "1password") return OnePassword.read(value, name);
         if (kind === "empty") return value;
         if (kind === "not encrypted")
-            throw new Error(`${name} is in plain text in ${this.name}. Encrypt it first: ${SecretsFile.command(this.name, "encrypt")}`);
+            throw new Error(
+                `${name} is not encrypted in ${this.name}. Encrypt it first with ${SecretsFile.command(this.name, "encrypt")}.`
+            );
 
         try {
             return this.open(name, value, this.needPassword());
         } catch (error) {
             if ((error as Error).message.includes("Circuit has no password")) throw error;
             throw new Error(
-                `${name} in ${this.name} does not open with its password: it was changed by hand, or moved from another name.`,
+                `${name} in ${this.name} does not open with the password of the file. A person changed the value or its name manually.`,
                 {
                     cause: error,
                 }
@@ -300,24 +273,21 @@ export class SecretsFile {
         }
     }
 
-    /** A value at hand without asking anyone: only when the file is open. */
     revealIfOpen(name: string, value: string): string | undefined {
         if (SecretsFile.kindOf(value) === "1password") return OnePassword.cached(value);
         if (!SecretsFile.isEncrypted(value)) return value;
         return this.unlocked() ? this.open(name, value, this.password!) : undefined;
     }
 
-    /** Set a name: encrypted, or a 1Password reference as it is. The file must be open. */
     set(name: string, value: string): void {
         if (name === SecretsFile.PASSWORD)
             throw new Error(
-                `${name} holds the password's 1Password reference: write it with ${SecretsFile.command(this.name, "password")}.`
+                `${name} contains the 1Password reference of the password. Write it with ${SecretsFile.command(this.name, "password")}.`
             );
         const stored = value.startsWith("op://") ? SecretsFile.reference(value) : this.seal(name, value, this.needPassword(), this.salt());
         this.write(SecretsFile.upsert(this.source(), name, stored));
     }
 
-    /** Write where the password is in 1Password into the file, or take it out with undefined. */
     setPasswordReference(reference: string | undefined): void {
         if (reference === undefined) {
             this.write(SecretsFile.without(this.source(), SecretsFile.PASSWORD));
@@ -327,29 +297,25 @@ export class SecretsFile {
     }
 
     private static reference(value: string): string {
-        if (!/^op:\/\/[^"\r\n]+$/.test(value)) throw new Error(`${value} is not a 1Password reference, op://vault/item/field`);
+        if (!/^op:\/\/[^"\r\n]+$/.test(value)) throw new Error(`${value} is not a 1Password reference, such as op://vault/item/field.`);
         return value;
     }
 
-    /** Remove a name. False when it was not there. */
     remove(name: string): boolean {
         if (!(name in this.values()) || name === SecretsFile.PASSWORD) return false;
         this.write(SecretsFile.without(this.source(), name));
         return true;
     }
 
-    /** A value as the editor shows it: as it is, in quotes only when it starts or ends with a space or a quote, which the quotes then keep. */
     private static shown(value: string): string {
         return /^\s|\s$|^["']/.test(value) ? `"${value}"` : value;
     }
 
-    /** A value as the editor's line writes it: as typed, its spaces at either end dropped; one pair of quotes around it is taken off. */
     private static typed(text: string): string {
         const value = text.trim();
         return /^(["']).*\1$/s.test(value) && value.length >= 2 ? value.slice(1, -1) : value;
     }
 
-    /** The whole file as a person edits it: every line in its place, each value decrypted. The file must be open. Never written to disk. */
     editable(): string {
         const lines = (this.source() || SecretsFile.HEADER).replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
         return `${lines
@@ -362,14 +328,10 @@ export class SecretsFile {
             .join("\n")}\n`;
     }
 
-    /** A value decrypted for the editor: an encrypted one opened, anything else as written. */
     private decryptForEdit(name: string, value: string): string {
         return SecretsFile.isEncrypted(value) ? this.open(name, value, this.needPassword()) : value;
     }
 
-    /**
-     * Comments and blank lines stay as they are, and each value is encrypted. A value that did not change keeps its old ciphertext, so git shows only what changed. Gives back why it can't be written, or undefined once written.
-     */
     saveEditable(text: string): string | undefined {
         const before = new Map<string, { stored: string; value: string }>();
         for (const [name, stored] of Object.entries(this.values()))
@@ -388,23 +350,24 @@ export class SecretsFile {
             }
 
             const match = SecretsFile.ASSIGNMENT.exec(line);
-            if (!match) return `line ${i + 1}: write NAME=value, or a comment starting with #`;
+            if (!match) return `line ${i + 1}: write NAME=value, or start the comment with a #.`;
             const [, name, raw] = match as unknown as [string, string, string];
-            if (seen.has(name)) return `line ${i + 1}: ${name} is written twice`;
+            if (seen.has(name)) return `line ${i + 1}: ${name} is in the file two times. Remove one of them.`;
             seen.add(name);
 
             const value = SecretsFile.typed(raw);
             if (name === SecretsFile.PASSWORD) {
                 if (!value.startsWith("op://") || value.includes('"'))
-                    return `line ${i + 1}: ${name} may only be a 1Password reference, op://vault/item/field. The password itself never goes in the file.`;
+                    return `line ${i + 1}: ${name} can only be a 1Password reference, such as op://vault/item/field. Do not write the password in the file.`;
                 out.push(`${name}="${value}"`);
                 continue;
             }
 
-            if (value.includes('"') && value.startsWith("op://")) return `line ${i + 1}: a 1Password reference has no "`;
+            if (value.includes('"') && value.startsWith("op://"))
+                return `line ${i + 1}: a 1Password reference cannot contain a quotation mark.`;
             const old = before.get(name);
             const stored =
-                old && old.value === value && SecretsFile.kindOf(old.stored) !== "not encrypted"
+                old?.value === value && SecretsFile.kindOf(old.stored) !== "not encrypted"
                     ? old.stored
                     : value.startsWith("op://") || !value
                       ? value
@@ -416,7 +379,6 @@ export class SecretsFile {
         return undefined;
     }
 
-    /** Encrypt every value written in plain text. Gives back their names. */
     encryptAll(): string[] {
         const names = this.plaintext();
         if (!names.length) return [];
@@ -430,7 +392,6 @@ export class SecretsFile {
         return names;
     }
 
-    /** Encrypt every value again with a new password. The old one stops opening the file. */
     changePassword(next: string): void {
         if (!next) throw new Error(`The password of ${this.name} cannot be empty.`);
 
@@ -449,12 +410,10 @@ export class SecretsFile {
         writeFileSync(this.path, text || SecretsFile.HEADER);
     }
 
-    /** The line that sets `name`, matched however it is written. */
     private static line(name: string): RegExp {
         return new RegExp(`^[ \\t]*(?:export[ \\t]+)?${name}[ \\t]*=.*$`, "m");
     }
 
-    /** Text with `name` set to `value`, in place when it is there, at the end when it is not. A new file starts with the header. */
     static upsert(text: string, name: string, value: string): string {
         const line = `${name}="${value}"`;
         if (SecretsFile.line(name).test(text)) return text.replace(SecretsFile.line(name), () => line);

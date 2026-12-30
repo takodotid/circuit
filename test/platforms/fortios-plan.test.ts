@@ -4,13 +4,12 @@ import { Platforms } from "../../src/platforms";
 import { FortiOsFirewall } from "../../src/platforms/fortios/firewall";
 import { FortiOs } from "../../src/platforms/fortios/index";
 import { FortiOsTree } from "../../src/platforms/fortios/tree";
-import type { Device, IPv4 } from "../../src/model";
+import type { Address, Device, IPv4 } from "../../src/model";
 import { Fixtures } from "../fixtures";
 
 const firewall = Fixtures.device("platforms--example-firewall");
 
-// Seen on a 3700D running 6.2.2. It prints settings in its own order, passwords as ciphers, object UUIDs, and interface SNMP indexes. It leaves out a default and adds factory objects.
-test("example-firewall plans nothing against how the device prints it", () => {
+test("when the device shows the render in its format, the plan is empty", () => {
     const adapter = Platforms.get("fortios");
     const rendered = adapter.render(firewall);
 
@@ -45,8 +44,7 @@ test("example-firewall plans nothing against how the device prints it", () => {
 const fortiosPlan = (desired: string[], current: string[], secrets = false) =>
     Platforms.get("fortios").plan(`${desired.join("\n")}\n`, `${current.join("\n")}\n`, { secrets, rollback: 10 });
 
-// A port joins an aggregate only while nothing names it: the device answers `entry not found in datasource`.
-test("a FortiOS port joining a LAG is first freed of what names it", () => {
+test("before a port joins a LAG, the plan deletes the entries that use the port", () => {
     const route = (device: string) => [
         "config router static",
         "    edit 1",
@@ -75,8 +73,7 @@ test("a FortiOS port joining a LAG is first freed of what names it", () => {
     expect(sent.indexOf('set member "port1"')).toBeLessThan(sent.indexOf('set device "uplink"'));
 });
 
-// Seen on a FG-3700D on 6.2.2. The device refused a renamed VLAN interface while the old one held its VLAN ID and parent: "vlanid and underlying interface must be a unique pair".
-test("a FortiOS VLAN interface renamed goes first, with what names it, and comes back under its new name", () => {
+test("when a VLAN interface gets a new name, the plan deletes it and its users before it makes the new one", () => {
     const vlan = (name: string) => [
         `    edit "${name}"`,
         '        set vdom "root"',
@@ -106,8 +103,7 @@ test("a FortiOS VLAN interface renamed goes first, with what names it, and comes
     expect(sent.indexOf('edit "p2p-new"')).toBeLessThan(sent.indexOf('set device "p2p-new"'));
 });
 
-// The device refuses a static route the same as another, `Duplicated entry`. Editing route 1 into what route 2 holds failed before route 2 moved on. A kept route is found by what it holds, whatever its number.
-test("FortiOS leaves kept static routes alone, and deletes changing ones before it creates any", () => {
+test("the plan does not change static routes that stay, and deletes changed routes before it makes routes", () => {
     const route = (id: number, dst: string, gateway: string, device: string) => [
         `    edit ${id}`,
         `        set dst ${dst}`,
@@ -155,8 +151,7 @@ test("FortiOS leaves kept static routes alone, and deletes changing ones before 
     ]);
 });
 
-// NTP refuses to delete its last server while it synchronizes, and `unset type` hides the servers without deleting them.
-test("FortiOS stops NTP before deleting its servers, and hides them last", () => {
+test("the plan stops NTP before it deletes the NTP servers, and removes their type last", () => {
     const current = [
         "config system ntp",
         "    set ntpsync enable",
@@ -173,8 +168,7 @@ test("FortiOS stops NTP before deleting its servers, and hides them last", () =>
     expect(sent).toEqual(["config system ntp", "unset ntpsync", "config ntpserver", "delete 1", "end", "unset type", "end"]);
 });
 
-// The factory numbers its helpers its own way; a helper the config keeps is left where it is.
-test("FortiOS session helpers are matched by what they hold", () => {
+test("the plan compares session helpers by their contents, and not by their numbers", () => {
     const helper = (id: number, name: string, protocol: number, port: number) => [
         `    edit ${id}`,
         `        set name ${name}`,
@@ -190,8 +184,7 @@ test("FortiOS session helpers are matched by what they hold", () => {
     expect(sent).toEqual(["config system session-helper", "delete 13", "end"]);
 });
 
-// A password can't be read back.
-test("a FortiOS password is sent only for a new user or a rotation", () => {
+test("the plan sends a password only for a new user, or when you tell it to send the secrets", () => {
     const admin = (password: string) => ["config system admin", '    edit "netops"', `        set password ${password}`, "    next", "end"];
     const desired = admin('"<secret:NETOPS_PASSWORD>"');
     const current = admin("ENC <redacted>");
@@ -200,8 +193,7 @@ test("a FortiOS password is sent only for a new user or a rotation", () => {
     expect(fortiosPlan(desired, current, true).steps.flatMap((step) => step.send)).toContain('set password "<secret:NETOPS_PASSWORD>"');
 });
 
-// The device keeps policies in an order of its own, which `move` changes.
-test("a FortiOS policy table is put back in the render's order", () => {
+test("the plan moves the policies into the sequence of the render", () => {
     const policy = (id: number) => [`    edit ${id}`, `        set comments "Rule ${id}"`, "    next"];
 
     const desired = ["config firewall policy", ...policy(1), ...policy(2), "end"];
@@ -212,8 +204,7 @@ test("a FortiOS policy table is put back in the render's order", () => {
     expect(plan.steps.flatMap((step) => step.show)).toEqual(["+ move 1 before 2"]);
 });
 
-// A port's speed cannot change while it is in a LAG: `Interface speed cannot be set for aggregated interfaces`.
-test("a FortiOS LAG lets its ports go before they change", () => {
+test("a port goes out of its LAG before its speed changes", () => {
     const port = (name: string, speed?: string) => [
         `    edit "${name}"`,
         '        set vdom "root"',
@@ -253,7 +244,6 @@ test("a FortiOS LAG lets its ports go before they change", () => {
     );
     expect(shrunk.steps[0]!.send).toEqual(["config system interface", 'edit "uplink"', 'set member "port2"', "next", "end"]);
 
-    // A port that stays changes its speed outside the LAG and joins again.
     const kept = ["config system interface", ...port("port1"), ...port("port2", "40000full"), ...lag('"port1" "port2"'), "end", ...route];
     const sent2 = fortiosPlan(kept, current).steps.flatMap((step) => step.send);
     expect(sent2.slice(0, 5)).toEqual(["config system interface", 'edit "uplink"', 'set member "port2"', "next", "end"]);
@@ -274,15 +264,13 @@ const lagOf = (name: string, ...members: string[]) => [
     `        set member ${members.map((member) => `"${member}"`).join(" ")}`,
     "    next",
 ];
-/** What uses the LAG `uplink`: a VLAN interface, which a route and a policy use. */
 const lagVlan = ['    edit "transit"', '        set vdom "root"', '        set interface "uplink"', "        set vlanid 3900", "    next"];
 const lagUsers = [
     ...["config router static", "    edit 1", "        set gateway 203.0.113.9", '        set device "transit"', "    next", "end"],
     ...["config firewall policy", "    edit 1", '        set srcintf "transit"', "        set action accept", "    next", "end"],
 ];
 
-// Done by hand on a FG-3700D on 6.2.2: the new members beside an old one, then without it. It refuses to delete a VLAN interface that a route or a policy uses.
-test("a FortiOS LAG whose every port changes keeps an old one until the new ones are in", () => {
+test("when all ports of a LAG change, one previous port stays until the new ports are in the LAG", () => {
     const current = [
         "config system interface",
         ...lagPort("port1", "set speed 40000full"),
@@ -306,7 +294,6 @@ test("a FortiOS LAG whose every port changes keeps an old one until the new ones
         ...lagUsers,
     ];
 
-    // The last old port changes its speed only once it is out.
     expect(fortiosPlan(desired, current).steps.map((step) => step.send)).toEqual([
         ["config system interface", 'edit "uplink"', 'set member "port1"', "next", "end"],
         [
@@ -322,7 +309,7 @@ test("a FortiOS LAG whose every port changes keeps an old one until the new ones
     ]);
 });
 
-test("a FortiOS LAG whose only port changes takes the new one beside it first", () => {
+test("when the only port of a LAG changes, the new port joins before the previous port goes out", () => {
     const interfaces = (member: string) => [
         "config system interface",
         ...lagPort("port1"),
@@ -341,7 +328,7 @@ test("a FortiOS LAG whose only port changes takes the new one beside it first", 
     ]);
 });
 
-test("FortiOS LAGs that hand their ports on change in the order that frees each port", () => {
+test("when LAGs exchange ports, they change in the sequence that makes each port available", () => {
     const interfaces = (...lags: string[][]) => [
         "config system interface",
         ...["port1", "port2", "port3", "port4", "port5", "port6"].flatMap((port) => lagPort(port)),
@@ -350,7 +337,6 @@ test("FortiOS LAGs that hand their ports on change in the order that frees each 
     ];
     const current = interfaces(lagOf("east", "port1", "port2"), lagOf("west", "port3", "port4"));
 
-    // `east` takes the ports of `west`, which takes two free ones, so `west` goes first. `south`, a new LAG, takes those of `east`.
     const desired = interfaces(lagOf("south", "port1", "port2"), lagOf("east", "port3", "port4"), lagOf("west", "port5", "port6"));
     const sent = fortiosPlan(desired, current).steps.flatMap((step) => step.send);
 
@@ -363,12 +349,12 @@ test("FortiOS LAGs that hand their ports on change in the order that frees each 
     ]);
 });
 
-test("a FortiOS LAG renamed is a problem that says what to do, and one that shares no port with a new one is not", () => {
+test("a new name for a LAG is a problem only when the new LAG uses a port of the previous LAG", () => {
     const interfaces = (...lag: string[]) => ["config system interface", ...lagPort("port1"), ...lagPort("port2"), ...lag, "end"];
     const current = interfaces(...lagOf("uplink", "port1"));
 
     expect(fortiosPlan(interfaces(...lagOf("core", "port1", "port2")), current).problems).toEqual([
-        "the config has no LAG uplink, and its new LAG core takes port1 from it. FortiOS can't rename an interface, and deleting uplink takes what uses it along. Keep the name uplink, or to replace it, apply once without either LAG, then add core",
+        "The config has no LAG uplink, and its new LAG core uses ports of that LAG: port1. FortiOS cannot rename an interface. If Circuit deletes uplink, it must also delete all that uses it. Keep the name uplink. To replace it, apply one time without the two LAGs, and then add core.",
     ]);
 
     expect(fortiosPlan(interfaces(...lagOf("core", "port2")), current).problems).toEqual([]);
@@ -376,8 +362,7 @@ test("a FortiOS LAG renamed is a problem that says what to do, and one that shar
     expect(fortiosPlan(interfaces(...lagOf("uplink", "port2")), current).problems).toEqual([]);
 });
 
-// Local-in policies run ahead of the input chain. Each service accepts its sources and refuses everyone else.
-test("FortiOS guards the management services with local-in policies", () => {
+test("local-in policies accept the management services only from the permitted sources", () => {
     const rendered = FortiOsTree.parse(Platforms.get("fortios").render(firewall));
     const policies = [...rendered.blocks.get("firewall local-in-policy")!.entries.values()].map(({ block }) =>
         ["srcaddr", "action", "service"].map((key) => block.settings.get(key) ?? "").join(" ")
@@ -391,8 +376,7 @@ test("FortiOS guards the management services with local-in policies", () => {
     ]);
 });
 
-// A tunnel's interface exists only once its tunnel does.
-test("a FortiOS tunnel's interface is set after its tunnel", () => {
+test("the plan sets the interface of a tunnel after it makes the tunnel", () => {
     const desired = [
         "config system gre-tunnel",
         '    edit "partner"',
@@ -417,8 +401,7 @@ test("a FortiOS tunnel's interface is set after its tunnel", () => {
     expect(fortiosPlan(desired, []).steps[1]!.send[0]).toBe("config system interface");
 });
 
-// The device prints a certificate's key encrypted and folds its text its own way.
-test("a FortiOS certificate is compared by its text, and its key is a secret", () => {
+test("the plan compares a certificate by its text, and does not compare its key", () => {
     const certificate = (text: string, key: string) => [
         "config vpn certificate local",
         '    edit "web"',
@@ -435,14 +418,12 @@ test("a FortiOS certificate is compared by its text, and its key is a secret", (
     expect(fortiosPlan(desired, current, true).steps.flatMap((step) => step.send)).toContain('set private-key "<secret:WEB_KEY>"');
 });
 
-// Studio renders a device without fetching its prefix sets from a registry.
-test("a FortiOS prefix list from a registry that the render did not fetch stays as the device holds it", async () => {
+test("when the render did not fetch a prefix list from its registry, the list on the device does not change", async () => {
     const adapter = Platforms.get("fortios");
     const rules = (list: string) =>
         FortiOsTree.parse(list).blocks.get("router prefix-list")!.entries.get("upstream-origins")!.block.blocks.get("rule")!;
     const settings = (list: string) => [...rules(list).entries.values()].map(({ block }) => Object.fromEntries(block.settings));
 
-    // Without its prefixes, the list refuses every prefix.
     expect(settings(adapter.render(firewall))).toEqual([{ prefix: "0.0.0.0 0.0.0.0", ge: FortiOsTree.UNSET, le: "32", action: "deny" }]);
 
     const list = (lines: string[]) => ["config router prefix-list", '    edit "upstream-origins"', ...lines, "    next", "end"];
@@ -466,7 +447,6 @@ test("a FortiOS prefix list from a registry that the render did not fetch stays 
     ]);
     expect(fortiosPlan(unfetched, held).steps).toEqual([]);
 
-    // Fetched, each prefix matches what is more specific too.
     const fetch = spyOn(Registries, "prefixes").mockResolvedValue(["198.18.0.0/15"]);
     try {
         expect(settings(adapter.render(await Registries.resolve(firewall)))).toEqual([
@@ -477,14 +457,13 @@ test("a FortiOS prefix list from a registry that the render did not fetch stays 
     }
 });
 
-test("a FortiOS service without a protocol covers TCP and UDP", () => {
+test("a service without a protocol applies to TCP and UDP", () => {
     const service = FortiOsFirewall.serviceOf({ dst_port: 53 }, "ipv4");
     expect(service.name).toBe("tcp+udp/53");
     expect(Object.fromEntries(service.block!.settings)).toEqual({ "tcp-portrange": "53", "udp-portrange": "53" });
 });
 
-// Two interfaces that are up can't hold overlapping subnets.
-test("a FortiOS address moving between interfaces leaves the first before it joins the second", () => {
+test("when an address moves, the plan removes it from the first interface before it adds it to the second", () => {
     const iface = (name: string, ip?: string) => [
         `    edit "${name}"`,
         '        set vdom "root"',
@@ -501,8 +480,44 @@ test("a FortiOS address moving between interfaces leaves the first before it joi
     expect(sent.indexOf("unset ip")).toBeLessThan(sent.indexOf("set ip 192.0.2.1 255.255.255.255"));
 });
 
-// A route map filters one family at a time: a rule limited to the other family is left out of it.
-test("a FortiOS policy becomes a route map for each family", () => {
+test("the plan removes the secondary and the IPv6 addresses that move, before it adds them to a different interface", () => {
+    const rendered = (from: Address[], to: Address[]) =>
+        Platforms.get("fortios").render({
+            name: "fw-01",
+            site: "lab",
+            platform: "fortios",
+            model: "FG-3700D",
+            connection: { host: "192.0.2.4", user: "netops" },
+            interfaces: { loopback: { "lo-a": { addresses: from }, "lo-b": { addresses: to } } },
+        });
+    const plan = Platforms.get("fortios").plan(
+        rendered(["192.0.2.1/32"], ["192.0.2.2/32", "192.0.2.3/32", "2001:db8::1/128", "2001:db8::2/128"]),
+        rendered(["192.0.2.1/32", "192.0.2.3/32", "2001:db8::1/128", "2001:db8::2/128"], ["192.0.2.2/32"]),
+        { secrets: false, rollback: 10 }
+    );
+    const moved = plan.steps.find((step) => step.title === "system interface, addresses that move");
+
+    expect(moved?.send).toEqual([
+        "config system interface",
+        'edit "lo-a"',
+        "config secondaryip",
+        "delete 1",
+        "end",
+        "config ipv6",
+        "config ip6-extra-addr",
+        "delete 2001:db8::2/128",
+        "end",
+        "unset ip6-address",
+        "end",
+        "next",
+        "end",
+    ]);
+    const sent = plan.steps.flatMap((step) => step.send);
+    expect(sent.lastIndexOf("set ip 192.0.2.3 255.255.255.255")).toBeGreaterThan(sent.indexOf("delete 1"));
+    expect(sent.indexOf("set ip6-address 2001:db8::1/128")).toBeGreaterThan(sent.indexOf("unset ip6-address"));
+});
+
+test("a route policy becomes one route map for each address family", () => {
     const rendered = FortiOsTree.parse(Platforms.get("fortios").render(firewall));
     const maps = rendered.blocks.get("router route-map")!;
     const rules = (name: string) => maps.entries.get(name)?.block.blocks.get("rule")?.entries.size;
@@ -514,20 +529,17 @@ test("a FortiOS policy becomes a route map for each family", () => {
     );
 });
 
-// A 3700D on 6.2.2 kept its decisions on a neighbor's routes after a policy or a list changed, until a soft clear (TRAPS.md).
-test("FortiOS soft-clears each neighbor whose policy, or a list it uses, changes, in that direction", () => {
+test("when a policy or its list changes, the plan ends with a soft clear of each related neighbor in that direction", () => {
     const adapter = Platforms.get("fortios");
     const current = adapter.render(firewall);
     const policies = firewall.routing!.policies!;
     const withPolicy = (name: string, rules: (typeof policies)[string]) =>
         adapter.render({ ...firewall, routing: { ...firewall.routing, policies: { ...policies, [name]: rules } } });
-    // The last step, after every change and removal.
     const clears = (desired: string) => {
         const last = adapter.plan(desired, current, { secrets: false, rollback: 10 }).steps.at(-1);
         return last?.title === "router bgp, soft clear" ? last.send : [];
     };
 
-    // Only the prefix list of its third rule changes, which only the IPv4 import uses.
     const [first, second, , fourth] = policies["UPSTREAM-IN"]!;
     const narrower = withPolicy("UPSTREAM-IN", [
         first!,
@@ -537,7 +549,6 @@ test("FortiOS soft-clears each neighbor whose policy, or a list it uses, changes
     ]);
     expect(clears(narrower)).toEqual(["execute router clear bgp ip 203.0.113.9 soft in"]);
 
-    // A policy both exports call.
     expect(clears(withPolicy("NOT-TO-UPSTREAMS", [{ if: { standard_community: "64500:998" }, then: "reject" }]))).toEqual([
         "execute router clear bgp ip 203.0.113.9 soft out",
         "execute router clear bgp ipv6 2001:db8:fff0::1 soft out",
@@ -546,8 +557,7 @@ test("FortiOS soft-clears each neighbor whose policy, or a list it uses, changes
     expect(clears(current)).toEqual([]);
 });
 
-// `diff` and `apply` fetch a prefix set from a registry before the render, so a list that changes there changes in the plan.
-test("FortiOS soft-clears the import of a neighbor whose prefix set from a registry fetches other prefixes", async () => {
+test("when a registry gives different prefixes, the plan ends with a soft clear of the import", async () => {
     const adapter = Platforms.get("fortios");
     const renderWith = async (prefixes: string[]) => {
         const fetch = spyOn(Registries, "prefixes").mockResolvedValue(prefixes);
@@ -565,8 +575,7 @@ test("FortiOS soft-clears the import of a neighbor whose prefix set from a regis
     expect(steps.at(-1)!.send).toEqual(["execute router clear bgp ip 203.0.113.9 soft in"]);
 });
 
-// The device refuses to delete an OSPF area while a network names it: `could not delete this area; it is used by network 1`.
-test("FortiOS empties OSPF's networks before its areas", () => {
+test("the plan deletes the OSPF networks before the OSPF areas", () => {
     const current = [
         "config router ospf",
         "    config area",
@@ -585,8 +594,7 @@ test("FortiOS empties OSPF's networks before its areas", () => {
     expect(sent.indexOf("delete 1")).toBeLessThan(sent.indexOf("delete 0.0.0.0"));
 });
 
-// Until a tunnel states its family, the device knows no `remote-gw6` or `remote-ip6`.
-test("a FortiOS tunnel between IPv6 endpoints states its family first", () => {
+test("a tunnel between IPv6 endpoints sets its address family first", () => {
     const device: Device = {
         ...firewall,
         interfaces: {
@@ -610,8 +618,7 @@ test("a FortiOS tunnel between IPv6 endpoints states its family first", () => {
     expect(Platforms.get("fortios").unsupported(device)).toEqual([]);
 });
 
-// A PEM file saved on Windows ends its lines with CR LF; the CLI takes each CR as a line of its own and refuses the key.
-test("a FortiOS secret is sent with plain line endings", () => {
+test("Circuit removes each CR character from a secret before it sends the secret", () => {
     process.env.CIRCUIT_TEST_PEM = "-----BEGIN PRIVATE KEY-----\r\nMIIE\r\n-----END PRIVATE KEY-----\r\n";
     expect(FortiOs.withSecrets('set private-key "<secret:CIRCUIT_TEST_PEM>"')).toBe(
         'set private-key "-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----\n"'
@@ -619,8 +626,7 @@ test("a FortiOS secret is sent with plain line endings", () => {
     delete process.env.CIRCUIT_TEST_PEM;
 });
 
-// NTP serves only on the interfaces it lists: `There aren't any interfaces with NTP server enabled`. A DNS server entry is named after its interface.
-test("FortiOS lets go of an interface named by NTP or by a DNS server entry before it joins a LAG", () => {
+test("before a port joins a LAG, the plan removes the port from NTP and from the DNS server", () => {
     const port = ['    edit "port1"', '        set vdom "root"', "        set type physical", "    next"];
     const lag = ['    edit "uplink"', '        set vdom "root"', "        set type aggregate", '        set member "port1"', "    next"];
     const ntp = (name: string) => ["config system ntp", "    set server-mode enable", `    set interface "${name}"`, "end"];
@@ -642,15 +648,13 @@ test("FortiOS lets go of an interface named by NTP or by a DNS server entry befo
     expect(sent).toContain("set server-mode enable");
 });
 
-// Leaving transparent mode needs an address and an interface the config doesn't give.
-test("a FortiOS device leaving transparent mode is a problem, not a plan", () => {
+test("a change from transparent mode to NAT mode is a problem, and Circuit does not plan it", () => {
     const transparent = ["config system settings", "    set opmode transparent", "    set manageip 169.254.0.1/255.255.255.255", "end"];
     const plan = fortiosPlan(["config system settings", "end"], transparent);
     expect(plan.problems.length).toBe(1);
 });
 
-// An address taken out of a FortiGate's subnet and routed elsewhere. The FortiGate answers ARP for it there.
-test("a FortiOS proxy ARP entry is rendered only when written, and removed when the config drops it", () => {
+test("a proxy ARP entry is in the render only when the config has it, and the plan can remove it", () => {
     const adapter = Platforms.get("fortios");
     const [name, iface] = Object.entries(firewall.interfaces!.vlan_interface!)[0]!;
     const address = (iface!.addresses![0] as string).replace(/\/\d+$/, "") as IPv4;

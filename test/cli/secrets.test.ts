@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { GitHooks } from "../../src/cli/git-hooks";
 import { Secrets } from "../../src/core/secrets";
 import { SecretsFile } from "../../src/core/secrets-file";
+import { removeGitVariables } from "./git-variables";
 
-// Inside a git hook, such as this repository's own, git's variables point every git command at this repository instead of the test's.
-for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name];
+removeGitVariables();
 
 const PASSWORD = "correct horse battery staple";
 let root = "";
@@ -31,7 +31,7 @@ const opened = (name?: string) => {
 };
 
 describe("SecretsFile", () => {
-    test("a value is written encrypted, under its own name, and read back with the password", () => {
+    test("the file has the encrypted value with its name, and the password decrypts it", () => {
         const file = opened();
         file.set("EDGE_01_PASSWORD", "s3cr#t value");
 
@@ -42,7 +42,7 @@ describe("SecretsFile", () => {
         expect(file.reveal("EDGE_01_PASSWORD")).toBe("s3cr#t value");
     });
 
-    test("one password opens every value: they share a salt, and a new run opens them again", () => {
+    test("one password opens all values, because they have the same salt", () => {
         const file = opened();
         file.set("A_PASSWORD", "one");
         file.set("B_PASSWORD", "two");
@@ -56,66 +56,66 @@ describe("SecretsFile", () => {
         expect(again.reveal("B_PASSWORD")).toBe("two");
     });
 
-    test("a wrong password does not open the file", () => {
+    test("an incorrect password does not open the file", () => {
         opened().set("A_PASSWORD", "one");
         SecretsFile.forget();
 
-        expect(() => SecretsFile.at(root).unlock("not the password")).toThrow("That password does not open .circuit/secrets");
+        expect(() => SecretsFile.at(root).unlock("not the password")).toThrow("This password does not open .circuit/secrets");
     });
 
-    test("a value moved to another name no longer opens", () => {
+    test("a value does not open after you move it to a different name", () => {
         const file = opened();
         file.set("A_PASSWORD", "one");
         const text = readFileSync(file.path, "utf8");
         writeFileSync(file.path, text.replace("A_PASSWORD=", "B_PASSWORD="));
 
-        expect(() => file.reveal("B_PASSWORD")).toThrow("does not open with its password");
+        expect(() => file.reveal("B_PASSWORD")).toThrow("does not open with the password of the file");
     });
 
-    test("without a password at hand, reading says how to give it", () => {
+    test("a read without a password tells you how to give it", () => {
         opened().set("A_PASSWORD", "one");
         SecretsFile.forget();
 
         expect(() => SecretsFile.at(root).reveal("A_PASSWORD")).toThrow("Circuit has no password for it");
     });
 
-    test("the password may come from the environment", () => {
+    test("the password can come from the environment", () => {
         opened().set("A_PASSWORD", "one");
         SecretsFile.forget();
         process.env[SecretsFile.PASSWORD] = PASSWORD;
 
         const file = SecretsFile.at(root);
-        expect(file.passwordLocation()).toBe(`the environment, ${SecretsFile.PASSWORD}`);
+        expect(file.passwordLocation()).toBe(`the environment variable ${SecretsFile.PASSWORD}`);
         expect(file.reveal("A_PASSWORD")).toBe("one");
     });
 
-    test("a 1Password reference for the password is written in the file, and is never a secret", () => {
+    test("the 1Password reference of the password is in the file, but is not a secret", () => {
         const file = opened();
         file.setPasswordReference("op://Network/Circuit/password");
 
         expect(file.values()[SecretsFile.PASSWORD]).toBe("op://Network/Circuit/password");
-        expect(file.passwordLocation()).toBe("1Password, op://Network/Circuit/password (set in .circuit/secrets)");
+        expect(file.passwordLocation()).toBe("1Password, op://Network/Circuit/password (from .circuit/secrets)");
         expect(file.names()).toEqual([]);
         expect(file.problems()).toEqual([]);
     });
 
-    test("a password written as itself, and a value in plain text, stop a commit", () => {
+    test("a password in the file and a value that is not encrypted stop a commit", () => {
         const text = `${SecretsFile.PASSWORD}="hunter2hunter2"\nBGP_PASSWORD=plain-text\nSNMP="op://Network/SNMP/password"\n`;
 
         expect(SecretsFile.problemsIn(text, ".circuit/secrets")).toEqual([
-            expect.stringContaining(".circuit/secrets holds BGP_PASSWORD in plain text"),
-            expect.stringContaining(".circuit/secrets holds its own password"),
+            expect.stringContaining(".circuit/secrets contains BGP_PASSWORD, which is not encrypted"),
+            expect.stringContaining(".circuit/secrets contains the password of the file"),
         ]);
     });
 
-    test("a value in plain text is refused, and encrypt encrypts it, leaving the rest as written", () => {
+    test("Circuit rejects a value that is not encrypted, and encrypt changes only that value", () => {
         const file = opened();
         file.set("A_PASSWORD", "one");
         file.set("SNMP_COMMUNITY", "op://Network/SNMP/password");
         const encrypted = file.values().A_PASSWORD;
         writeFileSync(file.path, `${readFileSync(file.path, "utf8")}B_PASSWORD=two\n`);
 
-        expect(() => file.reveal("B_PASSWORD")).toThrow("is in plain text");
+        expect(() => file.reveal("B_PASSWORD")).toThrow("B_PASSWORD is not encrypted");
         expect(file.encryptAll()).toEqual(["B_PASSWORD"]);
         expect(file.values().A_PASSWORD).toBe(encrypted);
         expect(file.values().SNMP_COMMUNITY).toBe("op://Network/SNMP/password");
@@ -123,7 +123,7 @@ describe("SecretsFile", () => {
         expect(file.problems()).toEqual([]);
     });
 
-    test("a new password encrypts every value again, and the old one stops working", () => {
+    test("a new password encrypts all values again, and the previous password does not open them", () => {
         const file = opened();
         file.set("A_PASSWORD", "one");
         const before = file.values().A_PASSWORD;
@@ -137,7 +137,7 @@ describe("SecretsFile", () => {
         SecretsFile.at(root).unlock("a brand new password");
     });
 
-    test("remove takes a name out, in place, and says when it was not there", () => {
+    test("remove deletes a name, and tells you if the file does not have it", () => {
         const file = opened();
         file.set("A_PASSWORD", "one");
         file.set("B_PASSWORD", "two");
@@ -147,7 +147,7 @@ describe("SecretsFile", () => {
         expect(file.names()).toEqual(["B_PASSWORD"]);
     });
 
-    test("the editor's text: every value decrypted, comments in place, the password's reference as it is", () => {
+    test("the editor shows the decrypted values, the comments, and the reference of the password", () => {
         const file = opened();
         file.setPasswordReference("op://Network/Circuit/password");
         file.set("A_PASSWORD", "one");
@@ -159,7 +159,7 @@ describe("SecretsFile", () => {
         );
     });
 
-    test("saving the editor's text encrypts what changed and keeps the rest as it was encrypted", () => {
+    test("when you save in the editor, Circuit encrypts only the changed values", () => {
         const file = opened();
         file.set("A_PASSWORD", "one");
         file.set("B_PASSWORD", "two");
@@ -178,7 +178,7 @@ describe("SecretsFile", () => {
         expect(file.problems()).toEqual([]);
     });
 
-    test("a line taken out of the editor's text is deleted; a value typed in plain text is encrypted", () => {
+    test("when you remove a line in the editor, Circuit deletes that secret and encrypts the other values", () => {
         const file = opened();
         file.set("A_PASSWORD", "one");
         writeFileSync(file.path, `${readFileSync(file.path, "utf8")}B_PASSWORD=typed-by-hand\n`);
@@ -189,23 +189,23 @@ describe("SecretsFile", () => {
         expect(file.reveal("B_PASSWORD")).toBe("typed-by-hand");
     });
 
-    test("the editor's text is refused when a line is not NAME=value, a name is twice, or the password is written as itself", () => {
+    test("Circuit rejects an incorrect line, a second line with the same name, and the password in the file", () => {
         const file = opened();
-        expect(file.saveEditable("A=1\nnot a line\n")).toBe("line 2: write NAME=value, or a comment starting with #");
-        expect(file.saveEditable("A=1\nA=2\n")).toBe("line 2: A is written twice");
-        expect(file.saveEditable(`${SecretsFile.PASSWORD}=hunter2hunter2\n`)).toContain("may only be a 1Password reference");
+        expect(file.saveEditable("A=1\nnot a line\n")).toBe("line 2: write NAME=value, or start the comment with a #.");
+        expect(file.saveEditable("A=1\nA=2\n")).toBe("line 2: A is in the file two times. Remove one of them.");
+        expect(file.saveEditable(`${SecretsFile.PASSWORD}=hunter2hunter2\n`)).toContain("can only be a 1Password reference");
         expect(file.exists()).toBe(false);
     });
 
-    test("a made password is long and new each time", () => {
+    test("a generated password is long, and different each time", () => {
         const made = SecretsFile.generatePassword();
         expect(made.length).toBe(32);
         expect(SecretsFile.generatePassword()).not.toBe(made);
     });
 });
 
-describe("a device's secret", () => {
-    test("is read from the network's file, decrypted", () => {
+describe("the secret of a device", () => {
+    test("comes from the file of the network, and is decrypted", () => {
         opened().set("EDGE_01_PASSWORD", "from-the-file");
         Secrets.useRoot(root);
 
@@ -213,7 +213,7 @@ describe("a device's secret", () => {
         expect(Secrets.scrub("password from-the-file sent")).toBe(`password ${Secrets.REDACTED} sent`);
     });
 
-    test("is hidden once the file is open, though not read, and line by line, but not when shorter than 6 characters", () => {
+    test("Circuit removes a secret of 6 characters or more from a text, after the file is open", () => {
         const file = opened();
         file.set("OSPF_KEY", "first-line\nsecond-line");
         file.set("SNMP_COMMUNITY", "short");
@@ -228,7 +228,7 @@ describe("a device's secret", () => {
         expect(Secrets.scrub(answer)).toBe(`key ${Secrets.REDACTED}\r\n${Secrets.REDACTED}, community short`);
     });
 
-    test("is read from the file the network names", () => {
+    test("comes from the secrets file in the settings of the network", () => {
         opened(".circuit/lab-secrets").set("EDGE_01_PASSWORD", "from-the-lab");
         Secrets.useRoot(root);
         Secrets.useFile(".circuit/lab-secrets");
@@ -236,7 +236,7 @@ describe("a device's secret", () => {
         expect(Secrets.reveal({ secret: "EDGE_01_PASSWORD" })).toBe("from-the-lab");
     });
 
-    test("needs the password asked for first when nothing else gives it", () => {
+    test("is locked if the environment does not give the password", () => {
         opened().set("EDGE_01_PASSWORD", "one");
         SecretsFile.forget();
         Secrets.useRoot(root);
@@ -256,14 +256,14 @@ describe("the pre-commit hook", () => {
         git("init", "--initial-branch=main");
     });
 
-    test("install writes the hook and points git at it", () => {
+    test("install writes the hook and connects git to it", () => {
         expect(GitHooks.install(root)).toContain("pre-commit");
         expect(git("config", "--get", "core.hooksPath").stdout.trim()).toBe(".circuit/hooks");
         expect(readFileSync(join(root, ".circuit", "hooks", "pre-commit"), "utf8")).toBe(GitHooks.PRE_COMMIT);
         expect(GitHooks.install(root)).toBeUndefined();
     });
 
-    test("an encrypted file, and 1Password references, may be committed", () => {
+    test("you can commit an encrypted file and 1Password references", () => {
         const file = opened();
         file.set("A_PASSWORD", "one");
         file.set("SNMP", "op://Network/SNMP/password");
@@ -273,19 +273,19 @@ describe("the pre-commit hook", () => {
         expect(GitHooks.stagedProblems(root, [SecretsFile.DEFAULT])).toEqual([]);
     });
 
-    test("a value in plain text stops the commit, in the default file and in one a network names", () => {
+    test("a value that is not encrypted stops the commit, in each secrets file", () => {
         mkdirSync(join(root, ".circuit"), { recursive: true });
         writeFileSync(join(root, ".circuit", "secrets"), "A_PASSWORD=one\n");
         writeFileSync(join(root, "lab-secrets"), "B_PASSWORD=two\n");
         git("add", ".circuit/secrets", "lab-secrets");
 
         expect(GitHooks.stagedProblems(root, [SecretsFile.DEFAULT, "lab-secrets"])).toEqual([
-            expect.stringContaining(".circuit/secrets holds A_PASSWORD in plain text"),
-            expect.stringContaining("lab-secrets holds B_PASSWORD in plain text"),
+            expect.stringContaining(".circuit/secrets contains A_PASSWORD, which is not encrypted"),
+            expect.stringContaining("lab-secrets contains B_PASSWORD, which is not encrypted"),
         ]);
     });
 
-    test("a file that is no network's secrets file is not looked at", () => {
+    test("Circuit does not examine a file that is not a secrets file", () => {
         writeFileSync(join(root, "notes.env"), "A_PASSWORD=one\n");
         git("add", "notes.env");
 
@@ -295,7 +295,6 @@ describe("the pre-commit hook", () => {
     describe.skipIf(process.platform === "win32")("without circuit on PATH", () => {
         const PACKAGE = join("node_modules", "@takodotid", "circuit", "src", "cli");
 
-        /** A commit with only the system's programs on PATH, and Bun when asked. */
         const commit = (withBun: boolean) => {
             const bin = join(root, "bin");
             mkdirSync(bin);
@@ -319,34 +318,34 @@ describe("the pre-commit hook", () => {
             );
         };
 
-        test("a full install checks the commit with the project's own circuit", () => {
+        test("a full install uses the Circuit of the project for the check", () => {
             fullInstall(0);
             const result = commit(true);
             expect(result.stderr).toContain("ran hook pre-commit");
             expect(result.status).toBe(0);
         });
 
-        test("a full install's failed check stops the commit", () => {
+        test("an error in the check of a full install stops the commit", () => {
             fullInstall(1);
             const result = commit(true);
             expect(result.stderr).toContain("ran hook pre-commit");
             expect(result.status).not.toBe(0);
         });
 
-        test("a commit that can't be checked is stopped, and says what to install", () => {
+        test("a commit stops if Circuit is not installed, and tells you to install it", () => {
             const plain = commit(false);
             expect(plain.stderr).toContain("Install Circuit");
             expect(plain.status).not.toBe(0);
         });
 
-        test("a full install without its packages says to run bun install", () => {
+        test("a full install without its packages tells you to run `bun install`", () => {
             fullInstall();
             const result = commit(true);
             expect(result.stderr).toContain("bun install");
             expect(result.status).not.toBe(0);
         });
 
-        test("a full install without bun says to install it", () => {
+        test("a full install without Bun tells you to install it", () => {
             fullInstall(0);
             const result = commit(false);
             expect(result.stderr).toContain("https://bun.sh");

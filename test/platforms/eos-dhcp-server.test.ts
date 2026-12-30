@@ -3,7 +3,6 @@ import { DEVICE } from "../../src/config/keys";
 import type { Device } from "../../src/model";
 import { EosDhcpServer } from "../../src/platforms/eos/dhcp-server";
 
-/** An edge router of Terramix: a routed port with both families, a VLAN interface, a VRF port, a switched port and LAG, the management port, and a loopback. */
 const edge = {
     name: "edge-01",
     site: "lab",
@@ -34,7 +33,7 @@ const terramix = {
     pool: ["192.0.2.100", "192.0.2.199"],
 } as const;
 
-test("an IPv4 server is a subnet with its reservations, range, name, DNS servers, lease, and gateway, and its interface serves IPv4", () => {
+test("an IPv4 server is a subnet with all its settings, and its interface answers IPv4 clients", () => {
     const device = serving({
         dhcp_server: {
             terramix: {
@@ -68,7 +67,7 @@ test("an IPv4 server is a subnet with its reservations, range, name, DNS servers
     expect(EosDhcpServer.refused(device)).toEqual([]);
 });
 
-test("a server with only the required keys writes no reservations, DNS servers, or lease", () => {
+test("a server with only the necessary keys has no reservations, DNS servers, or lease", () => {
     expect(EosDhcpServer.lines(serving({ dhcp_server: { terramix } }))).toEqual([
         "dhcp server",
         "   subnet 192.0.2.0/24",
@@ -78,13 +77,13 @@ test("a server with only the required keys writes no reservations, DNS servers, 
     ]);
 });
 
-test("without a server, nothing is written", () => {
+test("without a server, the render is empty", () => {
     expect(EosDhcpServer.lines(edge)).toEqual([]);
     expect(EosDhcpServer.interfaceLines(edge, "100g-1")).toEqual([]);
     expect(EosDhcpServer.refused(edge)).toEqual([]);
 });
 
-test("a lease is written in days, hours, and minutes", () => {
+test("a lease has days, hours, and minutes", () => {
     const lease = (seconds: number) =>
         EosDhcpServer.lines(serving({ dhcp_server: { terramix: { ...terramix, lease_time: seconds } } })).find((line) =>
             line.includes("lease time")
@@ -96,7 +95,7 @@ test("a lease is written in days, hours, and minutes", () => {
     expect(lease(2000 * 86_400 + 23 * 3600 + 59 * 60)).toBe("      lease time 2000 days 23 hours 59 minutes");
 });
 
-test("a DHCPv6 server is a subnet of its interface's network that holds its pool, with its range, name, DNS servers, and lease", () => {
+test("a DHCPv6 server is the subnet of its interface that contains its pool, with its range, name, DNS servers, and lease", () => {
     const device = serving({
         dhcpv6_server: {
             novaram: {
@@ -120,7 +119,7 @@ test("a DHCPv6 server is a subnet of its interface's network that holds its pool
     expect(EosDhcpServer.refused(device)).toEqual([]);
 });
 
-test("a stateless DHCPv6 server writes its DNS servers in the first IPv6 network of its interface, with no range", () => {
+test("a stateless DHCPv6 server has its DNS servers in the first IPv6 network of its interface, without a range", () => {
     const device = serving({ dhcpv6_server: { novaram: { interface: "users", dns: ["2001:db8:30::53"] } } });
 
     expect(EosDhcpServer.lines(device)).toEqual([
@@ -132,7 +131,7 @@ test("a stateless DHCPv6 server writes its DNS servers in the first IPv6 network
     expect(EosDhcpServer.interfaceLines(device, "users")).toEqual(["dhcp server ipv6"]);
 });
 
-test("servers of both families share one `dhcp server` block, IPv4 subnets first, and an interface serving both has both lines", () => {
+test("servers of the two families are in one `dhcp server` block, and an interface for the two has the two lines", () => {
     const device = serving({
         dhcpv6_server: { aluxis6: { interface: "100g-1", dns: ["2001:db8:10::53"] } },
         dhcp_server: {
@@ -152,7 +151,7 @@ test("servers of both families share one `dhcp server` block, IPv4 subnets first
     expect(EosDhcpServer.refused(device)).toEqual([]);
 });
 
-test("two servers on one interface write its line once", () => {
+test("two servers on one interface write its line one time", () => {
     const device = serving({
         dhcp_server: {
             terramix,
@@ -163,7 +162,7 @@ test("two servers on one interface write its line once", () => {
     expect(EosDhcpServer.interfaceLines(device, "100g-1")).toEqual(["dhcp server ipv4"]);
 });
 
-test("RADIUS, its accounting, a relay, and a delegated prefix are refused, each with what EOS does instead", () => {
+test("Circuit rejects RADIUS, its accounting, a relay, and a delegated prefix, each with its cause", () => {
     const radius = [{ address: "198.51.100.5", secret_key: { secret: "DHCP_RADIUS_KEY" } }] as const;
     const device = serving({
         dhcp_server: { terramix: { ...terramix, radius, acct_interim_interval: 600, relay: "192.0.2.2" } },
@@ -179,16 +178,16 @@ test("RADIUS, its accounting, a relay, and a delegated prefix are refused, each 
     });
 
     expect(EosDhcpServer.refused(device)).toEqual([
-        "services.dhcp_server.terramix.radius, EOS's DHCP server asks no RADIUS server: remove it",
-        "services.dhcp_server.terramix.acct_interim_interval, EOS's DHCP server sends no accounting: remove it",
-        "services.dhcp_server.terramix.relay 192.0.2.2, EOS ties a subnet to its interface's address, and its manual names no way to serve the clients behind a relay: remove it",
-        "services.dhcpv6_server.novaram.radius, EOS's DHCP server asks no RADIUS server: remove it",
-        "services.dhcpv6_server.novaram.acct_interim_interval, EOS's DHCP server sends no accounting: remove it",
-        "services.dhcpv6_server.novaram.prefix_delegation, EOS's prefix-delegation hands one block to one router and takes no length for each prefix: remove it, or delegate with a DHCPv6 server that does",
+        "services.dhcp_server.terramix.radius: The DHCP server of EOS does not use a RADIUS server. Remove it.",
+        "services.dhcp_server.terramix.acct_interim_interval: The DHCP server of EOS sends no accounting. Remove it.",
+        "services.dhcp_server.terramix.relay 192.0.2.2: EOS selects a subnet by the address of its interface. Its manual gives no procedure for the clients of a relay. Remove it.",
+        "services.dhcpv6_server.novaram.radius: The DHCP server of EOS does not use a RADIUS server. Remove it.",
+        "services.dhcpv6_server.novaram.acct_interim_interval: The DHCP server of EOS sends no accounting. Remove it.",
+        "services.dhcpv6_server.novaram.prefix_delegation: EOS gives one block to one router, and accepts no length for each prefix. Remove it, or use a different DHCPv6 server that accepts a length.",
     ]);
 });
 
-test("a reservation's description is refused: EOS keeps a host name there, not a note", () => {
+test("Circuit rejects the description of a reservation, because EOS keeps a host name there", () => {
     const device = serving({
         dhcp_server: {
             terramix: { ...terramix, reservations: [{ address: "192.0.2.10", mac: "02:00:5e:00:53:01", description: "Terramix printer" }] },
@@ -196,19 +195,19 @@ test("a reservation's description is refused: EOS keeps a host name there, not a
     });
 
     expect(EosDhcpServer.refused(device)).toEqual([
-        "services.dhcp_server.terramix.reservations[0].description, EOS keeps a host name for a reservation, not a note: remove it",
+        "services.dhcp_server.terramix.reservations[0].description: EOS keeps a host name for a reservation, not a description. Remove it.",
     ]);
 });
 
-test("a subnet takes two DNS servers, and an IPv4 server none that are IPv6", () => {
+test("a subnet has a maximum of two DNS servers, and an IPv4 server has no IPv6 DNS servers", () => {
     const three = ["198.51.100.53", "198.51.100.54", "198.51.100.55"] as const;
     const v6 = serving({ dhcp_server: { terramix: { ...terramix, dns: ["198.51.100.53", "2001:db8::53"] } } });
 
     expect(EosDhcpServer.refused(serving({ dhcp_server: { terramix: { ...terramix, dns: three } } }))).toEqual([
-        "services.dhcp_server.terramix.dns, EOS takes 2 servers for a subnet: write 2 at most",
+        "services.dhcp_server.terramix.dns: EOS accepts 2 servers for a subnet. Write a maximum of 2.",
     ]);
     expect(EosDhcpServer.refused(v6)).toEqual([
-        "services.dhcp_server.terramix.dns, an IPv6 server, which an IPv4 client can't use: write IPv4 addresses",
+        "services.dhcp_server.terramix.dns: An IPv4 client cannot use an IPv6 server. Write IPv4 addresses.",
     ]);
     expect(
         EosDhcpServer.refused(
@@ -218,10 +217,10 @@ test("a subnet takes two DNS servers, and an IPv4 server none that are IPv6", ()
                 },
             })
         )
-    ).toEqual(["services.dhcpv6_server.novaram.dns, EOS takes 2 servers for a subnet: write 2 at most"]);
+    ).toEqual(["services.dhcpv6_server.novaram.dns: EOS accepts 2 servers for a subnet. Write a maximum of 2."]);
 });
 
-test("a lease must be whole minutes, at least one, and at most 2000 days 23 hours 59 minutes", () => {
+test("a lease must be in full minutes, from one minute to 2000 days, 23 hours, and 59 minutes", () => {
     const refused = (seconds: number, group: "dhcp_server" | "dhcpv6_server" = "dhcp_server") =>
         EosDhcpServer.refused(
             serving(
@@ -231,7 +230,7 @@ test("a lease must be whole minutes, at least one, and at most 2000 days 23 hour
             )
         );
     const message = (group: string, name: string, seconds: number) =>
-        `services.${group}.${name}.lease_time ${seconds}, EOS takes a lease in whole minutes, up to 2000 days and 23 hours 59 minutes: write seconds in that range`;
+        `services.${group}.${name}.lease_time ${seconds}: EOS accepts a lease in steps of 60 seconds, to a maximum of 2000 days, 23 hours, and 59 minutes. Write seconds in that range.`;
 
     expect(refused(90)).toEqual([message("dhcp_server", "terramix", 90)]);
     expect(refused(0)).toEqual([message("dhcp_server", "terramix", 0)]);
@@ -241,22 +240,30 @@ test("a lease must be whole minutes, at least one, and at most 2000 days 23 hour
     expect(refused(2000 * 86_400 + 23 * 3600 + 59 * 60)).toEqual([]);
 });
 
-test("an interface must be a routed port, a LAG, or a VLAN interface in the default VRF, with no relay", () => {
+test("an interface must be a port that routes, a LAG, or a VLAN interface in the default VRF, without a relay", () => {
     const on = (name: string) => EosDhcpServer.refused(serving({ dhcp_server: { terramix: { ...terramix, interface: name } } }));
     const at = (name: string) => `services.dhcp_server.terramix.interface ${name}`;
 
-    expect(on("lo0")).toContain(`${at("lo0")}, a loopback hears no clients: write a routed port, a LAG, or a VLAN interface`);
-    expect(on("100g-2")).toContain(`${at("100g-2")}, switches: write the VLAN interface of its VLAN, or a routed port`);
-    expect(on("uplink")).toContain(`${at("uplink")}, switches: write the VLAN interface of its VLAN, or a routed port`);
-    expect(on("1g-1")).toContain(`${at("1g-1")}, the management port: EOS serves DHCP on routed ports, LAGs, and VLAN interfaces`);
-    expect(on("100g-3")).toContain(`${at("100g-3")}, routes in a VRF, and Circuit doesn't serve DHCP there on EOS yet`);
+    expect(on("lo0")).toContain(`${at("lo0")}: A loopback has no clients. Write a port that routes, a LAG, or a VLAN interface.`);
+    expect(on("100g-2")).toContain(
+        `${at("100g-2")}: The port or LAG switches. Write the VLAN interface of its VLAN, or a port that routes.`
+    );
+    expect(on("uplink")).toContain(
+        `${at("uplink")}: The port or LAG switches. Write the VLAN interface of its VLAN, or a port that routes.`
+    );
+    expect(on("1g-1")).toContain(
+        `${at("1g-1")}: EOS has no DHCP server on the management port. Write a port that routes, a LAG, or a VLAN interface.`
+    );
+    expect(on("100g-3")).toContain(
+        `${at("100g-3")}: The interface is in a VRF. Circuit does not build a DHCP server there on EOS at this time.`
+    );
 
     const tunnel = { local_address: "192.0.2.1", remote_address: "203.0.113.20", addresses: ["192.0.2.2/24"] };
     const overGre = { ...edge, interfaces: { ...edge.interfaces, gre: { "terramix-office": tunnel } } } as Device;
     expect(
         EosDhcpServer.refused({ ...overGre, services: { dhcp_server: { terramix: { ...terramix, interface: "terramix-office" } } } })
     ).toEqual([
-        `${at("terramix-office")}, a GRE tunnel, and Circuit doesn't serve DHCP there on EOS yet: write a routed port, a LAG, or a VLAN interface`,
+        `${at("terramix-office")}: Circuit does not build a DHCP server on a GRE tunnel on EOS at this time. Write a port that routes, a LAG, or a VLAN interface.`,
     ]);
 
     const relayed = serving({
@@ -264,44 +271,44 @@ test("an interface must be a routed port, a LAG, or a VLAN interface in the defa
         dhcp_relay: { upstream: { interface: "100g-1", servers: ["198.51.100.5"] } },
     });
     expect(EosDhcpServer.refused(relayed)).toEqual([
-        `${at("100g-1")}, also has a DHCP relay: EOS serves no client on an interface that relays`,
+        `${at("100g-1")}: The interface also has a DHCP relay. EOS cannot run a server and a relay on one interface.`,
     ]);
 
     const inVrf = serving({ dhcpv6_server: { novaram: { interface: "100g-3", dns: ["2001:db8:20::53"] } } });
     expect(EosDhcpServer.refused(inVrf)).toEqual([
-        "services.dhcpv6_server.novaram.interface 100g-3, routes in a VRF, and Circuit doesn't serve DHCP there on EOS yet",
+        "services.dhcpv6_server.novaram.interface 100g-3: The interface is in a VRF. Circuit does not build a DHCP server there on EOS at this time.",
     ]);
 });
 
-test("EOS picks an IPv4 subnet by the interface's address, so the interface needs one in the network", () => {
+test("EOS selects an IPv4 subnet by the address of the interface, thus the interface must have one in the network", () => {
     const device = serving({ dhcp_server: { terramix: { ...terramix, interface: "100g-4" } } });
 
     expect(EosDhcpServer.refused(device)).toEqual([
-        "services.dhcp_server.terramix.interface 100g-4, has no address in 192.0.2.0/24: EOS picks the subnet by the interface's address",
+        "services.dhcp_server.terramix.interface 100g-4: The interface has no address in 192.0.2.0/24. EOS selects the subnet by the address of the interface.",
     ]);
 });
 
-test("a DHCPv6 server needs an IPv6 network on its interface, and one that holds its pool", () => {
+test("a DHCPv6 server must have an IPv6 network on its interface, and that network must contain its pool", () => {
     const noAddress = serving({ dhcpv6_server: { novaram: { interface: "100g-4", dns: ["2001:db8:10::53"] } } });
     const wrongNetwork = serving({
         dhcpv6_server: { novaram: { interface: "100g-1", pool: ["2001:db8:99::1000", "2001:db8:99::1fff"] } },
     });
 
     expect(EosDhcpServer.refused(noAddress)).toEqual([
-        "services.dhcpv6_server.novaram.interface 100g-4, has no IPv6 network: EOS picks the subnet by the interface's address",
+        "services.dhcpv6_server.novaram.interface 100g-4: The interface has no IPv6 network. EOS selects the subnet by the address of the interface.",
     ]);
     expect(EosDhcpServer.refused(wrongNetwork)).toEqual([
-        "services.dhcpv6_server.novaram.interface 100g-1, has no IPv6 network that holds the pool: EOS picks the subnet by the interface's address",
+        "services.dhcpv6_server.novaram.interface 100g-1: The interface has no IPv6 network that contains the pool. EOS selects the subnet by the address of the interface.",
     ]);
     expect(EosDhcpServer.lines(noAddress)).toEqual([]);
 });
 
-test("EOS disables overlapping subnets, so overlapping IPv4 networks and IPv6 networks of one interface are refused", () => {
+test("Circuit rejects networks that overlap in each family, because EOS disables the two subnets", () => {
     const narrow = { ...terramix, network: "192.0.2.0/25", pool: ["192.0.2.10", "192.0.2.20"] } as const;
     const device = serving({ dhcp_server: { terramix, aluxis: narrow } });
 
     expect(EosDhcpServer.refused(device)).toEqual([
-        "services.dhcp_server.aluxis.network 192.0.2.0/25, overlaps services.dhcp_server.terramix.network 192.0.2.0/24: EOS disables both subnets, so write networks that don't overlap",
+        "services.dhcp_server.aluxis.network 192.0.2.0/25: The network overlaps services.dhcp_server.terramix.network 192.0.2.0/24. EOS disables the two subnets. Write networks that do not overlap.",
     ]);
 
     const sameInterface = serving({
@@ -311,23 +318,25 @@ test("EOS disables overlapping subnets, so overlapping IPv4 networks and IPv6 ne
         },
     });
     expect(EosDhcpServer.refused(sameInterface)).toEqual([
-        "services.dhcpv6_server.aluxis.interface 100g-1, its network 2001:db8:10::/64 overlaps that of services.dhcpv6_server.novaram: EOS disables both subnets, so serve networks that don't overlap",
+        "services.dhcpv6_server.aluxis.interface 100g-1: Its network 2001:db8:10::/64 overlaps the network of services.dhcpv6_server.novaram. EOS disables the two subnets. Use networks that do not overlap.",
     ]);
 });
 
-test("a network with bits past its length is refused, and a name with a space, which EOS can't take as one word", () => {
+test("Circuit rejects a network with bits after its length, and a name with a space", () => {
     const device = serving({ dhcp_server: { "terramix users": { ...terramix, network: "192.0.2.5/24" } } });
 
     expect(EosDhcpServer.refused(device)).toEqual([
-        "services.dhcp_server.terramix users, a name with a space: EOS names a subnet with one word",
-        "services.dhcp_server.terramix users.network 192.0.2.5/24, has bits past its length: write 192.0.2.0/24",
+        "services.dhcp_server.terramix users: The name has a space, and EOS gives a subnet a name of one word. Write a different name.",
+        "services.dhcp_server.terramix users.network 192.0.2.5/24: The address has bits after its length. Write 192.0.2.0/24.",
     ]);
     expect(
         EosDhcpServer.refused(serving({ dhcpv6_server: { "novaram guests": { interface: "100g-1", dns: ["2001:db8:10::53"] } } }))
-    ).toEqual(["services.dhcpv6_server.novaram guests, a name with a space: EOS names a subnet with one word"]);
+    ).toEqual([
+        "services.dhcpv6_server.novaram guests: The name has a space, and EOS gives a subnet a name of one word. Write a different name.",
+    ]);
 });
 
-test("every key it renders is a key of the language", () => {
+test("each key that EosDhcpServer renders is a key of the language", () => {
     const resolve = (pattern: string): unknown => {
         let shape: unknown = DEVICE;
 

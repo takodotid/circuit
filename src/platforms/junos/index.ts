@@ -1,5 +1,3 @@
-// Junos on the QFX series, with its Enhanced Layer 2 Software. The configuration is read and written as `set` statements. Changes stage in a candidate, and `commit confirmed` rolls back unless a fresh login confirms it.
-
 import type { Client, ClientChannel } from "ssh2";
 import { Address } from "../../core/address";
 import type { Neighbor } from "../../core/cabling";
@@ -44,13 +42,10 @@ import { JunosRateLimits } from "./rate-limits";
 import { JunosRender } from "./render";
 import { JunosSwitching } from "./switching";
 
-/** How a commit that could cut access is guarded: it rolls back after `minutes` unless `prove` shows access survived. */
 export type Guard = { minutes: number; prove: () => Promise<void> };
 
 export class Junos extends Platform {
-    /** Root lands in a shell, `%`, and every other user in the CLI, `>`. A session left in configuration mode, `#`, leaves it first. Not yet tested on a device. */
     static readonly CONSOLE: ConsoleDialect = {
-        // On a line of its own, because the banner after a login says `Last login: ...` and a chunk can end there.
         login: /(?:^|\n)login: $/,
         password: /Password:\s*$/,
         prompt: /[>%] $/,
@@ -59,7 +54,6 @@ export class Junos extends Platform {
     };
 
     private static readonly SUPPORTED_MAJOR = 21;
-    /** The first 21.x that has `as-path-neighbors`, `as-path-origins`, and `as-path-transits`, which route policies use. */
     private static readonly SUPPORTED_MINOR = 3;
 
     private static readonly COMMAND_TIMEOUT_MS = 60_000;
@@ -71,10 +65,8 @@ export class Junos extends Platform {
     private static readonly BANNER_SETTLE_MS = 500;
     private static readonly ECHO_SETTLE_MS = 50;
 
-    /** The end of an echoed statement that a paced load waits for. */
     private static readonly ECHO_TAIL_CHARS = 24;
 
-    /** How much of the device's answer an error shows. */
     private static readonly ANSWER_CHARS = 300;
     private static readonly ANSWER_LINES = 19;
     private static readonly VERSION_CHARS = 200;
@@ -82,33 +74,20 @@ export class Junos extends Platform {
     private static readonly DEFAULT_MTU = 1500;
     private static readonly STP_PRIORITY_STEP = 4096;
 
-    /** A user with one of these names fails the commit check: the platform keeps them for system accounts. */
     private static readonly SYSTEM_ACCOUNTS = new Set(["bind", "daemon", "kmem", "nobody", "operator", "sshd", "tty", "uucp"]);
 
-    /** `user@host> `, `user@host# `, or a shell's `% `. */
     private static readonly PROMPT = /[>#%] $/;
 
-    /** The prompt in configuration mode, under its `[edit]` line. An echoed statement cannot end with it. */
     private static readonly EDIT_PROMPT = /\[edit[^\]\n]*\]\n[^\n]*# $/;
 
-    /** A refusal in a load, such as `terminal:3:(14) syntax error: ...`. A warning, such as a statement not found, is not one. */
     private static readonly REFUSED = /^terminal:\d+:\(\d+\) (?!warning)|^error: /m;
 
-    /** The detail form as XML: the brief form leaves out the far port, and its table pads columns that a description can fill. */
     private static readonly LLDP_NEIGHBORS = "show lldp neighbors detail | display xml | no-more";
 
-    /**
-     * `show`, with pipes that only print, never `| save`, `| append`, or `| tee`, which write files. The CLI runs a second command after a `;`, so a line with one is refused, in quotes too. So is one with `\"`, as where its quotes end isn't certain.
-     */
     private static readonly READS =
         /^show\s(?:[^;|"]|"[^";]*")*(?:\|\s*(?:compare|count|display|except|find|last|match|no-more|refresh|resolve|trim)\b(?:[^;|"]|"[^";]*")*)*$/;
     private static readonly ESCAPED_QUOTE = '\\"';
 
-    /**
-     * One `show` command of the packet forwarding engine (PFE), and pipes that only print. The PFE's own shell also takes commands that change the hardware, so this is an allow list.
-     *
-     * Its words can hold no quote, `;`, `|`, `&`, `$`, backslash, or line break, so nothing ends the quotes early or starts a second command.
-     */
     private static readonly PFE_SHOW =
         /^request pfe execute target fpc\d{1,2} command "show(?: [\w.:/-]+)+"(?: \| (?:no-more|count|(?:match|except|find) [\w.:/-]+))*$/;
 
@@ -119,7 +98,6 @@ export class Junos extends Platform {
         "mac-limit",
         "ethertype-filter",
         "port-binding",
-        // Tables and policy routing are experimental, and a BGP session's table is refused, in `JunosPolicyRouting`.
         "routing-tables",
     ];
 
@@ -136,43 +114,32 @@ export class Junos extends Platform {
 
     override readonly console = Junos.CONSOLE;
 
-    /** Read on a QFX5100 without BGP, where the device says `BGP is not running`. A session's fields come from Juniper's documentation. */
     override readonly experimentalTools: readonly Tool[] = ["bgp", "health"];
 
-    /** Imports between tables: their statements were committed by hand on a QFX5100 (TRAPS.md), but Circuit has not sent them or read them back yet. NTP and AAA servers in a VRF only passed `commit check`. */
     override experimental(device: Device): string[] {
         const found = Derive.serviceVrfs(device)
             .filter(({ where }) => where === "system.ntp.vrf" || where.startsWith("system.aaa.") || where === "management.api.vrf")
             .map(({ where }) => where);
         if (device.routing?.vrf_imports) found.push("routing.vrf_imports");
-        // GTSM passed `commit check` only, and which TTL the loopback's filter sees was not tried (TRAPS.md).
         for (const [name, neighbor] of Object.entries(device.routing?.bgp?.neighbors ?? {}))
             if (neighbor && JunosBgp.settingsOf(device, neighbor).ttl_security) found.push(`routing.bgp.neighbors.${name}.ttl_security`);
-        // A next hop with its interface passed `commit check` only.
         for (const route of device.routing?.static_routes ?? [])
             if (route.next_hop && route.interface) found.push(`routing.static_routes ${route.prefix} interface`);
         found.push(...JunosDhcp.experimental(device));
-        // MPLS and LDP passed `commit check` only: the QFX5100 has no license to run them.
         if (device.routing?.mpls) found.push("routing.mpls");
-        // IS-IS multi-topology, the leak into level 1, and HMAC-SHA passed `commit check` only, in a candidate that was never committed.
         if (device.routing?.isis?.multi_topology) found.push("routing.isis.multi_topology");
         if (device.routing?.isis?.level2_to_level1) found.push("routing.isis.level2_to_level1");
         for (const { where, authentication } of Derive.isisAuthentications(device))
             if (authentication.algorithm === "hmac-sha-1") found.push(`${where}.algorithm hmac-sha-1`);
-        // VLAN translation passed `commit check` only, and a QFX5100 on 17.4 was seen not to translate with it (TRAPS.md).
         for (const { where, settings } of Derive.switchedHolders(device))
             if (settings.vlan_translation) found.push(`${where}.vlan_translation`);
-        // A port's policer passed `commit check`. A LAG's was not tried.
         for (const { where, kind } of Derive.rateLimited(device)) if (kind === "lag") found.push(`${where}.rate_limit`);
-        // RPM's tests passed `commit check` only, in a candidate that was never committed.
         for (const name of Object.keys(device.monitoring?.probes ?? {})) found.push(`monitoring.probes.${name}`);
         found.push(...JunosOspf.experimental(device), ...JunosPolicyRouting.experimental(device));
-        // EVPN-VXLAN passed `commit check` only, with warnings for the licenses the QFX5100 lacks.
         found.push(...Derive.evpn(device));
         found.push(...JunosQos.experimental(device), ...JunosMarking.experimental(device));
-        // A filter took every protocol number from 0 to 255 in `commit check` only, and showed each as written (TRAPS.md).
         for (const { where, match } of Derive.protocolMatches(device))
-            if (typeof match.protocol === "number") found.push(`${where}.if.protocol ${match.protocol}, a number`);
+            if (typeof match.protocol === "number") found.push(`${where}.if.protocol ${match.protocol}`);
         return found;
     }
 
@@ -184,31 +151,32 @@ export class Junos extends Platform {
         const found: string[] = [];
         const interfaces = Derive.interfaces(device);
 
-        if (device.firewall?.malformed) found.push("firewall.malformed, which only FortiOS builds for now");
-        // Juniper's guide sets a limit, in packets per second, for each protocol group such as `dhcpv4` or `arp`.
+        if (device.firewall?.malformed) found.push("firewall.malformed: At this time, Circuit builds this only on FortiOS. Remove it.");
         if (device.system?.cpu_protection)
             found.push(
-                "system.cpu_protection, which only FortiOS, and EOS for ARP, build for now: Junos limits what reaches its CPU for each control protocol, `system ddos-protection protocols`, not for TCP or UDP as a whole"
+                "system.cpu_protection: Junos limits the packets to its CPU for each control protocol, with `system ddos-protection protocols`, not for all TCP or UDP. At this time, Circuit builds this key on FortiOS, and on EOS for ARP. Remove it."
             );
-        if (device.firewall?.flood_limits?.length) found.push("firewall.flood_limits, which only FortiOS builds for now");
+        if (device.firewall?.flood_limits?.length)
+            found.push("firewall.flood_limits: At this time, Circuit builds this only on FortiOS. Remove it.");
         for (const set of Derive.externalSets(device))
-            found.push(`firewall.address_sets.${set} "external", which only RouterOS and FortiOS build for now`);
+            found.push(
+                `firewall.address_sets.${set} "external": At this time, Circuit builds this only on RouterOS and FortiOS. Write the prefixes.`
+            );
 
         for (const { name, kind } of interfaces) {
             if (kind === "bridge")
                 found.push(
-                    `interfaces.bridge.${name}, a bridge that firewall.filter.forward filters, which Junos doesn't build: a QFX5100 joins two VLANs only by vlan_translation on a trunk`
+                    `interfaces.bridge.${name}: Circuit does not build a bridge with firewall.filter.forward on Junos. A QFX5100 connects two VLANs only with vlan_translation on a trunk.`
                 );
             if (kind === "pseudowire")
                 found.push(
-                    `interfaces.pseudowire.${name}, a pseudowire, not built for Junos yet: its MPLS is experimental, untested on a router that runs it`
+                    `interfaces.pseudowire.${name}: Circuit does not build a pseudowire on Junos at this time. MPLS was not tested on a Junos router.`
                 );
             if (kind === "vlan_interface" && device.interfaces?.vlan_interface?.[name]?.mac)
-                found.push(`interfaces.vlan_interface.${name}.mac, which only RouterOS sets for now`);
-            // `proxy-arp restricted` answers nothing in the interface's own subnet, `unrestricted` every address with a route, and a static ARP entry needs a MAC and a port (TRAPS.md).
+                found.push(`interfaces.vlan_interface.${name}.mac: At this time, Circuit builds this only on RouterOS. Remove it.`);
             if (kind === "vlan_interface" && device.interfaces?.vlan_interface?.[name]?.proxy_arp)
                 found.push(
-                    `interfaces.vlan_interface.${name}.proxy_arp, which Junos can't answer for some addresses only: its proxy ARP answers for every address it has a route to, or for none in the interface's own subnet`
+                    `interfaces.vlan_interface.${name}.proxy_arp: Junos cannot answer for only some addresses. Its proxy ARP answers for all addresses that have a route, or for none in the subnet of the interface. Remove it.`
                 );
         }
         found.push(...JunosSwitching.gaps(device));
@@ -216,32 +184,36 @@ export class Junos extends Platform {
         for (const name of Object.keys(device.monitoring?.probes ?? {}))
             if (name.length > JunosMonitoring.TEST_NAME_CHARS)
                 found.push(
-                    `monitoring.probes.${name}, the platform takes a test name of ${JunosMonitoring.TEST_NAME_CHARS} characters at most`
+                    `monitoring.probes.${name}: Junos accepts a test name of a maximum of ${JunosMonitoring.TEST_NAME_CHARS} characters. Write a shorter name.`
                 );
-        // MPLS here passed `commit check` only, on a QFX5100 without the license to run it.
         for (const where of Derive.l3vpn(device))
-            found.push(`${where}, L3VPN, not built for Junos yet: its MPLS is experimental, untested on a router that runs it`);
+            found.push(`${where}: Circuit does not build L3VPN on Junos at this time. MPLS was not tested on a Junos router.`);
         found.push(...JunosEvpn.unsupported(device));
         for (const where of Derive.vpls(device))
-            found.push(`${where}, a VPLS by BGP, not built for Junos yet: its MPLS is experimental, untested on a router that runs it`);
+            found.push(`${where}: Circuit does not build a VPLS with BGP on Junos at this time. MPLS was not tested on a Junos router.`);
         const names = new JunosNames(device);
         const users = device.system?.users ?? {};
 
         const root = users.root;
-        if (!root) found.push("system.users without root, the platform needs a root password");
-        if (root && root.role !== "admin") found.push("system.users.root.role, root is always admin");
+        if (!root) found.push("system.users: The user root is missing, and Junos needs a root password. Write system.users.root.");
+        if (root && root.role !== "admin") found.push("system.users.root.role: The user root is always admin. Write admin.");
         if (root?.description) found.push("system.users.root.description");
-        if (device.connection.user === "root") found.push("connection.user root, which logs in to a shell rather than the CLI");
+        if (device.connection.user === "root")
+            found.push("connection.user root: This user gets a shell at the login, not the CLI. Write a different user.");
 
         for (const [name, user] of Object.entries(users)) {
             if (!user) continue;
-            if (Junos.SYSTEM_ACCOUNTS.has(name)) found.push(`system.users.${name}, a name the platform keeps for a system account`);
+            if (Junos.SYSTEM_ACCOUNTS.has(name))
+                found.push(`system.users.${name}: Junos keeps this name for a system account. Write a different name.`);
             if (name === "remote" && device.system?.aaa)
-                found.push("system.users.remote, with system.aaa the platform keeps the name for the users a server accepts");
+                found.push(
+                    "system.users.remote: With system.aaa, Junos keeps this name for the users that a server accepts. Write a different name."
+                );
 
             for (const key of user.ssh_keys ?? []) {
                 const kind = key.split(" ")[0]!;
-                if (!JunosRender.KEY_STATEMENT[kind]) found.push(`system.users.${name}.ssh_keys, a key of type ${kind}`);
+                if (!JunosRender.KEY_STATEMENT[kind])
+                    found.push(`system.users.${name}.ssh_keys: Junos does not accept a key of the type ${kind}. Write a different key.`);
             }
         }
 
@@ -251,22 +223,22 @@ export class Junos extends Platform {
             if (management[field]) found.push(`management.${field}`);
         }
 
-        if (management.console) found.push("management.console, the console uses the device's users");
-        if (management.interfaces) found.push("management.interfaces, which only FortiOS builds for now");
-        if (management.native_protocol?.interfaces?.length) found.push("management.native_protocol.interfaces, NETCONF runs over IP only");
-        if (management.ssh?.auth_timeout || management.ssh?.auth_retries) found.push("management.ssh.auth_timeout and auth_retries");
+        if (management.console) found.push("management.console: The console uses the users of the device. Remove it.");
+        if (management.interfaces) found.push("management.interfaces: At this time, Circuit builds this only on FortiOS. Remove it.");
+        if (management.native_protocol?.interfaces?.length)
+            found.push("management.native_protocol.interfaces: NETCONF runs only on IP. Remove it.");
+        if (management.ssh?.auth_timeout || management.ssh?.auth_retries)
+            found.push("management.ssh: Junos has no auth_timeout or auth_retries in Circuit. Remove them.");
 
-        // `system services ssh routing-instance` is a syntax error, and a resolver takes only `mgmt_junos` (TRAPS.md).
         for (const { where } of Derive.serviceVrfs(device)) {
             if (where.startsWith("management.") && where !== "management.api.vrf")
                 found.push(
-                    `${where}, Junos runs it in the main table only: of the management services, only the REST API takes a routing instance`
+                    `${where}: Junos runs this service only in the main routing table. Of the management services, only the REST API can use a routing instance. Remove vrf.`
                 );
-            if (where === "system.dns.vrf") found.push(`${where}, Junos 21.4 reaches a resolver through mgmt_junos only`);
-            // Juniper's SNMP for routing instances (TRAPS.md).
+            if (where === "system.dns.vrf") found.push(`${where}: Junos 21.4 connects to a resolver only through mgmt_junos. Remove vrf.`);
             if (where === "monitoring.snmp.vrf")
                 found.push(
-                    `${where}, as a manager in a routing instance sends Junos the community <instance>@<community>, not the one written`
+                    `${where}: A manager in a routing instance sends the community <instance>@<community> to Junos, not the community in the config. Remove vrf.`
                 );
         }
 
@@ -274,36 +246,39 @@ export class Junos extends Platform {
         if (management.ftp?.port) found.push("management.ftp.port");
         if (device.monitoring?.snmp?.port) found.push("monitoring.snmp.port");
 
-        // A trap group is named by its community and has one port.
         const ports = new Map<string, number | undefined>();
         (device.monitoring?.snmp?.traps ?? []).forEach((target, index) => {
             if (!target.community) return;
 
             const community = Secrets.referenceOf(target.community);
             if (ports.has(community) && ports.get(community) !== target.port)
-                found.push(`monitoring.snmp.traps[${index}].port, unlike another receiver of its community: a trap group has one port`);
+                found.push(
+                    `monitoring.snmp.traps[${index}].port: A trap group has one port, but the receivers of this community have different ports. Write the same port.`
+                );
             ports.set(community, target.port);
         });
 
         (device.monitoring?.syslog ?? []).forEach((collector, index) => {
             if (collector.transport_security)
                 found.push(
-                    `monitoring.syslog[${index}].transport_security, which needs its CA certificate on the switch: Junos loads one with an operational command, request security pki ca-certificate load, not a statement`
+                    `monitoring.syslog[${index}].transport_security: The switch needs the CA certificate. Junos loads it with the command \`request security pki ca-certificate load\`, and no statement can do this. Remove it.`
                 );
         });
 
         const system = device.system ?? {};
 
         if (system.release_channel) found.push("system.release_channel");
-        if (device.monitoring?.transceivers !== undefined) found.push("monitoring.transceivers, it is always on");
+        if (device.monitoring?.transceivers !== undefined) found.push("monitoring.transceivers: Junos always reads the optics. Remove it.");
         if (device.services?.dns_server) found.push("services.dns_server");
-        if (device.services?.dns64) found.push("services.dns64, which needs services.dns_server");
+        if (device.services?.dns64) found.push("services.dns64: Junos has no services.dns_server, which DNS64 uses. Remove it.");
         if (system.ip_stack?.syn_cookies) found.push("system.ip_stack.syn_cookies");
-        if (system.logging?.local?.lines_per_file !== undefined) found.push("system.logging.local.lines_per_file, files rotate by size");
+        if (system.logging?.local?.lines_per_file !== undefined)
+            found.push("system.logging.local.lines_per_file: Junos rotates files by size. Remove it.");
 
-        // Time is answered only to its servers, which the filter names by address.
         if (system.ntp && !device.services?.ntp_server && system.ntp.servers.some((server) => !Address.isValid(server))) {
-            found.push("system.ntp.servers by name without services.ntp_server, the filter keeping others out needs addresses");
+            found.push(
+                "system.ntp.servers: Without services.ntp_server, a filter lets only the time servers in, and the filter needs their addresses. Write addresses, not names."
+            );
         }
 
         for (const [name, port] of Derive.ports(device)) {
@@ -325,31 +300,32 @@ export class Junos extends Platform {
                     "ingress_acl",
                     "ipv6_ra",
                 ] as const) {
-                    if (port[field] !== undefined) found.push(`${where}.${field}, a management port only routes`);
+                    if (port[field] !== undefined) found.push(`${where}.${field}: A management port only routes packets. Remove it.`);
                 }
             }
 
             if (port.speed && !(port.speed === "1g" && physical.startsWith("ge-")))
-                found.push(`${where}.speed ${port.speed}, only a 1G optic in a 10G cage`);
+                found.push(`${where}.speed ${port.speed}: Junos has only 1g here, for a 1G optic in a 10G cage. Remove speed.`);
 
-            if (port.fec) found.push(`${where}.fec, not built yet`);
+            if (port.fec) found.push(`${where}.fec: Circuit does not build this on Junos at this time. Remove it.`);
 
             if (port.hardware_offload !== undefined) found.push(`${where}.hardware_offload`);
 
-            // A port filter cannot match the VLAN a frame is switched in: `learn-vlan-id` is refused on an ingress port.
             const acl = port.ingress_acl ? device.switching?.acls?.[port.ingress_acl] : undefined;
-            if (acl?.some((rule) => rule.if?.vlan)) found.push(`switching.acls.${port.ingress_acl} matching a VLAN, on port ${name}`);
+            if (acl?.some((rule) => rule.if?.vlan))
+                found.push(
+                    `switching.acls.${port.ingress_acl}: A rule matches a VLAN, and a filter on port ${name} cannot do this. Remove vlan from the rule.`
+                );
 
             found.push(...Junos.routedGaps(where, port));
             found.push(...Junos.switchedGaps(where, port, device));
         }
 
-        // A match takes one address and one VLAN here.
         for (const [name, rules] of Object.entries(device.switching?.acls ?? {})) {
             (rules ?? []).forEach((rule, index) => {
                 for (const field of ["src", "dst", "vlan"] as const) {
                     if (Array.isArray(rule.if?.[field]))
-                        found.push(`switching.acls.${name}[${index}].if.${field}, a list: write one rule for each`);
+                        found.push(`switching.acls.${name}[${index}].if.${field}: The value is a list. Write one rule for each item.`);
                 }
             });
         }
@@ -359,32 +335,33 @@ export class Junos extends Platform {
         for (const { name, kind, settings } of interfaces) {
             const where = `interfaces.${kind}.${name}`;
 
-            // A segment in EVPN is a port of its VLAN, which `JunosEvpn.unsupported()` looks at.
             if (kind === "vxlan" && device.interfaces?.vxlan?.[name]?.evpn) continue;
             if (kind === "vxlan" || kind === "wireguard") {
-                found.push(`${where}, a ${kind}`);
+                found.push(`${where}: Circuit does not build an interface of the type ${kind} on Junos. Remove it.`);
                 continue;
             }
             if (kind === "ipsec") {
-                found.push(`${where}, IPsec: a QFX switch does not encrypt the traffic it forwards`);
+                found.push(`${where}: A QFX switch cannot encrypt the traffic that it forwards, thus it has no IPsec. Remove it.`);
                 continue;
             }
             if (kind === "pppoe_client") {
-                found.push(`${where}, a PPPoE client: Junos runs one on SRX firewalls only, and a QFX switch has none`);
+                found.push(`${where}: Junos runs a PPPoE client only on SRX firewalls, not on a QFX switch. Remove it.`);
                 continue;
             }
 
             if (settings.hardware_offload !== undefined) found.push(`${where}.hardware_offload`);
-            if (kind === "loopback" && settings.ipv6_ra) found.push(`${where}.ipv6_ra, on a loopback`);
-            if (kind === "loopback" && settings.mtu !== undefined) found.push(`${where}.mtu, on a loopback`);
-            if (kind === "gre" && settings.vrrp?.length) found.push(`${where}.vrrp, on a tunnel`);
+            if (kind === "loopback" && settings.ipv6_ra) found.push(`${where}.ipv6_ra: A loopback has no hosts. Remove it.`);
+            if (kind === "loopback" && settings.mtu !== undefined)
+                found.push(`${where}.mtu: Circuit does not set an MTU on a loopback. Remove it.`);
+            if (kind === "gre" && settings.vrrp?.length) found.push(`${where}.vrrp: Circuit does not build VRRP on a tunnel. Remove it.`);
 
-            // A VLAN interface sends no larger packets than the ports carrying its VLAN take. The device only warns.
             const vlanInterface = kind === "vlan_interface" ? device.interfaces?.vlan_interface?.[name] : undefined;
             if (vlanInterface?.mtu !== undefined) {
                 const smallest = Math.min(...Junos.carrierMtus(device, vlanInterface.vlan));
                 if (vlanInterface.mtu > smallest)
-                    found.push(`${where}.mtu ${vlanInterface.mtu}, above the ${smallest} its VLAN's ports carry`);
+                    found.push(
+                        `${where}.mtu ${vlanInterface.mtu}: The ports of its VLAN have a smaller MTU of ${smallest}. Write ${smallest} or less, or give the ports a larger MTU.`
+                    );
             }
 
             found.push(...Junos.routedGaps(where, settings));
@@ -394,21 +371,23 @@ export class Junos extends Platform {
 
             if (kind === "loopback") {
                 const table = settings.vrf ?? "";
-                if (loopbackTables.has(table)) found.push(`${where}, a second loopback in one routing table`);
+                if (loopbackTables.has(table))
+                    found.push(
+                        `${where}: This is a second loopback in one routing table, and Junos accepts one. Remove it, or write a different vrf.`
+                    );
                 loopbackTables.add(table);
-                if (settings.vrrp?.length) found.push(`${where}.vrrp, on a loopback`);
+                if (settings.vrrp?.length) found.push(`${where}.vrrp: Circuit does not build VRRP on a loopback. Remove it.`);
             }
         }
 
         const ids = [...Derive.lagIds(device).values()];
-        if (ids.length !== new Set(ids).size) found.push("interfaces.lag, two LAGs with one number");
+        if (ids.length !== new Set(ids).size) found.push("interfaces.lag: Two LAGs have the same number. Write a different id for each.");
 
         const stp = device.switching?.stp;
         if (stp?.priority !== undefined && stp.priority % Junos.STP_PRIORITY_STEP !== 0)
-            found.push("switching.stp.priority, in steps of 4096");
-        // Juniper's guides have no statement that reserves VLANs, and a routed port takes none.
+            found.push("switching.stp.priority: The value must be a multiple of 4096.");
         if (device.switching?.reserved_vlans)
-            found.push("switching.reserved_vlans, which Junos has no setting for: it routes a port without reserved VLANs");
+            found.push("switching.reserved_vlans: Junos has no setting for this, because a port that routes uses no VLAN. Remove it.");
 
         const routing = device.routing;
         found.push(...JunosBgp.unsupported(device));
@@ -416,11 +395,11 @@ export class Junos extends Platform {
         const tables = new Map<string, number>();
 
         for (const route of routing?.static_routes ?? []) {
-            if (route.description) found.push(`routing.static_routes ${route.prefix} description`);
-            // The switch fails `commit check` on it: `link-local next-hop must be configured with an interface` (TRAPS.md).
+            if (route.description)
+                found.push(`routing.static_routes ${route.prefix} description: Circuit does not write it on Junos. Remove it.`);
             if (route.next_hop && !route.interface && Address.contains("fe80::/10", Address.host(route.next_hop)))
                 found.push(
-                    `routing.static_routes ${route.prefix} next_hop ${route.next_hop} without interface: write the interface that reaches it`
+                    `routing.static_routes ${route.prefix} next_hop ${route.next_hop}: This is a link-local address. Write the interface of the route.`
                 );
 
             const table = `${route.vrf ?? Utils.otherTable(route.routing_table) ?? ""} ${Address.split(route.prefix).addr}/${Address.split(route.prefix).len}`;
@@ -430,59 +409,65 @@ export class Junos extends Platform {
         for (const route of routing?.static_routes ?? []) {
             const table = `${route.vrf ?? Utils.otherTable(route.routing_table) ?? ""} ${Address.split(route.prefix).addr}/${Address.split(route.prefix).len}`;
             if (route.blackhole && tables.get(table)! > 1)
-                found.push(`routing.static_routes ${route.prefix}, a blackhole beside another route to the same prefix`);
+                found.push(
+                    `routing.static_routes ${route.prefix}: A blackhole and a different route have the same prefix. Remove one of them.`
+                );
         }
 
         found.push(...JunosOspf.unsupported(device), ...JunosPolicyRouting.unsupported(device, names));
 
         if (device.firewall !== undefined) found.push("firewall");
-        if (device.firewall?.ipsec) found.push("firewall.ipsec, IPsec: a QFX switch does not encrypt the traffic it forwards");
+        if (device.firewall?.ipsec)
+            found.push("firewall.ipsec: A QFX switch cannot encrypt the traffic that it forwards, thus it has no IPsec. Remove it.");
         if (device.services?.ipsec_remote_access)
-            found.push("services.ipsec_remote_access, IPsec: a QFX switch does not encrypt the traffic it forwards");
+            found.push(
+                "services.ipsec_remote_access: A QFX switch cannot encrypt the traffic that it forwards, thus it has no IPsec. Remove it."
+            );
         if (system.hardware_offload !== undefined) found.push("system.hardware_offload");
-        // A revocation list's `revocation-check crl url` passes `commit check`, but the certificate of its CA is in no statement (TRAPS.md).
         if (system.certificates !== undefined)
             found.push(
-                "system.certificates, which Junos loads with an operational command, request security pki ca-certificate load, not a statement: Circuit writes none, nor the crl_url of one"
+                "system.certificates: Junos loads a certificate with the command `request security pki ca-certificate load`, and no statement can do this. Circuit writes no certificate and no crl_url. Remove it."
             );
 
         found.push(...JunosDhcp.unsupported(device));
         if (device.services?.pppoe_server)
-            found.push("services.pppoe_server, Junos serves PPPoE subscribers on MX routers only, which Circuit does not support");
+            found.push(
+                "services.pppoe_server: Junos has PPPoE subscribers only on MX routers, and Circuit does not configure them. Remove it."
+            );
 
         const flow = device.monitoring?.flow_export;
-        if (flow && flow.protocol !== "sflow") found.push(`monitoring.flow_export.protocol ${flow.protocol}, the platform exports sFlow`);
-        if (flow?.protocol === "sflow" && flow.sampling === undefined) found.push("monitoring.flow_export.sampling, the platform samples");
+        if (flow && flow.protocol !== "sflow")
+            found.push(`monitoring.flow_export.protocol ${flow.protocol}: Circuit exports only sFlow on Junos. Write sflow.`);
+        if (flow?.protocol === "sflow" && flow.sampling === undefined)
+            found.push("monitoring.flow_export.sampling: The key is missing, and sFlow needs a rate. Write it.");
         for (const key of ["active_timeout", "idle_timeout"] as const)
             if (flow?.[key] !== undefined)
                 found.push(
-                    `monitoring.flow_export.${key}, a QFX5100 exports sFlow only, which has no flows: Juniper lists IPFIX for no QFX5100`
+                    `monitoring.flow_export.${key}: A QFX5100 exports only sFlow, which has no flows. Juniper gives IPFIX to no QFX5100. Remove it.`
                 );
 
         for (const name of flow?.interfaces ?? []) {
             if (names.members(name).some((port) => port.startsWith("em")))
-                found.push(`monitoring.flow_export.interfaces ${name}, a management port`);
+                found.push(`monitoring.flow_export.interfaces ${name}: This is a management port. Remove it.`);
         }
 
         for (const { where, kind, name, settings } of Derive.holders(device)) {
             if (kind === "ethernet" && names.port(name).startsWith("em") && settings.urpf)
-                found.push(`${where}.urpf on a management port, which the platform does not build`);
-            if (kind === "gre" && settings.urpf) found.push(`${where}.urpf on a tunnel, which the platform does not build`);
+                found.push(`${where}.urpf: Circuit does not build uRPF on a management port. Remove it.`);
+            if (kind === "gre" && settings.urpf) found.push(`${where}.urpf: Circuit does not build uRPF on a tunnel. Remove it.`);
 
             for (const family of ["ipv4", "ipv6"] as const)
                 if (settings.urpf?.[family] === "loose")
-                    found.push(`${where}.urpf.${family} loose, which Juniper doesn't list for the QFX5100 (TRAPS.md): write strict`);
+                    found.push(`${where}.urpf.${family} loose: Juniper does not give this mode to the QFX5100. Write strict.`);
         }
 
         found.push(...Derive.untested(device, Junos.TESTED));
-        // A rate limit for each prefix is refused in `JunosRateLimits.gaps()`, with its reason.
         found.push(
             ...Derive.unbuilt(device, [
                 "urpf",
                 "vrf-imports",
                 "rate-limit",
                 "rate-limit-per-prefix",
-                // Proxy ARP is refused below, with its reason.
                 "proxy-arp",
                 "queues",
                 "qos-trust",
@@ -507,7 +492,7 @@ export class Junos extends Platform {
             return Junos.onConsole(device, async (channel) => {
                 await Junos.checkVersion((command) => Junos.run(channel, command), device);
                 const output = await Junos.run(channel, "show configuration | display set | no-more", Junos.READ_TIMEOUT_MS);
-                if (!/^set /m.test(output)) throw new Error(`${device.name} returned no configuration`);
+                if (!/^set /m.test(output)) throw new Error(`${device.name} gave no configuration.`);
 
                 return Junos.configurationOf(output);
             });
@@ -518,7 +503,7 @@ export class Junos extends Platform {
         try {
             await Junos.checkVersion((command) => Ssh.exec(client, command), device);
             const output = await Ssh.exec(client, "show configuration | display set | no-more", Junos.READ_TIMEOUT_MS);
-            if (!/^set /m.test(output)) throw new Error(`${device.name} returned no configuration`);
+            if (!/^set /m.test(output)) throw new Error(`${device.name} gave no configuration.`);
 
             return Junos.configurationOf(output);
         } finally {
@@ -540,12 +525,10 @@ export class Junos extends Platform {
         return JunosModules.warnings(device, session);
     }
 
-    /** Our port by Circuit's name, and the far end by its system name, or its chassis ID when it sends none. */
     static neighborsOf(device: Device, xml: string): Neighbor[] {
         const names = new JunosNames(device);
         const ports = new Map<string, string>();
 
-        // A 10G cage is `xe-` or `ge-` by its optic, so both spellings lead to the port.
         for (const port of Catalog.ports(device.platform, device.model)) {
             const name = names.port(port);
             ports.set(name, port);
@@ -586,7 +569,6 @@ export class Junos extends Platform {
             await Junos.onConsole(device, async (channel, relogin) => {
                 await Junos.checkVersion((command) => Junos.run(channel, command), device);
 
-                // A fresh login on the console ends the session holding the candidate, so the proof takes the candidate back to confirm.
                 await Junos.configure(
                     channel,
                     plan,
@@ -630,7 +612,6 @@ export class Junos extends Platform {
         return (Junos.READS.test(command) && !command.includes(Junos.ESCAPED_QUOTE)) || Junos.PFE_SHOW.test(command);
     }
 
-    /** Over SSH, each command runs on its own, as the read does. */
     override async session(device: Device, options: ReadOptions = {}): Promise<ReadSession> {
         if (options.console) {
             const opened = await Junos.openConsole(device);
@@ -653,7 +634,6 @@ export class Junos extends Platform {
         return JunosBgpSessions.read(device, session);
     }
 
-    /** Each BGP session established before the apply must be established again. */
     override health(device: Device, _plan: Plan, options: HealthOptions = {}): Promise<HealthCheck> {
         return BgpHealth.check(this, device, options);
     }
@@ -662,7 +642,6 @@ export class Junos extends Platform {
         return Junos.scrub(text);
     }
 
-    /** The device prints a password as a hash, an SNMP key as a reversible cipher, and a community and a trap group, named by their community, as themselves. None leave the read. */
     private static scrub(text: string): string {
         return text
             .replace(/ ## SECRET-DATA$/gm, "")
@@ -698,10 +677,10 @@ export class Junos extends Platform {
         const version = await ask("show version | match Junos:");
         const release = /Junos: (\d+)\.(\S+)/.exec(version);
 
-        if (!release) throw new Error(`${device.name} did not say which Junos it runs: ${version.slice(0, Junos.VERSION_CHARS)}`);
+        if (!release) throw new Error(`${device.name} did not show its Junos release: ${version.slice(0, Junos.VERSION_CHARS)}`);
         if (Number(release[1]) !== Junos.SUPPORTED_MAJOR || Number.parseInt(release[2]!, 10) < Junos.SUPPORTED_MINOR) {
             throw new Error(
-                `${device.name} runs Junos ${release[1]}.${release[2]}; this adapter renders for Junos ${Junos.SUPPORTED_MAJOR}.${Junos.SUPPORTED_MINOR} and later ${Junos.SUPPORTED_MAJOR}.x`
+                `${device.name} runs Junos ${release[1]}.${release[2]}, but this adapter renders for Junos ${Junos.SUPPORTED_MAJOR}.${Junos.SUPPORTED_MINOR} and newer releases of ${Junos.SUPPORTED_MAJOR}.`
             );
         }
     }
@@ -722,7 +701,6 @@ export class Junos extends Platform {
         const { console, user, password } = SerialConsole.of(device);
         const opened = await SerialConsole.open(console);
 
-        // The CLI is opened on a prompt asked for after the login, since the login's own prompt is already read.
         const login = async () => {
             await SerialConsole.login(opened.channel, Junos.CONSOLE, user, password, console.password_only);
             const ready = Junos.openCli(opened.channel);
@@ -755,7 +733,6 @@ export class Junos extends Platform {
         }
     }
 
-    /** Root lands in a shell, so it starts the CLI from there. */
     private static async openCli(channel: ClientChannel): Promise<void> {
         const banner = await Ssh.readUntil(
             channel,
@@ -770,13 +747,11 @@ export class Junos extends Platform {
         await Junos.run(channel, "set cli complete-on-space off");
     }
 
-    /** A delete through a name the read redacted, `delete snmp community <redacted>`, as one delete for each entry the device holds there. The names stay in the session. */
     private static async namedDeletes(channel: ClientChannel, line: string): Promise<string[]> {
         const words = JunosPlan.wordsOf(line).slice(1);
         const at = words.indexOf("<redacted>");
         if (at === -1) return [line];
 
-        // `show` cannot stop at a list either, so the list's parent is shown and its entries picked out.
         const shown = await Junos.edit(channel, `show ${words.slice(0, at - 1).join(" ")} | display set`);
         const inList = (statement: string[]) =>
             statement[0] === "set" && words.slice(0, at).every((word, index) => statement[index + 1] === word);
@@ -791,13 +766,12 @@ export class Junos extends Platform {
         return [...names].map((name) => `delete ${[...words.slice(0, at), name, ...words.slice(at + 1)].join(" ")}`);
     }
 
-    /** With a guard, the commit rolls back after `minutes` unless access is tested and the commit confirmed. Deletions go before the statements that are set, so a path deleted and set again ends up set. */
-    private static async configure(channel: ClientChannel, plan: Plan, guard?: Guard, paced = false): Promise<void> {
+    private static async configure(channel: ClientChannel, plan: Plan, guard: Guard, paced = false): Promise<void> {
         const sent = plan.steps.flatMap((step) => step.send);
 
         const entered = await Junos.run(channel, "configure exclusive");
         if (!/Entering configuration mode/.test(entered) || /^error: /m.test(entered)) {
-            throw new Error(`the candidate could not be locked: ${entered.trim().slice(0, Junos.ANSWER_CHARS)}`);
+            throw new Error(`Circuit cannot lock the candidate: ${entered.trim().slice(0, Junos.ANSWER_CHARS)}`);
         }
 
         const deletions: string[] = [];
@@ -823,7 +797,6 @@ export class Junos extends Platform {
             Junos.SETTLE_MS
         );
 
-        // A serial console has no flow control: statements sent at once overrun it and arrive garbled. There, each waits for the echo of the one before.
         for (const line of ordered) {
             const statement = Secrets.substitute(line);
             channel.write(`${statement}\n`);
@@ -835,40 +808,32 @@ export class Junos extends Platform {
 
         const loaded = await Junos.edit(channel, "\u0004", Junos.LOAD_TIMEOUT_MS);
         const refused = loaded.split("\n").filter((line) => Junos.REFUSED.test(line));
-        if (refused.length) throw await discard(`the device refused the plan, nothing was applied:\n    ${refused.join("\n    ")}`);
+        if (refused.length)
+            throw await discard(`The device rejected the plan, and Circuit applied no change:\n    ${refused.join("\n    ")}`);
 
         const checked = await Junos.edit(channel, "commit check", Junos.COMMIT_TIMEOUT_MS);
         if (!/configuration check succeeds/.test(checked)) {
-            throw await discard(`commit check failed, nothing was applied:\n    ${Junos.excerpt(checked)}`);
-        }
-
-        if (!guard) {
-            const committed = await Junos.edit(channel, "commit comment circuit", Junos.COMMIT_TIMEOUT_MS);
-            if (!/commit complete/.test(committed))
-                throw await discard(`commit failed, nothing was applied:
-    ${committed.trim().slice(0, Junos.ANSWER_CHARS)}`);
-
-            await Junos.run(channel, "exit configuration-mode");
-            return;
+            throw await discard(`The commit check failed, and Circuit applied no change:\n    ${Junos.excerpt(checked)}`);
         }
 
         const { minutes, prove } = guard;
         const committed = await Junos.edit(channel, `commit confirmed ${minutes} comment circuit`, Junos.COMMIT_TIMEOUT_MS);
         if (!/commit complete/.test(committed)) {
-            throw await discard(`commit failed, nothing was applied:\n    ${Junos.excerpt(committed)}`);
+            throw await discard(`The commit failed, and Circuit applied no change:\n    ${Junos.excerpt(committed)}`);
         }
 
-        console.log(`  committed; it rolls back in ${minutes} minutes unless Circuit logs in again`);
+        console.log(
+            `  The device committed the change. If Circuit does not log in again in ${minutes} minutes, the device rolls back the change.`
+        );
 
         try {
             await prove();
         } catch (error) {
-            // The session still open restores the previous configuration at once. If it cannot, the device does when the time runs out.
             await Junos.edit(channel, "rollback 1").catch(() => undefined);
             await Junos.edit(channel, "commit comment circuit-restore", Junos.COMMIT_TIMEOUT_MS).catch(() => undefined);
             await Junos.run(channel, "exit configuration-mode").catch(() => undefined);
             throw new Error(
-                `a fresh login failed (${(error as Error).message}); the previous configuration is restored, at the latest in ${minutes} minutes`,
+                `A new login failed (${(error as Error).message}). The device restores the previous configuration in a maximum of ${minutes} minutes.`,
                 { cause: error }
             );
         }
@@ -876,15 +841,14 @@ export class Junos extends Platform {
         const confirmed = await Junos.edit(channel, "commit comment circuit-confirmed", Junos.COMMIT_TIMEOUT_MS);
         if (!/commit complete/.test(confirmed)) {
             throw new Error(
-                `Circuit logged in again, but the confirmation failed; the device rolls back in ${minutes} minutes:\n    ${confirmed.trim().slice(0, Junos.ANSWER_CHARS)}`
+                `Circuit logged in again, but the last commit failed. The device rolls back in ${minutes} minutes:\n    ${confirmed.trim().slice(0, Junos.ANSWER_CHARS)}`
             );
         }
 
         await Junos.run(channel, "exit configuration-mode");
-        console.log("  logged in again, commit confirmed");
+        console.log("  Circuit logged in again and confirmed the commit.");
     }
 
-    /** The lines of an answer after its echo. */
     private static excerpt(answer: string): string {
         return answer
             .trim()
@@ -893,7 +857,6 @@ export class Junos extends Platform {
             .join("\n    ");
     }
 
-    /** The IP MTU of each port and LAG that carries a VLAN, or the default when none does. */
     private static carrierMtus(device: Device, vlan: string): number[] {
         const sizes = [Junos.DEFAULT_MTU];
         const carrying: (Port | Lag | undefined)[] = [
@@ -915,45 +878,52 @@ export class Junos extends Platform {
         const found: string[] = [];
         const addresses = (settings.addresses ?? []).map((entry) => (typeof entry === "string" ? entry : entry.address));
 
-        if (settings.addresses?.some((entry) => typeof entry !== "string")) found.push(`${where}.addresses with a peer`);
+        if (settings.addresses?.some((entry) => typeof entry !== "string"))
+            found.push(`${where}.addresses: Circuit does not build an address with a peer on Junos.`);
 
         for (const group of settings.vrrp ?? []) {
-            if (Address.family(group.address) === "ipv6") found.push(`${where}.vrrp ${group.id}, IPv6`);
+            if (Address.family(group.address) === "ipv6")
+                found.push(`${where}.vrrp ${group.id}: Circuit does not build VRRP for IPv6 on Junos. Write an IPv4 address.`);
             else if (!JunosRender.vrrpAddress(addresses, group))
-                found.push(`${where}.vrrp ${group.id}, no address of the interface holds ${group.address}`);
+                found.push(
+                    `${where}.vrrp ${group.id}: No network of the interface contains ${group.address}. Write an address in one of its networks.`
+                );
         }
 
         return found;
     }
 
-    /** Storm control in a form a profile holds: one threshold in percent for every kind. */
     private static switchedGaps(where: string, settings: Parameters<typeof JunosRender.stormProfile>[0], device: Device): string[] {
         const found: string[] = [];
         const storm = Object.values(settings.storm_control ?? {});
 
-        if (storm.some((threshold) => "pps" in threshold)) found.push(`${where}.storm_control in pps, the platform takes percent`);
+        if (storm.some((threshold) => "pps" in threshold))
+            found.push(`${where}.storm_control: Junos accepts a limit in percent, not in pps. Write percent.`);
         else if (new Set(storm.map((threshold) => ("percent" in threshold ? threshold.percent : 0))).size > 1) {
-            found.push(`${where}.storm_control, one threshold for every kind`);
+            found.push(`${where}.storm_control: Junos has one limit for all types of traffic. Write the same percent for each.`);
         }
 
-        if (typeof settings.stp === "object" && !device.switching?.stp) found.push(`${where}.stp while spanning tree is off on the device`);
+        if (typeof settings.stp === "object" && !device.switching?.stp)
+            found.push(`${where}.stp: Spanning tree is off on the device. Write switching.stp, or remove stp from the port.`);
 
-        // The limit and the filter sit on the switching family. The filter and an ACL would both be its input filter.
         const switched = settings.access_vlan || settings.trunk_vlans;
         const inLag = "in_lag" in settings && settings.in_lag;
 
         for (const field of ["mac_limit", "ethertypes", "bound_to"] as const) {
             if (settings[field] === undefined) continue;
 
-            if (inLag) found.push(`${where}.${field}, on a LAG member: set it on the LAG`);
-            else if (!switched) found.push(`${where}.${field}, on a port or LAG that switches no VLAN`);
+            if (inLag) found.push(`${where}.${field}: The port is in a LAG. Write it on the LAG.`);
+            else if (!switched) found.push(`${where}.${field}: The port or LAG switches no VLAN. Remove it, or write a VLAN.`);
         }
 
         if (settings.ethertypes && "ingress_acl" in settings && settings.ingress_acl)
-            found.push(`${where}.ethertypes with an ingress_acl, the port takes one filter`);
-        if (settings.bound_to && settings.ethertypes) found.push(`${where}.bound_to with ethertypes, the port takes one filter`);
+            found.push(
+                `${where}.ethertypes: The port also has ingress_acl, and Junos accepts one filter on a port. Write only one of them.`
+            );
+        if (settings.bound_to && settings.ethertypes)
+            found.push(`${where}.bound_to: The port also has ethertypes, and Junos accepts one filter on a port. Write only one of them.`);
         if (settings.bound_to && "ingress_acl" in settings && settings.ingress_acl)
-            found.push(`${where}.bound_to with an ingress_acl, the port takes one filter`);
+            found.push(`${where}.bound_to: The port also has ingress_acl, and Junos accepts one filter on a port. Write only one of them.`);
 
         return found;
     }

@@ -1,5 +1,3 @@
-// VRP and Raisecom ROS both plan with LineDiff.
-
 import { expect, test } from "bun:test";
 import { Platforms } from "../../src/platforms";
 import { Fixtures } from "../fixtures";
@@ -7,8 +5,7 @@ import { Fixtures } from "../fixtures";
 const switchDevice = Fixtures.device("platforms--example-switch");
 const coreSwitch = Fixtures.device("platforms--example-core-switch");
 
-// Undoing a whole VLAN list line deletes VLANs still in use, which a switch refuses.
-test("a VLAN list change sends only the VLANs added and removed", () => {
+test("a change to a VLAN list sends only the added and removed VLANs, because the switch rejects the removal of a VLAN in use", () => {
     const options = { secrets: false, rollback: 10 };
 
     const vrp = Platforms.get("vrp").plan("vlan batch 10 20 to 21 127\n", "vlan batch 10 20 to 22 99\n", options);
@@ -18,8 +15,7 @@ test("a VLAN list change sends only the VLANs added and removed", () => {
     expect(raisecom.steps.flatMap((step) => step.send)).toEqual(["create vlan 127 active", "no vlan 22", "no vlan 99"]);
 });
 
-// A switch prints a secret as a cipher, so a rotated one compares equal (#93).
-test("VRP and Raisecom send every secret again with --secrets, and none without", () => {
+test("VRP and Raisecom ROS send all secrets again with `--secrets`, and no secret without it", () => {
     for (const device of [switchDevice, coreSwitch]) {
         const adapter = Platforms.get(device.platform);
         const rendered = adapter.render(device);

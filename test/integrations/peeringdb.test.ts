@@ -12,14 +12,13 @@ afterEach(() => {
 
 type Sent = { method: string; url: string; key?: string; body?: Record<string, unknown> };
 
-/** A fake PeeringDB: the records it holds for AS64500, the network's own record, and what was sent to it. */
 function fakePeeringDb(records: Record<string, unknown>[]): Sent[] {
     const sent: Sent[] = [];
 
     globalThis.fetch = Object.assign(
         async (input: string | URL | Request, init?: RequestInit) => {
             const url = String(input);
-            if (!url.startsWith(`${PeeringDb.API}/`)) throw new Error(`the test reached ${url}`);
+            if (!url.startsWith(`${PeeringDb.API}/`)) throw new Error(`the test connected to ${url}`);
 
             const method = init?.method ?? "GET";
             const key = (init?.headers as Record<string, string>)?.Authorization;
@@ -28,8 +27,7 @@ function fakePeeringDb(records: Record<string, unknown>[]): Sent[] {
                 return Response.json({ data: [] });
             }
 
-            // Reading needs no key.
-            if (key) throw new Error("a read sent the key");
+            if (key) throw new Error("a read request contained the key");
             if (url.endsWith("/netixlan?asn=64500")) return Response.json({ data: records });
             if (url.endsWith("/net?asn=64500")) return Response.json({ data: [{ id: 777, asn: 64500 }] });
             return new Response("not found", { status: 404 });
@@ -40,7 +38,6 @@ function fakePeeringDb(records: Record<string, unknown>[]): Sent[] {
     return sent;
 }
 
-/** A router at two exchanges: one with a route server session, one without, and one exchange with no PeeringDB LAN. */
 const router = {
     name: "edge-01",
     site: "dc-1",
@@ -104,8 +101,7 @@ const linx = {
     operational: true,
 };
 
-test("adds a presence, changes one that differs, and lists what it leaves alone", async () => {
-    // Documentation addresses stand in for global ones here.
+test("the sync adds an exchange connection, changes a connection with incorrect data, and shows the connections that it does not change", async () => {
     PeeringDb.publishable = () => true;
     const sent = fakePeeringDb([amsIx, linx]);
     const peeringdb = new PeeringDb([network()]);
@@ -117,8 +113,8 @@ test("adds a presence, changes one that differs, and lists what it leaves alone"
         ["~", "AMS-IX (edge-01 ams-ix)", ["speed: 10000 to 100000 Mbit/s"]],
     ]);
     expect(plan.leftAlone).toEqual([
-        "edge-01 local: A local exchange has no exchange.peeringdb_ixlan, so it is not on PeeringDB.",
-        "LINX LON1 (203.0.113.99) is on PeeringDB but not in the project. Remove it there by hand if you left.",
+        "edge-01 local: Circuit does not send A local exchange to PeeringDB, because it has no `exchange.peeringdb_ixlan`.",
+        "LINX LON1 (203.0.113.99) is on PeeringDB, but not in the project. If you do not use this exchange, remove the record there manually.",
     ]);
 
     await peeringdb.send(plan);
@@ -140,7 +136,6 @@ test("adds a presence, changes one that differs, and lists what it leaves alone"
             },
         },
         {
-            // `operational` is sent as PeeringDB holds it, never changed.
             method: "PUT",
             url: `${PeeringDb.API}/netixlan/5`,
             key: "Api-Key the-key",
@@ -158,22 +153,59 @@ test("adds a presence, changes one that differs, and lists what it leaves alone"
     ]);
 });
 
-test("an address that isn't global is listed, not published, and a presence left without one is not sent", async () => {
-    // Only the IPv6 address counts as global here.
+test("the sync shows but does not publish an address that is not global, and does not send a connection without an address", async () => {
     PeeringDb.publishable = (address) => address === "2001:db8:ffff::10";
     fakePeeringDb([amsIx]);
     const plan = await new PeeringDb([network()]).plan();
 
     expect(plan.changes.map((change) => change.what)).toEqual(["DE-CIX Frankfurt: 25000 Mbit/s, route server yes, 2001:db8:ffff::10"]);
     expect(plan.leftAlone).toEqual([
-        "edge-01 de-cix: 192.0.2.10 is not a global address, so it is not published.",
-        "edge-01 ams-ix: 198.51.100.20 is not a global address, so it is not published.",
-        "edge-01 local: A local exchange has no exchange.peeringdb_ixlan, so it is not on PeeringDB.",
-        "edge-01 ams-ix: AMS-IX has no global address, so it is not sent to PeeringDB.",
+        "edge-01 de-cix: Circuit does not publish 192.0.2.10, because it is not a global address.",
+        "edge-01 ams-ix: Circuit does not publish 198.51.100.20, because it is not a global address.",
+        "edge-01 local: Circuit does not send A local exchange to PeeringDB, because it has no `exchange.peeringdb_ixlan`.",
+        "edge-01 ams-ix: Circuit does not send AMS-IX to PeeringDB, because the interface has no global address.",
     ]);
 });
 
-test("a network without asn can't be synced to PeeringDB", () => {
+test("a network without asn cannot sync to PeeringDB", () => {
     const { asn: _, ...withoutAsn } = network();
-    expect(() => new PeeringDb([withoutAsn])).toThrow("as64500: integrations.peeringdb needs asn in circuit.ts.");
+    expect(() => new PeeringDb([withoutAsn])).toThrow("as64500: `asn` in `circuit.ts` is necessary for `integrations.peeringdb`.");
+});
+
+test("the sync stops if PeeringDB does not know the AS, or if it rejects a request", async () => {
+    PeeringDb.publishable = () => true;
+    const answer = (records: unknown[], status = 200) => {
+        globalThis.fetch = Object.assign(async () => Response.json({ data: records, meta: { error: "limit" } }, { status }), {
+            preconnect: realFetch.preconnect,
+        });
+    };
+
+    answer([]);
+    await expect(new PeeringDb([network()]).plan()).rejects.toThrow(
+        "PeeringDB has no network record for AS64500. First create the record at peeringdb.com."
+    );
+
+    answer([], 429);
+    await expect(new PeeringDb([network()]).plan()).rejects.toThrow("PeeringDB sent the status 429 for netixlan?asn=64500");
+
+    fakePeeringDb([amsIx]);
+    const plan = await new PeeringDb([network()]).plan();
+    answer([], 400);
+    await expect(new PeeringDb([network()]).send(plan)).rejects.toThrow(
+        'route server yes, 192.0.2.10, 2001:db8:ffff::10: PeeringDB sent the status 400: {"data":[],"meta":{"error":"limit"}}'
+    );
+});
+
+test("the sync has no changes if PeeringDB has the same data", async () => {
+    PeeringDb.publishable = () => true;
+    fakePeeringDb([{ ...amsIx, speed: 100_000 }]);
+    const plan = await new PeeringDb([network()]).plan();
+    expect(plan.changes.map((change) => change.what)).not.toContain("AMS-IX (edge-01 ams-ix)");
+});
+
+test("the plan shows if the use of the route server changes", async () => {
+    PeeringDb.publishable = () => true;
+    fakePeeringDb([{ ...amsIx, speed: 100_000, is_rs_peer: true }]);
+    const plan = await new PeeringDb([network()]).plan();
+    expect(plan.changes.at(-1)!.details).toEqual(["route server: yes to no"]);
 });

@@ -1,4 +1,3 @@
-<!-- Every device of the project, with where it is, what it runs on, how many of its ports the project declares, and what validate finds on it. -->
 <script setup lang="ts">
 import { computed } from "vue";
 import type { StudioData } from "../../../types";
@@ -14,9 +13,9 @@ const columns = [
     FieldDocs.column("Site", "site"),
     FieldDocs.column("Platform", "platform"),
     FieldDocs.column("Model", "model"),
-    FieldDocs.column("Reached at", "connection.host"),
+    FieldDocs.column("Host", "connection.host"),
     FieldDocs.column("Ports declared", "interfaces.ethernet"),
-    "Found",
+    "Results",
     "File",
 ];
 

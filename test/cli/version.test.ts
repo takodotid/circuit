@@ -5,6 +5,6 @@ import { VERSION } from "../../src/cli/version";
 
 const root = join(import.meta.dir, "..", "..");
 
-test("the version is package.json's", () => {
+test("the version is the same as in `package.json`", () => {
     expect(VERSION).toBe(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version);
 });

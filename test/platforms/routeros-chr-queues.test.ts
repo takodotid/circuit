@@ -1,5 +1,3 @@
-// Three CHRs, which the devices workflow boots. edge-01 routes from cpe-01, whose DSCP it trusts, to host-01. It marks a DSCP by the address each packet goes to, and schedules what leaves toward host-01. cpe-01 sends to every address at once, over the rate, and edge-01's queue counters show what each class got and holds. An unlicensed CHR sends 1 Mbit/s at most from each interface.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -7,7 +5,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Ssh } from "../../src/transport/ssh";
 
-/** Each CHR's SSH, as `host:port`. Each has the user `operator`, with the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const edgeChr = process.env.CIRCUIT_TEST_CHR;
 const cpeChr = process.env.CIRCUIT_TEST_CHR_B;
 const hostChr = process.env.CIRCUIT_TEST_CHR_C;
@@ -16,13 +13,10 @@ const password = process.env.CIRCUIT_TEST_CHR_PASSWORD ?? "";
 const repo = join(import.meta.dir, "..", "..");
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-chr-queues-")));
 
-/** A test applies to a router, and sends traffic for a while. */
 const TEST_MS = 300_000;
 
-/** host-01's end of its link to edge-01. */
 const HOST = "198.51.100.2";
 
-/** Each class: the address of host-01 that cpe-01 sends it to, the DSCP edge-01 marks it with, and the rate cpe-01 sends it at, in kbit/s. */
 const CLASSES = {
     network: { address: "203.0.113.1", dscp: "cs6", kbps: 40 },
     voice: { address: "203.0.113.2", dscp: "ef", kbps: 80 },
@@ -32,36 +26,27 @@ const CLASSES = {
 } as const;
 type ClassName = keyof typeof CLASSES;
 
-/** The scheduler's rate, and the most each strict queue sends, in kbit/s. */
 const RATE = 400;
 const MAX = { network: 60, voice: 100 } as const;
-/** Each weighted queue's share of what the strict queues leave, in percent. */
 const SHARES = { video: 40, "best-effort": 50, bulk: 10 } as const;
 
-/** How long cpe-01 sends, and how long it sends before edge-01 counts: until the queues are full. */
 const SEND_SECONDS = 30;
 const FILL_MS = 8000;
-/** How long edge-01 counts what each queue sends. */
 const COUNT_SECONDS = 10;
 const KBIT = 1000;
 const BITS_PER_BYTE = 8;
 const PERCENT = 100;
 
-/** The depth of a queue that sets none, in packets: RouterOS's `default-small`. A queue's depth the test sets, and its RED thresholds, in percent of it. */
 const DEFAULT_DEPTH = 10;
 const DEPTH = 100;
 const RED = { min: 20, max: 50 } as const;
 
-/** How far a measured rate may be from what HTB gives it. A queue counted 9 in 10 of what a bandwidth test sent it, as the two count other headers. */
 const MARGIN = 0.25;
 
-/** A port's link to host-01 holds its address. The other ways put it on a LAG or a VLAN interface. */
 type Link = "port" | "lag" | "vlan";
 
-/** edge-01's queues, by their names on the device. */
 const queue = (iface: string, name?: ClassName) => (name ? `${iface}-uplink-${name}` : `${iface}-uplink`);
 
-/** Runs Circuit from the sources in the lab project, and prints what it printed, so the job's log shows each plan. */
 function circuit(...args: string[]): { status: number | null; output: string } {
     const run = spawnSync("bun", [join(repo, "src", "cli", "index.ts"), ...args], {
         cwd: folder,
@@ -73,7 +58,6 @@ function circuit(...args: string[]): { status: number | null; output: string } {
     return { status: run.status, output };
 }
 
-/** Runs a command on a CHR over SSH, for what `circuit exec` refuses: a bandwidth test, a ping, or a count. */
 async function onChr(chr: string, command: string): Promise<string> {
     const [host, port] = chr.split(":");
     const client = await Ssh.connect({ host: host!, port: Number(port), user: "operator+ct", password: () => password });
@@ -86,13 +70,11 @@ async function onChr(chr: string, command: string): Promise<string> {
     }
 }
 
-/** A file of the lab project. */
 function write(path: string, text: string): void {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
 }
 
-/** A device of the lab project on `chr`, with these groups. */
 function writeDevice(name: string, chr: string, groups: string): void {
     const [host, port] = chr.split(":");
     write(
@@ -112,10 +94,8 @@ export default lab.device({
     );
 }
 
-/** What a test adds to edge-01: settings of some classes' queues, and marking rules before the others. */
 type Extra = { queues?: Partial<Record<ClassName, string>>; marking?: readonly string[] };
 
-/** edge-01, with its link to host-01 on `link`, scheduled or not. Its marking gives each address of host-01 its class's DSCP, as cpe-01 sends unmarked. */
 function writeEdge(link: Link, scheduled: boolean, extra: Extra = {}): void {
     const scheduler = scheduled ? `, scheduler: "uplink"` : "";
     const addresses = `addresses: ["198.51.100.1/30", "2001:db8:3::1/64"]`;
@@ -178,12 +158,8 @@ function writeEdge(link: Link, scheduled: boolean, extra: Extra = {}): void {
     );
 }
 
-/** What each of `iface`'s queues sent, in kbit/s, and dropped, in packets, over `COUNT_SECONDS`. */
 type Counted = Record<ClassName, { kbps: number; dropped: number }>;
 
-/**
- * cpe-01 sends each class to its address at its rate, `kbps` where given. Once the queues are full, edge-01 counts what each queue of `iface` sends while cpe-01 pings host-01 with EF and with CS0. It returns the counts and each ping's average round trip, in milliseconds.
- */
 async function load(iface: string, kbps: Partial<Record<ClassName, number>> = {}): Promise<{ counted: Counted; ef: number; cs0: number }> {
     const names = Object.keys(CLASSES) as ClassName[];
     const sending = names.map((name) =>
@@ -216,9 +192,6 @@ async function load(iface: string, kbps: Partial<Record<ClassName, number>> = {}
     return { counted, ef: milliseconds(ef), cs0: milliseconds(cs0) };
 }
 
-/**
- * cpe-01 sends `name`'s class alone, at twice the scheduler's rate. Once its queue on ether3 is full, edge-01 reads each second how many packets it holds. It returns the most it held, and how many packets it dropped meanwhile.
- */
 async function fill(name: ClassName): Promise<{ held: number; dropped: number }> {
     const sending = onChr(
         cpeChr!,
@@ -239,26 +212,23 @@ async function fill(name: ClassName): Promise<{ held: number; dropped: number }>
     return { held, dropped };
 }
 
-/** How many packets `name`'s queue of `iface` has sent. */
 async function packets(iface: string, name: ClassName): Promise<number> {
     return Number(await onChr(edgeChr!, `:put [/queue tree get [find name=${queue(iface, name)}] packets]`));
 }
 
-/** A ping's average round trip in milliseconds, from RouterOS's `avg-rtt=1ms48us`. Without a reply, it prints none, and the round trip has no end. */
 function milliseconds(output: string): number {
     const rtt = /avg-rtt=(?:(\d+)ms)?(?:(\d+)us)?/.exec(output);
     if (!rtt) return Number.POSITIVE_INFINITY;
     return Number(rtt[1] ?? 0) + Number(rtt[2] ?? 0) / KBIT;
 }
 
-/** Applies edge-01, and checks that `diff` then finds nothing to change. */
 function apply(): void {
     circuit("diff", "edge-01");
     expect(circuit("apply", "edge-01", "--confirm").status).toBe(0);
     expect(circuit("diff", "edge-01").status).toBe(0);
 }
 
-describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR schedules what leaves an interface by class", () => {
+describe.skipIf(!edgeChr || !cpeChr || !hostChr)("A CHR schedules the packets that go out of an interface by their class", () => {
     beforeAll(() => {
         write("circuit.ts", `export const lab = circuit({ sites: { lab: { description: "Three CHRs, linked port to port." } } });\n`);
 
@@ -281,7 +251,6 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR schedules what leaves an
         ],
     },`
         );
-        // Each class's address is on a loopback, as RouterOS's own interface is named lo.
         writeDevice(
             "host-01",
             hostChr!,
@@ -305,7 +274,7 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR schedules what leaves an
     afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
     test(
-        "the marks and the queues are set, and diff then finds nothing to change",
+        "The apply sets the marks and the queues, and then the diff has no changes",
         async () => {
             for (const device of ["cpe-01", "host-01"]) {
                 expect(circuit("apply", device, "--confirm").status).toBe(0);
@@ -315,22 +284,19 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR schedules what leaves an
             circuit("exec", "edge-01", "/queue tree print detail");
             circuit("exec", "edge-01", "/ip firewall mangle print detail");
 
-            // A bandwidth test needs its server, which Circuit turns off.
             await onChr(hostChr!, "/tool bandwidth-server set enabled=yes authenticate=no");
         },
         TEST_MS
     );
 
     test(
-        "over the rate, each class is in its own queue: the strict ones are sent first, and the weighted ones share the rest",
+        "When the traffic is more than the rate, each class is in its queue. The strict queues go first, and the weighted queues share the remaining rate",
         async () => {
             const { counted, ef, cs0 } = await load("ether3");
             for (const name of Object.keys(CLASSES) as ClassName[]) expect(counted[name].kbps).toBeGreaterThan(0);
 
-            // Each strict queue sends all it gets, below its max.
             for (const name of ["network", "voice"] as const) expect(counted[name].kbps).toBeGreaterThan(CLASSES[name].kbps * (1 - MARGIN));
 
-            // Each weighted queue gets at least its share of what the strict queues' max leave, the larger share more, and drops the rest. HTB lends what the strict queues leave unused to the weighted ones alike, not by share.
             const left = RATE - MAX.network - MAX.voice;
             for (const name of ["video", "best-effort", "bulk"] as const) {
                 expect(counted[name].kbps).toBeGreaterThan((left * SHARES[name] * (1 - MARGIN)) / PERCENT);
@@ -339,19 +305,17 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR schedules what leaves an
             expect(counted["best-effort"].kbps).toBeGreaterThan(counted.video.kbps);
             expect(counted.video.kbps).toBeGreaterThan(counted.bulk.kbps);
 
-            // Together they send the rate, and no more.
             const sent = Object.values(counted).reduce((sum, { kbps }) => sum + kbps, 0);
             expect(sent).toBeGreaterThan(RATE * (1 - MARGIN));
             expect(sent).toBeLessThan(RATE * (1 + MARGIN));
 
-            // A call waits behind no other queue, while what is sent best effort waits behind its own full queue, or is dropped.
             expect(ef).toBeLessThan(cs0);
         },
         TEST_MS
     );
 
     test(
-        "a strict queue sends at most its max, and drops the rest",
+        "A strict queue sends a maximum of its max rate, and discards the other packets",
         async () => {
             const { counted } = await load("ether3", { voice: 2 * MAX.voice });
             expect(counted.voice.kbps).toBeLessThan(MAX.voice * (1 + MARGIN));
@@ -362,12 +326,11 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR schedules what leaves an
     );
 
     test(
-        "an IPv6 packet, and one the router sends itself, go into their class's queue",
+        "An IPv6 packet, and a packet from the router, go into the queue of their class",
         async () => {
             const video = await packets("ether3", "video");
             const voice = await packets("ether3", "voice");
 
-            // cpe-01 marks its own IPv6 pings AF41, as `/ping dscp=` marks no IPv6 ping (TRAPS.md).
             await onChr(cpeChr!, "/ipv6 firewall mangle add chain=output protocol=icmpv6 action=change-dscp new-dscp=34 comment=af41");
             await onChr(cpeChr!, "/ping 2001:db8:3::2 count=6");
             await onChr(cpeChr!, "/ipv6 firewall mangle remove [find comment=af41]");
@@ -380,14 +343,13 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR schedules what leaves an
     );
 
     test(
-        "a marking rule's class puts packets in that class's queue, and they keep their DSCP",
+        "The class of a marking rule puts packets in the queue of that class, and the packets keep their DSCP",
         async () => {
             const target = CLASSES["best-effort"].address;
             writeEdge("port", true, { marking: [`{ if: { dst: ["${target}/32", "2001:db8:3::2/128"] }, then: { class: "video" } }`] });
             apply();
             const video = await packets("ether3", "video");
 
-            // host-01 counts the pings that arrive unmarked, of each family.
             await onChr(
                 hostChr!,
                 `/ip firewall mangle add chain=prerouting action=passthrough protocol=icmp dscp=0 dst-address=${target} comment=cs0`
@@ -415,9 +377,8 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR schedules what leaves an
     );
 
     test(
-        "a queue's depth sets how much of a full class it holds, and RED drops before it is full",
+        "The depth of a queue sets the quantity of packets that it holds, and RED discards packets before the queue is full",
         async () => {
-            // Without depth_packets, the queue holds RouterOS's 10 packets.
             const short = await fill("best-effort");
             expect(short.held).toBeLessThanOrEqual(DEFAULT_DEPTH);
             expect(short.dropped).toBeGreaterThan(0);
@@ -438,7 +399,6 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR schedules what leaves an
             expect(red.held).toBeLessThan((DEPTH * RED.max * (1 + MARGIN)) / PERCENT);
             expect(red.dropped).toBeGreaterThan(0);
 
-            // Without them, the queue's type goes, and it holds 10 packets again.
             writeEdge("port", true);
             apply();
             expect((await onChr(edgeChr!, `:put [:len [/queue type find name~"^ether3-uplink"]]`)).trim()).toBe("0");
@@ -448,7 +408,7 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR schedules what leaves an
     );
 
     test(
-        "a LAG takes a scheduler as a port does",
+        "A LAG accepts a scheduler, as a port does",
         async () => {
             writeEdge("lag", true);
             apply();
@@ -462,7 +422,7 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR schedules what leaves an
     );
 
     test(
-        "without the scheduler, the queues and the marks for them are removed",
+        "Without the scheduler, the apply removes the queues and their marks",
         async () => {
             writeEdge("port", false);
             const planned = circuit("diff", "edge-01");
@@ -477,7 +437,7 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR schedules what leaves an
     );
 
     test(
-        "a VLAN interface takes a scheduler, and loses it again",
+        "The apply adds a scheduler to a VLAN interface, and removes it again",
         async () => {
             writeEdge("vlan", true);
             apply();

@@ -1,5 +1,3 @@
-// Tested on a CE6855 on V200R005C00SPC800, with sessions to documentation addresses that never came up. Each plan was committed with `commit trial`, and the plan after it was empty: `routed` from nothing, a change to it, and its removal. `PRINTED` is what the switch printed for `routed`, with the names of this file.
-
 import { expect, test } from "bun:test";
 import type { Device, NeighborSettings, PolicyRule } from "../../src/model";
 import { Vrp } from "../../src/platforms/vrp/index";
@@ -44,7 +42,6 @@ const policies: Record<string, PolicyRule[]> = {
 
 const transit: NeighborSettings = { remote_as: 64501, import_policy: "transit-import", export_policy: "transit-export", passive: true };
 
-/** Every BGP setting VRP writes, on the switch of the single-site example, whose VLAN interface holds 192.168.10.2. */
 function routed(neighbors: Record<string, unknown> = {}, more: Partial<Record<string, PolicyRule[]>> = {}): Device {
     return {
         ...base,
@@ -53,7 +50,6 @@ function routed(neighbors: Record<string, unknown> = {}, more: Partial<Record<st
             router_id: "192.0.2.1",
             prefix_sets: {
                 customers: { prefixes: ["198.51.100.0/24", "203.0.113.0/24", "2001:db8:100::/48"] },
-                // How the switch prints a /8, a /32, and a /0.
                 "odd-lengths": { prefixes: ["0.0.0.0/8", "192.0.2.1/32", "0.0.0.0/0"] },
             },
             policies: { ...policies, ...more },
@@ -91,7 +87,6 @@ function routed(neighbors: Record<string, unknown> = {}, more: Partial<Record<st
 
 const without = vrp.render(base);
 
-/** What the switch printed for `routed()`: its BGP view, its route-policies, then its lists and filters. A key prints as a cipher, which the read redacts. */
 const PRINTED = `bgp 64500
  router-id 192.0.2.1
  peer 198.51.100.1 as-number 64501
@@ -227,16 +222,15 @@ ip ipv6-prefix circuit-prefix-2001-db8-200---48 index 10 permit 2001:DB8:200:: 4
 ip ipv6-prefix customers index 10 permit 2001:DB8:100:: 48 greater-equal 48 less-equal 128
 #`;
 
-/** The switch's own configuration with `PRINTED` after it. */
 const printed = `${without}${PRINTED}\n`;
 
-test("BGP, route-policies, and their lists render as the switch printed them", () => {
+test("BGP, route policies, and their lists render as the switch printed them", () => {
     expect(vrp.unsupported(routed())).toEqual([]);
     expect(vrp.experimental(routed())).toEqual([]);
     expect(plan(vrp.render(routed()), printed)).toEqual({ steps: [], problems: [] });
 });
 
-test("lists and filters go first, then the route-policies that match on them, then BGP", () => {
+test("VRP writes lists and filters first, then the route policies that use them, then BGP", () => {
     const titles = plan(vrp.render(routed()), without).steps.map((step) => step.title);
 
     expect(titles[0]).toBe("(top level)");
@@ -247,7 +241,7 @@ test("lists and filters go first, then the route-policies that match on them, th
     expect(sent(vrp.render(routed()), without)).toContain("peer 2001:DB8::1 enable");
 });
 
-test("removing BGP removes the process, then the route-policies, then the lists and filters", () => {
+test("VRP removes the BGP process first, then the route policies, then the lists and filters", () => {
     const steps = plan(without, printed).steps;
     const last = steps.at(-1)!;
 
@@ -260,7 +254,7 @@ test("removing BGP removes the process, then the route-policies, then the lists 
     expect(last.send).toContain("undo ip as-path-filter circuit-path-transit-import-40 index 50");
 });
 
-test("a peer whose AS changes is removed and written whole again, as the switch refuses a new AS", () => {
+test("when the AS of a peer changes, VRP removes the peer and writes all its lines again, because the switch rejects a new AS", () => {
     const moved = routed({ as64501: { ...routed().routing!.bgp!.neighbors!.as64501!, remote_as: 64502 } });
     const lines = sent(vrp.render(moved), printed);
 
@@ -270,23 +264,21 @@ test("a peer whose AS changes is removed and written whole again, as the switch 
     expect(lines.filter((line) => line.startsWith("undo peer 198.51.100.1 "))).toEqual([]);
 });
 
-test("a peer that goes takes its every line with it, and a policy no peer uses goes last", () => {
+test("one command removes a peer with all its lines, and then VRP removes a policy that no peer uses", () => {
     const steps = plan(vrp.render(routed({ "hall-3": undefined })), printed).steps;
     const lines = steps.flatMap((step) => step.send);
 
     expect(lines).toContain("undo peer 203.0.113.1");
     expect(lines.filter((line) => line.includes(" 203.0.113.1 ") && line !== "undo peer 203.0.113.1")).toEqual([]);
-    // No client is left to reflect to.
     expect(lines).toContain("undo reflector cluster-id");
     expect(steps.at(-1)!.send).toEqual(["undo route-policy circuit-reject-all node 10"]);
 });
 
-test("a rule that goes renumbers the nodes after it, and what no node holds goes last", () => {
+test("when a rule goes, the nodes after it get new numbers, and VRP removes the lists without a node last", () => {
     const shorter = routed({}, { "transit-import": policies["transit-import"]!.slice(1) });
     const steps = plan(vrp.render(shorter), printed).steps;
     const lines = steps.flatMap((step) => step.send);
 
-    // Node 90 changes from permit to deny, so it is removed first and written again.
     expect(lines.indexOf("undo route-policy transit-import node 90")).toBeLessThan(
         lines.indexOf("route-policy transit-import deny node 90")
     );
@@ -295,7 +287,7 @@ test("a rule that goes renumbers the nodes after it, and what no node holds goes
     expect(lines).toContain("undo if-match community-filter circuit-64500-100");
 });
 
-test("a prefix set from a registry that is not fetched keeps what the switch holds", () => {
+test("a prefix set from a registry that Circuit did not read keeps the data on the switch", () => {
     const device = routed();
     const sets = { ...device.routing!.prefix_sets!, customers: { source: { registry: "ripe-stat", query: "AS64501", family: "ipv4" } } };
     const unfetched = { ...device, routing: { ...device.routing, prefix_sets: sets } } as Device;
@@ -305,7 +297,7 @@ test("a prefix set from a registry that is not fetched keeps what the switch hol
     expect(lines.filter((line) => line.startsWith("undo ip ip-prefix customers"))).toEqual([]);
 });
 
-test("what a route-policy on V200R005 can't do is refused, with why", () => {
+test("VRP rejects the settings that a route policy on V200R005 cannot have, and gives the cause", () => {
     const refused = routed(
         {
             as64501: {
@@ -329,21 +321,21 @@ test("what a route-policy on V200R005 can't do is refused, with why", () => {
     );
 
     expect(vrp.unsupported(refused)).toEqual([
-        "routing.bgp.neighbors.as64501.bfd, not built yet",
-        "routing.bgp.neighbors.as64501.max_prefixes.warn_only, the platform's alert-only also refuses every route past the limit",
-        "routing.bgp.neighbors.as64501.hold_time, without keepalive: the platform sets both together, so write both",
-        "routing.policies.transit-import[0], a rule without then: V200R005 has no goto next-node, so a route ends at the first node it matches. Give the rule then: accept or reject",
-        "routing.policies.transit-import[1].if.as_path_length, V200R005 has no if-match as-path length",
-        "routing.policies.transit-import[2].if.origin_as, with first_as: a node matches one AS path filter, so match each in a rule of its own",
-        "routing.policies.transit-import[3].if.large_community, V200R005 has no large communities",
-        "routing.policies.transit-import[4].if.standard_community, with *: exact communities only, not built yet",
-        "routing.policies.transit-import[5].if.prefix_length, with prefix_set: a node matches one prefix list for each family, so write one of them",
-        "routing.policies.transit-import[6].set.next_hop, the rule also matches ipv6 routes: match family ipv4 too",
-        "routing.bgp.neighbors.as64501.bfd, BFD on a multihop session is not tested on a device yet",
+        "routing.bgp.neighbors.as64501.bfd: Circuit cannot do this on VRP at this time. Remove bfd.",
+        "routing.bgp.neighbors.as64501.max_prefixes.warn_only: With alert-only, the switch also rejects each route above the limit. Remove warn_only.",
+        "routing.bgp.neighbors.as64501.hold_time without keepalive: The switch sets the two together. Write keepalive also.",
+        "routing.policies.transit-import[0], a rule without then: V200R005 has no `goto next-node`, and a route stops at the first node that it matches. Write then: accept or then: reject.",
+        "routing.policies.transit-import[1].if.as_path_length: V200R005 has no if-match as-path length. Remove as_path_length.",
+        "routing.policies.transit-import[2].if.origin_as with first_as: A node matches one AS path filter. Write a different rule for each.",
+        "routing.policies.transit-import[3].if.large_community: V200R005 has no large communities. Remove it.",
+        "routing.policies.transit-import[4].if.standard_community with *: Circuit cannot match * on VRP at this time. Write complete communities.",
+        "routing.policies.transit-import[5].if.prefix_length, with prefix_set: A node matches one prefix list for each family. Write one of them.",
+        "routing.policies.transit-import[6].set.next_hop: The rule also matches ipv6 routes. Match family ipv4 too.",
+        "routing.bgp.neighbors.as64501.bfd with multihop: This is not tested on a device of this platform. Remove it.",
     ]);
 });
 
-test("a session from an IPv6 address of the switch is not tested yet", () => {
+test("a session from an IPv6 address of the switch is experimental", () => {
     const device = routed({
         "as64501-v6": { address: "2001:db8::1", neighbor_group: "transit", multihop: true, local_address: "2001:db8:10::2" },
     });
@@ -358,4 +350,56 @@ test("a session from an IPv6 address of the switch is not tested yet", () => {
     expect(vrp.unsupported(v6)).toEqual([]);
     expect(vrp.experimental(v6)).toEqual(["routing.bgp.neighbors.as64501-v6.local_address"]);
     expect(vrp.render(v6)).toContain(" peer 2001:DB8::1 connect-interface Vlanif10 2001:DB8:10::2\n");
+});
+
+test("VRP rejects the session settings that V200R005 does not have, or that are not tested on a switch", () => {
+    const device = routed({
+        limited: { address: "198.51.100.7", remote_as: 64502, max_prefixes: { limit: 10, restart_after: 90 }, routing_table: "transit" },
+        fast: { address: "198.51.100.8", remote_as: 64503, hold_time: 10, keepalive: 9 },
+        slow: { address: "198.51.100.9", remote_as: 64504, keepalive: 30, local_address: "198.51.100.99" },
+        overlay: { address: "2001:db8::7", remote_as: 64500, address_families: ["l2vpn-evpn"] },
+        mixed: { address: "198.51.100.10", remote_as: 64505, address_families: ["ipv4", "ipv6"] },
+    });
+    const at = "routing.bgp.neighbors";
+
+    expect(vrp.unsupported(device)).toEqual([
+        `${at}.limited.routing_table: Circuit cannot do this on VRP at this time. Remove routing_table.`,
+        `${at}.limited.max_prefixes.restart_after: The switch waits an integer number of minutes, from 1 to 1200. Write the seconds as a multiple of 60.`,
+        `${at}.fast.hold_time 10 with keepalive 9: The switch accepts a hold time of 0, or from 3 to 65535. The maximum keepalive is 21845, and the minimum hold time is three keepalives. Write values in these limits.`,
+        `${at}.slow.keepalive without hold_time: The switch sets the two together. Write hold_time also.`,
+        `${at}.slow.local_address 198.51.100.99: No VLAN interface, loopback, or routed port of the device has this address. Write an address of one of them.`,
+        `${at}.overlay.address_families l2vpn-evpn with an IPv6 address: Circuit cannot do this on VRP at this time. Write an IPv4 address.`,
+        `${at}.mixed.address_families: On VRP, Circuit writes a session only for the family of the neighbor address, and for l2vpn-evpn. Write a neighbor for each family.`,
+        `${at}.limited.routing_table: This is not tested on a device of this platform. Remove it.`,
+    ]);
+});
+
+test("VRP rejects the rule settings that V200R005 does not have, and a policy name that is too long for its filter", () => {
+    const long = "transit-import-from-the-exchange-of-the-second-site";
+    const communities = Array.from({ length: 33 }, (_, index) => `64500:${index + 1}` as const);
+    const device = routed(
+        {},
+        {
+            "transit-import": [
+                { description: "a".repeat(81), if: { rpki: "invalid" }, then: "reject" },
+                { set: { remove_standard_communities: ["64500:*"], large_communities: ["64500:1:1"] }, then: "accept" },
+                { set: { standard_communities: communities, blackhole: true }, then: "accept" },
+            ],
+            [long]: [{ if: { first_as: 64501 }, then: "accept" }],
+        }
+    );
+    const at = "routing.policies.transit-import";
+    const found = vrp.unsupported(device);
+
+    expect(found).toEqual(
+        expect.arrayContaining([
+            `${at}[0].description: The switch accepts a maximum of 80 characters. Write a shorter description.`,
+            `${at}[0].if.rpki: V200R005 has no route origin validation. Remove rpki.`,
+            `${at}[1].set.large_communities: V200R005 has no large communities. Remove it.`,
+            `${at}[1].set.remove_standard_communities with *: Circuit cannot match * on VRP at this time. Write complete communities.`,
+            `${at}[2].set: The switch sets a maximum of 32 communities, and this rule has more. Remove the others.`,
+            `${at}[2].set.blackhole: V200R005 has no blackhole next hop. Remove blackhole.`,
+        ])
+    );
+    expect(found.find((gap) => gap.startsWith(`routing.policies.${long}: The name is too long for the filter`))).toBeDefined();
 });

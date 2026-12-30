@@ -1,5 +1,3 @@
-// Tested on a CCR2216 (RouterOS 7.24.6), a QFX5100 (Junos 21.4R3), and a FG-3700D (FortiOS 6.2.2, multi-VDOM). The plan's lines were sent, the device's own user logged in again, and the next plan was empty. The lines that take them away were sent too. The adapters get what each device printed.
-
 import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import type { Aaa } from "../../src/config/system";
@@ -36,7 +34,7 @@ const tacacs: Aaa = {
     accounting_events: ["login", "command"],
 };
 
-test("RouterOS asks RADIUS servers in order for logins, gives every remote user the default group, and plans nothing against what it printed", () => {
+test("RouterOS sends logins to the RADIUS servers in sequence and gives remote users the default group, and the plan against the printed config is empty", () => {
     const routeros = Platforms.get("routeros");
     const device = withAaa(Fixtures.device("edge-router--edge-01"), radius);
     const without = routeros.render(withAaa(device, undefined));
@@ -51,7 +49,6 @@ test("RouterOS asks RADIUS servers in order for logins, gives every remote user 
         "/user aaa set default-group=circuit-read-only exclude-groups=circuit-read-only,full,read,write use-radius=yes",
     ]);
 
-    // As a CHR on 7.24.6 printed them, the excluded groups in the order they were given.
     const printed = `${without}/radius
 add address=192.0.2.10 service=login
 add address=192.0.2.11 service=login src-address=10.99.0.1
@@ -77,13 +74,13 @@ set default-group=circuit-read-only exclude-groups=\\
     const both = withAaa(device, { ...tacacs, radius: undefined });
     expect(routeros.unsupported(both)).toEqual(
         expect.arrayContaining([
-            "system.aaa.tacacs, the platform logs in with RADIUS only",
-            "system.aaa.accounting_events command, the platform sends a server its logins only",
+            "system.aaa.tacacs: The logins of RouterOS use only RADIUS. Remove tacacs.",
+            "system.aaa.accounting_events command: RouterOS sends only its logins to a server. Remove command from accounting_events.",
         ])
     );
 });
 
-test("Junos checks its own users first, then the servers, as the template user remote, and plans nothing against what it printed", () => {
+test("Junos uses its users first, then the servers, with the template user remote, and the plan against the printed config is empty", () => {
     const junos = Platforms.get("junos");
     const device = withAaa(Fixtures.device("platforms--example-aggregation-switch"), tacacs);
     const without = junos.render(withAaa(device, undefined));
@@ -102,7 +99,6 @@ test("Junos checks its own users first, then the servers, as the template user r
     ];
     expect(sent("junos", desired, without)).toEqual(lines);
 
-    // As `show configuration | display set` printed them, the secrets redacted by the read.
     const printed = `${without}set system login user remote uid 2001
 set system login user remote class circuit-read-only
 set system authentication-order password
@@ -137,7 +133,7 @@ set system accounting destination tacplus
         tacacs
     );
     expect(junos.unsupported(named)).toContain(
-        "system.users.remote, with system.aaa the platform keeps the name for the users a server accepts"
+        "system.users.remote: With system.aaa, Junos keeps this name for the users that a server accepts. Write a different name."
     );
 });
 
@@ -176,7 +172,6 @@ test("FortiOS puts the servers in one entry, makes a wildcard administrator afte
         "system accprofile, removed",
     ]);
 
-    // As `show user tacacs+` printed it, the keys redacted by the read.
     const printed = desired.replace(
         /config user tacacs\+\n[\s\S]*?\nend\n/,
         `config user tacacs+
@@ -205,18 +200,18 @@ end
     };
     expect(fortios.unsupported(withAaa(firewall, tooMany))).toEqual(
         expect.arrayContaining([
-            "system.aaa.accounting_events, FortiOS 6.2 sends no accounting for administrators",
-            "system.aaa.radius, more than 3 servers: the platform asks at most 3",
-            "system.aaa.radius source_address, the platform sends to every server from one address: write the same on each",
-            "system.aaa.radius auth_port, the platform sends to every server on one port: write the same on each",
-            "system.aaa.radius[0].acct_port, FortiOS 6.2 sends no accounting for administrators",
+            "system.aaa.accounting_events: FortiOS 6.2 sends no accounting for administrators. Remove it.",
+            "system.aaa.radius: FortiOS accepts a maximum of 3 servers. Remove the others.",
+            "system.aaa.radius source_address: FortiOS sends to all servers from one address. Write the same address on each server.",
+            "system.aaa.radius auth_port: FortiOS sends to all servers on one port. Write the same port on each server.",
+            "system.aaa.radius[0].acct_port: FortiOS 6.2 sends no accounting for administrators. Remove it.",
         ])
     );
 });
 
-test("Raisecom ROS refuses logins through servers, as it has no role for a user a server accepts", () => {
+test("Raisecom ROS rejects logins through servers, because it has no role for a user that a server accepts", () => {
     const device = { ...withAaa(Fixtures.device("platforms--example-switch"), tacacs), platform: "raisecom-ros" } as Device;
     expect(Platforms.get("raisecom-ros").unsupported(device)).toContain(
-        "system.aaa, the platform has no setting for the role of a user a server accepts, and its one login setting for every way in was not tried on a switch in service"
+        "system.aaa: The platform has no setting for the role of a user that a server accepts. It has one login setting for all types of access, and Circuit did not test it on a switch in service. Remove system.aaa."
     );
 });

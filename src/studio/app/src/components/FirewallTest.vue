@@ -1,4 +1,3 @@
-<!-- Test a firewall: a packet a person describes, through one of a device's filter chains, rule by rule. The packet is in the page's address, such as `/tools/firewall?device=edge-01&chain=input&protocol=tcp&dst_port=22`, to bookmark or send. -->
 <script setup lang="ts">
 import { computed, reactive, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -41,7 +40,6 @@ const withChains = computed(() => props.data.devices.filter((device) => device.f
 const form = reactive(Object.fromEntries(FIELDS.map((field) => [field, ""])) as Record<(typeof FIELDS)[number], string>);
 const flags = reactive<Record<string, boolean>>({});
 
-// The form shows what the address asks, so a bookmark or the Back button fills it in.
 watch(
     asked,
     (params) => {
@@ -65,7 +63,6 @@ const interfaces = computed(() =>
     Object.values(device.value?.interfaces ?? {}).flatMap((group) => Object.keys((group ?? {}) as Record<string, unknown>))
 );
 
-/** The packet the address describes, or what is wrong with it. */
 const packet = computed<{ packet?: Packet; problems: string[] }>(() => {
     const params = asked.value;
     if (!params.get("device")) return { problems: [] };
@@ -74,7 +71,7 @@ const packet = computed<{ packet?: Packet; problems: string[] }>(() => {
     const text = (key: string) => params.get(key) || undefined;
     const address = (key: string, label: string) => {
         const value = text(key);
-        if (value && !Net.parseAddress(value)) problems.push(`The ${label} is not one address, such as 192.0.2.5 or 2001:db8::5.`);
+        if (value && !Net.parseAddress(value)) problems.push(`The ${label} must be one address, such as 192.0.2.5 or 2001:db8::5.`);
         return value;
     };
     const highestPort = 65535;
@@ -83,14 +80,14 @@ const packet = computed<{ packet?: Packet; problems: string[] }>(() => {
         if (value === undefined) return;
         const number = Number(value);
         if (!Number.isInteger(number) || number < 0 || number > highestPort)
-            problems.push(`The ${label} is a number from 0 to ${highestPort}.`);
+            problems.push(`The ${label} must be a number from 0 to ${highestPort}.`);
         return number;
     };
 
     const src = address("src", "source");
     const dst = address("dst", "destination");
     if (src && dst && Net.parseAddress(src)?.family !== Net.parseAddress(dst)?.family)
-        problems.push("The source and the destination are of different families.");
+        problems.push("The source and the destination must have the same family.");
 
     const found: Packet = {
         ...(text("family") ? { family: text("family") as Packet["family"] } : {}),
@@ -137,7 +134,7 @@ const VERDICTS = { accept: "Accepted", drop: "Dropped", reject: "Rejected" } as 
         <label class="field"
             >Protocol
             <select v-model="form.protocol">
-                <option value="">not given</option>
+                <option value="">unknown</option>
                 <option v-for="protocol in PROTOCOLS" :key="protocol">{{ protocol }}</option>
             </select>
         </label>
@@ -153,30 +150,30 @@ const VERDICTS = { accept: "Accepted", drop: "Dropped", reject: "Rejected" } as 
         <label class="field">Destination <input v-model="form.dst" placeholder="192.0.2.1" /></label>
         <label class="field">Source port <input v-model="form.src_port" inputmode="numeric" placeholder="51000" /></label>
         <label class="field">Destination port <input v-model="form.dst_port" inputmode="numeric" placeholder="22" /></label>
-        <label class="field">Arrives on <input v-model="form.in" list="firewall-interfaces" /></label>
-        <label class="field">Leaves through <input v-model="form.out" list="firewall-interfaces" /></label>
+        <label class="field">Input interface <input v-model="form.in" list="firewall-interfaces" /></label>
+        <label class="field">Output interface <input v-model="form.out" list="firewall-interfaces" /></label>
         <datalist id="firewall-interfaces">
             <option v-for="name in interfaces" :key="name" :value="name" />
         </datalist>
         <label class="field"
             >Connection state
             <select v-model="form.state">
-                <option value="">not given</option>
+                <option value="">unknown</option>
                 <option v-for="state in STATES" :key="state">{{ state }}</option>
             </select>
         </label>
         <label class="field"
-            >Translated by
+            >Translation
             <select v-model="form.nat">
-                <option value="">not given</option>
+                <option value="">unknown</option>
                 <option value="none">no translation</option>
                 <option value="srcnat">srcnat</option>
                 <option value="dstnat">dstnat</option>
-                <option value="both">both</option>
+                <option value="both">srcnat and dstnat</option>
             </select>
         </label>
         <fieldset class="field">
-            <legend>TCP flags set</legend>
+            <legend>TCP flags that are set</legend>
             <span class="flags">
                 <label v-for="flag in FLAGS" :key="flag" class="flag"><input v-model="flags[flag]" type="checkbox" /> {{ flag }}</label>
             </span>
@@ -185,29 +182,25 @@ const VERDICTS = { accept: "Accepted", drop: "Dropped", reject: "Rejected" } as 
     </form>
 
     <ul v-if="packet.problems.length" class="findings">
-        <li v-for="problem in packet.problems" :key="problem"><span class="badge error">fix</span>{{ problem }}</li>
+        <li v-for="problem in packet.problems" :key="problem"><span class="badge error">error</span>{{ problem }}</li>
     </ul>
 
     <template v-if="tested">
         <p v-if="!tested.has" class="muted">{{ tested.device.name }} has no {{ tested.chain }} chain.</p>
-        <p v-if="tested.verdict" :class="['verdict', tested.verdict]">{{ VERDICTS[tested.verdict] }}, by {{ tested.by }}.</p>
-        <p v-else class="verdict unknown">Stopped at {{ tested.by }}: needs {{ tested.needs.join(", ") }}.</p>
+        <p v-if="tested.verdict" :class="['verdict', tested.verdict]">{{ VERDICTS[tested.verdict] }}: {{ tested.by }}.</p>
+        <p v-else class="verdict unknown">Studio stopped at {{ tested.by }}. This data is missing: {{ tested.needs.join(", ") }}.</p>
         <DataTable
             v-if="tested.steps.length"
-            :head="['Rule', 'Description', 'If', 'Then', 'Matches']"
+            :head="['Rule', 'Description', 'If', 'Then', 'Match']"
             :rows="
                 tested.steps.map((step) => ({
                     muted: step.check.answer === 'no',
                     cells: [
                         step.rule,
                         step.written.description,
-                        step.written.if ? Format.compact(step.written.if) : 'every packet',
+                        step.written.if ? Format.compact(step.written.if) : 'all packets',
                         step.written.then,
-                        step.check.answer === 'yes'
-                            ? 'matches'
-                            : step.check.answer === 'no'
-                              ? `no: ${step.check.why.join('; ')}`
-                              : `needs ${step.check.why.join(', ')}`,
+                        Evaluate.textOf(step.check),
                     ],
                 }))
             "

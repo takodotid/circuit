@@ -34,20 +34,15 @@ import { JunosSwitching } from "./switching";
 
 type Switched = Port | Lag;
 
-/** The configuration as `set` statements, in the form `show configuration | display set` prints, so the plan compares them one by one. */
 export class JunosRender {
-    /** Each role's login class. `super-user` is Junos's own. Circuit writes the others, since Junos's `read-only` runs no ping or traceroute, and its `operator` changes no configuration, clears state, restarts processes, and opens SSH and Telnet to other hosts. */
     private static readonly USER_CLASS = { admin: "super-user", operator: "circuit-operator", "read-only": "circuit-read-only" } as const;
 
-    /** Commands a permission of both classes gives, which change the device or reach other hosts (TRAPS.md). `test interface restart-auto-negotiation`, for one, needs only `view`. Configuration mode's own `load` stays. */
     private static readonly DENIED_COMMANDS =
         "(^clear)|(^file)|(^load (access-security|dhcp|ssl))|(^monitor traffic)|(^op)|(^request)|(^save)|(^test)";
 
-    /** Configuration neither class sees. An SNMP community's name is its secret, and Circuit names a trap group by its community, yet a user without the `secret` permission sees both (TRAPS.md). */
     private static readonly DENIED_CONFIGURATION = "(snmp community)|(snmp trap-group)";
 
-    /** What each class Circuit writes allows, in the order the device prints it (TRAPS.md). An operator has each `-control` permission but the users' and the secrets', and the login message, which sits with the users. `network` also opens SSH and Telnet, and `maintenance` also starts a shell, so ping, traceroute, and a reboot are allowed alone. A longer allowed command wins over a shorter denied one. */
-    private static readonly OWN_CLASSES: Record<
+    private static readonly LOGIN_CLASSES: Record<
         Exclude<(typeof JunosRender.USER_CLASS)[keyof typeof JunosRender.USER_CLASS], "super-user">,
         { permissions: readonly string[]; allowCommands: string; allowConfiguration?: string }
     > = {
@@ -81,7 +76,6 @@ export class JunosRender {
 
     private static readonly ACCOUNTING_EVENT = { login: "login", command: "interactive-commands" } as const;
 
-    /** The statement for each kind of public key, by the key's own prefix. */
     static readonly KEY_STATEMENT: Record<string, string> = {
         "ssh-ed25519": "ssh-ed25519",
         "ssh-rsa": "ssh-rsa",
@@ -90,7 +84,6 @@ export class JunosRender {
         "ecdsa-sha2-nistp521": "ssh-ecdsa",
     };
 
-    /** The platform has no debug level, so debug is `any`, which takes everything. */
     private static readonly LEVEL: Record<Severity, string> = {
         emergency: "emergency",
         alert: "alert",
@@ -102,16 +95,12 @@ export class JunosRender {
         debug: "any",
     };
 
-    /** Who reaches the device's own services, one filter per family. A filter's name is unique across families. */
     private static readonly SERVICES_FILTER = { inet: "circuit-services", inet6: "circuit-services-v6" } as const;
 
-    /** A DHCPv6 server's address pool is named after the server, with this after it. */
     private static readonly ADDRESS_POOL_SUFFIX = "-v6";
 
-    /** A DHCPv6 server's pool of delegated prefixes is named after the server, with this after it. */
     private static readonly DELEGATED_POOL_SUFFIX = "-pd";
 
-    /** Strong ciphers, MACs, and key exchanges, offered unless `weak_crypto`. */
     private static readonly SSH_CIPHERS = ["aes256-gcm@openssh.com", "aes128-gcm@openssh.com", "aes256-ctr", "aes192-ctr", "aes128-ctr"];
     private static readonly SSH_MACS = ["hmac-sha2-512", "hmac-sha2-256"];
     private static readonly SSH_KEY_EXCHANGES = [
@@ -122,7 +111,6 @@ export class JunosRender {
         "group-exchange-sha2",
     ];
 
-    /** The transport and port each management service listens on, by the name of its term in the services filter. */
     private static readonly SERVICE_PORTS = {
         ssh: ["tcp", 22],
         telnet: ["tcp", 23],
@@ -135,13 +123,10 @@ export class JunosRender {
 
     private static readonly BGP_PORT = 179;
 
-    /** The TTL a packet from a directly connected neighbor arrives with (RFC 5082). */
     private static readonly GTSM_TTL = 255;
 
-    /** Kinds of frame as `ether-type` names them, in the order the render writes them. */
     private static readonly ETHERTYPES: readonly Ethertype[] = ["ipv4", "ipv6", "arp"];
 
-    /** Kinds of flooded traffic, with the statement that leaves each out of a storm-control profile. */
     private static readonly STORM_KINDS = [
         ["broadcast", "no-broadcast"],
         ["multicast", "no-multicast"],
@@ -199,12 +184,10 @@ export class JunosRender {
         return render.out.text();
     }
 
-    /** The address a VRRP group sits on: the one whose network holds the virtual address. */
     static vrrpAddress(addresses: readonly string[], group: Vrrp): string | undefined {
         return addresses.find((address) => Address.family(address) === "ipv4" && Address.contains(address, group.address));
     }
 
-    /** A profile holds one threshold for every kind it limits, so a port's kinds must share one in percent. `unsupported()` refuses any other. */
     static stormProfile(settings: Switched): { name: string; percent: number; left: string[] } | undefined {
         const storm = settings.storm_control;
         if (!storm) return undefined;
@@ -218,12 +201,10 @@ export class JunosRender {
         return { name: `${kinds.join("-")}-${first.percent}-percent`, percent: first.percent, left };
     }
 
-    /** The size a port's frames may reach for an IP MTU: the Ethernet header, and a VLAN tag when the port switches. */
     private static frameSize(mtu: number, switched: boolean): number {
         return mtu + (switched ? 18 : 14);
     }
 
-    /** A policer that drops what passes above a rate. `unsupported()` refuses a rate without a burst, which the platform needs. */
     private policer(name: string, limit: Limit): void {
         const { rate, burst } = Derive.limit(limit);
         this.out.set(`firewall policer ${name} if-exceeding bandwidth-limit`, JunosStatements.amount(Derive.bitsPerSecond(rate)));
@@ -231,12 +212,10 @@ export class JunosRender {
         this.out.set(`firewall policer ${name} then discard`);
     }
 
-    /** A port's or a LAG's rate limit, named after it: `circuit-rate-limit-xe-0-0-1`. A filter and its policer have one name. */
     private static rateLimitName(physical: string): string {
         return `circuit-rate-limit-${physical.replaceAll("/", "-")}`;
     }
 
-    /** What arrives on a switched port or LAG passes a policer, in a filter of the switching family. What leaves a port is shaped. `unsupported()` refuses the rest. */
     private rateLimits(): void {
         for (const { name, kind, rateLimit } of Derive.rateLimited(this.device)) {
             if (kind === "vlan_interface") continue;
@@ -254,12 +233,10 @@ export class JunosRender {
         }
     }
 
-    /** Each port or range as the platform writes it: `53`, `1000-2000`. */
     private static eachPort(ports: Ports): string[] {
         return [ports].flat().map((port) => (typeof port === "number" ? String(port) : `${port.min}-${port.max}`));
     }
 
-    /** The family a hardware ACL rule is limited to, by its family or its addresses. */
     private static aclFamily(rule: AclRule): Family | undefined {
         const match = rule.if;
         if (match?.family) return match.family;
@@ -268,17 +245,14 @@ export class JunosRender {
         return address ? Address.family(Address.host(address)) : undefined;
     }
 
-    /** One value or a list of them, as a list. `unsupported()` refuses a list in an ACL rule's match, so a rule rendered for a device has one. */
     private static each<T extends string>(value: T | readonly T[] | undefined): T[] {
         return value === undefined ? [] : ([value].flat() as T[]);
     }
 
-    /** The protocol as an IPv6 header names it. A number is written as it is, as the switch shows it. */
     private static nextHeader(protocol: string | number): string {
         return protocol === "icmp" ? "icmp6" : String(protocol);
     }
 
-    /** A rule's term name: its place, then its description so a reader sees it on the device. */
     private static ruleName(label: string, description: string | undefined): string {
         return JunosStatements.quote(description ? `${label} ${description}` : label);
     }
@@ -297,7 +271,6 @@ export class JunosRender {
             if (system.ntp?.vrf) this.out.set("system ntp server", server, "routing-instance", system.ntp.vrf);
         }
 
-        // Redirects are sent unless turned off, for each family.
         if (!system.ip_stack?.icmp_redirects) {
             this.out.set("system no-redirects");
             this.out.set("system no-redirects-ipv6");
@@ -316,7 +289,6 @@ export class JunosRender {
         }
     }
 
-    /** Every user but root logs in with a class. Root is the platform's own account and takes only its password and keys. */
     private users(): void {
         this.loginClasses();
 
@@ -337,7 +309,6 @@ export class JunosRender {
         }
     }
 
-    /** The classes Circuit writes: one for each role other than `admin` that a user or `aaa.remote_role` takes. Root is always `admin`. */
     private loginClasses(): void {
         const system = this.device.system;
         const roles = new Set(Object.entries(system?.users ?? {}).flatMap(([name, user]) => (user && name !== "root" ? [user.role] : [])));
@@ -347,7 +318,7 @@ export class JunosRender {
             if (role === "admin") continue;
 
             const name = JunosRender.USER_CLASS[role];
-            const owned = JunosRender.OWN_CLASSES[name];
+            const owned = JunosRender.LOGIN_CLASSES[name];
             const statement = `system login class ${name}`;
             for (const permission of owned.permissions) this.out.set(statement, "permissions", permission);
             this.out.set(statement, "allow-commands", JunosStatements.quote(owned.allowCommands));
@@ -357,7 +328,6 @@ export class JunosRender {
         }
     }
 
-    /** The device's own users log in first, then the servers. A user a server accepts takes the class of the template user `remote`. */
     private aaa(): void {
         const aaa = this.device.system?.aaa;
         const servers: readonly RadiusServer[] | undefined = aaa?.tacacs ?? aaa?.radius;
@@ -416,12 +386,10 @@ export class JunosRender {
             this.out.set(statement);
             if (settings.port !== undefined && settings.port !== JunosRender.SERVICE_PORTS[service][1])
                 this.out.set(statement, "port", settings.port);
-            // Only the REST API takes a routing instance (TRAPS.md).
             if (service === "api" && management.api?.vrf) this.out.set("system services rest routing-instance", management.api.vrf);
         }
     }
 
-    /** A service's settings, by the name of its term in the services filter: SNMP is `monitoring.snmp`, NETCONF `management.native_protocol`. */
     private serviceSettings(service: keyof typeof JunosRender.SERVICE_PORTS): { allow?: readonly string[]; port?: number } | undefined {
         if (service === "snmp") return this.device.monitoring?.snmp;
         if (service === "native") return this.device.management?.native_protocol;
@@ -429,7 +397,6 @@ export class JunosRender {
         return this.device.management?.[service];
     }
 
-    /** The native VLAN is a member too, or its untagged frames are dropped. QinQ VLANs take units of their own, and the trunk's other VLANs share unit 0. */
     private switching(physical: string, settings: Switched): void {
         const family = `interfaces ${physical} unit 0 family ethernet-switching`;
         const trunkVlans = this.layer2.qinq(physical, settings);
@@ -439,14 +406,12 @@ export class JunosRender {
             this.out.set(family, "vlan members", settings.access_vlan);
         }
 
-        // A trunk of QinQ VLANs only has no unit 0.
         const onlyQinq = settings.trunk_vlans?.length && !trunkVlans.length && !settings.native_vlan;
         if (settings.trunk_vlans && !onlyQinq) {
             this.out.set(family, "interface-mode trunk");
 
             const members = new Set([...trunkVlans, ...(settings.native_vlan ? [settings.native_vlan] : [])]);
             for (const vlan of members) this.out.set(family, "vlan members", vlan);
-            // The translated VLAN stays a member, and the switch tags it the other way on the way out.
             for (const { from, to } of settings.vlan_translation ?? [])
                 this.out.set(family, "vlan-rewrite translate", from, this.device.switching!.vlans![to]!.id);
 
@@ -457,7 +422,6 @@ export class JunosRender {
         const storm = JunosRender.stormProfile(settings);
         if (storm) this.out.set(family, "storm-control", storm.name);
 
-        // The device keeps the limit on the logical interface, `xe-0/0/1.0`, as two statements.
         if (settings.mac_limit !== undefined) {
             const limit = `switch-options interface ${physical}.0 interface-mac-limit`;
             this.out.set(limit, settings.mac_limit);
@@ -468,12 +432,10 @@ export class JunosRender {
         if (settings.bound_to) this.out.set(family, "filter input", JunosRender.boundFilter(physical));
     }
 
-    /** A bound port's filter, named after the port: `circuit-bound-xe-0-0-1`. */
     private static boundFilter(physical: string): string {
         return `circuit-bound-${physical.replaceAll("/", "-")}`;
     }
 
-    /** Each host on a bound port gets a term per kind of packet from its MAC address: IPv4, IPv6, and ARP. IP comes from the host's own addresses or those every host needs. The rest is discarded. The device prints a MAC address with its length, `/48`. */
     private boundFilters(): void {
         const holders: [string, Switched][] = [
             ...Derive.ports(this.device).flatMap(([port, settings]): [string, Switched][] =>
@@ -509,12 +471,10 @@ export class JunosRender {
         }
     }
 
-    /** The filter that lets only these kinds of frame in, named after them: `circuit-ethertypes-ipv4-ipv6-arp`. */
     private static ethertypeFilter(kinds: readonly Ethertype[]): string {
         return `circuit-ethertypes-${JunosRender.ETHERTYPES.filter((kind) => kinds.includes(kind)).join("-")}`;
     }
 
-    /** One filter for each set of kinds a port or LAG lets in: those kinds, then nothing else. */
     private ethertypeFilters(): void {
         const holders: Switched[] = [
             ...Derive.ports(this.device).map(([, settings]) => settings),
@@ -532,7 +492,6 @@ export class JunosRender {
         }
     }
 
-    /** Addresses and VRRP groups of a logical interface such as `irb.10`. */
     private addressing(unit: string, settings: Routed): void {
         const [physical, number] = unit.split(".");
         const prefix = `interfaces ${physical} unit ${number}`;
@@ -541,7 +500,6 @@ export class JunosRender {
         for (const address of addresses)
             this.out.set(`${prefix} family ${Address.family(address) === "ipv4" ? "inet" : "inet6"} address`, address);
 
-        // Strict is the mode when none is written. `unsupported()` refuses loose.
         for (const family of ["ipv4", "ipv6"] as const)
             if (settings.urpf?.[family] === "strict") this.out.set(`${prefix} family ${family === "ipv4" ? "inet" : "inet6"} rpf-check`);
 
@@ -549,7 +507,6 @@ export class JunosRender {
             const address = JunosRender.vrrpAddress(addresses, group);
             if (!address) continue;
 
-            // The platform preempts unless told not to.
             const statement = `${prefix} family inet address ${address} vrrp-group ${group.id}`;
             this.out.set(statement, "virtual-address", group.address);
             if (group.priority !== undefined) this.out.set(statement, "priority", group.priority);
@@ -558,13 +515,11 @@ export class JunosRender {
         }
     }
 
-    /** A port the config does not declare is turned off. */
     private ports(): void {
         for (const port of Catalog.ports(this.device.platform, this.device.model)) {
             const settings = this.device.interfaces?.ethernet?.[port];
             const name = this.names.port(port);
 
-            // A 10G cage is `xe-` with a 10G optic and `ge-` with a 1G one. The name not in use stays off, so a swapped optic does not bring up a port nobody configured.
             if (name.startsWith("xe-")) this.out.set(`interfaces ${name.replace("xe-", "ge-")} disable`);
             if (name.startsWith("ge-")) this.out.set(`interfaces ${name.replace("ge-", "xe-")} disable`);
 
@@ -608,7 +563,6 @@ export class JunosRender {
             this.addressing(`${physical}.0`, lag);
         }
 
-        // The platform makes this many LAG interfaces, numbered from 0.
         if (highest >= 0) this.out.set("chassis aggregated-devices ethernet device-count", highest + 1);
     }
 
@@ -638,7 +592,6 @@ export class JunosRender {
         }
     }
 
-    /** One profile per threshold the ports and LAGs name. */
     private stormProfiles(): void {
         const switched: Switched[] = [
             ...Derive.ports(this.device)
@@ -657,12 +610,10 @@ export class JunosRender {
         }
     }
 
-    /** A guarded service is reached from its sources only, and time is answered only to the device's NTP servers. The filter sits on every loopback unit and each addressed management port, so it applies whichever table or port a packet arrives on. */
     private servicesFilter(): void {
         const management = this.device.management ?? {};
         const guarded: { service: keyof typeof JunosRender.SERVICE_PORTS; sources: readonly string[] }[] = [];
 
-        // The project has turned an address set's name in `management.allow` into its addresses.
         const allowed = typeof management.allow === "string" ? undefined : management.allow;
 
         for (const service of Object.keys(JunosRender.SERVICE_PORTS) as (keyof typeof JunosRender.SERVICE_PORTS)[]) {
@@ -685,7 +636,6 @@ export class JunosRender {
             const filter = `firewall family ${family} filter ${JunosRender.SERVICES_FILTER[family]}`;
             const ofFamily = (prefix: string) => Address.family(Address.host(prefix)) === addressFamily;
 
-            // GTSM (RFC 5082): BGP from a neighbor with it is dropped unless it arrives with TTL 255, or hop limit 255.
             const peers = gtsm.filter(ofFamily);
             if (peers.length) {
                 const term = `${filter} term gtsm`;
@@ -702,7 +652,6 @@ export class JunosRender {
                 const term = `${filter} term ${service}`;
                 const allowed = sources.filter(ofFamily);
 
-                // A term without a source would accept every source, so a family no source is in gets only the discard.
                 if (allowed.length) {
                     for (const source of allowed) this.out.set(term, "from source-address", source);
                     this.out.set(term, "from", protocolWord, protocol);
@@ -749,7 +698,6 @@ export class JunosRender {
         }
     }
 
-    /** A VRF is a virtual router: its own table, holding its interfaces. */
     private vrfs(): void {
         for (const [name, vrf] of Object.entries(this.device.routing?.vrfs ?? {})) {
             if (!vrf) continue;
@@ -763,7 +711,6 @@ export class JunosRender {
         }
     }
 
-    /** A route with a distance names its next hop as qualified, so two routes to one prefix can each have their own. A next hop with its interface is qualified too, as only a qualified one takes an interface. */
     private staticRoutes(): void {
         if (this.device.routing?.router_id) this.out.set("routing-options router-id", this.device.routing.router_id);
 
@@ -788,7 +735,6 @@ export class JunosRender {
         }
     }
 
-    /** A port's own setting wins over the device's, and a LAG runs LLDP on its member ports. The device sends a port's SNMP index as its port ID unless told to send its name: `et-0/0/52` rather than `520`. */
     private lldp(): void {
         const lldp = this.device.switching?.lldp;
 
@@ -804,7 +750,6 @@ export class JunosRender {
         }
     }
 
-    /** Each relay is a group of servers and the interface it listens on, in the table that interface routes in. */
     private dhcpRelay(): void {
         for (const [name, relay] of Object.entries(this.device.services?.dhcp_relay ?? {})) {
             const vrf = Derive.settings(this.device, relay.interface)?.vrf;
@@ -813,14 +758,10 @@ export class JunosRender {
             for (const server of relay.servers) this.out.set(`${relays} server-group ${name}`, server);
             this.out.set(`${relays} group ${name} active-server-group`, name);
             this.out.set(`${relays} group ${name} interface`, this.names.unit(relay.interface));
-            // Juniper's reference wants circuit-id or remote-id written: the circuit ID alone is the port and its VLAN.
             if (relay.relay_agent_information) this.out.set(`${relays} group ${name} relay-option-82`, "circuit-id");
         }
     }
 
-    /** Every declared port is sampled unless `interfaces` lists some, and a LAG on its member ports. The agent is the management address. */
-
-    /** A switched port takes a filter of the switching family, which matches IPv4 and IPv6 under `ip-version`. A routed port takes one filter per family. Each filter accepts what no rule matched. */
     private acls(): void {
         const switched = new Set<string>();
         const routed = new Set<string>();
@@ -849,7 +790,6 @@ export class JunosRender {
         }
     }
 
-    /** A rule's decision, through a policer when it has a rate. */
     private aclThen(term: string, policer: string, rule: AclRule): void {
         if (rule.then === "drop") {
             this.out.set(term, "then discard");
@@ -940,7 +880,6 @@ export class JunosRender {
         this.out.set(filter, "term circuit-default then accept");
     }
 
-    /** Each server is an address pool. The servers of one interface share a group, named after the first: a second group on it fails `commit check`. The switch picks the pool whose network holds a relay's address, or else the interface's. */
     private dhcpServers(): void {
         const grouped = new Set<string>();
 
@@ -960,7 +899,6 @@ export class JunosRender {
             for (const resolver of server.dns ?? []) this.out.set(pool, "dhcp-attributes name-server", resolver);
             if (server.lease_time !== undefined) this.out.set(pool, "dhcp-attributes maximum-lease-time", server.lease_time);
 
-            // A reservation is named by its address.
             for (const reservation of server.reservations ?? []) {
                 const host = `${pool} host ${reservation.address.replace(/\./g, "-")}`;
                 this.out.set(host, "hardware-address", reservation.mac.toLowerCase());
@@ -969,9 +907,6 @@ export class JunosRender {
         }
     }
 
-    /**
-     * Each server is a group on its interface. Its addresses and delegated prefixes are address pools of their own, `<server>-v6` and `<server>-pd`: a pool holds one family, and an IPv4 server may have the server's name. The device finds the address pool by the interface's network, and is told the delegated one. A host that asks only for DNS servers gets them from the first pool.
-     */
     private dhcpv6Servers(): void {
         for (const [name, server] of Object.entries(this.device.services?.dhcpv6_server ?? {})) {
             const instance = JunosBgp.instance(Derive.settings(this.device, server.interface)?.vrf);
@@ -1011,7 +946,6 @@ export class JunosRender {
         }
     }
 
-    /** Router advertisements announce their prefixes, each IPv6 network of the interface unless the config lists them. The least interval is the platform's own, a third of the most, as RFC 4861 has it. */
     private routerAdvertisements(): void {
         for (const [name, settings] of this.routed()) {
             const ra = Derive.routerAdvertisement(settings);
@@ -1031,7 +965,6 @@ export class JunosRender {
                     advertised.preferred_lifetime !== undefined && `preferred-lifetime ${advertised.preferred_lifetime}`,
                 ].filter((option) => typeof option === "string");
 
-                // The device prints a prefix alone only when it has no option.
                 if (!options.length) this.out.set(prefix);
                 for (const option of options) this.out.set(prefix, option);
             }

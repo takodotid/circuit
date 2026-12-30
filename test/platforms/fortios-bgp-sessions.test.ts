@@ -1,5 +1,3 @@
-// What `circuit bgp` and the check after an apply read on FortiOS, over real SSH against a fake device. In multi-VDOM mode a FortiGate 3700D on 6.2.2 without BGP answered as the fake does. No device running BGP was at hand, so the summaries are in the form of Fortinet's documentation.
-
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -10,7 +8,6 @@ import { FakeSshDevice } from "./fake-ssh";
 const platform = Platforms.get("fortios");
 const firewall = Fixtures.device("platforms--example-firewall");
 const [ipv4, ipv6, internal] = Object.values(firewall.routing!.bgp!.neighbors!);
-/** The fixture's three neighbors, named for who they are: Cogent over IPv4 and IPv6, and a router in our own AS. */
 const withNeighbors: Device = {
     ...firewall,
     routing: {
@@ -27,7 +24,6 @@ const noPlan = { steps: [], problems: [] };
 const V4 = FortiOsBgpSessions.SUMMARY.ipv4;
 const V6 = FortiOsBgpSessions.SUMMARY.ipv6;
 
-/** Cogent is up. The internal neighbor is passive and still waits. */
 const V4_UP = [
     "BGP router identifier 198.51.100.255, local AS number 64500",
     "BGP table version is 5",
@@ -42,7 +38,6 @@ const V4_UP = [
     "",
 ].join("\r\n");
 
-/** Cogent's IPv6 session, its address on a line of its own, as GNU Zebra's summary prints an address wider than its column. */
 const V6_UP = [
     "BGP router identifier 198.51.100.255, local AS number 64500",
     "BGP table version is 2",
@@ -57,11 +52,9 @@ const V6_UP = [
     "",
 ].join("\r\n");
 
-/** Cogent's session closed on its prefix limit, and the device keeps it closed. */
 const V4_LIMIT = V4_UP.replace("3d04h12m      812", "never    Idle (PfxCt)");
 
 let answers: Record<string, string>;
-/** Each IPv4 summary, read by read. The last read repeats. */
 let v4Reads: string[];
 
 const fake = new FakeSshDevice(
@@ -99,7 +92,7 @@ async function read(target: Device = device): Promise<Awaited<ReturnType<NonNull
     }
 }
 
-test("each neighbor is its line in the summary of each family it carries, up when the line counts prefixes", async () => {
+test("when the summary of an address family gives a number of prefixes for a neighbor, its session is up", async () => {
     const count = fake.commands.length;
 
     expect(await read()).toEqual([
@@ -107,11 +100,10 @@ test("each neighbor is its line in the summary of each family it carries, up whe
         { neighbor: "cogent-v6", remote: "2001:db8:fff0::1", established: true, prefixes: "140", uptime: "3d04h11m" },
         { neighbor: "internal", remote: "192.0.2.130", established: false, prefixes: "-", uptime: "-", reason: "Active" },
     ]);
-    // In one VDOM, each summary runs on its own.
     expect(fake.commands.slice(count)).toEqual([V4, V6]);
 });
 
-test("a neighbor idle on its prefix limit is down because of it", async () => {
+test("when a neighbor is above its prefix limit, its session is down and gives that cause", async () => {
     v4Reads = [V4_LIMIT];
 
     const [cogent] = await read();
@@ -126,7 +118,7 @@ test("a neighbor idle on its prefix limit is down because of it", async () => {
     });
 });
 
-test("in multi-VDOM mode the summaries are read in root; without BGP there, as on the FG-3700D, every neighbor has no session", async () => {
+test("in multi-VDOM mode, Circuit reads the summaries in root, and no neighbor has a session without BGP there", async () => {
     const multi: Device = { ...device, system: { ...device.system, vdoms: { management: { name: "mgmt", interfaces: [] } } } };
     answers = { "config vdom": "", "edit root": "current vf=root:0\r\n", [V6]: "", end: "" };
     v4Reads = [""];
@@ -140,13 +132,13 @@ test("in multi-VDOM mode the summaries are read in root; without BGP there, as o
     expect(fake.shellLines.slice(lines)).toEqual(["config vdom", "edit root", V4, V6, "end"]);
 });
 
-test("a summary the device refuses fails, quoting it", async () => {
+test("when the device rejects the summary command, the error shows the reply of the device", async () => {
     answers = {};
 
-    await expect(read()).rejects.toThrow("the device refused its BGP summary: command parse error before 'x'");
+    await expect(read()).rejects.toThrow("The device rejected the command for its BGP summary: command parse error before 'x'");
 });
 
-test("after an apply, a session established before must be again: one that is not is named, one closed on its limit is told to be cleared", async () => {
+test("after an apply, Circuit names each session that did not come back, and tells you to clear a session above its limit", async () => {
     const down = V4_UP.replace("3d04h12m      812", "00:00:12 Connect");
 
     v4Reads = [V4_UP, down, down, V4_UP];
@@ -159,6 +151,6 @@ test("after an apply, a session established before must be again: one that is no
 
     v4Reads = [V4_UP, V4_LIMIT];
     expect(await (await platform.health!(device, noPlan, quick)).run()).toEqual([
-        "BGP session cogent was established before the apply and closed on its limit: the neighbor sends more than it may. Find out why, then: clear the session on the device",
+        "BGP session cogent was established before the apply and closed on its limit: the neighbor sends more prefixes than its limit. Find the cause, then: clear the session on the device",
     ]);
 });

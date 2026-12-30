@@ -1,7 +1,3 @@
-// What reading the project already stops on is not checked again here: unknown keys, names a device refers to, ports the model doesn't have, and links that don't link back.
-
-import { X509Certificate } from "node:crypto";
-import { utils } from "ssh2";
 import { Address } from "../core/address";
 import { Utils } from "../core/utils";
 import type { Device, Finding, Interface, Ipsec, NeighborSettings, Routed, StaticRoute, Switched } from "../model";
@@ -9,6 +5,7 @@ import { Catalog } from "../core/catalog";
 import { Derive } from "../core/derive";
 import type { ProtocolMatch } from "../core/derive";
 import { Platforms } from "../platforms";
+import { CredentialsChecks } from "./credentials";
 import { IpsecChecks } from "./ipsec";
 import { IsisChecks } from "./isis";
 import { EvpnChecks } from "./evpn";
@@ -31,35 +28,23 @@ type Report = (message: string) => void;
 type Checker = (where: string, value: string) => void;
 
 export class DeviceChecks {
-    /** IEEE 802.1Q reserves 0 and 4095. */
     private static readonly MAX_VLAN_ID = 4094;
-    /** A VRRP virtual router ID is 1 to 255 (RFC 5798). */
     private static readonly MAX_VRRP_ID = 255;
     private static readonly MAX_EOIP_TUNNEL_ID = 65535;
-    /** The MSS every IPv4 host takes (RFC 879). */
     private static readonly MIN_MSS = 536;
-    /** The largest IP packet, less 40 bytes of headers. */
     private static readonly MAX_MSS = 65495;
-    /** Six pairs of hex digits with colons between them. */
     private static readonly MAC = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i;
-    /** The highest 4-byte AS number (RFC 6793). */
     private static readonly MAX_ASN = 4294967295;
-    /** The route match fields that hold AS numbers. */
     private static readonly AS_FIELDS = ["as_path_contains", "first_as", "origin_as"] as const;
-    /** The fewest and most seconds between two router advertisements (RFC 4861, MaxRtrAdvInterval). */
     private static readonly RA_INTERVAL = { min: 4, max: 1800 } as const;
-    /** The most seconds a router advertisement keeps the router as a gateway (RFC 4861, AdvDefaultLifetime). */
     private static readonly MAX_RA_LIFETIME = 9000;
-    /** The most seconds a prefix lifetime holds, all ones, which is forever (RFC 4861). */
     private static readonly MAX_PREFIX_LIFETIME = 4_294_967_295;
-    /** The length of a prefix hosts make their own addresses in: a 64-bit interface ID (RFC 4291, RFC 4862). */
     private static readonly SLAAC_LENGTH = 64;
     private static readonly FAMILY_NAMES = [
         ["ipv4", "IPv4"],
         ["ipv6", "IPv6"],
     ] as const;
 
-    /** Every rule on one device, and what its model's hardware holds. */
     static run(device: Device): Finding[] {
         const findings: Finding[] = [];
         const report: Report = (message) => findings.push({ level: "error", device: device.name, message });
@@ -77,16 +62,14 @@ export class DeviceChecks {
         return findings;
     }
 
-    /** A set whose members are written outside Circuit is said to be, each time, as diff and apply leave them alone. */
     private static externalSets(device: Device): Finding[] {
         return Derive.externalSets(device).map((name) => ({
             level: "warning",
             device: device.name,
-            message: `firewall.address_sets.${name}: its members are written outside Circuit, so diff and apply leave them alone`,
+            message: `firewall.address_sets.${name}: Circuit does not know the members of this set, thus diff and apply do not change them.`,
         }));
     }
 
-    /** An address entry's own address: the string, or `address` of `{ address, peer_address }`. */
     static addressOf(entry: NonNullable<Routed["addresses"]>[number]): string {
         return typeof entry === "string" ? entry : entry.address;
     }
@@ -99,18 +82,18 @@ export class DeviceChecks {
         }
 
         const cidr: Checker = (where, value) => {
-            if (!Address.isCidr(value)) report(`${where}: '${value}' is not an address with a length`);
+            if (!Address.isCidr(value)) report(`${where}: '${value}' is not an address with a length.`);
         };
         const ip: Checker = (where, value) => {
-            if (!Address.isValid(value)) report(`${where}: '${value}' is not an address`);
+            if (!Address.isValid(value)) report(`${where}: '${value}' is not an address.`);
         };
 
         if (!device.connection.host && !device.connection.console)
-            report("connection has neither a host nor a console to reach the device through");
+            report("connection has no host and no console, thus Circuit cannot connect to the device. Write one of them.");
 
         DeviceChecks.vlans(device, report);
         if (device.switching?.arp_inspection && !device.switching.dhcp_snooping)
-            report("switching.arp_inspection checks what DHCP snooping saw: write dhcp_snooping: true beside it");
+            report("switching.arp_inspection uses the data of DHCP snooping. Write dhcp_snooping: true in switching.");
         DeviceChecks.addresses(device, report, cidr, ip);
         DeviceChecks.ports(device, report);
         DeviceChecks.interfaces(device, report, ip);
@@ -134,54 +117,35 @@ export class DeviceChecks {
         QosChecks.check(device, report);
         ServicesChecks.check(device, report, cidr, ip);
         PppoeClientChecks.check(device, report);
-        DeviceChecks.certificates(device, report);
+        CredentialsChecks.certificates(device, report);
         DeviceChecks.vdoms(device, report, cidr, ip);
-        DeviceChecks.users(device, report);
+        CredentialsChecks.users(device, report);
         DeviceChecks.aaa(device, report, ip);
     }
 
-    /** One kind of server, at least one, each listed once, and each sending from an address of its own family. */
     private static aaa(device: Device, report: Report, ip: Checker): void {
         const aaa = device.system?.aaa;
         if (!aaa) return;
 
-        if (aaa.tacacs && aaa.radius) report("system.aaa has both tacacs and radius: write one of them");
+        if (aaa.tacacs && aaa.radius) report("system.aaa has tacacs and radius. Remove one of them.");
         const kind = aaa.tacacs ? "tacacs" : "radius";
         const servers = aaa.tacacs ?? aaa.radius ?? [];
-        if (!servers.length) report("system.aaa has no server: write tacacs or radius, with at least one server");
+        if (!servers.length) report("system.aaa has no server. Write tacacs or radius, with a minimum of one server.");
 
         ServicesChecks.servers(`system.aaa.${kind}`, servers, report, ip);
     }
 
-    /** Each SSH key is one public key line whose key reads back, never a private key. */
-    private static users(device: Device, report: Report): void {
-        for (const [name, user] of Object.entries(device.system?.users ?? {})) {
-            (user?.ssh_keys ?? []).forEach((line, index) => {
-                const where = `system.users.${name}.ssh_keys[${index}]`;
-                if (line.includes("PRIVATE KEY"))
-                    return report(`${where} is a private key: write the public key, the line in the .pub file`);
-
-                const key = utils.parseKey(line);
-                if (key instanceof Error || key.isPrivateKey())
-                    report(
-                        `${where} is not a public key line: copy the whole line of the .pub file, such as "ssh-ed25519 AAAAC3Nza... alice@laptop"`
-                    );
-            });
-        }
-    }
-
-    /** A management VDOM: FortiOS only, not `root`, with no LAG member listed apart from its LAG, and routes that leave through its own interfaces. */
     private static vdoms(device: Device, report: Report, cidr: Checker, ip: Checker): void {
         const management = device.system?.vdoms?.management;
         if (!management) return;
 
-        if (device.platform !== "fortios") report("system.vdoms is a FortiOS setting");
+        if (device.platform !== "fortios") report("system.vdoms is only for FortiOS. Remove it.");
         if (management.name === "root")
-            report("system.vdoms.management.name is root, the VDOM everything else is in; give it a name of its own");
+            report("system.vdoms.management.name is root, which is the VDOM of all other settings. Write a different name.");
 
         for (const name of management.interfaces) {
             const lag = device.interfaces?.ethernet?.[name]?.in_lag;
-            if (lag) report(`system.vdoms.management.interfaces has ${name}, which is in LAG ${lag}; list the LAG`);
+            if (lag) report(`system.vdoms.management.interfaces has ${name}, which is in LAG ${lag}. Write the LAG, not the port.`);
         }
 
         for (const route of management.static_routes ?? []) {
@@ -189,11 +153,12 @@ export class DeviceChecks {
             cidr(where, route.prefix);
             DeviceChecks.nextHop(where, route, report, ip);
             if (route.interface && !management.interfaces.includes(route.interface))
-                report(`${where} leaves through ${route.interface}, which is not in the VDOM`);
+                report(
+                    `${where} uses ${route.interface}, which is not in the VDOM. Add it to system.vdoms.management.interfaces, or use a different interface.`
+                );
         }
     }
 
-    /** What the model's hardware holds, from the catalog. A LAG with too many members is an error; too many switch rules is a warning, since the limit is only roughly known. */
     private static limits(device: Device): Finding[] {
         const limits = Catalog.limits(device.platform, device.model);
         const findings: Finding[] = [];
@@ -203,7 +168,10 @@ export class DeviceChecks {
             for (const name of Object.keys(device.interfaces?.lag ?? {})) {
                 const members = Derive.ports(device).filter(([, port]) => port.in_lag === name).length;
                 if (members > limits.lag_members) {
-                    report("error", `interfaces.lag.${name} has ${members} members; ${device.model} holds at most ${limits.lag_members}`);
+                    report(
+                        "error",
+                        `interfaces.lag.${name} has ${members} members, but the maximum on ${device.model} is ${limits.lag_members}. Remove some members.`
+                    );
                 }
             }
         }
@@ -213,19 +181,19 @@ export class DeviceChecks {
         const rules = Platforms.find(device.platform)?.switchRules?.(device);
         if (!rules) return findings;
 
-        const after = "A rule it cannot hold is invalid, and so is every rule after it";
+        const after = "If the switch chip cannot hold a rule, this rule and all the rules after it are invalid. Remove some rules.";
 
         if (limits.switch_rules !== undefined && rules.count > limits.switch_rules) {
             report(
                 "warning",
-                `switching.acls make ${rules.count} switch rules; a ${device.model} held about ${limits.switch_rules}. ${after}`
+                `switching.acls make ${rules.count} switch rules, but ${device.model} can hold approximately ${limits.switch_rules}. ${after}`
             );
         }
 
         if (limits.switch_port_ranges !== undefined && rules.ranges > limits.switch_port_ranges) {
             report(
                 "warning",
-                `switching.acls use ${rules.ranges} distinct port ranges; a ${device.model} held ${limits.switch_port_ranges}. ${after}`
+                `switching.acls use ${rules.ranges} different port ranges, but ${device.model} can hold ${limits.switch_port_ranges}. ${after}`
             );
         }
 
@@ -239,8 +207,9 @@ export class DeviceChecks {
             if (!vlan) continue;
 
             if (!Number.isInteger(vlan.id) || vlan.id < 1 || vlan.id > DeviceChecks.MAX_VLAN_ID)
-                report(`switching.vlans.${name} id ${vlan.id} is outside 1-${DeviceChecks.MAX_VLAN_ID}`);
-            if (ids.has(vlan.id)) report(`switching.vlans ${ids.get(vlan.id)} and ${name} share id ${vlan.id}`);
+                report(`switching.vlans.${name}.id ${vlan.id} is not an integer from 1 to ${DeviceChecks.MAX_VLAN_ID}.`);
+            if (ids.has(vlan.id))
+                report(`switching.vlans.${name}.id ${vlan.id} is also the ID of ${ids.get(vlan.id)}. Give each VLAN a different ID.`);
             ids.set(vlan.id, name);
         }
 
@@ -251,11 +220,10 @@ export class DeviceChecks {
         for (const [iface, settings] of Object.entries(device.interfaces?.vlan_interface ?? {}))
             if (settings && qinq.has(settings.vlan) && settings.inner_vlan_id === undefined)
                 report(
-                    `interfaces.vlan_interface.${iface} is on ${settings.vlan}, which carries customers' frames as a QinQ VLAN: route on another VLAN, or end one VLAN inside it with inner_vlan_id`
+                    `interfaces.vlan_interface.${iface} is on ${settings.vlan}, which is a QinQ VLAN for the frames of customers. Use a different VLAN, or write inner_vlan_id to use one VLAN in it.`
                 );
     }
 
-    /** The VLANs a device keeps for itself are whole VLAN IDs, `min` not above `max`, and none of them is a VLAN of the device's. */
     private static reservedVlans(device: Device, ids: ReadonlyMap<number, string>, report: Report): void {
         const range = device.switching?.reserved_vlans;
         if (!range) return;
@@ -263,17 +231,16 @@ export class DeviceChecks {
         const where = "switching.reserved_vlans";
         for (const field of ["min", "max"] as const)
             if (!Number.isInteger(range[field]) || range[field] < 1 || range[field] > DeviceChecks.MAX_VLAN_ID)
-                report(`${where}.${field} ${range[field]} is outside 1-${DeviceChecks.MAX_VLAN_ID}`);
-        if (range.min > range.max) report(`${where}.min ${range.min} is above max ${range.max}: write the lower VLAN ID as min`);
+                report(`${where}.${field} ${range[field]} is not an integer from 1 to ${DeviceChecks.MAX_VLAN_ID}.`);
+        if (range.min > range.max) report(`${where}.min ${range.min} is more than max ${range.max}. Write the lower VLAN ID as min.`);
 
         for (const [id, name] of ids)
             if (id >= range.min && id <= range.max)
                 report(
-                    `switching.vlans.${name} id ${id} is in ${where} (${range.min} to ${range.max}), which the device keeps for itself: give the VLAN an ID outside the range, or move the range`
+                    `switching.vlans.${name}.id ${id} is in ${where} (${range.min} to ${range.max}). The device uses these IDs internally. Give the VLAN an ID that is not in the range, or change the range.`
                 );
     }
 
-    /** A secondary VLAN (RFC 5517) hangs off a primary VLAN that is no secondary itself, one isolated VLAN at most each, and holds access ports only. */
     private static privateVlans(device: Device, report: Report): void {
         const vlans = device.switching?.vlans ?? {};
         const isolated = new Map<string, string>();
@@ -284,36 +251,36 @@ export class DeviceChecks {
 
             const where = `switching.vlans.${name}.private_vlan`;
             const primary = vlans[secondary.primary];
-            if (!primary) report(`${where}.primary ${secondary.primary} is not in switching.vlans`);
+            if (!primary)
+                report(`${where}.primary ${secondary.primary} is not in switching.vlans. Add the VLAN there, or correct the name.`);
             else if (primary.private_vlan)
-                report(`${where}.primary ${secondary.primary} is a secondary VLAN itself: name its primary VLAN`);
+                report(`${where}.primary ${secondary.primary} is also a secondary VLAN. Write its primary VLAN.`);
 
             if (secondary.type === "isolated" && isolated.has(secondary.primary))
                 report(
-                    `${where}: ${isolated.get(secondary.primary)} is already the isolated VLAN of ${secondary.primary}, which has one at most`
+                    `${where}: ${isolated.get(secondary.primary)} is also an isolated VLAN of ${secondary.primary}. A primary VLAN can have only one. Remove one of them.`
                 );
             if (secondary.type === "isolated") isolated.set(secondary.primary, name);
 
             for (const { where: holder, settings } of Derive.switchedHolders(device)) {
                 if (settings.trunk_vlans?.includes(name) || settings.native_vlan === name)
-                    report(
-                        `${holder} carries ${name}, a secondary VLAN, on a trunk: a trunk carries its primary VLAN ${secondary.primary}`
-                    );
+                    report(`${holder} is a trunk with ${name}, which is a secondary VLAN. Write its primary VLAN ${secondary.primary}.`);
             }
             for (const [iface, settings] of Object.entries(device.interfaces?.vlan_interface ?? {}))
                 if (settings?.vlan === name)
-                    report(`interfaces.vlan_interface.${iface} is on ${name}, a secondary VLAN: put it on ${secondary.primary}`);
+                    report(
+                        `interfaces.vlan_interface.${iface} is on ${name}, which is a secondary VLAN. Write its primary VLAN ${secondary.primary}.`
+                    );
         }
     }
 
-    /** Every address is valid, and no address sits on two interfaces of one routing table. Two VRFs may hold the same address. */
     private static addresses(device: Device, report: Report, cidr: Checker, ip: Checker): void {
         const holderOf = new Map<string, string>();
 
         for (const { where, settings } of Derive.holders(device)) {
             for (const [family, name] of DeviceChecks.FAMILY_NAMES) {
                 if (settings.urpf?.[family] && !Derive.hasFamily(settings, family))
-                    report(`${where} has urpf.${family} but no ${name} address: write it on the interface that holds the address`);
+                    report(`${where} has urpf.${family} but no ${name} address. Write urpf on the interface that has the address.`);
             }
 
             for (const entry of settings.addresses ?? []) {
@@ -323,21 +290,21 @@ export class DeviceChecks {
 
                 const bare = address.split("/")[0]!;
                 const key = `${settings.vrf ?? ""} ${bare}`;
-                if (holderOf.has(key)) report(`${bare} is on both ${holderOf.get(key)} and ${where}`);
+                if (holderOf.has(key))
+                    report(`${bare} is on ${holderOf.get(key)} and on ${where}. Give each interface a different address.`);
                 holderOf.set(key, where);
             }
 
             for (const group of settings.vrrp ?? []) {
                 ip(`${where} VRRP ${group.id}`, group.address);
                 if (group.id < 1 || group.id > DeviceChecks.MAX_VRRP_ID)
-                    report(`${where} VRRP id ${group.id} is outside 1-${DeviceChecks.MAX_VRRP_ID}`);
+                    report(`${where} VRRP id ${group.id} is not a number from 1 to ${DeviceChecks.MAX_VRRP_ID}.`);
             }
 
             DeviceChecks.routerAdvertisement(`${where}.ipv6_ra`, settings, report, ip);
         }
     }
 
-    /** Each value is within RFC 4861's range, and each prefix and DNS server is IPv6. */
     private static routerAdvertisement(where: string, settings: Routed, report: Report, ip: Checker): void {
         const ra = Derive.routerAdvertisement(settings);
         if (!ra) return;
@@ -346,20 +313,22 @@ export class DeviceChecks {
         const whole = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
         const { min, max } = DeviceChecks.RA_INTERVAL;
         if (interval !== undefined && !whole(interval, min, max))
-            report(`${where}.interval ${interval} is not a whole number from ${min} to ${max}`);
+            report(`${where}.interval ${interval} is not an integer from ${min} to ${max}.`);
         if (lifetime !== undefined && !whole(lifetime, 0, DeviceChecks.MAX_RA_LIFETIME))
-            report(`${where}.lifetime ${lifetime} is not a whole number from 0 to ${DeviceChecks.MAX_RA_LIFETIME}`);
+            report(`${where}.lifetime ${lifetime} is not an integer from 0 to ${DeviceChecks.MAX_RA_LIFETIME}.`);
         if (interval !== undefined && lifetime && lifetime < interval)
-            report(`${where}.lifetime ${lifetime} is below interval ${interval}: hosts would drop the router between two advertisements`);
+            report(
+                `${where}.lifetime ${lifetime} is less than interval ${interval}, thus hosts remove the router between two advertisements. Write a lifetime of ${interval} or more.`
+            );
 
         (ra.prefixes ?? []).forEach((advertised, index) => {
             const at = `${where}.prefixes[${index}]`;
             if (!Address.isCidr(advertised.prefix) || Address.family(advertised.prefix) !== "ipv6") {
-                report(`${at}.prefix '${advertised.prefix}' is not an IPv6 prefix, such as 2001:db8:100:1::/64`);
+                report(`${at}.prefix '${advertised.prefix}' is not an IPv6 prefix, such as 2001:db8:100:1::/64.`);
                 return;
             }
             if (Address.prefixOf(advertised.prefix) !== Address.canonical(advertised.prefix))
-                report(`${at}.prefix ${advertised.prefix} has bits past its length: write ${Address.prefixOf(advertised.prefix)}`);
+                report(`${at}.prefix ${advertised.prefix} has bits after its length. Write ${Address.prefixOf(advertised.prefix)}.`);
 
             const { valid_lifetime: valid, preferred_lifetime: preferred } = advertised;
             for (const [key, value] of [
@@ -367,15 +336,18 @@ export class DeviceChecks {
                 ["preferred_lifetime", preferred],
             ] as const) {
                 if (value !== undefined && !whole(value, 0, DeviceChecks.MAX_PREFIX_LIFETIME))
-                    report(`${at}.${key} ${value} is not a whole number from 0 to ${DeviceChecks.MAX_PREFIX_LIFETIME}`);
+                    report(`${at}.${key} ${value} is not an integer from 0 to ${DeviceChecks.MAX_PREFIX_LIFETIME}.`);
             }
             if (valid !== undefined && preferred !== undefined && preferred > valid)
-                report(`${at}.preferred_lifetime ${preferred} is above valid_lifetime ${valid}, so hosts ignore the prefix`);
+                report(
+                    `${at}.preferred_lifetime ${preferred} is more than valid_lifetime ${valid}, thus hosts ignore the prefix. Write ${valid} or less.`
+                );
         });
 
         for (const server of ra.dns_servers ?? []) {
             ip(`${where}.dns_servers`, server);
-            if (Address.isValid(server) && Address.family(server) !== "ipv6") report(`${where}.dns_servers ${server} is not IPv6`);
+            if (Address.isValid(server) && Address.family(server) !== "ipv6")
+                report(`${where}.dns_servers ${server} is not an IPv6 address.`);
         }
     }
 
@@ -384,12 +356,13 @@ export class DeviceChecks {
             const where = `interfaces.ethernet.${name}`;
             const switched = Boolean(port.access_vlan || port.trunk_vlans || port.qinq_vlan);
 
-            if (port.access_vlan && port.trunk_vlans) report(`${where} is both access and trunk`);
-            if (port.native_vlan && !port.trunk_vlans) report(`${where} has a native VLAN but is not a trunk`);
-            if (switched && port.addresses?.length) report(`${where} is switched and routed at once`);
+            if (port.access_vlan && port.trunk_vlans) report(`${where} has access_vlan and trunk_vlans. Remove one of them.`);
+            if (port.native_vlan && !port.trunk_vlans)
+                report(`${where} has native_vlan, but it is not a trunk. Add trunk_vlans, or remove native_vlan.`);
+            if (switched && port.addresses?.length) report(`${where} has VLANs and addresses. Remove the VLANs, or remove the addresses.`);
 
             if (port.in_lag && (switched || port.addresses)) {
-                report(`${where}.in_lag is ${port.in_lag}, and the port states its own switching or addresses; the LAG holds them`);
+                report(`${where}.in_lag is ${port.in_lag}, but the port also has VLANs or addresses. Write them on the LAG.`);
             }
 
             DeviceChecks.frames(where, port, report);
@@ -397,44 +370,49 @@ export class DeviceChecks {
         }
     }
 
-    /** BPDU guard is for a port that faces hosts, both guards need spanning tree, and a trusted port needs what it is trusted by. A LAG holds them for its members. */
     private static guards(where: string, settings: Switched & { in_lag?: string }, device: Device, report: Report): void {
         const stp = typeof settings.stp === "object" ? settings.stp : undefined;
         const guarded = stp?.bpdu_guard || stp?.guard;
         const switching = device.switching;
 
-        if (stp?.bpdu_guard && !stp.edge) report(`${where}.stp.bpdu_guard is for a port that faces hosts: write edge: true beside it`);
-        if (guarded && !switching?.stp) report(`${where}.stp guards a port while spanning tree is off on the device: write switching.stp`);
+        if (stp?.bpdu_guard && !stp.edge)
+            report(`${where}.stp.bpdu_guard is only for a port that connects to hosts. Write edge: true in stp.`);
+        if (guarded && !switching?.stp) report(`${where}.stp has a guard, but the device does not run spanning tree. Write switching.stp.`);
         if (settings.dhcp_trusted && !switching?.dhcp_snooping)
-            report(`${where}.dhcp_trusted needs switching.dhcp_snooping: write dhcp_snooping: true there`);
-        if (settings.ra_trusted && !switching?.ra_guard) report(`${where}.ra_trusted needs switching.ra_guard: write ra_guard: true there`);
+            report(`${where}.dhcp_trusted has no effect without DHCP snooping. Write dhcp_snooping: true in switching.`);
+        if (settings.ra_trusted && !switching?.ra_guard)
+            report(`${where}.ra_trusted has no effect without RA guard. Write ra_guard: true in switching.`);
 
         const fields = [...(guarded ? ["stp"] : []), ...(["dhcp_trusted", "ra_trusted"] as const).filter((field) => settings[field])];
         for (const field of fields) {
-            if (settings.in_lag) report(`${where}.${field} is on a member of ${settings.in_lag}: write it on the LAG`);
+            if (settings.in_lag) report(`${where}.${field} is on a member of ${settings.in_lag}. Write it on the LAG.`);
             else if (!settings.access_vlan && !settings.trunk_vlans && !settings.qinq_vlan)
-                report(`${where}.${field} is on a port that switches no VLAN`);
+                report(`${where}.${field} is on a port that has no VLAN. Remove it, or add the VLAN of the port.`);
         }
     }
 
-    /** A MAC limit is a whole number above 0, and an ethertype filter lets at least one kind in, each once. */
     private static frames(where: string, settings: Switched, report: Report): void {
         const limit = settings.mac_limit;
         if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1))
-            report(`${where}.mac_limit ${limit} is not a whole number above 0`);
+            report(`${where}.mac_limit ${limit} is not an integer of 1 or more.`);
 
         const kinds = settings.ethertypes;
-        if (kinds && !kinds.length) report(`${where}.ethertypes is empty, so it would drop every frame`);
-        if (kinds && new Set(kinds).size !== kinds.length) report(`${where}.ethertypes lists a kind twice`);
+        if (kinds && !kinds.length)
+            report(
+                `${where}.ethertypes is empty, thus the port discards all frames. Write the ethertypes that the port accepts, or remove it.`
+            );
+        if (kinds && new Set(kinds).size !== kinds.length)
+            report(`${where}.ethertypes has the same ethertype two times. Remove one of them.`);
 
         if (settings.bound_to) DeviceChecks.bound(where, settings, report);
     }
 
-    /** A bound port is an access port, with each host's MAC address and each address it sends from written once. */
     private static bound(where: string, settings: Switched, report: Report): void {
         const hosts = settings.bound_to ?? [];
-        if (!hosts.length) report(`${where}.bound_to is empty, so it would drop every frame`);
-        if (!settings.access_vlan) report(`${where}.bound_to is on a port that is not an access port: bind the hosts of one VLAN`);
+        if (!hosts.length)
+            report(`${where}.bound_to is empty, thus the port discards all frames. Write the hosts of the port, or remove it.`);
+        if (!settings.access_vlan)
+            report(`${where}.bound_to is on a port that is not an access port. Write access_vlan, or remove bound_to.`);
 
         const macs = new Set<string>();
         const addresses = new Set<string>();
@@ -443,24 +421,25 @@ export class DeviceChecks {
             const at = `${where}.bound_to[${index}]`;
             const mac = host.mac.toLowerCase();
 
-            if (!DeviceChecks.MAC.test(mac)) report(`${at}.mac '${host.mac}' is not a MAC address, such as 02:00:00:00:00:01`);
-            else if (parseInt(mac.slice(0, 2), 16) & 1) report(`${at}.mac ${host.mac} is a multicast address, which no host sends from`);
-            if (macs.has(mac)) report(`${at}.mac ${host.mac} is listed twice`);
+            if (!DeviceChecks.MAC.test(mac)) report(`${at}.mac '${host.mac}' is not a MAC address, such as 02:00:00:00:00:01.`);
+            else if (parseInt(mac.slice(0, 2), 16) & 1)
+                report(`${at}.mac ${host.mac} is a multicast address, and a host cannot send from it. Write the MAC address of the host.`);
+            if (macs.has(mac)) report(`${at}.mac ${host.mac} is in the list two times. Remove one of them.`);
             macs.add(mac);
 
             for (const address of host.addresses) {
                 const prefix = address.includes("/");
                 if (prefix ? !Address.isCidr(address) : !Address.isValid(address)) {
-                    report(`${at}.addresses: '${address}' is neither an address nor a prefix`);
+                    report(`${at}.addresses: '${address}' is not an address or a prefix.`);
                     continue;
                 }
 
                 const canonical = Address.canonical(address);
                 if (prefix && Address.prefixOf(address) !== canonical)
-                    report(`${at}.addresses ${address} has bits past its length: write ${Address.prefixOf(address)}`);
+                    report(`${at}.addresses ${address} has bits after its length. Write ${Address.prefixOf(address)}.`);
                 if (Address.contains("fe80::/10", address.split("/")[0]!))
-                    report(`${at}.addresses ${address} is link-local, which a bound host may always send from`);
-                if (addresses.has(canonical)) report(`${at}.addresses ${address} is listed twice on the port`);
+                    report(`${at}.addresses ${address} is a link-local address, and the port always accepts these. Remove it.`);
+                if (addresses.has(canonical)) report(`${at}.addresses ${address} is on the port two times. Remove one of them.`);
                 addresses.add(canonical);
             }
         });
@@ -471,12 +450,11 @@ export class DeviceChecks {
 
         for (const { name, kind, settings } of Derive.interfaces(device)) {
             const where = `interfaces.${kind}.${name}`;
-            if (Catalog.isPort(device.platform, device.model, name)) report(`${where} has the name of a port`);
+            if (Catalog.isPort(device.platform, device.model, name)) report(`${where} has the name of a port. Write a different name.`);
 
             if (kind === "gre" || kind === "vxlan" || kind === "ipsec" || kind === "eoip") {
                 const tunnel = settings as Extract<Interface, { local_address: string }>;
                 ip(where, tunnel.local_address);
-                // A VXLAN segment in EVPN has no far end of its own: BGP finds its VTEPs.
                 if (tunnel.remote_address !== undefined) ip(where, tunnel.remote_address);
             }
 
@@ -485,15 +463,17 @@ export class DeviceChecks {
             if (kind === "eoip") {
                 const id = (settings as Extract<Interface, { tunnel_id: number }>).tunnel_id;
                 if (!(Number.isInteger(id) && id >= 0 && id <= DeviceChecks.MAX_EOIP_TUNNEL_ID))
-                    report(`${where}.tunnel_id ${id} is not a whole number from 0 to ${DeviceChecks.MAX_EOIP_TUNNEL_ID}`);
+                    report(`${where}.tunnel_id ${id} is not an integer from 0 to ${DeviceChecks.MAX_EOIP_TUNNEL_ID}.`);
 
                 const same = Object.entries(device.interfaces?.eoip ?? {}).find(
                     ([other, tunnel]) => other !== name && tunnel?.tunnel_id === id
                 );
-                if (same && same[0] > name) report(`${where}.tunnel_id ${id} is also interfaces.eoip.${same[0]}'s`);
+                if (same && same[0] > name)
+                    report(`${where}.tunnel_id ${id} is also the ID of interfaces.eoip.${same[0]}. Give each tunnel a different ID.`);
             }
 
-            if (settings.shaping && !(settings.shaping.mbps > 0)) report(`${where}.shaping.mbps ${settings.shaping.mbps} is not above 0`);
+            if (settings.shaping && !(settings.shaping.mbps > 0))
+                report(`${where}.shaping.mbps ${settings.shaping.mbps} is not more than 0.`);
 
             if (kind === "vlan_interface") {
                 const subnets = (settings.addresses ?? []).map((entry) => DeviceChecks.addressOf(entry));
@@ -501,7 +481,9 @@ export class DeviceChecks {
                 for (const address of (settings as Extract<Interface, { vlan: string }>).proxy_arp ?? []) {
                     ip(`${where}.proxy_arp`, address);
                     if (!subnets.some((subnet) => Address.isCidr(subnet) && Address.contains(subnet, address)))
-                        report(`${where}.proxy_arp ${address} is in none of its subnets, so no host there asks for it`);
+                        report(
+                            `${where}.proxy_arp ${address} is not in a subnet of this interface, thus no host sends an ARP request for it. Write an address of one of its subnets.`
+                        );
                 }
             }
 
@@ -514,54 +496,56 @@ export class DeviceChecks {
 
                 const ports = Derive.ports(device).filter(([, port]) => port.in_lag === name);
                 const tunnels = Object.entries(device.interfaces?.eoip ?? {}).filter(([, tunnel]) => tunnel?.in_lag === name);
-                if (!ports.length && !tunnels.length) report(`${where} has no members`);
-                if (tunnels.length && lag.mode !== "round_robin") report(`${where} has EoIP members, which only a round_robin LAG takes`);
+                if (!ports.length && !tunnels.length)
+                    report(`${where} has no members. Write in_lag: "${name}" on the ports of the LAG, or remove it.`);
+                if (tunnels.length && lag.mode !== "round_robin")
+                    report(`${where} has EoIP members, but its mode is not round_robin. Write mode: "round_robin".`);
 
                 const check = lag.link_check;
                 if (check) {
-                    if (!check.arp_targets.length) report(`${where}.link_check.arp_targets is empty`);
+                    if (!check.arp_targets.length) report(`${where}.link_check.arp_targets is empty. Write a minimum of one address.`);
                     for (const target of check.arp_targets) ip(`${where}.link_check.arp_targets`, target);
                     if (!(Number.isInteger(check.interval_ms) && check.interval_ms > 0))
-                        report(`${where}.link_check.interval_ms ${check.interval_ms} is not a whole number above 0`);
+                        report(`${where}.link_check.interval_ms ${check.interval_ms} is not an integer of 1 or more.`);
                 }
             }
 
             if (kind === "bridge") {
                 const members = (settings as Extract<Interface, { member_interfaces: unknown }>).member_interfaces;
-                if (members.length < 2) report(`${where} joins fewer than two interfaces`);
+                if (members.length < 2) report(`${where} has less than two member_interfaces. Write two or more.`);
 
                 for (const member of members) {
                     if (device.interfaces?.vlan_interface?.[member]?.addresses?.length)
-                        report(`${where}: member ${member} has an address of its own`);
+                        report(`${where}: member ${member} has an address. Remove the address, or remove the member.`);
 
                     const other = bridges.find(([otherName, bridge]) => otherName !== name && bridge?.member_interfaces.includes(member));
-                    if (other) report(`${where}: member ${member} is also in interfaces.bridge.${other[0]}`);
+                    if (other)
+                        report(`${where}: member ${member} is also in interfaces.bridge.${other[0]}. Remove it from one of the two.`);
                 }
             }
 
             if (kind === "wireguard") {
                 for (const peer of (settings as Extract<Interface, { listen_port: number }>).peers ?? []) {
                     const wrong = peer.allowed_addresses.filter((address) => !Address.isCidr(address));
-                    for (const address of wrong) report(`${where} peer ${peer.name}: '${address}' is not an address with a length`);
+                    for (const address of wrong) report(`${where} peer ${peer.name}: '${address}' is not an address with a length.`);
                 }
             }
         }
     }
 
-    /** A static route goes somewhere: to a next hop, out of an interface, or nowhere as a blackhole, which then has neither. */
     private static nextHop(where: string, route: StaticRoute, report: Report, ip: Checker): void {
-        // `fe80::1%ether1`, as some devices write a link-local next hop.
         const [address, scope] = route.next_hop?.split("%") ?? [];
         if (scope !== undefined)
             report(
-                `${where} next_hop ${route.next_hop} has an interface after %. Write next_hop: "${address}", and the interface in interface`
+                `${where} next_hop ${route.next_hop} has an interface after the %. Write next_hop: "${address}", and write interface: "${scope}".`
             );
         else if (route.next_hop) ip(where, route.next_hop);
-        if (!route.next_hop && !route.interface && !route.blackhole) report(`${where} has no next hop`);
+        if (!route.next_hop && !route.interface && !route.blackhole)
+            report(`${where} has no next_hop, interface, or blackhole. Write one of them.`);
 
         const forwards = [route.next_hop && "next_hop", route.interface && "interface"].filter(Boolean).join(" and ");
         if (route.blackhole && forwards)
-            report(`${where} has blackhole with ${forwards}. Remove ${forwards} to drop the traffic, or remove blackhole to forward it`);
+            report(`${where} has blackhole and ${forwards}. To discard the traffic, remove ${forwards}. To forward it, remove blackhole.`);
     }
 
     private static routing(device: Device, report: Report, cidr: Checker, ip: Checker): void {
@@ -571,9 +555,10 @@ export class DeviceChecks {
             const where = `routing.static_routes ${route.prefix}`;
             cidr("routing.static_routes", route.prefix);
             DeviceChecks.nextHop(where, route, report, ip);
-            if (route.bfd && !route.next_hop) report(`${where} has bfd without next_hop, the address BFD watches`);
+            if (route.bfd && !route.next_hop)
+                report(`${where} has bfd, but no next_hop for BFD to monitor. Write next_hop, or remove bfd.`);
             if (route.vrf && Utils.otherTable(route.routing_table))
-                report(`${where} has both vrf and routing_table; a route is in one of them`);
+                report(`${where} has vrf and routing_table. A route is in only one of them. Remove one.`);
         }
 
         DeviceChecks.tables(device, report, cidr);
@@ -581,14 +566,14 @@ export class DeviceChecks {
         const pairs = new Map<string, number>();
         (routing?.vrf_imports ?? []).forEach(({ from, to }, index) => {
             const where = `routing.vrf_imports[${index}]`;
-            if (from === to) report(`${where} takes routes from ${from} into ${from}; give another table in to`);
+            if (from === to) report(`${where} imports routes from ${from} into the same table. Write a different table in to.`);
 
             const pair = `${from} ${to}`;
             const first = pairs.get(pair);
             if (first === undefined) pairs.set(pair, index);
             else
                 report(
-                    `${where} takes routes from ${from} into ${to}, as routing.vrf_imports[${first}] does; write one import, and put the rules of both policies in its policy`
+                    `${where} imports routes from ${from} into ${to}, and routing.vrf_imports[${first}] does the same. Write one import, and put the rules of the two policies in its policy.`
                 );
         });
 
@@ -597,32 +582,31 @@ export class DeviceChecks {
         for (const prefix of bgp?.originated_prefixes ?? []) cidr("routing.bgp.originated_prefixes", prefix);
 
         if (bgp?.cluster_id !== undefined && (!Address.isValid(bgp.cluster_id) || Address.family(bgp.cluster_id) !== "ipv4"))
-            report(`routing.bgp.cluster_id: '${bgp.cluster_id}' is not an IPv4 address, such as 192.0.2.1`);
+            report(`routing.bgp.cluster_id: '${bgp.cluster_id}' is not an IPv4 address, such as 192.0.2.1.`);
 
         DeviceChecks.aggregates(device, report, cidr);
         DeviceChecks.confederation(device, report);
 
         const ttlWithMultihop = (where: string) =>
             report(
-                `${where} has ttl_security with multihop, but a packet from more than one hop away never arrives with TTL 255. Remove ttl_security, or remove multihop if the neighbor is directly connected`
+                `${where} has ttl_security and multihop, but a packet that comes through a router does not have TTL 255. Remove ttl_security. If the neighbor is directly connected, remove multihop.`
             );
 
-        // The editor refuses both, but two parts merged can still write them.
         const bothLimits = (where: string, settings: NeighborSettings | undefined) => {
             const limit = Derive.prefixLimit(settings ?? {});
             if (limit?.warn_only && limit.restart_after !== undefined)
                 report(
-                    `${where}.max_prefixes has warn_only and restart_after. Keep warn_only to leave the session up, or restart_after to close it and open it again`
+                    `${where}.max_prefixes has warn_only and restart_after. To keep the session open, keep only warn_only. To close the session and open it again, keep only restart_after.`
                 );
         };
 
         const external = (remoteAs: number | undefined) => remoteAs !== undefined && remoteAs !== bgp?.asn;
         const reflectedToExternal = (where: string, remoteAs: number | undefined) =>
             report(
-                `${where} has route_reflector_client, but AS${remoteAs} is not ours, AS${bgp?.asn}: a route reflector has iBGP clients only (RFC 4456). Remove route_reflector_client`
+                `${where} has route_reflector_client, but AS${remoteAs} is not the AS of this network, AS${bgp?.asn}. A route reflector has only iBGP clients (RFC 4456). Remove route_reflector_client.`
             );
 
-        const twoTables = (where: string) => report(`${where} has both vrf and routing_table; a session is in one of them`);
+        const twoTables = (where: string) => report(`${where} has vrf and routing_table. A session is in only one of them. Remove one.`);
 
         for (const [name, group] of Object.entries(bgp?.neighbor_groups ?? {})) {
             const where = `routing.bgp.neighbor_groups.${name}`;
@@ -637,18 +621,19 @@ export class DeviceChecks {
             ip(where, neighbor.address);
 
             const group = neighbor.neighbor_group ? bgp?.neighbor_groups?.[neighbor.neighbor_group] : undefined;
-            if (!(neighbor.remote_as ?? group?.remote_as)) report(`${where} has no remote_as`);
+            if (!(neighbor.remote_as ?? group?.remote_as))
+                report(`${where} has no remote_as. Write the AS of the neighbor, there or in its neighbor group.`);
 
             const local = neighbor.local_address ?? group?.local_address;
             if (local && Address.family(local) !== Address.family(neighbor.address))
-                report(`${where} local_address and address differ in family`);
+                report(
+                    `${where} has a local_address and an address of different families. Write two IPv4 addresses or two IPv6 addresses.`
+                );
 
-            // A group that has both is reported once, at the group.
             const ownTable = neighbor.vrf !== undefined || neighbor.routing_table !== undefined;
             if ((neighbor.vrf ?? group?.vrf) && Utils.otherTable(neighbor.routing_table ?? group?.routing_table) && ownTable)
                 twoTables(where);
 
-            // A group that has both is reported once, at the group.
             const ownChoice = neighbor.ttl_security !== undefined || neighbor.multihop !== undefined;
             if ((neighbor.ttl_security ?? group?.ttl_security) && (neighbor.multihop ?? group?.multihop) && ownChoice)
                 ttlWithMultihop(where);
@@ -659,29 +644,29 @@ export class DeviceChecks {
             const ownReflection = neighbor.route_reflector_client !== undefined || neighbor.remote_as !== undefined;
             if (client && external(remoteAs) && ownReflection) reflectedToExternal(where, remoteAs);
 
-            // In a confederation, a neighbor in another member AS is a special case on Junos, so only an AS outside it is checked.
             const vrf = neighbor.vrf ?? group?.vrf;
             const outside = external(remoteAs) && !bgp?.confederation?.member_as.includes(remoteAs!);
             if (outside && !(neighbor.multihop ?? group?.multihop) && Derive.sharesNetwork(device, neighbor.address, vrf) === false)
                 report(
-                    `${where}: ${neighbor.address} is on no network of this device${vrf ? ` in VRF ${vrf}` : ""}, so an eBGP session to it never comes up. ${(neighbor.ttl_security ?? group?.ttl_security) ? "Fix the address: ttl_security takes a directly connected neighbor only" : `Write multihop: true if AS${remoteAs} is more than one hop away, or fix the address`}`
+                    `${where}: ${neighbor.address} is not in a network of this device${vrf ? ` in VRF ${vrf}` : ""}, thus the eBGP session does not start. ${(neighbor.ttl_security ?? group?.ttl_security) ? "Correct the address, because ttl_security is only for a directly connected neighbor." : `Correct the address. If there is a router between this device and AS${remoteAs}, write multihop: true.`}`
                 );
 
             const role = neighbor.role ?? group?.role;
             if (remoteAs !== undefined && !external(remoteAs) && role)
-                report(`${where} has role, but AS${remoteAs} is ours, and a role is for eBGP neighbors (RFC 9234). Remove role`);
+                report(
+                    `${where} has role, but AS${remoteAs} is the AS of this network. A role is only for eBGP neighbors (RFC 9234). Remove role.`
+                );
             if (remoteAs !== undefined && bgp?.confederation?.member_as.includes(remoteAs) && role)
                 report(
-                    `${where} has role, but AS${remoteAs} is in our confederation, and RFC 9234 does not recommend roles inside one. Remove role`
+                    `${where} has role, but AS${remoteAs} is in the same confederation. RFC 9234 does not recommend roles in a confederation. Remove role.`
                 );
             if (remoteAs !== undefined && remoteAs === bgp?.confederation?.identifier)
                 report(
-                    `${where} has remote_as ${remoteAs}, the confederation's identifier, which only neighbors outside it see. Write the neighbor's member AS: ${bgp.asn} if it is in ours, or one of member_as`
+                    `${where} has remote_as ${remoteAs}, but this is the identifier of the confederation, and only external neighbors use it. Write the member AS of the neighbor, which is ${bgp.asn} or one of member_as.`
                 );
         }
     }
 
-    /** A prefix hosts may make their own addresses in, which is not a /64: they make none there. */
     private static raWarnings(device: Device): Finding[] {
         return Derive.holders(device).flatMap(({ where, settings }) =>
             Derive.advertisedPrefixes(settings)
@@ -690,12 +675,11 @@ export class DeviceChecks {
                 .map((advertised): Finding => ({
                     level: "warning",
                     device: device.name,
-                    message: `${where}.ipv6_ra announces ${advertised.prefix}, where hosts make no address of their own: they do only in a /64. Write disable_autoconfiguration: true for it, or announce a /64`,
+                    message: `${where}.ipv6_ra announces ${advertised.prefix}, but hosts can make their addresses only in a /64. Announce a /64, or write disable_autoconfiguration: true for the prefix.`,
                 }))
         );
     }
 
-    /** An aggregate needs a route inside it that BGP holds, and an export policy that accepts it. Without either, BGP announces nothing for it. */
     private static aggregates(device: Device, report: Report, cidr: Checker): void {
         const bgp = device.routing?.bgp;
         const sessions = Object.values(bgp?.neighbors ?? {}).map((neighbor) => {
@@ -719,7 +703,7 @@ export class DeviceChecks {
             );
             if (!inside && !carrying.some((session) => session.import_policy))
                 report(
-                    `${where} has no route inside it to stand for: no prefix of originated_prefixes is inside it, and no neighbor that carries ${family} has an import_policy. Add the prefixes inside it to originated_prefixes`
+                    `${where} has no route that is part of it. It contains no prefix of originated_prefixes, and no ${family} neighbor has an import_policy. Add the prefixes that it contains to originated_prefixes.`
                 );
 
             const announced = carrying.some(
@@ -728,12 +712,11 @@ export class DeviceChecks {
             );
             if (!announced)
                 report(
-                    `${where}: no neighbor's export_policy accepts it, so BGP announces it to no one. Add { if: { prefix: "${prefix}" }, then: "accept" } to the export_policy of each neighbor that should get it, before any rule that rejects it`
+                    `${where}: no export_policy accepts it, thus BGP does not announce it. In the export_policy of each neighbor that must get it, add { if: { prefix: "${prefix}" }, then: "accept" }. Put the rule above each rule that rejects the prefix.`
                 );
         }
     }
 
-    /** A member AS number is seen only inside the confederation, and the identifier only outside it (RFC 5065), so neither is the other. */
     private static confederation(device: Device, report: Report): void {
         const bgp = device.routing?.bgp;
         const confederation = bgp?.confederation;
@@ -742,17 +725,19 @@ export class DeviceChecks {
         const where = "routing.bgp.confederation";
         if (confederation.identifier === bgp.asn)
             report(
-                `routing.bgp.asn is AS${bgp.asn}, the confederation's identifier. Write this router's member AS in routing.bgp.asn, such as 65001`
+                `routing.bgp.asn is AS${bgp.asn}, but this is the identifier of the confederation. Write the member AS of this router in routing.bgp.asn, such as 65001.`
             );
 
         for (const asn of confederation.member_as) {
             if (asn === bgp.asn)
-                report(`${where}.member_as has AS${asn}, this router's own member AS (routing.bgp.asn). List only the other member ASes`);
-            if (asn === confederation.identifier) report(`${where}.member_as has AS${asn}, the identifier. List only the member ASes`);
+                report(
+                    `${where}.member_as has AS${asn}, which is the member AS of this router (routing.bgp.asn). Write only the other member ASes.`
+                );
+            if (asn === confederation.identifier)
+                report(`${where}.member_as has AS${asn}, which is the identifier. Write only the member ASes.`);
         }
     }
 
-    /** Routing tables have names of their own and something installing routes in them, and policy routing rules can each be reached. */
     private static tables(device: Device, report: Report, cidr: Checker): void {
         const routing = device.routing;
         const bgp = routing?.bgp;
@@ -767,7 +752,6 @@ export class DeviceChecks {
             const table = Utils.otherTable(neighbor.routing_table ?? group?.routing_table);
             if (table) installed.add(table);
         }
-        // A DHCP client installs the default route its server gives.
         for (const port of Object.values(device.interfaces?.ethernet ?? {})) {
             for (const route of port?.dhcp_client?.default_routes ?? []) {
                 const table = Utils.otherTable(route.routing_table);
@@ -776,11 +760,11 @@ export class DeviceChecks {
         }
 
         for (const name of Object.keys(routing?.tables ?? {})) {
-            if (name === "main") report("routing.tables has main, the main table every device has; give the table another name");
-            if (name in (routing?.vrfs ?? {})) report(`routing.tables ${name} has the name of a VRF; give the table another name`);
+            if (name === "main") report("routing.tables has main, but each device has this table. Give your table a different name.");
+            if (name in (routing?.vrfs ?? {})) report(`routing.tables ${name} has the name of a VRF. Give the table a different name.`);
             if (name !== "main" && !installed.has(name))
                 report(
-                    `routing.tables ${name}: nothing installs routes in it; give a static route or a BGP neighbor routing_table: "${name}", or remove the table`
+                    `routing.tables ${name}: the table gets no routes. Write routing_table: "${name}" on a static route or a BGP neighbor, or remove the table.`
                 );
         }
 
@@ -794,15 +778,17 @@ export class DeviceChecks {
 
             if (match.src && match.dst && Address.isCidr(match.src) && Address.isCidr(match.dst)) {
                 if (Address.family(Address.host(match.src)) !== Address.family(Address.host(match.dst)))
-                    report(`${where}: src and dst differ in family, so no packet matches both`);
+                    report(
+                        `${where}: src and dst are of different families, thus no packet can match the rule. Write two IPv4 prefixes or two IPv6 prefixes.`
+                    );
             }
 
             if (rule.routing_table === "main" && rule.fallback)
-                report(`${where} looks up main and has fallback; fallback is for another table, so remove it`);
+                report(`${where} has routing_table: "main" and fallback, but fallback is only for a different table. Remove fallback.`);
 
             const matchesAll = !match.src && !match.dst && !match.in_interface;
             if (matchesAll && index < rules.length - 1)
-                report(`${where} matches every packet, so the rules after it never run; give it a match, or move it last`);
+                report(`${where} matches all packets, thus the rules after it have no effect. Write match in it, or move it to the end.`);
         });
     }
 
@@ -821,16 +807,19 @@ export class DeviceChecks {
                     for (const { min, max } of Derive.asRanges(numbers)) {
                         const where = `routing.policies.${name}[${index}].if.${field}`;
                         const wrong = [min, max].find((asn) => !Number.isInteger(asn) || asn < 0 || asn > DeviceChecks.MAX_ASN);
-                        if (wrong !== undefined) report(`${where}: ${wrong} is no AS number; write 0 to ${DeviceChecks.MAX_ASN}`);
-                        else if (min > max) report(`${where}: the range ends before it starts; write { min: ${max}, max: ${min} }`);
+                        if (wrong !== undefined)
+                            report(`${where}: ${wrong} is not an AS number. Write a number from 0 to ${DeviceChecks.MAX_ASN}.`);
+                        else if (min > max) report(`${where}: min is more than max. Write { min: ${max}, max: ${min} }.`);
                     }
                 }
             });
         }
 
-        // A policy that calls itself, directly or not, never finishes.
         const visit = (policy: string, path: string[]): void => {
-            if (path.includes(policy)) return report(`routing.policies: ${[...path, policy].join(" -> ")} calls itself`);
+            if (path.includes(policy))
+                return report(
+                    `routing.policies: ${[...path, policy].join(" -> ")} is a loop, because the policy calls itself. Remove one of the calls.`
+                );
 
             for (const rule of policies[policy] ?? []) if ("call" in rule && rule.call) visit(rule.call, [...path, policy]);
         };
@@ -862,16 +851,16 @@ export class DeviceChecks {
         (firewall?.flood_limits ?? []).forEach((rule, index) => {
             const where = `firewall.flood_limits[${index}]`;
             const limits = Object.entries(rule.limits ?? {});
-            if (!limits.length) report(`${where}.limits is empty: write a limit, or leave the rule out`);
+            if (!limits.length) report(`${where}.limits is empty. Write a limit, or remove the rule.`);
 
             for (const [name, limit] of limits) {
                 if (!limit) continue;
                 const value = "pps" in limit ? limit.pps : "per_second" in limit ? limit.per_second : limit.max;
-                if (!Number.isInteger(value) || value < 1) report(`${where}.limits.${name}: ${value} is not a whole number of 1 or more`);
+                if (!Number.isInteger(value) || value < 1) report(`${where}.limits.${name}: ${value} is not an integer of 1 or more.`);
 
                 const minutes = "block_source_minutes" in limit ? limit.block_source_minutes : undefined;
                 if (minutes !== undefined && (!Number.isInteger(minutes) || minutes < 1))
-                    report(`${where}.limits.${name}.block_source_minutes ${minutes} is not a whole number of 1 or more`);
+                    report(`${where}.limits.${name}.block_source_minutes ${minutes} is not an integer of 1 or more.`);
             }
         });
 
@@ -879,104 +868,53 @@ export class DeviceChecks {
             const mss = rule.mss;
             if (mss !== "path_mtu" && !(Number.isInteger(mss) && mss >= DeviceChecks.MIN_MSS && mss <= DeviceChecks.MAX_MSS))
                 report(
-                    `firewall.tcp_mss[${index}].mss ${mss} is not "path_mtu" or a whole number from ${DeviceChecks.MIN_MSS} to ${DeviceChecks.MAX_MSS}`
+                    `firewall.tcp_mss[${index}].mss ${mss} is not "path_mtu" or an integer from ${DeviceChecks.MIN_MSS} to ${DeviceChecks.MAX_MSS}.`
                 );
         });
 
         for (const { where, rules } of chains) {
             for (const rule of rules) {
-                // The model holds one prefix a side; a list is taken as the language writes it.
                 for (const address of [rule.if?.src, rule.if?.dst].flat()) {
                     if (address) cidr(where, address);
                 }
 
-                // Reading the project leaves out each src and dst of different families, unless that was every one of the rule's.
                 const { src, dst } = rule.if ?? {};
                 if (typeof src === "string" && typeof dst === "string" && Address.family(src) !== Address.family(dst))
                     report(
-                        `${where}${rule.description ? ` (${rule.description})` : ""}: src and dst differ in family, so no packet matches both`
+                        `${where}${rule.description ? ` (${rule.description})` : ""}: src and dst are of different families, thus no packet can match the rule. Write two IPv4 prefixes or two IPv6 prefixes.`
                     );
             }
         }
 
         for (const { where, match } of Derive.protocolMatches(device)) DeviceChecks.protocol(where, match, report);
 
-        // The same for the switch's ACL rules.
         for (const [name, rules] of Object.entries(device.switching?.acls ?? {})) {
             for (const rule of rules ?? []) {
                 const { src, dst } = rule.if ?? {};
                 if (typeof src === "string" && typeof dst === "string" && Address.family(src) !== Address.family(dst))
                     report(
-                        `switching.acls.${name}${rule.description ? ` (${rule.description})` : ""}: src and dst differ in family, so no packet matches both`
+                        `switching.acls.${name}${rule.description ? ` (${rule.description})` : ""}: src and dst are of different families, thus no packet can match the rule. Write two IPv4 prefixes or two IPv6 prefixes.`
                     );
             }
         }
     }
 
-    /** A protocol by number is a whole number from 0 to 255. One with a name takes the name instead. Only TCP and UDP take ports. */
     private static protocol(where: string, match: ProtocolMatch, report: Report): void {
         const protocol = match.protocol;
         if (typeof protocol !== "number") return;
 
         if (!Number.isInteger(protocol) || protocol < 0 || protocol > Derive.LAST_PROTOCOL) {
-            report(`${where}.if.protocol ${protocol} is not a whole number from 0 to ${Derive.LAST_PROTOCOL}`);
+            report(`${where}.if.protocol ${protocol} is not an integer from 0 to ${Derive.LAST_PROTOCOL}.`);
             return;
         }
 
         const named = Object.entries(Derive.PROTOCOL_NUMBERS).find(([, number]) => number === protocol)?.[0];
-        if (named) report(`${where}.if.protocol ${protocol} is ${named}: write protocol: "${named}"`);
+        if (named) report(`${where}.if.protocol ${protocol} is ${named}. Write protocol: "${named}".`);
         if (protocol === Derive.ICMPV6)
-            report(`${where}.if.protocol ${protocol} is ICMPv6: write protocol: "icmp" in an IPv6 rule, where it is ICMPv6`);
+            report(`${where}.if.protocol ${protocol} is ICMPv6. Write protocol: "icmp", which is ICMPv6 in an IPv6 rule.`);
         if (match.src_port !== undefined || match.dst_port !== undefined)
-            report(`${where}.if.protocol ${protocol} with a port: only "tcp" and "udp" take ports`);
-    }
-
-    private static certificates(device: Device, report: Report): void {
-        const certificates = device.system?.certificates ?? {};
-
-        for (const [name, certificate] of Object.entries(certificates)) {
-            if (!certificate) continue;
-
-            let pem: string;
-            try {
-                pem = Utils.projectFile(certificate.certificate_file);
-            } catch {
-                report(`system.certificates.${name}: certificate_file ${certificate.certificate_file} cannot be read`);
-                continue;
-            }
-
-            try {
-                new X509Certificate(pem);
-            } catch {
-                report(`system.certificates.${name} is not a PEM certificate`);
-            }
-        }
-
-        // A CA publishes the list of what it revoked, and the device only trusts a CA.
-        for (const [name, certificate] of Object.entries(certificates)) {
-            const url = certificate?.crl_url;
-            if (url === undefined) continue;
-            if (certificate?.private_key)
-                report(
-                    `system.certificates.${name}.crl_url beside a private key: write it on the certificate of the CA that publishes the list, without a private key`
-                );
-            if (!URL.canParse(url) || new URL(url).protocol !== "http:")
-                report(`system.certificates.${name}.crl_url ${url} is no HTTP URL: write it as http://host/path`);
-        }
-
-        for (const service of ["https", "api_tls"] as const) {
-            const name = device.management?.[service]?.certificate;
-            if (name && certificates[name] && !certificates[name].private_key) {
-                report(`management.${service}.certificate ${name} has no private key to serve with`);
-            }
-        }
-
-        (device.monitoring?.syslog ?? []).forEach((collector, index) => {
-            const name = collector.transport_security?.ca_certificate;
-            if (name && certificates[name]?.private_key)
-                report(
-                    `monitoring.syslog[${index}].transport_security.ca_certificate ${name} has a private key: name the CA's certificate alone, which the device only trusts`
-                );
-        });
+            report(
+                `${where}.if.protocol ${protocol} is set with a port, but only "tcp" and "udp" have ports. Remove the port, or change the protocol.`
+            );
     }
 }

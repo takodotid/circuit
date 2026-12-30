@@ -4,7 +4,6 @@ import type { Shape } from "../../src/config/keys";
 import type { Device } from "../../src/model";
 import { EosMonitoring } from "../../src/platforms/eos/monitoring";
 
-/** A core router of Terramix: ports with addresses in the main table and in a VRF, a LAG, and a loopback. */
 const core = {
     name: "core-01",
     site: "lab",
@@ -34,18 +33,18 @@ const COMMUNITY = { secret: "TERRAMIX_SNMP_COMMUNITY" };
 const AUTH_KEY = { secret: "TERRAMIX_SNMP_AUTH" };
 const PRIVACY_KEY = { secret: "TERRAMIX_SNMP_PRIVACY" };
 
-test("a device with none of these keys is quiet: it sends no ICMP redirects, and nothing else is written", () => {
+test("a device without these keys sends no ICMP redirects, and has no other lines", () => {
     expect(EosMonitoring.lines(core)).toEqual([QUIET]);
     expect(EosMonitoring.interfaceLines(core, "100g-1")).toEqual([]);
     expect(EosMonitoring.refused(core)).toEqual([]);
 });
 
-test("ICMP redirects stay at EOS's own default only when the config asks for them", () => {
+test("ICMP redirects keep the default of EOS only when the config has them", () => {
     expect(EosMonitoring.lines(withSystem({ ip_stack: { icmp_redirects: true } }))).toEqual([]);
     expect(EosMonitoring.lines(withSystem({ ip_stack: { icmp_redirects: false } }))).toEqual([QUIET]);
 });
 
-test("name servers go to a VRF, and each is a priority behind the one before it, as its order says", () => {
+test("name servers go to a VRF, and each has the priority of its position in the list", () => {
     expect(EosMonitoring.lines(withSystem({ dns: { servers: ["192.0.2.53", "2001:DB8::53"] } }))).toEqual([
         "ip name-server vrf default 192.0.2.53",
         "ip name-server vrf default 2001:db8::53 priority 1",
@@ -59,7 +58,7 @@ test("name servers go to a VRF, and each is a priority behind the one before it,
     ]);
 });
 
-test("time sources share one VRF, the first is the preferred one when there are several, and a name stays a name", () => {
+test("time sources use one VRF, the first of many is the preferred source, and a name stays a name", () => {
     expect(
         EosMonitoring.lines(withSystem({ ntp: { servers: ["192.0.2.123/32", "2001:DB8::123", "ntp.novaram.example"], vrf: "customers" } }))
     ).toEqual([
@@ -71,7 +70,7 @@ test("time sources share one VRF, the first is the preferred one when there are 
     expect(EosMonitoring.lines(withSystem({ ntp: { servers: ["192.0.2.123"] } }))).toEqual(["ntp server 192.0.2.123", QUIET]);
 });
 
-test("the switch answers time queries on every interface when the config says so", () => {
+test("the switch answers time queries on all interfaces when the config has the time server", () => {
     const serving = { ...withSystem({ ntp: { servers: ["192.0.2.123"] } }), services: { ntp_server: true } } as Device;
     expect(EosMonitoring.lines(serving)).toEqual(["ntp server 192.0.2.123", "ntp serve all", QUIET]);
     expect(EosMonitoring.refused(serving)).toEqual([]);
@@ -79,11 +78,11 @@ test("the switch answers time queries on every interface when the config says so
     const alone = { ...core, services: { ntp_server: true } } as Device;
     expect(EosMonitoring.lines(alone)).toEqual(["ntp serve all", QUIET]);
     expect(EosMonitoring.refused(alone)).toEqual([
-        "services.ntp_server without system.ntp, EOS answers time queries only while it takes time from servers: write system.ntp",
+        "services.ntp_server without system.ntp: EOS answers time queries only while it gets the time from servers. Write system.ntp.",
     ]);
 });
 
-test("a collector takes its VRF and port in the form EOS prints, and a port at EOS's own default is left out", () => {
+test("a collector has its VRF and port in the format of EOS, and the default port does not print", () => {
     const syslog = withMonitoring({
         syslog: [
             { address: "192.0.2.10", level: "notice" },
@@ -101,19 +100,19 @@ test("a collector takes its VRF and port in the form EOS prints, and a port at E
     expect(EosMonitoring.refused(syslog)).toEqual([]);
 });
 
-test("EOS's own trap level, informational, doesn't print", () => {
+test("the default trap level of EOS, informational, does not print", () => {
     expect(EosMonitoring.lines(withMonitoring({ syslog: [{ address: "192.0.2.10", level: "info" }] }))).toEqual([
         "logging host 192.0.2.10",
         QUIET,
     ]);
 });
 
-test("a log kept on the switch is the buffer's level, and EOS prints nothing for the level it keeps otherwise", () => {
+test("a local log sets the level of the buffer, and EOS does not print the default level", () => {
     expect(EosMonitoring.lines(withSystem({ logging: { local: { level: "warning" } } }))).toEqual(["logging buffered warnings", QUIET]);
     expect(EosMonitoring.lines(withSystem({ logging: { local: { level: "debug" } } }))).toEqual([QUIET]);
 });
 
-test("syslog refuses collectors that differ in level, and TLS, which needs an SSL profile", () => {
+test("Circuit rejects syslog collectors with different levels, and TLS, because it must have an SSL profile", () => {
     const syslog = withMonitoring({
         syslog: [
             { address: "192.0.2.10", level: "notice", transport_security: { ca_certificate: "terramix-ca" } },
@@ -121,8 +120,8 @@ test("syslog refuses collectors that differ in level, and TLS, which needs an SS
         ],
     });
     expect(EosMonitoring.refused(syslog)).toEqual([
-        "monitoring.syslog, EOS sends every collector the same levels: give each the same `level`",
-        "monitoring.syslog[0].transport_security, TLS needs an SSL profile, which Circuit doesn't build on EOS yet: remove it to send over UDP",
+        "monitoring.syslog: EOS sends the same levels to all collectors. Write the same `level` for each collector.",
+        "monitoring.syslog[0].transport_security: TLS needs an SSL profile, and Circuit does not build one on EOS at this time. If you remove this key, EOS sends the messages through UDP.",
     ]);
 });
 
@@ -135,7 +134,7 @@ const polling = withMonitoring({
     },
 });
 
-test("SNMP answers its sources through one standard ACL for each family, set on the agent", () => {
+test("SNMP answers its sources through one standard ACL for each family, which the agent uses", () => {
     expect(EosMonitoring.lines(polling)).toEqual([
         "ip access-list standard circuit-snmp",
         "   10 permit 192.0.2.0/24",
@@ -152,7 +151,7 @@ test("SNMP answers its sources through one standard ACL for each family, set on 
     expect(EosMonitoring.refused(polling)).toEqual([]);
 });
 
-test("SNMP takes management.allow when it has no sources of its own, and none when neither is set", () => {
+test("SNMP uses `management.allow` when it has no sources, and has no ACL without the two", () => {
     const shared = { ...withMonitoring({ snmp: { community: COMMUNITY } }), management: { allow: ["192.0.2.0/24"] } } as Device;
     expect(EosMonitoring.lines(shared)).toEqual([
         "ip access-list standard circuit-snmp",
@@ -173,7 +172,7 @@ test("SNMP takes management.allow when it has no sources of its own, and none wh
     ]);
 });
 
-test("SNMP in a VRF answers there alone, and its ACLs are set on that VRF", () => {
+test("SNMP in a VRF answers only there, and its ACLs are for that VRF", () => {
     const vrf = withMonitoring({ snmp: { community: COMMUNITY, vrf: "customers", allow: ["192.0.2.0/24"] } });
     expect(EosMonitoring.lines(vrf)).toEqual([
         "ip access-list standard circuit-snmp",
@@ -197,7 +196,7 @@ const users = withMonitoring({
     },
 });
 
-test("an SNMPv3 user joins a group that reads the whole tree, with its secrets as markers", () => {
+test("an SNMPv3 user joins a group that reads the full tree, and its secrets are markers", () => {
     expect(EosMonitoring.lines(users)).toEqual([
         "snmp-server view circuit iso included",
         "snmp-server group circuit v3 priv read circuit",
@@ -207,7 +206,7 @@ test("an SNMPv3 user joins a group that reads the whole tree, with its secrets a
     ]);
 });
 
-test("a trap receiver is written for each version it names, through the agent's VRF, and enables traps", () => {
+test("a trap receiver has a line for each version, uses the VRF of the agent, and enables traps", () => {
     const traps = withMonitoring({
         snmp: {
             community: COMMUNITY,
@@ -237,13 +236,13 @@ test("a trap receiver is written for each version it names, through the agent's 
     expect(EosMonitoring.refused(traps)).toEqual([]);
 });
 
-test("SNMP refuses a port EOS doesn't listen on, and a trap user that doesn't exist", () => {
+test("Circuit rejects a different SNMP port, and a trap user that is not in the config", () => {
     const refused = withMonitoring({
         snmp: { community: COMMUNITY, port: 1161, traps: [{ address: "192.0.2.20", user: "poller" }] },
     });
     expect(EosMonitoring.refused(refused)).toEqual([
-        "monitoring.snmp.port 1161, EOS answers SNMP on UDP 161 only: remove port",
-        "monitoring.snmp.traps[0].user poller, no user of that name in monitoring.snmp.users: write one of its names",
+        "monitoring.snmp.port 1161: EOS answers SNMP on UDP 161 only. Remove port.",
+        "monitoring.snmp.traps[0].user poller: monitoring.snmp.users has no user with that name. Write the name of a user from it.",
     ]);
 
     expect(EosMonitoring.refused(withMonitoring({ snmp: { community: COMMUNITY, port: 161 } }))).toEqual([]);
@@ -257,7 +256,7 @@ const sflow = withMonitoring({
     },
 });
 
-test("sFlow takes its rate, each collector, and runs; a port at sFlow's own is left out", () => {
+test("sFlow has its rate, each collector, and a line to run it, and the default port does not print", () => {
     expect(EosMonitoring.lines(sflow)).toEqual([
         "sflow sample 32768",
         "sflow destination 192.0.2.30",
@@ -269,27 +268,25 @@ test("sFlow takes its rate, each collector, and runs; a port at sFlow's own is l
     expect(EosMonitoring.interfaceLines(sflow, "100g-1")).toEqual([]);
 });
 
-test("a rate below 16384 needs the keyword EOS asks for it", () => {
+test("a rate below 16384 must have the keyword that EOS uses for it", () => {
     const fast = withMonitoring({ flow_export: { protocol: "sflow", collectors: [{ address: "192.0.2.30" }], sampling: 4096 } });
     expect(EosMonitoring.lines(fast).slice(0, 1)).toEqual(["sflow sample dangerous 4096"]);
 });
 
-test("with no rate, EOS keeps its own", () => {
+test("without a rate, EOS keeps its default rate", () => {
     const plain = withMonitoring({ flow_export: { protocol: "sflow", collectors: [{ address: "192.0.2.30" }] } });
     expect(EosMonitoring.lines(plain)).toEqual(["sflow destination 192.0.2.30", "sflow run", QUIET]);
 });
 
-test("sFlow samples every port and LAG until told not to, so each one outside the list is told", () => {
+test("sFlow samples all ports and LAGs by default, thus each one that is not in the list gets a line", () => {
     const watching = withMonitoring({
         flow_export: { protocol: "sflow", collectors: [{ address: "192.0.2.30" }], interfaces: ["100g-1", "uplink"] },
     });
     expect(EosMonitoring.interfaceLines(watching, "100g-1")).toEqual([]);
     expect(EosMonitoring.interfaceLines(watching, "100g-3")).toEqual(["no sflow enable"]);
-    // A member is watched through its LAG.
     expect(EosMonitoring.interfaceLines(watching, "100g-2")).toEqual([]);
     expect(EosMonitoring.interfaceLines(watching, "uplink")).toEqual([]);
     expect(EosMonitoring.interfaceLines(watching, "lo0")).toEqual([]);
-    // The management port has no sFlow to turn off.
     expect(EosMonitoring.interfaceLines(watching, "1g-1")).toEqual([]);
 
     const lagless = withMonitoring({ flow_export: { protocol: "sflow", collectors: [], interfaces: ["100g-2"] } });
@@ -297,10 +294,10 @@ test("sFlow samples every port and LAG until told not to, so each one outside th
     expect(EosMonitoring.interfaceLines(lagless, "100g-2")).toEqual([]);
 });
 
-test("sFlow refuses other protocols, a rate EOS can't take, timeouts, and interfaces that are no port or LAG", () => {
+test("Circuit rejects other flow protocols, a rate that EOS cannot use, timeouts, and incorrect interfaces", () => {
     const ipfix = withMonitoring({ flow_export: { protocol: "ipfix", collectors: [{ address: "192.0.2.30" }] } });
     expect(EosMonitoring.refused(ipfix)).toEqual([
-        "monitoring.flow_export.protocol ipfix, EOS exports IPFIX only through flow tracking, which Circuit doesn't build yet: write sflow",
+        "monitoring.flow_export.protocol ipfix: EOS exports IPFIX only through flow tracking, and Circuit does not build that at this time. Write sflow.",
     ]);
     expect(EosMonitoring.lines(ipfix)).toEqual([QUIET]);
 
@@ -315,15 +312,15 @@ test("sFlow refuses other protocols, a rate EOS can't take, timeouts, and interf
         },
     });
     expect(EosMonitoring.refused(rejected)).toEqual([
-        "monitoring.flow_export.sampling 20000000, sFlow on EOS takes a whole number from 1 to 16777215: write a rate in that range",
-        "monitoring.flow_export.active_timeout, sFlow sends packet samples and has no flow timeouts: remove it",
-        "monitoring.flow_export.idle_timeout, sFlow sends packet samples and has no flow timeouts: remove it",
-        "monitoring.flow_export.interfaces, lo0 is no port or LAG: EOS samples on Ethernet ports and port channels",
-        "monitoring.flow_export.interfaces, 1g-1 is no port or LAG: EOS samples on Ethernet ports and port channels",
+        "monitoring.flow_export.sampling 20000000: sFlow on EOS accepts an integer from 1 to 16777215. Write a rate in that range.",
+        "monitoring.flow_export.active_timeout: sFlow sends packet samples and has no flow timeouts. Remove it.",
+        "monitoring.flow_export.idle_timeout: sFlow sends packet samples and has no flow timeouts. Remove it.",
+        "monitoring.flow_export.interfaces: lo0 is not a port or LAG. EOS samples only on Ethernet ports and port channels.",
+        "monitoring.flow_export.interfaces: 1g-1 is not a port or LAG. EOS samples only on Ethernet ports and port channels.",
     ]);
 });
 
-test("probes are hosts of Connectivity Monitor: the main table's first, each VRF's in a block of its own", () => {
+test("probes are hosts of Connectivity Monitor, and each VRF has a block after the primary table", () => {
     const probes = withMonitoring({
         probes: {
             "aluxis-gateway": { target: "192.0.2.254", interval: 30 },
@@ -346,7 +343,7 @@ test("probes are hosts of Connectivity Monitor: the main table's first, each VRF
     expect(EosMonitoring.refused(probes)).toEqual([]);
 });
 
-test("a probe's source address is the interface that holds it, as an interface set the host sends from", () => {
+test("the source address of a probe is an interface set with the interface that has the address", () => {
     const probes = withMonitoring({
         probes: {
             "aluxis-gateway": { target: "192.0.2.254", interval: 10, source_address: "192.0.2.255" },
@@ -367,33 +364,32 @@ test("a probe's source address is the interface that holds it, as an interface s
     ]);
 });
 
-test("probes refuse intervals that differ or are out of range, a name with a space, and a source no interface holds", () => {
+test("Circuit rejects probes with different or incorrect intervals, a name with a space, or an unknown source", () => {
     const rejected = withMonitoring({
         probes: {
             "aluxis gateway": { target: "192.0.2.254", interval: 70_000 },
             "novaram-resolver": { target: "192.0.2.53", interval: 10, source_address: "198.51.100.99" },
-            // The address is on a port in a VRF, and the probe is in the main table.
             "customer-edge": { target: "203.0.113.2", interval: 10, source_address: "203.0.113.1" },
         },
     });
     expect(EosMonitoring.refused(rejected)).toEqual([
-        "monitoring.probes, EOS probes every host at one interval: give each the same `interval`",
-        "monitoring.probes.aluxis gateway, EOS names a host with one word: write the name without spaces",
-        "monitoring.probes.aluxis gateway.interval 70000, EOS takes 1 to 65535 seconds: write one in that range",
-        "monitoring.probes.novaram-resolver.source_address 198.51.100.99, EOS sends from an interface and no port or interface in that VRF has it: write an address one has",
-        "monitoring.probes.customer-edge.source_address 203.0.113.1, EOS sends from an interface and no port or interface in that VRF has it: write an address one has",
+        "monitoring.probes: EOS uses one interval for all hosts. Write the same `interval` for each host.",
+        "monitoring.probes.aluxis gateway: EOS gives a host a name of one word. Write the name without spaces.",
+        "monitoring.probes.aluxis gateway.interval 70000: EOS accepts 1 to 65535 seconds. Write a number in that range.",
+        "monitoring.probes.novaram-resolver.source_address 198.51.100.99: EOS sends from an interface, and no port or interface in that VRF has this address. Write the address of an interface.",
+        "monitoring.probes.customer-edge.source_address 203.0.113.1: EOS sends from an interface, and no port or interface in that VRF has this address. Write the address of an interface.",
     ]);
 });
 
-test("optics are read whatever the config says, so only turning them off is refused", () => {
+test("EOS always reads the optics, thus Circuit rejects only a config that sets them to off", () => {
     expect(EosMonitoring.lines(withMonitoring({ transceivers: true }))).toEqual([QUIET]);
     expect(EosMonitoring.refused(withMonitoring({ transceivers: true }))).toEqual([]);
     expect(EosMonitoring.refused(withMonitoring({ transceivers: false }))).toEqual([
-        "monitoring.transceivers false, EOS reads every optic's temperature, power, and voltage and can't stop: remove it",
+        "monitoring.transceivers false: EOS always reads the temperature, power, and voltage of each optic. Remove it.",
     ]);
 });
 
-test("the system refuses what EOS has no command for: more name servers than priorities, SYN cookies, alarms, and log files", () => {
+test("Circuit rejects the system keys that EOS has no command for, such as SYN cookies, alarms, and log files", () => {
     const servers = Array.from({ length: 17 }, (_, index) => `192.0.2.${index + 1}` as const);
     const rejected = withSystem({
         dns: { servers },
@@ -402,15 +398,14 @@ test("the system refuses what EOS has no command for: more name servers than pri
         logging: { local: { level: "info", files: 5, lines_per_file: 10_000 } },
     });
     expect(EosMonitoring.refused(rejected)).toEqual([
-        "system.dns.servers, EOS ranks at most 16 name servers: write fewer",
-        "system.logging.local.files, EOS keeps one buffer in memory, sized in messages, and rotates no files: remove it",
-        "system.logging.local.lines_per_file, EOS keeps one buffer in memory, sized in messages, and rotates no files: remove it",
-        "system.ip_stack.syn_cookies, EOS has no command for SYN cookies: remove it",
-        "system.alarms.fanFailure, EOS has no command to change the severity of an alarm: remove it",
+        "system.dns.servers: EOS accepts a maximum of 16 name servers. Remove some.",
+        "system.logging.local.files: EOS keeps one log buffer in memory, with its size in messages. It does not rotate files. Remove it.",
+        "system.logging.local.lines_per_file: EOS keeps one log buffer in memory, with its size in messages. It does not rotate files. Remove it.",
+        "system.ip_stack.syn_cookies: EOS has no command for SYN cookies. Remove it.",
+        "system.alarms.fanFailure: EOS has no command to change the severity of an alarm. Remove it.",
     ]);
 });
 
-/** Follows a key pattern through the shape of a device's keys: a name is `*`, and a list's item is `[]`. */
 function shapeAt(pattern: string): Shape | undefined {
     let shape: Shape | undefined = DEVICE;
     for (const step of pattern.replaceAll("[]", ".[]").split(".")) {
@@ -422,8 +417,7 @@ function shapeAt(pattern: string): Shape | undefined {
     return shape;
 }
 
-// A pattern with a typo would leave its key refused as not built, and nothing renders it.
-test("every key EosMonitoring renders is a key of the language", () => {
+test("each key that EosMonitoring renders is a key of the language", () => {
     const unknown = EosMonitoring.RENDERED.filter((pattern) => shapeAt(pattern) === undefined);
     expect(unknown).toEqual([]);
 });

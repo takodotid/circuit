@@ -1,5 +1,3 @@
-// The command levels that make VRP's levels 1 and 2 match decision 300 (#486). Tested on a CE6855 on V200R005C00SPC800 with `commit trial`: the switch printed each line below as Circuit sends it, sorted by command, and the plan after was empty.
-
 import { expect, test } from "bun:test";
 import type { Device, User } from "../../src/model";
 import { Vrp } from "../../src/platforms/vrp/index";
@@ -42,7 +40,7 @@ function withUser(role: User["role"]): Device {
     return { ...admins, system: { ...admins.system, users: { ...admins.system?.users, noc: user } } };
 }
 
-test("a read-only user or an operator sets the command levels for the whole switch, as one group after SSH", () => {
+test("a read-only user or an operator sets the command levels for the full switch, as one group after SSH", () => {
     for (const role of ["read-only", "operator"] as const) {
         const rendered = vrp.render(withUser(role));
         expect(rendered)
@@ -54,7 +52,7 @@ user-interface con 0`);
     }
 });
 
-test("users a server accepts as read-only set the levels too, and admins alone set none", () => {
+test("users that a server accepts as read-only also set the levels, and administrators do not set them", () => {
     const remote: Device = {
         ...admins,
         system: {
@@ -68,23 +66,21 @@ test("users a server accepts as read-only set the levels too, and admins alone s
     expect(vrp.render(withUser("admin"))).not.toContain("command-privilege");
 });
 
-test("a switch that printed the levels plans nothing", () => {
+test("a switch that printed the levels gives an empty plan", () => {
     const desired = vrp.render(withUser("read-only"));
-    // The switch sorts the lines by command, as the render does, and the plan does not depend on their order.
     const printed = desired.replace(LEVELS.join("\n"), [...LEVELS].reverse().join("\n"));
 
     expect(sent(desired, printed)).toEqual([]);
 });
 
-test("without a read-only user or an operator, each level is undone, which gives the command back the switch's own", () => {
+test("without a read-only user or an operator, VRP removes each level, and the command gets its default level again", () => {
     const desired = vrp.render(admins);
     const current = desired.replace("#\nuser-interface con 0", `#\n${LEVELS.join("\n")}\n#\nuser-interface con 0`);
 
-    // A plan undoes lines from the last.
     expect(sent(desired, current)).toEqual([...UNDONE].reverse());
 });
 
-test("a level set by hand is reset: a changed one is sent over it, and another command's is undone", () => {
+test("VRP corrects a level that a person set manually, and removes the level of a different command", () => {
     const desired = vrp.render(withUser("operator"));
     const current = desired
         .replace("command-privilege level 2 view shell reboot", "command-privilege level 3 view shell reboot")

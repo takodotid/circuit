@@ -1,5 +1,3 @@
-// A plan that is not empty against its own render means the reader and the renderer disagree on a form, which shows up as a change on every apply. Validating them is in test/checks/v0-examples.test.ts.
-
 import { describe, expect, test } from "bun:test";
 import { Platforms } from "../../src/platforms";
 import type { Device, StaticRoute } from "../../src/model";
@@ -14,7 +12,7 @@ const transparentFirewall = Fixtures.device("platforms--example-transparent-fire
 
 const examples = [router, switchDevice, coreSwitch, aggregationSwitch, firewall, transparentFirewall];
 
-describe("plans nothing against its own render", () => {
+describe("the plan against its render is empty", () => {
     for (const name of Fixtures.names()) {
         test(name, () => {
             const device = Fixtures.device(name);
@@ -28,8 +26,7 @@ describe("plans nothing against its own render", () => {
     }
 });
 
-// Each platform that tested them has its own proofs test.
-test("a platform that has not proved them refuses a MAC limit and an ethertype filter", () => {
+test("a platform rejects a MAC limit and an ethertype filter until a test on a device is complete", () => {
     const tested = ["routeros", "raisecom-ros", "vrp", "junos"];
 
     for (const device of examples.filter((example) => !tested.includes(example.platform))) {
@@ -45,16 +42,15 @@ test("a platform that has not proved them refuses a MAC limit and an ethertype f
 
         expect(Platforms.get(device.platform).unsupported(filtered)).toEqual(
             expect.arrayContaining([
-                `interfaces.ethernet.${port}.mac_limit, not tested on a device yet`,
-                `interfaces.ethernet.${port}.ethertypes, not tested on a device yet`,
-                "interfaces.lag.members.mac_limit, not tested on a device yet",
+                `interfaces.ethernet.${port}.mac_limit: This is not tested on a device of this platform. Remove it.`,
+                `interfaces.ethernet.${port}.ethertypes: This is not tested on a device of this platform. Remove it.`,
+                "interfaces.lag.members.mac_limit: This is not tested on a device of this platform. Remove it.",
             ])
         );
     }
 });
 
-// Tested on Junos, RouterOS, and VRP alone. Raisecom ROS says why it can't.
-test("a platform that has not proved it refuses a port bound to its hosts", () => {
+test("a platform rejects a port that binds its hosts until a test on a device is complete", () => {
     for (const device of examples.filter((example) => !["junos", "routeros", "vrp"].includes(example.platform))) {
         const [port, settings] = Object.entries(device.interfaces?.ethernet ?? {})[0]!;
         const bound: Device = {
@@ -71,14 +67,14 @@ test("a platform that has not proved it refuses a port bound to its hosts", () =
         expect(Platforms.get(device.platform).unsupported(bound)).toContainEqual(
             expect.stringMatching(
                 new RegExp(
-                    `^interfaces\\.ethernet\\.${port}\\.bound_to, (not tested on a device yet|IP source guard here is one setting for the whole switch)`
+                    `^interfaces\\.ethernet\\.${port}\\.bound_to(: This is not tested on a device of this platform|: IP source guard on this platform is one setting for all ports of the switch\\.)`
                 )
             )
         );
     }
 });
 
-test("a route through an AS is matched anywhere in its path", () => {
+test("a match for a route through an AS finds the AS in each position of the path", () => {
     const rule = { description: "Not through AS64496", if: { as_path_contains: 64496 }, then: "reject" as const };
 
     const routeros = Platforms.get("routeros").render({
@@ -104,7 +100,7 @@ test("a route through an AS is matched anywhere in its path", () => {
     expect(junos).toContain("from as-path-transits as-list circuit-as-64496");
 });
 
-test("a transparent FortiGate takes one management address outside its bridges", () => {
+test("a transparent FortiGate accepts one management address that is not on its bridges", () => {
     const managed: Device = {
         ...transparentFirewall,
         connection: { ...transparentFirewall.connection, host: "192.0.2.70" },
@@ -141,11 +137,11 @@ test("a transparent FortiGate takes one management address outside its bridges",
         },
     };
     expect(adapter.unsupported(twice)).toContain(
-        "interfaces.vlan_interface.outside.addresses, in transparent mode, which a bridge needs: one IPv4 address in all, outside the bridges, for management"
+        "interfaces.vlan_interface.outside.addresses, in transparent mode, which a bridge must have: The device has only one address, an IPv4 management address that is not on a bridge. Remove the other addresses."
     );
 });
 
-test("management services answer only on the interfaces listed", () => {
+test("management services answer only on the interfaces in the list", () => {
     const listed: Device = { ...firewall, management: { ...firewall.management, interfaces: ["management"] } };
     const rendered = Platforms.get("fortios").render(listed);
 
@@ -153,12 +149,10 @@ test("management services answer only on the interfaces listed", () => {
     expect(rendered).toMatch(/edit "management"[^]*?set allowaccess ping https ssh/);
     expect(
         Platforms.get("routeros").unsupported({ ...router, management: { ...router.management, interfaces: ["management"] } })
-    ).toContain("management.interfaces, which only FortiOS builds for now");
+    ).toContain("management.interfaces: At this time, Circuit builds it only for FortiOS. Remove management.interfaces.");
 });
 
-// See #27. BFD on a static route without a next_hop is in test/checks/device.test.ts.
-test("BFD timers, BFD on a static route and BFD on a multihop session are refused until proved", () => {
-    // RouterOS tested them, or refuses them for another reason: see routeros-proofs.test.ts.
+test("a platform rejects BFD timers, BFD on a static route, and BFD on a multihop session until a test on a device is complete", () => {
     for (const device of examples.filter((example) => example.platform !== "routeros")) {
         const bgp = device.routing?.bgp;
         const withBfd: Device = {
@@ -178,7 +172,6 @@ test("BFD timers, BFD on a static route and BFD on a multihop session are refuse
             },
         };
 
-        // Each platform's proofs test holds what it tested on a device, such as vrp-proofs.test.ts.
         const tested: Record<string, readonly string[]> = {
             fortios: ["timers", "static", "multihop"],
             vrp: ["timers", "static"],
@@ -186,9 +179,9 @@ test("BFD timers, BFD on a static route and BFD on a multihop session are refuse
             "raisecom-ros": ["static"],
         };
         const findings = {
-            timers: "routing.bfd, BFD timers are not tested on a device yet",
-            static: "routing.static_routes 198.51.100.128/25 bfd, BFD on a static route is not tested on a device yet",
-            multihop: "routing.bgp.neighbors.loopback.bfd, BFD on a multihop session is not tested on a device yet",
+            timers: "routing.bfd: This is not tested on a device of this platform. Remove it.",
+            static: "routing.static_routes 198.51.100.128/25 bfd: This is not tested on a device of this platform. Remove it.",
+            multihop: "routing.bgp.neighbors.loopback.bfd with multihop: This is not tested on a device of this platform. Remove it.",
         };
         const untested = Object.entries(findings)
             .filter(([feature]) => !(tested[device.platform] ?? []).includes(feature))
@@ -198,32 +191,31 @@ test("BFD timers, BFD on a static route and BFD on a multihop session are refuse
     }
 });
 
-// Tested on VRP only, in test/platforms/vrp-proofs.test.ts (#75).
-test("an alarm's severity is refused until proved", () => {
+test("a platform rejects the severity of an alarm until a test on a device is complete", () => {
     for (const device of examples.filter((example) => example.platform !== "vrp")) {
         const withAlarm: Device = { ...device, system: { ...device.system, alarms: { hwOpticalUnAuthorized: { severity: "warning" } } } };
 
         expect(Platforms.get(device.platform).unsupported(withAlarm)).toContain(
-            "system.alarms.hwOpticalUnAuthorized, an alarm's severity is not tested on a device yet"
+            "system.alarms.hwOpticalUnAuthorized: This is not tested on a device of this platform. Remove it."
         );
     }
 });
 
-test("a platform that doesn't build EoIP, round robin, shaping, MSS clamps or proxy ARP refuses each by name", () => {
+test("a platform without EoIP, round robin, shaping, MSS clamps, or proxy ARP rejects each one by its name", () => {
     const junos = Platforms.get("junos");
     const device = { ...aggregationSwitch, firewall: { tcp_mss: [{ mss: 1400 as const }] } };
 
-    expect(junos.unsupported(device)).toContain("firewall.tcp_mss, which the platform does not build");
+    expect(junos.unsupported(device)).toContain("firewall.tcp_mss: Circuit does not have this for this platform. Remove it.");
 });
 
-// Junos writes a next hop with its interface, experimentally, and so do VRP (vrp-routing.test.ts) and Raisecom ROS.
-test("a next hop with its interface is refused on no switch platform", () => {
-    const route: StaticRoute = { prefix: "192.0.2.0/24", next_hop: "198.51.100.1", interface: "vlan10" };
+test("all switch platforms accept a next hop with its interface", () => {
     const refused = (fixture: string) => {
         const device = Fixtures.device(fixture);
+        const [name] = Object.keys(device.interfaces?.vlan_interface ?? {});
+        const route: StaticRoute = { prefix: "192.0.2.0/24", next_hop: "198.51.100.1", interface: name! };
         return Platforms.get(device.platform)
             .unsupported({ ...device, routing: { ...device.routing, static_routes: [route] } })
-            .filter((field) => field.includes("next_hop with interface"));
+            .filter((field) => field.startsWith("routing.static_routes"));
     };
 
     expect(refused("platforms--example-switch")).toEqual([]);

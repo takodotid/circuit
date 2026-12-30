@@ -1,5 +1,3 @@
-// Every key Circuit takes, at run time, so `circuit validate` stops on one it doesn't know. Each shape is typed `ShapeOf<the type>`, which needs every key of the type and allows no other. So a key added to, renamed in, or removed from a type fails `tsc` until its shape matches.
-
 import type { CommunityScheme, CommunitiesExport, CommunitiesImport } from "./communities";
 import type { AnyDevice } from "./device";
 import type { FilterRule, FloodLimitRule, NatRule, TcpMssRule } from "./firewall";
@@ -10,7 +8,12 @@ import type { AclRule } from "./switching";
 import type { CpuProtection } from "./system";
 
 /**
- * Where keys may be. `0` holds none that Circuit checks, such as a number, a name, or a list of names. A map lists its keys, each with its own shape. `{ "*": shape }` takes any key, such as a VLAN's name. `[shape]` is a list of that item.
+ * The keys that a value can have.
+ *
+ * - `0` is a value without keys, such as a number, a name, or a list of names.
+ * - A map contains its keys, and each key has its shape.
+ * - `{ "*": shape }` accepts all keys, such as the name of a VLAN.
+ * - `[shape]` is a list of items with that shape.
  */
 export type Shape = 0 | readonly [Shape] | { readonly [key: string]: Shape };
 
@@ -19,13 +22,12 @@ type AllKeys<U> = U extends unknown ? keyof U : never;
 type ValueAt<U, K> = U extends unknown ? (K extends keyof U ? U[K] : never) : never;
 type Item<T> = Extract<T, readonly unknown[]> extends readonly (infer E)[] ? E : never;
 
-/** A map with any key (an index signature, such as VLANs by name), or one with keys written out. A key typed `never` is no key. */
 type ObjectShape<O> =
     {} extends Required<O>
         ? { readonly "*": ShapeOf<O[keyof O]> }
         : { readonly [K in AllKeys<O> as [NonNullable<ValueAt<O, K>>] extends [never] ? never : K]-?: ShapeOf<ValueAt<O, K>> };
 
-/** The shape of type `T`: what each shape here must be, exactly. A list of plain values is `0`, as a plain value. */
+/** The exact shape of the type `T`. TypeScript reports an error if a shape does not agree with its type. */
 export type ShapeOf<T> = [Exclude<T, Prim>] extends [never]
     ? 0
     : [Exclude<T, Prim | readonly unknown[]>] extends [never]
@@ -39,7 +41,6 @@ const RANGE = { min: 0, max: 0 } as const;
 const RADIUS_SERVER = { address: 0, secret_key: SECRET, source_address: 0, vrf: 0, auth_port: 0, acct_port: 0 } as const;
 const ISIS_AUTHENTICATION = { algorithm: 0, key_id: 0, key: SECRET } as const satisfies ShapeOf<IsisAuthentication>;
 const LIMIT = { cir: 0, bc: 0 } as const;
-/** A rate limit's `input` or `output`: one rate, or two (RFC 2698). */
 const RATE_LIMIT_DIRECTION = { ...LIMIT, pir: 0, be: 0, exceed: { dscp: 0 } } as const;
 const RATE_LIMIT = {
     input: RATE_LIMIT_DIRECTION,
@@ -170,7 +171,6 @@ export const ROUTE_SET = {
     preferred_source: 0,
     blackhole: 0,
 } as const satisfies ShapeOf<RouteSet>;
-/** A route policy rule of each kind: on routes, a call, a communities import, a communities export. */
 export const ROUTE_RULE = { description: 0, if: ROUTE_MATCH, set: ROUTE_SET, then: 0 } as const satisfies ShapeOf<RouteRule<string>>;
 export const CALL_RULE = { call: 0 } as const satisfies ShapeOf<CallRule<string>>;
 export const COMMUNITIES_IMPORT = { communities: 0, accept_requests: 0, add_tags: 0 } as const satisfies ShapeOf<CommunitiesImport<string>>;
@@ -179,7 +179,7 @@ export const POLICY_RULE = { ...ROUTE_RULE, ...CALL_RULE, ...COMMUNITIES_IMPORT,
     PolicyRule<string, string>
 >;
 
-/** What `then` may be in each kind of rule. */
+/** The permitted values of `then`, for each type of rule. */
 export const ACTIONS = {
     filter: ["accept", "drop", "reject"],
     nat: ["masquerade", "snat", "dnat", "nat64"],
@@ -188,7 +188,6 @@ export const ACTIONS = {
 } as const;
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-// Each list is exactly what its type's `then` takes: `tsc` fails here otherwise.
 true satisfies Same<(typeof ACTIONS.filter)[number], FilterRule<string, string, string>["then"]>;
 true satisfies Same<(typeof ACTIONS.nat)[number], NatRule<string, string, string>["then"]>;
 true satisfies Same<(typeof ACTIONS.acl)[number], AclRule<string>["then"]>;
@@ -253,7 +252,6 @@ const SWITCHED = {
     vlan_translation: [{ from: 0, to: 0 }],
 } as const;
 const BASE = { ...ROUTED, description: 0, mtu: 0, shaping: { algorithm: 0, mbps: 0 } } as const;
-// No packet arrives on a loopback, and a bridge doesn't route what crosses it.
 const { urpf: _urpf, ...UNCHECKED } = BASE;
 const NEIGHBOR_SETTINGS = {
     remote_as: 0,
@@ -289,7 +287,7 @@ const IPSEC_TUNNEL = {
     esp: { encryption: 0, integrity: 0, pfs_group: 0, lifetime: 0 },
 } as const;
 
-/** Every key a device may have, its parts merged in. */
+/** All keys of a device, after Circuit merges its parts. */
 export const DEVICE = {
     name: 0,
     site: 0,
@@ -321,7 +319,6 @@ export const DEVICE = {
             accounting_events: 0,
         },
         certificates: { "*": { certificate_file: 0, private_key: SECRET, crl_url: 0 } },
-        // A VDOM's routes have no VRF.
         vdoms: {
             management: {
                 name: 0,
@@ -662,7 +659,6 @@ export const DEVICE = {
 } as const satisfies ShapeOf<AnyDevice>;
 
 const OPTION = { code: 0, description: 0 } as const;
-/** Every option of a community scheme. */
 const COMMUNITIES = {
     asn: 0,
     groups: { "*": { value: 0, description: 0 } },
@@ -676,7 +672,7 @@ const COMMUNITIES = {
     custom_descriptions: { "*": 0 },
 } as const satisfies ShapeOf<CommunityScheme>;
 
-/** Circuit's built-in checks, each with its settings. Any other name in `checks` is one of the project's own. */
+/** The built-in checks of Circuit, with their settings. All other names in `checks` are checks of the project. */
 export const CHECKS = {
     untrusted_vlans: { filtering_devices: 0, mixed_links: 0 },
     exports_end_in_reject: 0,
@@ -686,7 +682,7 @@ export const CHECKS = {
     same_vlan_ids: 0,
 } as const satisfies ShapeOf<Checks<string>>;
 
-/** Every key `circuit()` takes. `checks` is looked at apart: a project's own check has a name of its own. */
+/** All keys of `circuit()`. Circuit checks the keys in `checks` independently, because a project can add names there. */
 export const NETWORK = {
     asn: 0,
     prefixes: { "*": { "*": 0 } } satisfies ShapeOf<Prefixes>,
@@ -702,7 +698,6 @@ export const NETWORK = {
     secrets: { file: 0 } satisfies ShapeOf<NetworkSecrets>,
 } as const satisfies { readonly [K in keyof NetworkSettings<{}, number>]-?: Shape };
 
-// `satisfies` misses an extra key that comes from a spread or another constant. `Same` catches it, because every key of a shape is required: a shape with one more key, at any depth, is not the type's.
 true satisfies Same<typeof DEVICE, ShapeOf<AnyDevice>>;
 true satisfies Same<typeof FILTER_RULE, ShapeOf<FilterRule<string, string, string>>>;
 true satisfies Same<typeof NAT_RULE, ShapeOf<NatRule<string, string, string>>>;
@@ -720,12 +715,10 @@ true satisfies Same<typeof NETWORK.sites, ShapeOf<Readonly<Record<string, Site>>
 true satisfies Same<typeof NETWORK.prefixes, ShapeOf<Prefixes>>;
 true satisfies Same<keyof typeof NETWORK, keyof NetworkSettings<{}, number>>;
 
-/** A key Circuit doesn't take: where it is, dot by dot (`firewall.filter.input.rules[3].if`), the key, and the keys taken there. */
+/** A key that Circuit does not accept: the path to it (`firewall.filter.input.rules[3].if`), the key, and the keys that Circuit accepts there. */
 export type UnknownKey = { path: string; key: string; known: string[] };
 
-/**
- * Every key in `value` that `shape` doesn't take. A list met where the shape is a map is a list of such maps (a port range, or several). A plain value met where the shape is a map is one the type allows beside it, such as an address written alone.
- */
+/** Finds all keys in `value` that `shape` does not accept. A list in the position of a map is a list of such maps. */
 export function unknownKeys(value: unknown, shape: Shape, path = ""): UnknownKey[] {
     if (shape === 0 || !value || typeof value !== "object") return [];
     if (Array.isArray(value)) {
@@ -741,7 +734,7 @@ export function unknownKeys(value: unknown, shape: Shape, path = ""): UnknownKey
     );
 }
 
-/** Every path in `value` where `shape` takes a secret but plain text is written, such as `system.users.operator.password`. */
+/** Finds the paths where `shape` accepts a secret, but the project has a plain-text value, for example `system.users.operator.password`. */
 export function plainSecrets(value: unknown, shape: Shape, path = ""): string[] {
     if (shape === SECRET) return value !== undefined && (typeof value !== "object" || value === null) ? [path] : [];
     if (shape === 0 || !value || typeof value !== "object") return [];
@@ -756,7 +749,7 @@ export function plainSecrets(value: unknown, shape: Shape, path = ""): string[] 
     return Object.entries(value).flatMap(([k, v]) => (Object.hasOwn(map, k) ? plainSecrets(v, map[k]!, at(k)) : []));
 }
 
-/** The closest of `names`, for "Did you mean": at most two letters off, or a quarter of a long name. */
+/** The nearest of `names`. The maximum difference is two letters, or 25% of the letters of a long name. */
 export function closest(name: string, names: Iterable<string>): string | undefined {
     const distance = (a: string, b: string) => {
         let row = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -774,8 +767,8 @@ export function closest(name: string, names: Iterable<string>): string | undefin
     return best?.[0];
 }
 
-/** What to say about an unknown key: "Did you mean" when one is close, else the keys taken there. */
+/** The help for an unknown key: the nearest correct key, or a list of all keys that Circuit accepts there. */
 export function unknownKeyHelp({ key, known }: UnknownKey): string {
     const hint = closest(key, known);
-    return hint ? `Did you mean ${hint}?` : `It takes: ${known.join(", ")}.`;
+    return hint ? `The nearest name is ${hint}.` : `The permitted names are ${known.join(", ")}.`;
 }

@@ -1,5 +1,3 @@
-// An RSVP-TE tunnel's options on RouterOS: secondary paths, priorities, record route, and admin groups. RouterOS 7.24.6 ran them on three CHRs (test/platforms/routeros-chr-rsvp-te-options.test.ts), and the lines it printed there are fed to the adapter here.
-
 import { expect, test } from "bun:test";
 import type { Device, Mpls, RsvpTe } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -10,7 +8,6 @@ const routeros = Platforms.get("routeros");
 
 const LDP: Mpls["ldp"] = { lsr_id: "192.0.2.255", interfaces: ["uplink"] };
 
-/** A tunnel CSPF computes off the leased links, with a secondary path set up ahead and another CSPF computes, its priorities, and record route. */
 const RSVP_TE: RsvpTe = {
     admin_groups: { leased: 1, fiber: 3 },
     interfaces: { uplink: { bandwidth: "10G", admin_groups: ["leased", "fiber"] } },
@@ -31,7 +28,6 @@ const RSVP_TE: RsvpTe = {
     },
 };
 
-/** A fixture's device with `rsvpTe` beside LDP, its loopback announced by OSPF, with traffic engineering. */
 function withRsvpTe(rsvpTe: RsvpTe): Device {
     const device = Fixtures.device("platforms--example-router");
     const ospf = device.routing!.ospf!;
@@ -43,10 +39,9 @@ function withRsvpTe(rsvpTe: RsvpTe): Device {
 
 const sent = (desired: string, current: string) => routeros.plan(desired, current, options).steps.flatMap((step) => step.send);
 
-/** The tunnel of `RSVP_TE` with `changes`. */
 const tunnelWith = (changes: object): RsvpTe => ({ ...RSVP_TE, tunnels: { "pe-02": { ...RSVP_TE.tunnels!["pe-02"]!, ...changes } } });
 
-test("RouterOS writes a tunnel's priorities and record route on each of its paths, its admin groups as bits, and its secondary paths in order", () => {
+test("RouterOS writes priorities and record route on each path of a tunnel, its admin groups as bits, and its secondary paths in sequence", () => {
     const desired = routeros.render(withRsvpTe(RSVP_TE));
     expect(desired).toContain("/mpls traffic-eng interface\nadd bandwidth=10G interface=uplink resource-class=0xA\n");
     expect(desired).toContain(
@@ -60,12 +55,11 @@ test("RouterOS writes a tunnel's priorities and record route on each of its path
         ].join("\n")
     );
 
-    // As the CHRs printed them: a link's admin groups in hex, upper case, and each bandwidth in the unit it was given, with `bps`.
     const printed = desired.replace("bandwidth=10G ", "bandwidth=10000Mbps ").replace("bandwidth=1500M ", "bandwidth=1500000kbps ");
     expect(sent(desired, printed)).toEqual([]);
 });
 
-test("RouterOS changes a tunnel's options in place, and clears each with unset", () => {
+test("RouterOS changes the options of a tunnel without a new tunnel, and removes each option with unset", () => {
     const all = routeros.render(withRsvpTe(RSVP_TE));
     const bare = routeros.render(
         withRsvpTe({
@@ -81,7 +75,6 @@ test("RouterOS changes a tunnel's options in place, and clears each with unset",
         })
     );
 
-    // The tunnel lets go of its secondary paths before they go.
     expect(sent(bare, all)).toEqual([
         "/mpls traffic-eng interface unset [ find interface=uplink ] resource-class",
         "/mpls traffic-eng path unset [ find name=pe-02 ] affinity-exclude",
@@ -102,7 +95,7 @@ test("RouterOS changes a tunnel's options in place, and clears each with unset",
     ]);
 });
 
-test("RouterOS sets up ahead the first secondary path of a tunnel alone", () => {
+test("RouterOS starts only the first secondary path of a tunnel before a failure", () => {
     const second = tunnelWith({
         secondary_paths: {
             "pe-02-around": { explicit_path: [{ address: "192.0.2.9", hop_type: "loose" }] },
@@ -110,7 +103,7 @@ test("RouterOS sets up ahead the first secondary path of a tunnel alone", () => 
         },
     });
     expect(routeros.unsupported(withRsvpTe(second))).toContain(
-        "routing.mpls.rsvp_te.tunnels.pe-02.secondary_paths.pe-02-any.standby, not on the first secondary path: RouterOS sets up ahead one secondary path, the first that comes up. Write standby on the first one alone"
+        "routing.mpls.rsvp_te.tunnels.pe-02.secondary_paths.pe-02-any.standby: This is not the first secondary path. RouterOS prepares only one secondary path, the first that becomes active. Write standby only on the first path."
     );
     expect(routeros.unsupported(withRsvpTe(RSVP_TE)).filter((problem) => problem.includes("rsvp_te"))).toEqual([]);
 });

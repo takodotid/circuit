@@ -1,5 +1,3 @@
-// Classes and schedulers on VRP, tried on a CE6855 on V200R005C00SPC800 with `commit trial` on spare port 10GE1/0/48. The marking policy was on that port, in place of the whole switch. The next plan differed only by that and the owner's ports. A change and the removal went into a candidate. `PRINTED` is what the switch printed.
-
 import { expect, test } from "bun:test";
 import type { Device, QosTrust } from "../../src/model";
 
@@ -48,7 +46,6 @@ const byPcp: Qos = {
     classes: { "best-effort": { pcp: [0] }, network: { pcp: [6, 7] }, voice: { pcp: [5] }, video: { pcp: [4] }, bulk: { pcp: [1] } },
 };
 
-/** The single-site switch with one port, the spare one, which trusts what it is told, and these classes. */
 function queued(qos: Qos | undefined, trust: readonly QosTrust[] = ["dscp", "pcp"]): Device {
     return {
         ...base,
@@ -60,7 +57,6 @@ function queued(qos: Qos | undefined, trust: readonly QosTrust[] = ["dscp", "pcp
     };
 }
 
-/** The port, the domain, and the behaviors of `byPcp` as the switch printed them: some lines end with spaces, and rates carry their unit. */
 const PRINTED = `diffserv domain circuit
  8021p-inbound 1 phb af4 green
  8021p-inbound 2 phb be green
@@ -98,17 +94,15 @@ interface 10GE1/0/48
 #
 `;
 
-/** The render with the domain, the behaviors, and the port as the switch printed them. */
 const printed = (render: string) =>
     `${render
         .replace(/^diffserv domain circuit\n[\s\S]*?^#\n/m, "")
         .replace(/^traffic behavior [\s\S]*?^#\n(?=traffic policy)/m, "")
         .replace(/^interface 10GE1\/0\/48\n[\s\S]*?^#\n/m, "")}${PRINTED}`;
 
-test("VRP sorts classes by PCP in a domain of its own, queues them on the port, and plans nothing against how the switch prints them", () => {
+test("VRP sorts classes by PCP in a domain and puts them in queues, and the output of the switch gives an empty plan", () => {
     const desired = vrp.render(queued(byPcp));
 
-    // The default class takes queue 0, and the others queue 1 on, in the order they are written. PCP 0 is in queue 0 already.
     expect(desired).not.toContain("8021p-inbound 0 ");
     expect(desired).not.toContain("trust dscp");
     expect(vrp.plan(desired, printed(desired), options).steps).toEqual([]);
@@ -124,21 +118,19 @@ test("VRP sorts classes by PCP in a domain of its own, queues them on the port, 
     ]);
 });
 
-test("VRP sorts classes by DSCP, and a packet without one, or with a DSCP no class lists, takes the default class's queue", () => {
+test("VRP sorts classes by DSCP, and an unknown DSCP or no DSCP uses the queue of the default class", () => {
     const desired = vrp.render(queued(byDscp));
 
     expect(desired).toContain(" trust dscp\n trust upstream circuit\n qos phb marking 8021p disable\n");
-    // EF is voice's, in queue 2. AF43 keeps the color the switch gives it. CS5 is no class's, and goes to queue 0 with the rest.
     expect(desired).toContain(" ip-dscp-inbound 46 phb af2 green\n");
     expect(desired).toContain(" ip-dscp-inbound 38 phb af3 red\n");
     expect(desired).toContain(" ip-dscp-inbound 40 phb be green\n");
     expect(desired).toContain(" 8021p-inbound 7 phb be green\n");
-    // A rule that writes a DSCP also sets the queue of its class, as the switch sorted the packet by the DSCP it arrived with.
     expect(desired).toContain("traffic behavior circuit-dscp-cs5\n remark dscp cs5\n remark local-precedence be\n#");
     expect(vrp.unsupported(queued(byDscp))).toEqual([]);
 });
 
-test("VRP sends every weight again after a new list of weighted queues, and removes the domain once no port trusts it", () => {
+test("VRP sends all weights again after a new list of weighted queues, and removes the domain when no port trusts it", () => {
     const current = vrp.render(queued(byDscp));
     const changed: Qos = {
         ...byDscp,
@@ -158,7 +150,6 @@ test("VRP sends every weight again after a new list of weighted queues, and remo
         },
     };
 
-    // `undo qos drr` takes the weights of its queues with it.
     expect(sent(vrp.render(queued(changed)), current)).toEqual([
         "traffic behavior circuit-marking-3",
         "remark local-precedence af2",
@@ -199,7 +190,7 @@ test("VRP sends every weight again after a new list of weighted queues, and remo
     ]);
 });
 
-test("a VRP port that doesn't trust what the classes sort by takes a domain that puts every PCP in the default class's queue", () => {
+test("a VRP port without trust uses a domain that puts each PCP in the queue of the default class", () => {
     for (const [qos, trust] of [
         [byDscp, ["pcp"]],
         [byPcp, ["dscp"]],
@@ -214,14 +205,13 @@ test("a VRP port that doesn't trust what the classes sort by takes a domain that
         expect(desired).not.toContain("trust dscp");
     }
 
-    // A port that trusts takes Circuit's domain, and no port needs the other.
     expect(vrp.render(queued(byDscp, ["dscp"]))).not.toContain("circuit-untrusted");
 
     const removal = vrp.plan(vrp.render(queued(undefined)), vrp.render(queued(byDscp, [])), options).steps;
     expect(removal.at(-1)?.send).toEqual(["undo diffserv domain circuit-untrusted", "undo diffserv domain circuit"]);
 });
 
-test("VRP refuses trust on a VLAN interface, which the switch sorts on its ports", () => {
+test("VRP rejects trust on a VLAN interface, because the switch sorts packets on its ports", () => {
     const sample: Device = {
         ...queued(byDscp),
         interfaces: {
@@ -233,11 +223,11 @@ test("VRP refuses trust on a VLAN interface, which the switch sorts on its ports
         },
     };
     expect(vrp.unsupported(sample).filter((gap) => gap.includes("qos_trust"))).toEqual([
-        "interfaces.vlan_interface.home.qos_trust on a VLAN interface: the switch sorts a packet on the port it arrives on. Write it on the VLAN's ports",
+        "interfaces.vlan_interface.home.qos_trust on a VLAN interface: The switch sorts a packet on the port that receives it. Write qos_trust on the ports of the VLAN.",
     ]);
 });
 
-test("VRP refuses what its 8 queues can't hold, and what V200R005 has no setting for", () => {
+test("VRP rejects the settings that its 8 queues cannot have, or that V200R005 does not have", () => {
     const nine = Object.fromEntries(["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((name, at) => [name, { pcp: [at % 8] }]));
     const refused: Qos = {
         classes: { ...nine, voice: { dscp: ["ef"] } },
@@ -270,16 +260,16 @@ test("VRP refuses what its 8 queues can't hold, and what V200R005 has no setting
 
     expect(vrp.unsupported(device)).toEqual(
         expect.arrayContaining([
-            "qos.classes, 10 of them: a port has 8 queues",
-            "qos.classes by DSCP and by PCP at once: a port sorts its packets by their DSCP or by their PCP, not by the DSCP and then the PCP",
-            "qos.classes beside a LAG, not built yet: no Eth-Trunk has taken the trust settings",
-            "qos.schedulers.uplink, 2 strict queues: the switch sends the higher queue first, where Circuit's take turns",
-            "qos.schedulers.uplink.queues[0].max, whole kbit/s from 64k to 100G",
-            "qos.schedulers.uplink.queues[2].depth_packets, V200R005 sets no depth in packets",
-            "qos.schedulers.uplink.queues[2].red, which needs depth_packets",
-            "interfaces.lag.uplink.scheduler, on a LAG, not built yet",
-            "interfaces.vlan_interface.mgmt.scheduler, on a VLAN interface: the switch queues on its ports",
-            "interfaces.vlan_interface.mgmt.rate_limit.per_prefix, the CE6855 has no rate for each address: its CAR polices a port or a traffic class as a whole",
+            "qos.classes: The config has 10 classes, and a port has 8 queues. Write a maximum of 8 classes.",
+            "qos.classes by DSCP and by PCP: A port sorts its packets by their DSCP or by their PCP, but not by the two. Write only one of the two.",
+            "qos.classes with a LAG: Circuit cannot do this on VRP at this time. The trust settings are not tested on an Eth-Trunk. Remove one of the two.",
+            "qos.schedulers.uplink, 2 strict queues: The switch sends the higher queue first, but strict queues in Circuit send packets in turn. Write only one strict queue.",
+            "qos.schedulers.uplink.queues[0].max: The switch accepts an integer number of kbit/s, from 64k to 100G. Write a rate in that range.",
+            "qos.schedulers.uplink.queues[2].depth_packets: V200R005 sets no depth in packets. Remove depth_packets.",
+            "qos.schedulers.uplink.queues[2].red: RED must have depth_packets, and V200R005 sets no depth in packets. Remove red.",
+            "interfaces.lag.uplink.scheduler on a LAG: Circuit cannot do this on VRP at this time. Remove scheduler.",
+            "interfaces.vlan_interface.mgmt.scheduler on a VLAN interface: The switch has queues only on its ports. Write scheduler on the ports.",
+            "interfaces.vlan_interface.mgmt.rate_limit.per_prefix: The CE6855 has no rate for each address. Its CAR has one rate for all traffic of a port or of a traffic class. Remove per_prefix.",
         ])
     );
 });

@@ -1,5 +1,3 @@
-// AS path and community list matches. Each was tested on a CCR2216 (RouterOS 7.24.6), a QFX5100 (Junos 21.4R3), and a FortiGate 3700D (FortiOS 6.2.2), as TRAPS.md says. On each, the rendered policy was sent, and the next plan was empty. Junos's matches were checked with `test policy` against static routes with AS paths and communities. RouterOS's AS path sets were checked with `/routing/filter/test-as-path-regexp`.
-
 import { expect, test } from "bun:test";
 import { presets } from "../../src/config/presets";
 import type { Device, Neighbor, PolicyRule } from "../../src/model";
@@ -9,7 +7,6 @@ import { Fixtures } from "../fixtures";
 
 const options = { secrets: false, rollback: 10 };
 
-/** A fixture's device whose BGP has one neighbor, AS64501, which imports with `rules`. */
 function importing(fixture: string, rules: readonly PolicyRule[]): Device {
     const device = Fixtures.device(fixture);
     const neighbors: Record<string, Neighbor> = { as64501: { address: "192.0.2.2", remote_as: 64501, import_policy: "as64501-import" } };
@@ -25,7 +22,7 @@ function importing(fixture: string, rules: readonly PolicyRule[]): Device {
 
 const lines = (platform: string, device: Device) => Platforms.get(platform).render(device).split("\n");
 
-test("RouterOS anchors the first and the origin AS, and quotes a set, which the router refuses unquoted", () => {
+test("RouterOS matches the first and the origin AS only at the ends of the path, and rejects a set without quotation marks", () => {
     const rendered = Platforms.get("routeros").render(
         importing("edge-router--edge-01", [
             { if: { first_as: 64501, origin_as: [64501, { min: 64502, max: 64505 }] }, then: "accept" },
@@ -41,7 +38,7 @@ test("RouterOS anchors the first and the origin AS, and quotes a set, which the 
     expect(rendered).toContain(`rule="if (bgp-as-path ^[64512-65534]) { reject }"`);
 });
 
-test("RouterOS matches any community of a list, and one with a * part by regular expression", () => {
+test("RouterOS matches one community of a list, and uses a regular expression for a community with a * part", () => {
     const rendered = Platforms.get("routeros").render(
         importing("edge-router--edge-01", [
             { if: { standard_community: "64500:1" }, set: { local_pref: 90 } },
@@ -55,7 +52,7 @@ test("RouterOS matches any community of a list, and one with a * part by regular
     expect(rendered).toContain(`rule="if (bgp-large-communities any-regexp \\"^(64500:1:[0-9]+|64500:2:6939)\\$\\") { accept }"`);
 });
 
-test("Junos joins an AS path length and an AS in the path by AND: two AS path regular expressions in one term would join by OR", () => {
+test("Junos joins an AS path length and an AS in the path with AND, because two AS path expressions in one term join with OR", () => {
     const junos = lines(
         "junos",
         importing("platforms--example-aggregation-switch", [
@@ -71,7 +68,7 @@ test("Junos joins an AS path length and an AS in the path by AND: two AS path re
     expect(junos).toContain("set policy-options as-list circuit-as-64501 members 64501");
 });
 
-test("Junos matches the first and the origin AS with AS lists, and AS 0 or AS 4294967295, which an AS list refuses, by regular expression", () => {
+test("Junos matches the first and the origin AS with AS lists, but uses a regular expression for AS 0 and AS 4294967295", () => {
     const device = importing("platforms--example-aggregation-switch", [
         { if: { first_as: [64501, { min: 6000, max: 7000 }], origin_as: [64502, { min: 170, max: 180 }] }, then: "accept" },
         { if: { first_as: [0, 64501] }, then: "accept" },
@@ -96,19 +93,18 @@ test("Junos matches the first and the origin AS with AS lists, and AS 0 or AS 42
             .filter((line) => line.includes("as64501-import"))
     ).toEqual([]);
 
-    // The device prints a member with a * unquoted, and a list's members one per line.
     const desired = Platforms.get("junos").render(device);
     expect(Platforms.get("junos").plan(desired, desired.replace(/members "([^"]*)"/g, "members $1"), options).steps).toEqual([]);
 });
 
-test("Junos refuses two AS path regular expressions in one rule", () => {
+test("Junos rejects two AS path regular expressions in one rule", () => {
     const device = importing("platforms--example-aggregation-switch", [
         { if: { as_path_contains: presets.bogon_asns, as_path_length: { min: 101 } }, then: "reject" },
         { if: { as_path_contains: { min: 64512, max: 65534 }, as_path_length: { min: 101 } }, then: "reject" },
     ]);
 
     expect(Platforms.get("junos").unsupported(device)).toContain(
-        "routing.policies.as64501-import[0].if.as_path_contains with as_path_length: Junos matches both by regular expression and joins two of those by OR. Leave AS 0 and AS 4294967295 out, which only a regular expression matches, or match each in a rule of its own"
+        "routing.policies.as64501-import[0].if.as_path_contains with as_path_length: Junos matches the two with regular expressions, and one match is enough. Match each in a different rule. As an alternative, remove AS 0 and AS 4294967295, which only a regular expression can match."
     );
     expect(
         Platforms.get("junos")
@@ -117,7 +113,7 @@ test("Junos refuses two AS path regular expressions in one rule", () => {
     ).toEqual([]);
 });
 
-test("Junos lists each pair of a standard and a large community, since a term matches any community in its list, and a community needs all of its members", () => {
+test("Junos writes each pair of a standard and a large community, because a term matches one community and a community needs all its members", () => {
     const junos = lines(
         "junos",
         importing("platforms--example-aggregation-switch", [
@@ -132,7 +128,7 @@ test("Junos lists each pair of a standard and a large community, since a term ma
     expect(junos).toContain('set policy-options community circuit-match-64501-1-large-64500-1-any members "large:64500:1:*"');
 });
 
-test("FortiOS matches one AS path list per rule, a pattern for each number range, and refuses a second", () => {
+test("FortiOS matches one AS path list for each rule, with a pattern for each number range, and rejects a second list", () => {
     const device = importing("platforms--example-firewall", [
         { if: { origin_as: [64501, { min: 64502, max: 64505 }] }, then: "accept" },
         { if: { first_as: 64501 }, then: "accept" },
@@ -157,12 +153,12 @@ test("FortiOS matches one AS path list per rule, a pattern for each number range
     expect(rendered).toContain('set match-as-path "as64501-import-1"');
 
     expect(fortios.unsupported(device)).toContain(
-        "routing.policies.as64501-import[4].if.first_as with as_path_length: a route map rule matches one AS path list. Match each in a rule of its own"
+        "routing.policies.as64501-import[4].if.first_as with as_path_length: A route map rule can match only one AS path list. Write a rule for each."
     );
     expect(fortios.experimental?.(device)).toEqual([]);
 });
 
-test("A number range is written as patterns as patterns that match exactly its numbers", () => {
+test("the patterns for a number range match only the numbers in the range", () => {
     for (const [min, max] of [
         [0, 0],
         [9, 12],
@@ -189,7 +185,7 @@ test("A number range is written as patterns as patterns that match exactly its n
     ]);
 });
 
-test("FortiOS matches any community of a list, one permit rule each, and patterns with an expanded list", () => {
+test("FortiOS matches one community of a list, with one `permit` rule for each, and uses an expanded list for patterns", () => {
     const rendered = Platforms.get("fortios").render(
         importing("platforms--example-firewall", [
             { if: { standard_community: ["64500:1", "64500:2"] }, then: "accept" },

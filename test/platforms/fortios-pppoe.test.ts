@@ -1,5 +1,3 @@
-// PPPoE clients on FortiOS. The device's answers copy tako-fwl-01 (FG-3700D, 6.2.2), in a VDOM of its own over an aggregate with no ports.
-
 import { expect, test } from "bun:test";
 import type { Device, PppoeClient } from "../../src/model";
 import { FortiOs } from "../../src/platforms/fortios";
@@ -15,7 +13,6 @@ const INTERNET: PppoeClient = {
     service_name: "as6939",
 };
 
-/** A firewall with these PPPoE clients and their default route, and a management VDOM when asked. */
 function firewall(clients: Record<string, PppoeClient>, management = false): Device {
     return {
         name: "fw-01",
@@ -46,7 +43,7 @@ function firewall(clients: Record<string, PppoeClient>, management = false): Dev
     };
 }
 
-test("a client is an entry of system pppoe-interface, whose interface takes no default route from the server", () => {
+test("a client becomes an entry of `system pppoe-interface`, and its interface gets no default route from the server", () => {
     const rendered = platform.render(firewall({ internet: { ...INTERNET, slaac: true, vrf: "internet" } }));
 
     expect(rendered).toContain(
@@ -84,7 +81,7 @@ test("a client is an entry of system pppoe-interface, whose interface takes no d
     expect(platform.unsupported(firewall({ internet: INTERNET }))).toEqual([]);
 });
 
-test("the client's interface is changed after the entry makes it, and goes with the entry, after the route through it", () => {
+test("the plan changes the interface of a client after its entry, and deletes the entry after its route", () => {
     const desired = platform.render(firewall({ internet: INTERNET }));
     const current = platform.render(firewall({}));
 
@@ -98,7 +95,7 @@ test("the client's interface is changed after the entry makes it, and goes with 
     expect(removed.steps[1]!.send).toEqual(["config system pppoe-interface", 'delete "internet"', "end"]);
 });
 
-test("with several VDOMs the entry is root's and its interface global, as on tako-fwl-01", () => {
+test("with more than one VDOM, the entry is in root and its interface is global", () => {
     const desired = platform.render(firewall({ internet: INTERNET }, true));
     const current = platform.render(firewall({}, true));
 
@@ -114,7 +111,7 @@ test("with several VDOMs the entry is root's and its interface global, as on tak
     expect(platform.plan(desired, desired, options).steps).toEqual([]);
 });
 
-test("IPv6 turned off on a session is turned off on the entry alone: the device hides the interface's IPv6 settings then", () => {
+test("to disable IPv6 on a session, the plan changes only the entry, because the device then does not show the interface settings", () => {
     const desired = platform.render(firewall({ internet: INTERNET }));
     const current = platform.render(firewall({ internet: { ...INTERNET, slaac: true } }));
 
@@ -122,7 +119,7 @@ test("IPv6 turned off on a session is turned off on the entry alone: the device 
     expect(sent).toEqual(["config system pppoe-interface", 'edit "internet"', "unset ipv6", "next", "end"]);
 });
 
-test("FortiOS refuses an MTU, a delegated prefix, an IPv6 route through a client, a long name, and a client in the management VDOM", () => {
+test("Circuit rejects each PPPoE setting that FortiOS cannot have", () => {
     const device = firewall(
         {
             internet: { ...INTERNET, mtu: 1492, prefix_delegation: { interfaces: { "10g-2": "::1" } } },
@@ -134,10 +131,10 @@ test("FortiOS refuses an MTU, a delegated prefix, an IPv6 route through a client
     device.routing!.static_routes = [{ prefix: "::/0", interface: "internet" }];
 
     expect(platform.unsupported(device)).toEqual([
-        "interfaces.pppoe_client.hurricane-electric, a name longer than 15 characters",
-        "interfaces.pppoe_client.internet.mtu, FortiOS's PPPoE interface takes no MTU: `set mtu` is `command parse error`",
-        "interfaces.pppoe_client.internet.prefix_delegation, not built for FortiOS: it gives an interface a /64 of a delegated prefix only by the /64's place in the prefix, `ip6-subnet`, which the config doesn't write",
-        "interfaces.pppoe_client.oob, 1g-1 in system.vdoms.management: a PPPoE client goes in root",
-        "routing.static_routes ::/0, through interfaces.pppoe_client.internet: FortiOS 6.2 takes no IPv6 route through a PPPoE interface",
+        "interfaces.pppoe_client.hurricane-electric: The name of an interface has a maximum of 15 characters on FortiOS. Write a shorter name.",
+        "interfaces.pppoe_client.internet.mtu: A PPPoE interface of FortiOS has no MTU setting, and `set mtu` gives `command parse error`. Remove mtu.",
+        "interfaces.pppoe_client.internet.prefix_delegation: Circuit does not build this on FortiOS. FortiOS must have the position of the /64 in the delegated prefix, `ip6-subnet`, and the config does not have it. Remove prefix_delegation.",
+        "interfaces.pppoe_client.oob, 1g-1 in system.vdoms.management: A PPPoE client must be in root. Remove it from the management VDOM.",
+        "routing.static_routes ::/0, through interfaces.pppoe_client.internet: FortiOS 6.2 accepts no IPv6 route through a PPPoE interface. Remove the route.",
     ]);
 });

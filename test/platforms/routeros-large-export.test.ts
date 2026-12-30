@@ -1,5 +1,3 @@
-// RouterOS stops SSH output at 2 MiB, mid-line and with no error. Against a fake device that cuts its export, a read fetches the export from a file over SFTP, or stops.
-
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Platforms } from "../../src/platforms";
 import { RouterOsExport } from "../../src/platforms/routeros/export";
@@ -13,7 +11,6 @@ const options = { secrets: false, rollback: 10 };
 const router = Fixtures.device("single-site--router");
 const exported = `# 2026-11-19 19:21:27 by RouterOS 7.24.6\n${platform.render(router)}`;
 
-/** What the device answers to `/export file=<name>; :put [/file get <file> size]`. */
 let writeFile: (file: string) => string;
 
 const fake = new FakeSshDevice("operator", (command) => {
@@ -38,7 +35,7 @@ afterAll(() => {
     fake.close();
 });
 
-test("a cut export is read whole from a file, which is then removed", async () => {
+test("If the export stops before its end, Circuit reads the full export from a file, and then removes the file", async () => {
     writeFile = (file) => {
         fake.files.set(file, Buffer.from(exported));
         return `${exported.length}\n`;
@@ -52,20 +49,19 @@ test("a cut export is read whole from a file, which is then removed", async () =
     expect(fake.commands).toContain(`/file remove [find name="${file}"]`);
 });
 
-// A group without the ftp and write policies, as a CHR refused it (7.24.6).
-test("a cut export stops the read when the device refuses the file, and says which role writes one", async () => {
+test("If the device rejects the file, the read stops, and the error gives the role that can write one", async () => {
     writeFile = () => "not enough permissions (9) (:export; line 1)\n";
 
     const read = platform.read(device, [device]);
-    await expect(read).rejects.toThrow("router: the export over SSH stopped before its end");
-    await expect(read).rejects.toThrow('set system.users.operator.role to "admin"');
+    await expect(read).rejects.toThrow("router: The export through SSH stopped before its end");
+    await expect(read).rejects.toThrow('Set system.users.operator.role to "admin"');
 });
 
-test("a cut export stops the read when the file comes back short", async () => {
+test("If the file is too short, the read stops", async () => {
     writeFile = (file) => {
         fake.files.set(file, Buffer.from(exported.slice(0, 100)));
         return `${exported.length}\n`;
     };
 
-    await expect(platform.read(device, [device])).rejects.toThrow(`SFTP gave 100 of the file's ${exported.length} bytes`);
+    await expect(platform.read(device, [device])).rejects.toThrow(`SFTP gave 100 of the ${exported.length} bytes of the file.`);
 });

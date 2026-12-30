@@ -1,9 +1,6 @@
-// `circuit exec` never sends a `?` where a script's `?` is run.
-
 import { expect, test } from "bun:test";
 import { Platforms } from "../../src/platforms";
 
-/** Each platform's commands that only read, and some that change something or print a secret. */
 const cases: Record<string, { reads: string[]; refused: string[] }> = {
     routeros: {
         reads: [
@@ -34,7 +31,6 @@ const cases: Record<string, { reads: string[]; refused: string[] }> = {
             "/system reboot",
             "/ip route print; /ip route remove 0",
             "/system script run cleanup",
-            // A second command, wherever RouterOS runs one.
             "/system identity print; /ip dhcp-client release 0",
             ":put 1; /system backup load name=old",
             ":put 1; :execute cleanup",
@@ -45,7 +41,6 @@ const cases: Record<string, { reads: string[]; refused: string[] }> = {
             ":if (true) do={ :put 1 } /ip dhcp-client release 0",
             ":put 1 /ip dhcp-client release 0",
             ":put ([/ip dhcp-client release 0])",
-            // Text that runs as a command.
             ':if (true) do="/ip dhcp-client release 0"',
             ':if (true) "/ip dhcp-client release 0"',
             ':do "/ip dhcp-client release 0"',
@@ -53,7 +48,6 @@ const cases: Record<string, { reads: string[]; refused: string[] }> = {
             ":foreach i in=1 do=$code",
             ':local code [:parse "/ip dhcp-client release 0"]; $code',
             ':put [[:parse "/ip dhcp-client release 0"]]',
-            // Words cut short, which RouterOS takes too.
             "/system identity print; /system reb",
             "/ip route print; /ip route rem 0",
             "/ip route rem print",
@@ -61,7 +55,6 @@ const cases: Record<string, { reads: string[]; refused: string[] }> = {
             "/export fil=everything",
             "/export show-sens",
             "/export s",
-            // Nothing to tell what it does.
             "/ip address",
             ":put [",
             ":put ]",
@@ -141,12 +134,12 @@ const cases: Record<string, { reads: string[]; refused: string[] }> = {
     },
 };
 
-test("every platform has a list of commands that only read", () => {
+test("all platforms have a list of commands that only read", () => {
     expect(Object.keys(cases).sort()).toEqual(Platforms.names().sort());
 });
 
 for (const [name, { reads, refused }] of Object.entries(cases)) {
-    test(`${name} takes commands that only read and refuses the rest`, () => {
+    test(`${name} accepts commands that only read, and rejects all other commands`, () => {
         const platform = Platforms.get(name);
 
         expect(reads.filter((command) => !platform.readOnly(command))).toEqual([]);
@@ -154,9 +147,8 @@ for (const [name, { reads, refused }] of Object.entries(cases)) {
     });
 }
 
-/** Each breaks the one form Circuit takes, `request pfe execute target fpc0 command "show ..."`, in its own way. */
 const pfeRefused: Record<string, string[]> = {
-    "another inner command": [
+    "a different inner command": [
         'request pfe execute target fpc0 command "set sfp 1 laser off"',
         'request pfe execute target fpc0 command "test sfp 1"',
         'request pfe execute target fpc0 command "clear sfp 1"',
@@ -181,7 +173,7 @@ const pfeRefused: Record<string, string[]> = {
         'request pfe execute target fpc0 command "show sfp list > /var/tmp/sfp"',
         'request pfe execute target fpc0 command "show sfp ?"',
     ],
-    "quotes and backslashes": [
+    "incorrect quotation marks or a backslash": [
         'request pfe execute target fpc0 command "show sfp list" "set sfp 1 laser off"',
         'request pfe execute target fpc0 command "show sfp list" command "set sfp 1 laser off"',
         'request pfe execute target fpc0 command "show sfp "list""',
@@ -193,7 +185,7 @@ const pfeRefused: Record<string, string[]> = {
         'request pfe execute target fpc0 command "show sfp list',
         "request pfe execute target fpc0 command “show sfp list”",
     ],
-    "something after the command": [
+    "text after the command": [
         'request pfe execute target fpc0 command "show sfp list"; request system reboot',
         'request pfe execute target fpc0 command "show sfp list" ; request system reboot',
         'request pfe execute target fpc0 command "show sfp list" & request system reboot',
@@ -209,7 +201,7 @@ const pfeRefused: Record<string, string[]> = {
         'request pfe execute target fpc0 command "show sfp list" | match "SFP"',
         'request pfe execute target fpc0 command "show sfp list" |',
     ],
-    "another target": [
+    "a different target": [
         'request pfe execute target all command "show sfp list"',
         'request pfe execute target fpc command "show sfp list"',
         'request pfe execute target fpc0;fpc1 command "show sfp list"',
@@ -220,7 +212,7 @@ const pfeRefused: Record<string, string[]> = {
         'request pfe execute command "show sfp list"',
         'request pfe execute command "show sfp list" target fpc0',
     ],
-    "odd spacing and case": [
+    "incorrect spaces or capital letters": [
         ' request pfe execute target fpc0 command "show sfp list"',
         'request  pfe execute target fpc0 command "show sfp list"',
         'request pfe execute target fpc0 command " show sfp list"',
@@ -241,7 +233,7 @@ const pfeRefused: Record<string, string[]> = {
         'request pfe exec target fpc0 command "show sfp list"',
         'request pfe execute tar fpc0 comm "show sfp list"',
     ],
-    "another request": [
+    "an incomplete or different request": [
         "request pfe",
         "request pfe execute",
         "request pfe execute target fpc0",
@@ -250,7 +242,7 @@ const pfeRefused: Record<string, string[]> = {
 };
 
 for (const [why, commands] of Object.entries(pfeRefused)) {
-    test(`junos refuses a PFE command with ${why}`, () => {
+    test(`junos rejects a PFE command with ${why}`, () => {
         const platform = Platforms.get("junos");
 
         expect(commands.filter((command) => platform.readOnly(command))).toEqual([]);

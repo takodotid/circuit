@@ -1,5 +1,3 @@
-// Routing tables beside the main one, and the rules that pick them, tested on a CCR2216 on 7.23.5 (TRAPS.md). Each test feeds the router's own lines to the adapter, with names and addresses replaced.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, PolicyRule, PrefixSet } from "../../src/model";
@@ -10,7 +8,6 @@ const edge = Fixtures.device("edge-router--edge-01");
 const platform = Platforms.get("routeros");
 const options = { secrets: false, rollback: 10 };
 
-/** The edge router with a block that leaves only through its own transit, met on the exchange's LAN, in a table of its own. The block's route is in main and in the table, so both announce it. */
 function withBlockB(): Device {
     const routing = edge.routing!;
     return {
@@ -19,7 +16,6 @@ function withBlockB(): Device {
             ...routing,
             policies: {
                 ...routing.policies,
-                // What it announces: block B, and our own block, which its table then lacks.
                 "AS64510-OUT": [
                     { description: "Block B", if: { prefix: "2001:db8:200::/48" }, then: "accept" },
                     { description: "Our IPv6", if: { prefix: "2001:db8:100::/48" }, then: "accept" },
@@ -60,7 +56,6 @@ const errors = (device: Device) =>
         .filter((finding) => finding.level === "error")
         .map((finding) => finding.message);
 
-/** The device on Junos, with only what the routing tables need, so Junos refuses nothing else. */
 const onJunos = ({ name, site, connection, system, routing }: Device): Device => ({
     name,
     site,
@@ -80,7 +75,7 @@ const onVrp = ({ name, site, connection, routing }: Device): Device => ({
     model: "CE6855-48S6Q-HI",
 });
 
-test("a table, its rules, a route in it and a session installing in it render as the router printed them", () => {
+test("RouterOS renders a table, its rules, a route in it, and a session in it as the router printed them", () => {
     const desired = platform.render(withBlockB());
 
     expect(desired).toContain('/routing table\nadd fib comment="Block B\'s own way out" name=block-b\n');
@@ -94,7 +89,6 @@ test("a table, its rules, a route in it and a session installing in it render as
     expect(desired).toContain('add blackhole comment="Block B" dst-address=2001:db8:200::/48 routing-table=block-b\n');
     expect(desired).toMatch(/add as=64500 .*name=as64510 .*remote.as=64510 routing-table=block-b\n/);
 
-    // The export as the router printed it: the flag between the properties, and the rules and routes as the render writes them.
     const printed = desired.replace(
         'add fib comment="Block B\'s own way out" name=block-b',
         'add comment="Block B\'s own way out" fib name=block-b'
@@ -103,7 +97,7 @@ test("a table, its rules, a route in it and a session installing in it render as
     expect(platform.plan(desired, printed, options).steps).toEqual([]);
 });
 
-test("a rule that falls back to main is a lookup, and one in an interface's traffic names it as the router spells it", () => {
+test("a rule that continues to `main` is a lookup, and a rule for an interface uses the name that the router prints", () => {
     const device = withBlockB();
     const rules = device.routing!.policy_routing!;
     const desired = platform.render({
@@ -120,7 +114,7 @@ test("a rule that falls back to main is a lookup, and one in an interface's traf
     expect(desired).toContain("add action=lookup interface=sfp28-2 src-address=198.51.100.0/24 table=block-b\n");
 });
 
-test("the table comes first, its rules are rewritten in order, and removing it removes what uses it before the table", () => {
+test("the plan adds the table first, writes its rules again in sequence, and removes the entries that use the table before the table", () => {
     const before = platform.render(edge);
     const after = platform.render(withBlockB());
 
@@ -140,7 +134,7 @@ test("the table comes first, its rules are rewritten in order, and removing it r
     expect(tableRemoved).toBe(removing.length - 1);
 });
 
-test("a session moved to another table is restarted, since a running session takes a new routing-table only when it restarts", () => {
+test("the plan restarts a session that moves to a different table, because a session gets a new routing-table only when it restarts", () => {
     const device = withBlockB();
     const neighbors = device.routing!.bgp!.neighbors!;
     const { routing_table: _, ...inMain } = neighbors["as64510"]!;
@@ -160,7 +154,7 @@ test("a session moved to another table is restarted, since a running session tak
     expect(toMain.flatMap((step) => step.send)).toContain(`/routing bgp connection set ${selector} disabled=yes routing-table=main`);
     expect(toMain.flatMap((step) => step.send)).toContain(`/routing bgp connection set ${selector} disabled=no`);
     expect(toMain.flatMap((step) => step.show)).toContain(
-        '~ {"remote.address":"2001:db8:ffff::2/128","vrf":"main"} routing-table=main, restarting the session: it takes a new routing-table only when it restarts'
+        '~ {"remote.address":"2001:db8:ffff::2/128","vrf":"main"} routing-table=main (the session restarts, because it uses a new routing-table only after a restart)'
     );
 
     const toTable = platform.plan(platform.render(device), platform.render(moved), options).steps.flatMap((step) => step.send);
@@ -171,7 +165,6 @@ test("a session moved to another table is restarted, since a running session tak
     );
     expect(toTable[restart + 2]).toBe(`/routing bgp connection set ${selector} disabled=no`);
 
-    // Any other change to a session is sent as it was, with no restart.
     const limited = platform.render({
         ...device,
         routing: {
@@ -184,28 +177,26 @@ test("a session moved to another table is restarted, since a running session tak
     ]);
 });
 
-test("a session in a table announces from it: none of originated_prefixes there is an error, one missing a warning", () => {
+test("a session in a table announces from it, thus no originated prefix in the table is an error, and one missing prefix is a warning", () => {
     const findings = (device: Device) => (platform.checks?.(device) ?? []).map((finding) => `${finding.level} ${finding.message}`);
     const device = withBlockB();
     const routing = device.routing!;
 
     expect(findings(device)).toEqual([
-        'warning routing.bgp.neighbors.as64510 does not announce 2001:db8:100::/48: On RouterOS a session announces from its own table, block-b, which has no route for it. If its export should announce it, add { prefix: "2001:db8:100::/48", blackhole: true, routing_table: "block-b" } to routing.static_routes',
+        'warning routing.bgp.neighbors.as64510: The session does not announce 2001:db8:100::/48. On RouterOS, a session announces only the routes of its table, and block-b has no route for this prefix. If its export must announce the prefix, add { prefix: "2001:db8:100::/48", blackhole: true, routing_table: "block-b" } to routing.static_routes.',
     ]);
 
-    // The block's route only in main, as on the router where the session then announced nothing at all.
     const onlyInMain: Device = {
         ...device,
         routing: { ...routing, static_routes: routing.static_routes!.filter((route) => !route.routing_table) },
     };
     expect(findings(onlyInMain)).toEqual([
-        'error routing.bgp.neighbors.as64510 would announce nothing: On RouterOS a session announces from its own table, block-b, which has no route for any of originated_prefixes. Add the routes it announces to block-b too, such as { prefix: "2001:db8:100::/48", blackhole: true, routing_table: "block-b" } in routing.static_routes',
+        'error routing.bgp.neighbors.as64510: The session has no prefix to announce. On RouterOS, a session announces only the routes of its table, and block-b has no route for the originated_prefixes. Add its routes to block-b also, such as { prefix: "2001:db8:100::/48", blackhole: true, routing_table: "block-b" } in routing.static_routes.',
     ]);
     expect(errors(onlyInMain)).toContain(findings(onlyInMain)[0]!.slice("error ".length));
 });
 
-// A rule naming a table the device does not declare stops the project when it is read (`Project.read`), so validation does not report it again.
-test("validate: a table named main or like a VRF, one nothing installs in, a rule nothing reaches", () => {
+test("validate rejects a table with the name `main` or the name of a VRF, a table without routes, and a rule that has no effect", () => {
     expect(errors(withBlockB())).toEqual([]);
 
     const device = withBlockB();
@@ -226,45 +217,43 @@ test("validate: a table named main or like a VRF, one nothing installs in, a rul
     };
 
     expect(errors(broken)).toEqual([
-        "routing.static_routes 192.0.2.0/24 has both vrf and routing_table; a route is in one of them",
-        "routing.tables has main, the main table every device has; give the table another name",
-        "routing.tables oob has the name of a VRF; give the table another name",
-        'routing.tables oob: nothing installs routes in it; give a static route or a BGP neighbor routing_table: "oob", or remove the table',
-        'routing.tables empty: nothing installs routes in it; give a static route or a BGP neighbor routing_table: "empty", or remove the table',
-        "routing.policy_routing[0] (Everything) matches every packet, so the rules after it never run; give it a match, or move it last",
-        "routing.policy_routing[1]: src and dst differ in family, so no packet matches both",
-        "routing.policy_routing[2] looks up main and has fallback; fallback is for another table, so remove it",
-        // Its static routes replaced, block-b has no route for any of originated_prefixes.
-        "routeros cannot express routing.vrfs.oob, a VRF with no interface: RouterOS needs one in each. Give it its interfaces with vrf, or leave the VRF out",
-        'routing.bgp.neighbors.as64510 would announce nothing: On RouterOS a session announces from its own table, block-b, which has no route for any of originated_prefixes. Add the routes it announces to block-b too, such as { prefix: "2001:db8:100::/48", blackhole: true, routing_table: "block-b" } in routing.static_routes',
+        "routing.static_routes 192.0.2.0/24 has vrf and routing_table. A route is in only one of them. Remove one.",
+        "routing.tables has main, but each device has this table. Give your table a different name.",
+        "routing.tables oob has the name of a VRF. Give the table a different name.",
+        'routing.tables oob: the table gets no routes. Write routing_table: "oob" on a static route or a BGP neighbor, or remove the table.',
+        'routing.tables empty: the table gets no routes. Write routing_table: "empty" on a static route or a BGP neighbor, or remove the table.',
+        "routing.policy_routing[0] (Everything) matches all packets, thus the rules after it have no effect. Write match in it, or move it to the end.",
+        "routing.policy_routing[1]: src and dst are of different families, thus no packet can match the rule. Write two IPv4 prefixes or two IPv6 prefixes.",
+        'routing.policy_routing[2] has routing_table: "main" and fallback, but fallback is only for a different table. Remove fallback.',
+        "routeros cannot use routing.vrfs.oob: The VRF has no interface, and RouterOS needs an interface in each VRF. Write vrf on its interfaces, or remove the VRF.",
+        'routing.bgp.neighbors.as64510: The session has no prefix to announce. On RouterOS, a session announces only the routes of its table, and block-b has no route for the originated_prefixes. Add its routes to block-b also, such as { prefix: "2001:db8:100::/48", blackhole: true, routing_table: "block-b" } in routing.static_routes.',
     ]);
 });
 
-test("a platform that has not tested routing tables refuses them, by the field", () => {
+test("a platform on which routing tables are not tested rejects them, with the name of the field", () => {
     const refused = Platforms.get("vrp")
         .unsupported(onVrp(withBlockB()))
         .filter((field) => /table|policy_routing/.test(field));
 
     expect(refused).toEqual([
-        "routing.bgp.neighbors.as64510.routing_table, not built yet",
-        "routing.static_routes 2001:db8:200::/48 routing_table, a routing table beside the main one is not tested on a device yet",
-        "routing.tables, a routing table beside the main one is not tested on a device yet",
-        "routing.policy_routing, policy routing is not tested on a device yet",
-        "routing.bgp.neighbors.as64510.routing_table, a routing table beside the main one is not tested on a device yet",
+        "routing.bgp.neighbors.as64510.routing_table: Circuit cannot do this on VRP at this time. Remove routing_table.",
+        "routing.static_routes 2001:db8:200::/48 routing_table: This is not tested on a device of this platform. Remove it.",
+        "routing.tables: This is not tested on a device of this platform. Remove it.",
+        "routing.policy_routing: This is not tested on a device of this platform. Remove it.",
+        "routing.bgp.neighbors.as64510.routing_table: This is not tested on a device of this platform. Remove it.",
     ]);
     expect(platform.unsupported(withBlockB())).toEqual([]);
 
-    // Junos builds tables and policy routing, experimentally, but puts no BGP session's routes in a table.
     expect(
         Platforms.get("junos")
             .unsupported(onJunos(withBlockB()))
             .filter((field) => /table|policy_routing/.test(field))
     ).toEqual([
-        "routing.bgp.neighbors.as64510.routing_table, not built for Junos: a session of the main instance puts its routes in another table only through a RIB group, untried",
+        "routing.bgp.neighbors.as64510.routing_table: Circuit does not build this on Junos. A session of the main routing instance puts its routes in a different table only through a RIB group, and this was not tested.",
     ]);
 });
 
-test("FortiOS refuses a table beside the main one, which it has none of, and policy routing to it", () => {
+test("FortiOS rejects a second table, because it has only the main routing table, and rejects policy routing to a table", () => {
     const { name, site, connection, system, routing } = withBlockB();
     const firewall: Device = { name, site, connection, system: { users: system?.users }, routing, platform: "fortios", model: "FG-3700D" };
     const refused = Platforms.get("fortios")
@@ -272,14 +261,14 @@ test("FortiOS refuses a table beside the main one, which it has none of, and pol
         .filter((field) => /table|policy_routing/.test(field));
 
     expect(refused).toEqual([
-        "routing.tables, FortiOS 6.2 has no routing table beside its VRFs",
-        "routing.policy_routing, FortiOS 6.2 policy routes send traffic to a next hop, not to a table",
-        "routing.static_routes 2001:db8:200::/48 routing_table, FortiOS 6.2 has no routing table beside its VRFs",
-        "routing.bgp.neighbors.as64510.routing_table, FortiOS 6.2 has no routing table beside its VRFs",
+        "routing.tables: FortiOS 6.2 has no routing tables other than its VRFs. Use a VRF.",
+        "routing.policy_routing: A policy route on FortiOS 6.2 sends traffic to a next hop, and not to a routing table. Remove policy_routing.",
+        "routing.static_routes 2001:db8:200::/48 routing_table: FortiOS 6.2 has no routing tables other than its VRFs. Use a VRF.",
+        "routing.bgp.neighbors.as64510.routing_table: FortiOS 6.2 has no routing tables other than its VRFs. Use a VRF.",
     ]);
 });
 
-test("a table on a neighbor group installs its sessions in it, as a table on the session does", () => {
+test("a table on a neighbor group applies to its sessions, as a table on the session does", () => {
     const device = withBlockB();
     const routing = device.routing!;
     const { as64510: _, ...neighbors } = routing.bgp!.neighbors!;
@@ -320,7 +309,7 @@ test("a table on a neighbor group installs its sessions in it, as a table on the
     expect(errors(grouped)).toEqual([]);
 });
 
-test("main written out is the main table: it renders, validates and is accepted everywhere as if left out", () => {
+test("the name `main` identifies the main routing table, and its render and its checks are the same as without the field", () => {
     const routing = edge.routing!;
     const written: Device = {
         ...edge,
@@ -347,7 +336,7 @@ test("main written out is the main table: it renders, validates and is accepted 
     ).toEqual([]);
 });
 
-test("a network the session's export rejects anyway needs no route in its table, so no warning", () => {
+test("a network that the export of the session rejects has no warning when its table does not have the route", () => {
     const device = withBlockB();
     const routing = device.routing!;
     const onlyBlockB: Device = {
@@ -374,7 +363,7 @@ test("a network the session's export rejects anyway needs no route in its table,
     expect(platform.checks?.(onlyBlockB) ?? []).toEqual([]);
 });
 
-test("an export that accepts through a call or by prefix_set warns only about a prefix it accepts and its table lacks", () => {
+test("an export that accepts through a call or a `prefix_set` causes a warning only for an accepted prefix that is not in its table", () => {
     const device = withBlockB();
     const routing = device.routing!;
     const warnings = (policies: Record<string, PolicyRule[]>, prefixSets: Record<string, PrefixSet> = {}) =>
@@ -396,9 +385,8 @@ test("an export that accepts through a call or by prefix_set warns only about a 
             }) ?? []
         ).map((finding) => finding.message);
     const ours =
-        'routing.bgp.neighbors.as64510 does not announce 2001:db8:100::/48: On RouterOS a session announces from its own table, block-b, which has no route for it. If its export should announce it, add { prefix: "2001:db8:100::/48", blackhole: true, routing_table: "block-b" } to routing.static_routes';
+        'routing.bgp.neighbors.as64510: The session does not announce 2001:db8:100::/48. On RouterOS, a session announces only the routes of its table, and block-b has no route for this prefix. If its export must announce the prefix, add { prefix: "2001:db8:100::/48", blackhole: true, routing_table: "block-b" } to routing.static_routes.';
 
-    // The region's transit is told only about block B, through a call: our own block needs no route in its table.
     const blockB = { "block-b": { prefixes: { v6: "2001:db8:200::/48" } } } satisfies Record<string, PrefixSet>;
     const throughCall = (accept: PolicyRule[]) => ({
         "ANNOUNCE-BLOCK-B": accept,
@@ -415,12 +403,10 @@ test("an export that accepts through a call or by prefix_set warns only about a 
         )
     ).toEqual([ours]);
 
-    // By prefix_set, which also takes a more specific prefix inside one of its own.
     const bySet = { "AS64510-OUT": [{ if: { prefix_set: "block-b" }, then: "accept" }, { then: "reject" }] satisfies PolicyRule[] };
     expect(warnings(bySet, blockB)).toEqual([]);
     expect(warnings(bySet, { "block-b": { prefixes: ["2001:db8:200::/48", "2001:db8::/32"] } })).toEqual([ours]);
 
-    // A policy that calls itself, or one called twice, is read once.
     const looping = {
         "ANNOUNCE-BLOCK-B": [{ if: { prefix_set: "block-b" }, then: "accept" }, { call: "AS64510-OUT" }] satisfies PolicyRule[],
         "AS64510-OUT": [{ call: "ANNOUNCE-BLOCK-B" }, { call: "ANNOUNCE-BLOCK-B" }, { then: "reject" }] satisfies PolicyRule[],

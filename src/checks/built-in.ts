@@ -1,22 +1,16 @@
-// A network turns each on by name in `checks`. `same_vlan_ids` runs when the project is read, so it is not here.
-
 import { Address } from "../core/address";
 import type { Checks } from "../config/network";
 import type { Device, Finding, Interface, Switched } from "../model";
 import { Derive } from "../core/derive";
 import { DeviceChecks } from "./device";
 
-/** The built-in checks' settings, as `circuit()` takes them. */
 export type NetworkChecks = Checks<string>;
 
-/** One BGP neighbor's policies, with what it takes from its group. */
 type NeighborPolicies = { name: string; address: string; role?: string; importPolicy?: string; exportPolicy?: string };
 
-/** A route policy rule as the checks read it: a route rule, or a call, which has neither `if` nor `then`. */
 type LooseRule = { if?: object; then?: string; call?: string };
 
 export class BuiltInChecks {
-    /** Each check the network turns on. A name that is not one of Circuit's is the project's own, which reading the project ran. */
     static run(devices: readonly Device[], checks: NetworkChecks | undefined): Finding[] {
         if (!checks) return [];
 
@@ -29,7 +23,6 @@ export class BuiltInChecks {
         ];
     }
 
-    /** Each BGP neighbor of a device, with the role and policies it takes from its group when it sets none. */
     static neighborPolicies(device: Device): NeighborPolicies[] {
         const bgp = device.routing?.bgp;
 
@@ -46,12 +39,10 @@ export class BuiltInChecks {
         });
     }
 
-    /** A policy's rules, read loosely: a call rule is one with neither `if` nor `then`. */
     private static rulesOf(device: Device, policy: string | undefined): LooseRule[] {
         return policy ? ((device.routing?.policies?.[policy] ?? []) as readonly LooseRule[]).slice() : [];
     }
 
-    /** The rule a policy ends in. A policy that ends by calling another, such as the one Circuit makes per AS for a community scheme's requests, ends where the called one ends. */
     private static lastRuleOf(device: Device, policy: string | undefined, seen = new Set<string>()): LooseRule | undefined {
         const last = BuiltInChecks.rulesOf(device, policy).at(-1);
         if (!last?.call || last.if || seen.has(last.call)) return last;
@@ -60,12 +51,10 @@ export class BuiltInChecks {
         return BuiltInChecks.lastRuleOf(device, last.call, seen);
     }
 
-    /** The VLANs a port or LAG carries, untagged, tagged, or as QinQ. */
     static vlansOf(port: Pick<Switched, "access_vlan" | "trunk_vlans" | "qinq_vlan">): string[] {
         return [port.access_vlan, port.qinq_vlan, ...(port.trunk_vlans ?? [])].filter((vlan): vlan is string => vlan !== undefined);
     }
 
-    /** `exports_end_in_reject`: every BGP export ends in a reject that matches everything. An export to a neighbor whose `role` is `customer` is left out. */
     static exportsEndInReject(devices: readonly Device[]): Finding[] {
         const findings: Finding[] = [];
 
@@ -78,7 +67,7 @@ export class BuiltInChecks {
                     findings.push({
                         level: "error",
                         device: device.name,
-                        message: `routing.bgp.neighbors.${neighbor.name}: export_policy ${neighbor.exportPolicy} does not end in an unconditional reject`,
+                        message: `routing.bgp.neighbors.${neighbor.name}: export_policy ${neighbor.exportPolicy} must end with a reject rule that has no if. Add { then: "reject" } at the end.`,
                     });
                 }
             }
@@ -87,7 +76,6 @@ export class BuiltInChecks {
         return findings;
     }
 
-    /** `imports_end_in_accept_or_reject`: every BGP import ends in a rule that decides for every route, an accept or a reject without a match. */
     static importsEndInAcceptOrReject(devices: readonly Device[]): Finding[] {
         const findings: Finding[] = [];
 
@@ -100,7 +88,7 @@ export class BuiltInChecks {
                     findings.push({
                         level: "error",
                         device: device.name,
-                        message: `routing.bgp.neighbors.${neighbor.name}: import_policy ${neighbor.importPolicy} does not end in an unconditional accept or reject`,
+                        message: `routing.bgp.neighbors.${neighbor.name}: import_policy ${neighbor.importPolicy} must end with an accept rule or a reject rule that has no if. Add { then: "accept" } or { then: "reject" } at the end.`,
                     });
                 }
             }
@@ -109,7 +97,6 @@ export class BuiltInChecks {
         return findings;
     }
 
-    /** `tunnels_outside_offered`: a GRE, VXLAN, or IPsec tunnel's local address is outside what the neighbors over it are offered, or their replies route back into the tunnel. */
     static tunnelsOutsideOffered(devices: readonly Device[]): Finding[] {
         const findings: Finding[] = [];
 
@@ -130,7 +117,7 @@ export class BuiltInChecks {
                         findings.push({
                             level: "error",
                             device: device.name,
-                            message: `interfaces.${kind}.${name} is sourced from ${local}, inside ${prefix}, which routing.bgp.neighbors.${neighbor.name} is offered`,
+                            message: `interfaces.${kind}.${name} uses local_address ${local}, and routing.bgp.neighbors.${neighbor.name} gets ${prefix}, which contains it. Use a local_address that is not in a prefix that this neighbor gets.`,
                         });
                     }
                 }
@@ -140,7 +127,6 @@ export class BuiltInChecks {
         return findings;
     }
 
-    /** `native_vlans_are_dead_ends`: a native VLAN is native on at most one trunk of a device, a port or a LAG. It is never an access or tagged VLAN on that device. */
     static nativeVlansAreDeadEnds(devices: readonly Device[]): Finding[] {
         const findings: Finding[] = [];
 
@@ -161,19 +147,17 @@ export class BuiltInChecks {
                 const report = (message: string) =>
                     findings.push({ level: "error", device: device.name, message: `native VLAN ${vlan} ${message}` });
 
-                if (trunks.length > 1) report(`is native on ${trunks.join(", ")}: give each trunk its own`);
+                if (trunks.length > 1) report(`is native on ${trunks.join(", ")}. Give each trunk a different native VLAN.`);
 
                 const members = carriers.filter(({ settings }) => BuiltInChecks.vlansOf(settings).includes(vlan));
-                for (const { where } of members) report(`is also an access or tagged VLAN on ${where}`);
+                for (const { where } of members)
+                    report(`is also an access or tagged VLAN on ${where}. Use a different VLAN for one of them.`);
             }
         }
 
         return findings;
     }
 
-    /**
-     * `untrusted_vlans`: traffic from outside reaches your own VLANs only through a filtering device. A port or LAG carrying an untrusted VLAN beside any other is on a filtering device or faces one, and only a filtering device gives an untrusted VLAN an address. The untrusted VLANs are those written `untrusted: true` on any device.
-     */
     static untrustedVlans(devices: readonly Device[], settings: NonNullable<NetworkChecks["untrusted_vlans"]>): Finding[] {
         const untrusted = new Set(
             devices.flatMap((device) =>
@@ -187,7 +171,6 @@ export class BuiltInChecks {
         for (const device of devices) {
             const filters = filtering.has(device.name);
 
-            // What carries VLANs: a port on its own, or a LAG, which faces whatever its members link to.
             const ports = Derive.ports(device);
             const carriers = [
                 ...ports
@@ -220,7 +203,7 @@ export class BuiltInChecks {
                     findings.push({
                         level: "error",
                         device: device.name,
-                        message: `${where} carries an untrusted VLAN beside a trusted one and does not face one of filtering_devices`,
+                        message: `${where} has an untrusted VLAN and a trusted VLAN, but it does not connect to one of filtering_devices. Remove one of the VLANs, or add the link to mixed_links.`,
                     });
                 }
             }
@@ -232,7 +215,7 @@ export class BuiltInChecks {
                     findings.push({
                         level: "error",
                         device: device.name,
-                        message: `interfaces.vlan_interface.${name} puts an address on untrusted VLAN ${vlanInterface.vlan}; only one of filtering_devices may`,
+                        message: `interfaces.vlan_interface.${name} gives an address to untrusted VLAN ${vlanInterface.vlan}. Only one of filtering_devices can do this. Remove the interface, or move it to a filtering device.`,
                     });
                 }
             }

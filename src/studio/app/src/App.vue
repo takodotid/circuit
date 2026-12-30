@@ -1,11 +1,10 @@
-<!-- Studio's frame: the rail with the views and the search, the network's health, and the page the path names. -->
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Format } from "./lib/format";
 import { GraphLayer } from "./lib/graph-layer";
 import { store } from "./lib/store";
-import { placeOf, viewOf } from "./router";
+import { fillsWindow, keyOfPage, viewOf } from "./router";
 import FieldNote from "./components/FieldNote.vue";
 
 const VIEWS = [
@@ -25,11 +24,10 @@ const route = useRoute();
 const router = useRouter();
 const view = computed(() => viewOf(route));
 
-// What the live mark can't say in one word.
-const LIVE: Record<typeof store.live, string | undefined> = {
-    live: "A saved file shows here at once.",
+const HINT_OF_LIVE: Record<typeof store.live, string | undefined> = {
+    live: "Studio shows each saved file immediately.",
     connecting: undefined,
-    offline: "Check that circuit studio is still running.",
+    offline: "Make sure that circuit studio continues to run.",
 };
 
 const errors = computed(() => store.data?.findings.filter((finding) => finding.level === "error").length ?? 0);
@@ -41,15 +39,11 @@ const summary = computed(() => [
     { text: Format.count(warnings.value, "warning"), state: warnings.value ? "warning" : "quiet" },
 ]);
 
-// What the Problems page lists: what validate finds, and every line only one end declares.
 const problems = computed(() => (store.data ? store.data.findings.length + GraphLayer.oneSided(store.data).length : 0));
 
-// The search waits for typing to stop, then shows what it finds; an emptied search goes back to the graph. Leaving the search empties it.
-// Typing more replaces the search's address, so Back leaves the search in one step.
 const query = ref("");
 let searching: ReturnType<typeof setTimeout> | undefined;
-/** How long the search waits after a key, so it runs once the reader stops typing. */
-const TYPING_PAUSE = 250;
+const TYPING_PAUSE_MS = 250;
 
 function search(event: Event): void {
     const text = (event.target as HTMLInputElement).value;
@@ -59,7 +53,7 @@ function search(event: Event): void {
         if (!text.trim()) return void router.push({ name: "graph" });
         const next = { name: "search", query: { q: text.trim() } };
         void (view.value === "search" ? router.replace(next) : router.push(next));
-    }, TYPING_PAUSE);
+    }, TYPING_PAUSE_MS);
 }
 
 watch(
@@ -74,7 +68,7 @@ watch(
 
 <template>
     <header>
-        <RouterLink class="brand" to="/" aria-label="Circuit Studio, back to the graph"
+        <RouterLink class="brand" to="/" aria-label="Circuit Studio: go to the graph"
             ><span class="wordmark">Circuit</span><span class="product">Studio</span></RouterLink
         >
         <nav aria-label="Views">
@@ -87,25 +81,26 @@ watch(
             <span class="summary">
                 <span v-for="item in summary" :key="item.text" :class="['summary-item', item.state]">{{ item.text }}</span>
             </span>
-            <span :class="['live', { on: store.live === 'live', beat: store.beat }]" :title="LIVE[store.live]">{{
+            <span :class="['live', { on: store.live === 'live', beat: store.beat }]" :title="HINT_OF_LIVE[store.live]">{{
                 store.live === "live" ? `${store.data?.project ?? ""} · live` : store.live
             }}</span>
         </div>
     </header>
 
     <pre v-if="store.error" class="banner">{{
-        store.data ? `Studio can't read the project. It shows the last version it could read:\n${store.error}` : store.error
+        store.data
+            ? `Studio cannot read the project, thus it shows the last version without an error. The error is:\n${store.error}`
+            : store.error
     }}</pre>
 
-    <!-- Each page fades in from the top; a project read again changes the same page in place. -->
     <main v-if="store.data">
         <RouterView v-slot="{ Component, route: shown }">
             <Transition name="enter" mode="out-in">
-                <component :is="Component" v-if="shown.meta.whole" :key="placeOf(shown)" />
-                <div v-else-if="Component" :key="placeOf(shown)" class="tables"><component :is="Component" /></div>
+                <component :is="Component" v-if="fillsWindow(shown)" :key="keyOfPage(shown)" />
+                <div v-else-if="Component" :key="keyOfPage(shown)" class="tables"><component :is="Component" /></div>
             </Transition>
         </RouterView>
     </main>
-    <main v-else-if="!store.error" class="tables"><p class="muted">Reading the project…</p></main>
+    <main v-else-if="!store.error" class="tables"><p class="muted">Studio reads the project…</p></main>
     <FieldNote />
 </template>

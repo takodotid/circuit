@@ -1,5 +1,3 @@
-// The south region's core router, a FortiGate 3700D. The region is member AS 65002: its routers run iBGP with each other, and core-02 runs eBGP with the north region's core-01. Cogent sees AS64500, the confederation.
-
 import { as64500 } from "../../circuit";
 
 export default as64500.device({
@@ -14,14 +12,12 @@ export default as64500.device({
         users: {
             netops: { role: "admin", password: secret("CORE_02_PASSWORD") },
         },
-        // Our CA signs a certificate for each end of a tunnel, and nothing else. The private key stays out of git.
         certificates: {
             "as64500-ipsec-ca": { certificate_file: "certificates/as64500-ipsec-ca.pem" },
             "core-02": { certificate_file: "certificates/core-02.pem", private_key: secretFile("certificates/core-02.key") },
         },
     },
     management: { allow: ["10.0.0.0/16"], ssh: {} },
-    // The log server keeps the log of each block of ports the pool below gives and takes back.
     monitoring: { syslog: [{ address: "10.0.0.10", level: "info" }] },
 
     interfaces: {
@@ -32,11 +28,7 @@ export default as64500.device({
             "10g-2": { description: "Office internet line, behind the office router's NAT", addresses: ["192.168.10.2/24"] },
         },
         loopback: { loopback: { addresses: ["10.255.2.1/32"] } },
-        // Two branch offices reach the region over the internet, through Cogent. Both ends of a tunnel write the same algorithms.
-        // When a branch stops answering the liveness checks, its tunnel goes down, and so does the static route through it.
         ipsec: {
-            // The office sits behind its ISP's NAT, whose address this is. IKE finds the NAT and moves the tunnel into UDP on its own.
-            // The tunnel carries IPv6 too, since it has an IPv6 address.
             "ipsec-branch-1": {
                 description: "Branch office 1",
                 addresses: [{ address: "10.255.12.1/30", peer_address: "10.255.12.2" }, "2001:db8:100:1201::1/64"],
@@ -44,13 +36,11 @@ export default as64500.device({
                 remote_address: "192.0.2.20",
                 certificate: "core-02",
                 ca_certificate: "as64500-ipsec-ca",
-                // The CA signs every office's certificate: only branch 1's opens this tunnel.
                 remote_identity: { distinguished_name: "CN=branch-1" },
                 ike: { encryption: "aes-256-gcm", prf: "hmac-sha2-256", dh_group: 19, lifetime: 86400 },
                 esp: { encryption: "aes-256-gcm", pfs_group: 19, lifetime: 3600 },
                 liveness_check: { interval: 10, retries: 3 },
             },
-            // Its router has no AES-GCM for IKE: the algorithms every IKEv2 peer has. Its ISP drops ESP, so ESP always goes in UDP.
             "ipsec-branch-2": {
                 description: "Branch office 2",
                 addresses: [{ address: "10.255.12.5/30", peer_address: "10.255.12.6" }],
@@ -62,9 +52,6 @@ export default as64500.device({
                 liveness_check: { interval: 10, retries: 3 },
                 nat_traversal: "always",
             },
-            // Out-of-band access for the operators, from the jump host, over the office's internet line, in a VRF of its own.
-            // This end is behind the office router's NAT, which forgets an idle UDP mapping after 30 seconds.
-            // So it sends a NAT keepalive every 20 seconds. With no other path to fail over to, it doesn't check its peer.
             "ipsec-oob": {
                 description: "Out-of-band, to the jump host",
                 addresses: [{ address: "10.255.12.9/30", peer_address: "10.255.12.10" }],
@@ -94,21 +81,17 @@ export default as64500.device({
             net: "49.0001.0102.5500.2001.00",
             level_capability: "level-1-2",
             address_families: ["ipv4"],
-            // A key per level. Both are core-01's key, since the point-to-point link to it sends one hello for both levels.
             levels: {
                 1: { authentication: { algorithm: "hmac-md5", key: secret("ISIS_KEY") } },
                 2: { authentication: { algorithm: "hmac-md5", key: secret("ISIS_KEY") } },
             },
             interfaces: {
-                // FortiOS has no passive interface, and a loopback forms no adjacency anyway.
                 loopback: {},
                 "40g-1": { network: "point-to-point", metric: 100 },
             },
-            // Drained for maintenance. Remove it to carry traffic through core-02 again.
             overload_bit: true,
         },
         bgp: {
-            // This router's member AS.
             asn: 65002,
             confederation: { identifier: 64500, member_as: [65001] },
             originated_prefixes: [as64500.prefixes.ours.v4],
@@ -136,7 +119,6 @@ export default as64500.device({
         },
         policies: {
             backbone: [{ then: "accept" }],
-            // FortiOS has no RPKI, so no presets.bgp_sanity here.
             "transit-import": [
                 { description: "Bogons", if: { prefix_set: "bogons-v4" }, then: "reject" },
                 { if: { prefix_set: "ours-v4" }, then: "reject" },
@@ -151,10 +133,6 @@ export default as64500.device({
 
     firewall: {
         // #region cgnat-dynamic
-        // The branch offices reach the internet through Cogent from a pool of our addresses. A host gets blocks of 512 ports as it
-        // needs them, 4 at most, and the device logs each block it gives and takes back. Only that log says which host had a pool
-        // address and port at the time of an abuse report. A host keeps a block two minutes after its last connection ends, so a
-        // host that connects again soon leaves from the same address and ports, with no new log line.
         nat: {
             source: [
                 {
@@ -171,9 +149,6 @@ export default as64500.device({
         },
         // #endregion cgnat-dynamic
         // #region flood-limits
-        // Floods from the internet toward our space. Each limit counts every address on its own: what one destination gets, or what
-        // one source sends. Traffic takes the first rule it matches. The session limits only log for now, until the log shows how
-        // many sessions a busy address really holds.
         address_sets: {
             "dns-servers": ["198.51.100.53", "198.51.100.54"],
             "uptime-monitors": ["192.0.2.64/28", "192.0.2.96/28"],

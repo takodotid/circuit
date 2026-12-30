@@ -4,12 +4,9 @@ import type { Device } from "../../model";
 import type { RouterOsRender } from "./render";
 import { RouterOsVlanTags } from "./vlan-tags";
 
-/** VXLAN segments in EVPN (RFC 8365): a VXLAN interface on the bridge for each, and an entry of BGP's EVPN for its VNI, as MikroTik's EVPN guide sets them up. */
 export class RouterOsEvpn {
-    /** IANA's VXLAN port (RFC 7348), the platform's default, which the render leaves out. */
-    private static readonly PORT = 4789;
+    static readonly PORT = 4789;
 
-    /** Each segment is a VXLAN interface on the bridge, untagged in its VLAN. It learns neither VTEPs nor MAC addresses from the frames it gets: BGP EVPN gives both (TRAPS.md). */
     static vxlans(render: RouterOsRender, device: Device): void {
         for (const [name, vxlan] of Derive.evpnVxlans(device)) {
             render.add("/interface vxlan", "add", {
@@ -26,7 +23,6 @@ export class RouterOsEvpn {
         }
     }
 
-    /** An entry of the default BGP instance for each segment, named after it, which takes the VXLAN interface of its VNI. */
     static instances(render: RouterOsRender, device: Device): void {
         for (const [name, vxlan] of Derive.evpnVxlans(device)) {
             const targets = vxlan.evpn.route_targets;
@@ -41,9 +37,6 @@ export class RouterOsEvpn {
         }
     }
 
-    /**
-     * What RouterOS's EVPN can't take: two segments with one route target, which RouterOS tells apart by target alone, and a prefix limit, which counts IPv4 and IPv6 routes only. What it was not tried with: an IPv6 VTEP, a private VLAN, an 802.1ad bridge, and EVPN routes beside other routes on one session.
-     */
     static unsupported(device: Device): string[] {
         const found: string[] = [];
         const segments = Derive.evpnVxlans(device);
@@ -53,18 +46,20 @@ export class RouterOsEvpn {
             const at = `interfaces.vxlan.${name}`;
             const local = Address.host(vxlan.local_address);
             if (Address.isValid(local) && Address.family(local) === "ipv6")
-                found.push(`${at}.local_address ${local}, an IPv6 VTEP in EVPN, not tested on RouterOS yet`);
+                found.push(`${at}.local_address ${local}: An IPv6 VTEP in EVPN was not tested on RouterOS. Write an IPv4 address.`);
             if (device.switching?.vlans?.[vxlan.access_vlan]?.private_vlan)
-                found.push(`${at}.access_vlan ${vxlan.access_vlan}, a private VLAN, not built for EVPN yet`);
-            if (RouterOsVlanTags.tpid(device)) found.push(`${at}, not tested on a bridge with tpid 0x88a8 yet`);
+                found.push(
+                    `${at}.access_vlan ${vxlan.access_vlan}: Circuit does not build EVPN for a private VLAN. Use a VLAN without private_vlan.`
+                );
+            if (RouterOsVlanTags.tpid(device))
+                found.push(`${at}: EVPN was not tested on a bridge with tpid 0x88a8. Remove evpn, or remove the tpid.`);
 
-            // RouterOS 7.24 sends its EVPN routes with VNI 0, and a second segment that took the first's targets sent none (TRAPS.md).
             const own = new Set([...(vxlan.evpn.route_targets.import ?? []), ...(vxlan.evpn.route_targets.export ?? [])]);
             for (const target of own) {
                 const other = targets.get(target);
                 if (other)
                     found.push(
-                        `${at}.evpn.route_targets ${target}, interfaces.vxlan.${other}'s too: RouterOS 7.24 tells the segments' EVPN routes apart by their route targets alone. Give each segment targets of its own`
+                        `${at}.evpn.route_targets ${target}: The target is also in interfaces.vxlan.${other}. RouterOS 7.24 identifies the EVPN routes of each segment only by their route targets. Give each segment different targets.`
                     );
                 else targets.set(target, name);
             }
@@ -77,12 +72,13 @@ export class RouterOsEvpn {
             if (!Derive.carriesEvpn(settings)) continue;
             const at = `routing.bgp.neighbors.${name}`;
             if (settings.max_prefixes !== undefined)
-                found.push(`${at}.max_prefixes, with EVPN routes: RouterOS limits only ipv4 and ipv6 routes`);
-            // A session's filter chains take its EVPN routes too (TRAPS.md), which the chains of its other families would reject.
+                found.push(
+                    `${at}.max_prefixes with EVPN routes: The limit of RouterOS counts only ipv4 and ipv6 routes. Remove max_prefixes.`
+                );
             const others = (settings.address_families ?? []).filter((family) => family !== "l2vpn-evpn");
             if (others.length)
                 found.push(
-                    `${at}.address_families l2vpn-evpn beside ${others.join(" and ")}, not built for RouterOS yet. Write a neighbor of its own for l2vpn-evpn`
+                    `${at}.address_families l2vpn-evpn with ${others.join(" and ")}: Circuit does not build this for RouterOS. Write a different neighbor for l2vpn-evpn.`
                 );
         }
         return found;

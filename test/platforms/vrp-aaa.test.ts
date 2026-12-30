@@ -1,5 +1,3 @@
-// Tested on a CE6855 on V200R005C00SPC800 with unreachable servers. Each plan was committed with `commit trial`, the switch's own user logged in again, and the next plan was empty. Then the plan that takes it away was committed, and the plan after it was empty too. The adapter gets what the switch printed, its keys redacted by the read.
-
 import { expect, test } from "bun:test";
 import type { Aaa } from "../../src/config/system";
 import type { Device } from "../../src/model";
@@ -39,13 +37,11 @@ const tacacs: Aaa = {
 const without = vrp.render(withAaa(undefined));
 const users = " local-user operator level 3\n";
 
-/** `without` as the switch prints it, with its own schemes and domains. */
 const printedWithout = without.replace(
     users,
     `${users} #\n authentication-scheme default\n #\n domain default\n #\n domain default_admin\n`
 );
 
-/** `without` as the switch printed it with the servers' block and the lines of the AAA view in place. */
 function printed(servers: string, schemes: string, domain: string, after = ""): string {
     return without
         .replace("aaa\n", `${servers}#\naaa\n`)
@@ -55,7 +51,6 @@ function printed(servers: string, schemes: string, domain: string, after = ""): 
         );
 }
 
-/** The command levels a read-only login sets for the whole switch (decision 313). */
 const levels = [
     "command-privilege level 1 view global display configuration commit list",
     "command-privilege level 1 view global display current-configuration",
@@ -82,10 +77,9 @@ const printedTacacs = printed(
     " #\n recording-scheme circuit\n  recording-mode hwtacacs circuit\n #\n cmd recording-scheme circuit\n"
 );
 
-test("VRP checks its own users first, then the RADIUS servers in order, for administrators who log in without a domain", () => {
+test("VRP checks its local users first, then the RADIUS servers in sequence, for administrators without a domain in their login", () => {
     const desired = vrp.render(withAaa(radius));
 
-    // The switch keeps its own domains.
     expect(sent(without, printedWithout)).toEqual([]);
     expect(sent(desired, printedWithout)).toEqual([
         "radius server group circuit",
@@ -123,7 +117,7 @@ test("VRP checks its own users first, then the RADIUS servers in order, for admi
     expect(vrp.unsupported(withAaa(radius))).toEqual([]);
 });
 
-test("VRP's domain lets go of the schemes and servers by keyword before they go", () => {
+test("VRP removes the schemes and servers from the domain by keyword before it removes them", () => {
     expect(sent(without, printedRadius)).toEqual([
         "aaa",
         "domain default_admin",
@@ -143,7 +137,7 @@ test("VRP's domain lets go of the schemes and servers by keyword before they go"
     ]);
 });
 
-test("VRP sends every server of the group again, in order, when one changes, and undoes the secondaries before the primary", () => {
+test("VRP sends all servers of the group again, in sequence, when one changes, and removes the secondary servers before the primary server", () => {
     const changed: Aaa = { ...radius, radius: [radius.radius![0]!, radius.radius![2]!], accounting_events: undefined };
 
     expect(sent(vrp.render(withAaa(changed)), printedRadius)).toEqual([
@@ -168,7 +162,7 @@ test("VRP sends every server of the group again, in order, when one changes, and
     ]);
 });
 
-test("VRP authorizes TACACS+ users through the server and records their commands, after the recording scheme exists", () => {
+test("the TACACS+ server gives VRP users their permissions, and VRP writes the scheme before the line that uses it", () => {
     const desired = vrp.render(withAaa(tacacs));
     const steps = sent(desired, printedWithout);
 
@@ -210,22 +204,22 @@ test("VRP authorizes TACACS+ users through the server and records their commands
     ]);
 });
 
-test("VRP refuses command accounting over RADIUS, TACACS+ servers sending from different addresses, and IPv6 servers", () => {
+test("VRP rejects command accounting through RADIUS, different source addresses for TACACS+ servers, and IPv6 servers", () => {
     const refused = vrp.unsupported(
         withAaa({ ...radius, radius: [{ address: "2001:db8::10", secret_key: key }], accounting_events: ["command"] })
     );
     expect(refused).toEqual([
-        "system.aaa.accounting_events command, the platform records commands through TACACS+ only",
-        "system.aaa.radius[0].address, IPv6 is not tested",
+        "system.aaa.accounting_events command: The switch records commands only through TACACS+. Remove command.",
+        "system.aaa.radius[0].address: IPv6 is not tested on a switch. Write an IPv4 address.",
     ]);
 
     const sources = withAaa({ ...tacacs, tacacs: [tacacs.tacacs![0]!, { address: "198.51.100.10", secret_key: key }] });
     expect(vrp.unsupported(sources)).toEqual([
-        "system.aaa.tacacs source_address, the platform sends to every server from one address: write the same on each",
+        "system.aaa.tacacs source_address: The switch sends to all servers from one address. Write the same address on each server.",
     ]);
 });
 
-test("the read redacts a RADIUS or TACACS+ key the switch prints", () => {
+test("the read removes a RADIUS or TACACS+ key that the switch prints", () => {
     expect(LineDiff.scrub(" radius server authentication 192.0.2.10 1812 shared-key-cipher %^%#abc%^%# secondary\n")).toBe(
         " radius server authentication 192.0.2.10 1812 shared-key-cipher <redacted> secondary\n"
     );

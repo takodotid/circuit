@@ -1,13 +1,10 @@
-// `address` is a project global, like `presets`.
-
 import type { Family, IP, Prefix } from "./common";
 
-/** An address alone, such as `192.0.2.1`, or with its length, such as `192.0.2.0/24` or `192.0.2.1/24`. */
+/** An address with or without its length, such as `192.0.2.1`, `192.0.2.0/24`, or `192.0.2.1/24`. */
 export type AddressOrPrefix = IP | Prefix;
 
-/** An address or prefix as numbers: the address as written, and the first and last address of its range. */
 function parse(text: string) {
-    const bad = () => new Error(`address: ${JSON.stringify(text)} is not an IPv4 or IPv6 address, alone or with its length.`);
+    const bad = () => new Error(`address: ${JSON.stringify(text)} is not an IPv4 or IPv6 address, with or without its length.`);
     const [ip = "", length, extra] = text.split("/");
     const v6 = ip.includes(":");
     const bits = v6 ? 128 : 32;
@@ -16,7 +13,6 @@ function parse(text: string) {
 
     let value = 0n;
     if (v6) {
-        // An IPv4 address may end an IPv6 one, `::ffff:192.0.2.1` (RFC 4291, 2.2): it is the last two groups.
         let text6 = ip;
         const tail = /(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
         if (tail) {
@@ -28,7 +24,6 @@ function parse(text: string) {
         const head = groups(halves[0]!);
         const rest = halves.length === 2 ? groups(halves[1]!) : [];
         const zeros = 8 - head.length - rest.length;
-        // `::` stands for one or more groups of zeros.
         if (halves.length > 2 || (halves.length === 2 ? zeros < 1 : zeros !== 0)) throw bad();
         const all = [...head, ...Array<string>(halves.length === 2 ? zeros : 0).fill("0"), ...rest];
         if (all.some((g) => !/^[0-9a-f]{1,4}$/i.test(g))) throw bad();
@@ -43,7 +38,6 @@ function parse(text: string) {
     return { family: (v6 ? "ipv6" : "ipv4") as Family, address: value, first, last: first + size - 1n };
 }
 
-/** Writes a number as an address of `family`. IPv6 follows RFC 5952: lowercase, no leading zeros, and the longest run of two or more zero groups as `::`, the first if two tie. */
 function format(family: Family, n: bigint): IP {
     if (family === "ipv4") return [24n, 16n, 8n, 0n].map((s) => String((n >> s) & 255n)).join(".") as IP;
     const groups = [112n, 96n, 80n, 64n, 48n, 32n, 16n, 0n].map((s) => ((n >> s) & 0xffffn).toString(16));
@@ -57,36 +51,34 @@ function format(family: Family, n: bigint): IP {
     return `${groups.slice(0, best.at).join(":")}::${groups.slice(best.at + best.length).join(":")}` as IP;
 }
 
-/**
- * IP math for your own checks, by RFC 4632 (IPv4) and RFC 4291 (IPv6). Each function takes an address alone (a /32 or a /128) or with its length. An address it can't read is an error that shows the address.
- */
+/** Address functions for your checks (RFC 4632 for IPv4, and RFC 4291 for IPv6). Each function accepts an address with or without its length. An address without a length is a /32 or a /128. If a function cannot read an address, it stops with an error that shows the address. */
 export const address = {
-    /** Whether `inner` is wholly inside `outer`, and of the same family. `address.contains("192.0.2.0/24", "192.0.2.128/25")` is true. */
+    /** True if `outer` contains all addresses of `inner`. The two prefixes must have the same family. `address.contains("192.0.2.0/24", "192.0.2.128/25")` is true. */
     contains(outer: AddressOrPrefix, inner: AddressOrPrefix): boolean {
         const a = parse(outer);
         const b = parse(inner);
         return a.family === b.family && a.first <= b.first && b.last <= a.last;
     },
 
-    /** Whether `a` and `b` share any address, which means one contains the other. */
+    /** True if an address is in `a` and in `b`. Then one prefix contains the other. */
     overlaps(a: AddressOrPrefix, b: AddressOrPrefix): boolean {
         const x = parse(a);
         const y = parse(b);
         return x.family === y.family && x.first <= y.last && y.first <= x.last;
     },
 
-    /** `ipv4` or `ipv6`. */
+    /** The family of an address: `ipv4` or `ipv6`. */
     family(x: AddressOrPrefix): Family {
         return parse(x).family;
     },
 
-    /** The address without its length, in its standard form: `address.host("2001:db8:0:0::33/64")` is `2001:db8::33`. */
+    /** The address without its length, in its standard format: `address.host("2001:db8:0:0::33/64")` is `2001:db8::33`. */
     host(x: AddressOrPrefix): IP {
         const p = parse(x);
         return format(p.family, p.address);
     },
 
-    /** The first address of a prefix, its network address: `address.first("192.0.2.33/27")` is `192.0.2.32`. */
+    /** The first address of a prefix, which is its network address: `address.first("192.0.2.33/27")` is `192.0.2.32`. */
     first(x: AddressOrPrefix): IP {
         const p = parse(x);
         return format(p.family, p.first);

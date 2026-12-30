@@ -1,5 +1,3 @@
-// The model as a RouterOS 7 export, written in the form `/export` prints so the two compare line for line.
-
 import { X509Certificate } from "node:crypto";
 import { Utils } from "../../core/utils";
 import { Address } from "../../core/address";
@@ -26,17 +24,14 @@ import { RouterOsUsers } from "./users";
 import { RouterOsVlanTags } from "./vlan-tags";
 import { RouterOsVlanTranslation } from "./vlan-translation";
 
-/** A property value as a command takes it. `undefined` and `false` leave the property out. */
 export type Value = string | number | undefined | false;
 
 type Speed = NonNullable<Port["speed"]>;
 
 export class RouterOsRender {
-    /** The interface lists of the ports LLDP runs on, and of those the platform's own client reaches over MAC. */
     private static readonly LLDP_LIST = "lldp";
     private static readonly NATIVE_LIST = "native";
 
-    /** Interface lists an interface set can't be named: the render's own, and those every RouterOS has (MikroTik's manual, Interface lists). */
     static readonly TAKEN_LISTS = [
         RouterOsRender.LLDP_LIST,
         RouterOsRender.NATIVE_LIST,
@@ -47,10 +42,8 @@ export class RouterOsRender {
         "static",
     ];
 
-    /** The split horizon of every isolated port: ports with the same horizon never forward to each other. */
     private static readonly ISOLATED_HORIZON = 1;
 
-    /** The platform names a fixed speed by its medium: an optic in a cage, or copper. */
     private static readonly MEDIUM: Record<"optical" | "copper", Partial<Record<Speed, string>>> = {
         optical: {
             "1g": "1G-baseX",
@@ -66,7 +59,6 @@ export class RouterOsRender {
         },
     };
 
-    /** `native_protocol` is the platform's own desktop client. */
     private static readonly SERVICES = {
         ftp: "ftp",
         ssh: "ssh",
@@ -78,7 +70,6 @@ export class RouterOsRender {
         native_protocol: "winbox",
     } as const;
 
-    /** Severity threshold to the topics the platform logs under, most severe first. */
     private static readonly TOPICS: [Severity, string][] = [
         ["critical", "critical"],
         ["error", "error"],
@@ -90,7 +81,6 @@ export class RouterOsRender {
 
     private readonly ports: Record<string, Port>;
 
-    /** Every interface that is not a port, kind by kind. */
     private readonly interfaces: NamedInterface[];
 
     private readonly menus = new Map<string, string[]>();
@@ -118,22 +108,18 @@ export class RouterOsRender {
         return render.text();
     }
 
-    /** The platform's name for a fixed speed on a port, or undefined when it has none. */
     static medium(platformPortName: string, speed: Speed): string | undefined {
         const medium = platformPortName.startsWith("ether") ? "copper" : "optical";
         return RouterOsRender.MEDIUM[medium][speed];
     }
 
-    /** Quote a value when it holds anything but plain characters. */
     private static quote(value: string): string {
         const plain = /^[\w.:/@-]+$/.test(value);
         if (plain) return value;
-        // Inside a quoted string `$` starts a variable, so it is escaped like a quote.
         const escaped = value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$");
         return `"${escaped}"`;
     }
 
-    /** A verb such as `add` or `set [ find name=x ]`, then `property=value` for each property that has a value, in the order given. */
     private static command(verb: string, properties: Record<string, Value>): string {
         const words = [verb];
 
@@ -147,23 +133,19 @@ export class RouterOsRender {
         return words.join(" ");
     }
 
-    /** The interface holding one VRRP group. */
     private static vrrpName(iface: string, id: number): string {
         return `${iface}-vrrp${id}`;
     }
 
-    /** `host:port` into its parts. The last colon separates them, so an IPv6 host keeps its own. */
     private static splitEndpoint(endpoint: string): { host: string; port: string } {
         const colon = endpoint.lastIndexOf(":");
         return { host: endpoint.slice(0, colon), port: endpoint.slice(colon + 1) };
     }
 
-    /** SHA-256 of the certificate's DER encoding, lowercase hex, as the platform prints it. */
     private static fingerprint(pem: string): string {
         return new X509Certificate(pem).fingerprint256.replace(/:/g, "").toLowerCase();
     }
 
-    /** Every topic at or above a severity. Emergency and alert are logged as critical, the most severe topic the platform has. It has no notice topic. */
     private static topicsFrom(level: Severity): string[] {
         const order = RouterOsRender.SEVERITY_ORDER;
         const threshold = Math.max(order.indexOf(level), order.indexOf("critical"));
@@ -171,7 +153,6 @@ export class RouterOsRender {
         return RouterOsRender.TOPICS.filter(([severity]) => order.indexOf(severity) <= threshold).map(([, topic]) => topic);
     }
 
-    /** Add a line to a menu as it is. */
     private addLine(menu: string, line: string): void {
         const commands = this.menus.get(menu) ?? [];
         commands.push(line);
@@ -187,21 +168,18 @@ export class RouterOsRender {
         return `${blocks.join("\n")}\n`;
     }
 
-    /** What the platform calls a port or an interface. A port is spelled by the model; an interface keeps its config name. */
     name(portOrInterface: string): string {
         if (this.interfaces.some((entry) => entry.name === portOrInterface)) return portOrInterface;
 
         return Catalog.spell(this.device.platform, this.device.model, portOrInterface);
     }
 
-    /** The number of a VLAN, by its config name. */
     vlanId(vlan: string): number {
         const declared = this.device.switching?.vlans?.[vlan];
         if (!declared) throw new Error(`${this.device.name}: VLAN ${vlan} is not declared`);
         return declared.id;
     }
 
-    /** Ports, LAGs, and pseudowires that are layer 2 members of a VLAN, with their settings. A port in a LAG is represented by the LAG. */
     private switched(): [string, Port | Lag | Pseudowire][] {
         const switches = (settings: Port | Lag) => Boolean(settings.access_vlan || settings.trunk_vlans || settings.qinq_vlan);
         const ports = Object.entries(this.ports).filter(([, port]) => !port.in_lag && switches(port));
@@ -213,7 +191,6 @@ export class RouterOsRender {
         return RouterOsSyntax.entries(this.device.interfaces?.vlan_interface);
     }
 
-    /** Every port and interface that holds addresses or other layer 3 settings. Ports are named as the platform spells them. */
     private routed(): { name: string; settings: Port | NamedInterface["settings"] }[] {
         const ports = Object.entries(this.ports).map(([port, settings]) => ({ name: this.name(port), settings }));
         const interfaces = this.interfaces.map(({ name, settings }) => ({ name, settings }));
@@ -243,14 +220,12 @@ export class RouterOsRender {
         this.shaping();
     }
 
-    /** Routing in the switch chip. With it on, routed traffic bypasses the forward chain unless its interface opts out. Restarting after a failure, and offloading IPv6, follow it. */
     private hardwareOffload(): void {
         const on = RouterOsSyntax.yesNo(this.device.system?.hardware_offload);
         this.add("/interface ethernet switch", "set switch1", { "l3-hw-offloading": on });
         this.add("/interface ethernet switch l3hw-settings", "set", { autorestart: on, "ipv6-hw": on });
     }
 
-    /** One VLAN-filtering bridge carries every switched port and VXLAN segment in EVPN, with their one TPID. A loopback is a bridge with no ports, the platform's idiom for one. */
     private bridge(): void {
         const { device } = this;
         const ports =
@@ -276,7 +251,6 @@ export class RouterOsRender {
         }
     }
 
-    /** Every port of the model is stated. One the config does not declare is disabled. A virtual router's adapters are known only to the read, so there the plan disables those the render does not state. */
     private ethernet(): void {
         const { device } = this;
 
@@ -300,7 +274,6 @@ export class RouterOsRender {
         }
     }
 
-    /** Storm control in the switch chip: one rate, in percent, and the kinds of flooded traffic it limits. `unsupported()` refuses packets per second and a percent per kind. */
     private switchPorts(): void {
         for (const [port, settings] of Object.entries(this.ports)) {
             const storm = settings.storm_control;
@@ -319,7 +292,6 @@ export class RouterOsRender {
         }
     }
 
-    /** A LAG is a bonding interface. Its members, ports named as the platform spells them and then EoIP tunnels, are its slaves. */
     private lags(): void {
         for (const [name, lag] of RouterOsSyntax.entries(this.device.interfaces?.lag)) {
             const ports = Object.entries(this.ports)
@@ -341,13 +313,11 @@ export class RouterOsRender {
                 mtu: lag.mtu,
                 name,
                 slaves: [...ports, ...tunnels].join(","),
-                // Round robin sends each packet over the next member, whatever its flow.
                 "transmit-hash-policy": roundRobin ? undefined : "layer-2-and-3",
             });
         }
     }
 
-    /** A tunnel in a LAG is listed among the LAG's slaves (`lags()`). */
     private eoip(): void {
         for (const [name, tunnel] of RouterOsSyntax.entries(this.device.interfaces?.eoip)) {
             this.add("/interface eoip", "add", {
@@ -361,9 +331,6 @@ export class RouterOsRender {
         }
     }
 
-    /**
-     * CAKE on what leaves an interface. What leaves it, of either family, is marked on its way out. A queue tree under `global` holds the marked packets to the rate, with CAKE as its queue. A virtual interface refuses a queue of its own that sets no rate, and a queue tree under the interface sees no packet (TRAPS.md).
-     */
     private shaping(): void {
         const ports = Object.entries(this.ports).map(([port, settings]) => ({ name: this.name(port), settings }));
         for (const { name, settings } of [...ports, ...this.interfaces]) {
@@ -385,7 +352,6 @@ export class RouterOsRender {
         }
     }
 
-    /** The queue type that shapes what leaves an interface. */
     private static shapingQueue(iface: string): string {
         return `${iface}-cake`;
     }
@@ -402,10 +368,8 @@ export class RouterOsRender {
         }
 
         for (const [name, vxlan] of RouterOsSyntax.entries(this.device.interfaces?.vxlan)) {
-            // RouterOsEvpn writes a segment in EVPN.
             if (vxlan.evpn) continue;
-            // 4789 is the platform's default and is not written.
-            const port = vxlan.port && vxlan.port !== 4789 ? vxlan.port : undefined;
+            const port = vxlan.port && vxlan.port !== RouterOsEvpn.PORT ? vxlan.port : undefined;
             this.add("/interface vxlan", "add", {
                 comment: vxlan.description,
                 "local-address": Address.host(vxlan.local_address),
@@ -429,7 +393,6 @@ export class RouterOsRender {
                 "private-key": Secrets.marker(iface.private_key),
             });
 
-            // The tunnel's own packets leave from its port: marked in the output chain, they are routed by the table alone.
             if (iface.routing_table) {
                 for (const menu of ["/ip firewall mangle", "/ipv6 firewall mangle"]) {
                     this.add(menu, "add", {
@@ -449,12 +412,10 @@ export class RouterOsRender {
                 this.add("/interface wireguard peers", "add", {
                     "allowed-address": peer.allowed_addresses.join(","),
                     "client-allowed-address": peer.client_allowed_addresses?.join(","),
-                    // The router's generated client config ends it with the interface's listen port.
                     "client-endpoint": iface.endpoint && Address.host(iface.endpoint),
                     "endpoint-address": endpoint?.host,
                     "endpoint-port": endpoint?.port,
                     interface: name,
-                    // Peer names are unique across the device, so they carry the interface.
                     name: `${name}-${peer.name}`,
                     "persistent-keepalive": peer.keepalive ? RouterOsSyntax.duration(peer.keepalive) : undefined,
                     "public-key": peer.public_key,
@@ -463,7 +424,6 @@ export class RouterOsRender {
         }
     }
 
-    /** Each VRRP group is an interface of its own, holding the shared address. Version 3 carries IPv6. */
     private vrrp(): void {
         for (const { name, settings } of this.routed()) {
             for (const group of settings.vrrp ?? []) {
@@ -482,9 +442,6 @@ export class RouterOsRender {
         }
     }
 
-    /**
-     * A pseudowire is a VPLS interface that LDP sets up with the PWid FEC, MikroTik's `cisco-static-id` (RFC 8077). Its `pw-l2mtu` is the MTU it tells the far PE. A trunk's frames keep their tags, which `pw-type=tagged-ethernet` signals as PW type 4. The device adds one disabled (TRAPS.md).
-     */
     private pseudowires(): void {
         for (const [name, pseudowire] of RouterOsSyntax.entries(this.device.interfaces?.pseudowire)) {
             const controlWord = pseudowire.control_word;
@@ -501,7 +458,6 @@ export class RouterOsRender {
         }
     }
 
-    /** A switched port or LAG joins the bridge. Its untagged VLAN is its port VLAN ID. A port in a secondary VLAN (RFC 5517) is in its primary VLAN, and an isolated one is kept from the others by its split horizon. A QinQ port takes every frame as untagged, and tags it. A VLAN a port translates joins through a port of its own. */
     private bridgePorts(): void {
         for (const [port, settings] of this.switched()) {
             const isTrunk = Boolean(settings.trunk_vlans);
@@ -509,13 +465,11 @@ export class RouterOsRender {
             const secondary = untagged ? this.device.switching?.vlans?.[untagged]?.private_vlan : undefined;
             const pvid = untagged ? this.vlanId(secondary?.primary ?? untagged) : undefined;
 
-            // A trunk without a native VLAN takes tagged frames only; an access port untagged only.
             let frameTypes: string | undefined;
             if (settings.access_vlan) frameTypes = "admit-only-untagged-and-priority-tagged";
             else if (pvid === undefined) frameTypes = "admit-only-vlan-tagged";
 
             const stp = typeof settings.stp === "object" ? settings.stp : undefined;
-            // An edge port without discovery sends no BPDUs and ignores those it gets, so it is how a port leaves spanning tree. No bridge filter drops them. An edge port with discovery sends them, and the first it gets makes it a non-edge port, as IEEE 802.1Q's edge port does (TRAPS.md).
             let edge: "yes" | "yes-discover" | undefined;
             if (settings.stp === false) edge = "yes";
             else if (stp?.edge) edge = "yes-discover";
@@ -526,7 +480,6 @@ export class RouterOsRender {
                 edge,
                 "frame-types": frameTypes,
                 horizon: this.horizon(port, secondary?.type === "isolated"),
-                // The bridge NAT, and a VLAN interface on the port, see only what the CPU switches, not what a switch chip offloads (TRAPS.md).
                 hw: settings.bound_to || settings.vlan_translation ? "no" : undefined,
                 interface: this.name(port),
                 "path-cost": stp?.cost,
@@ -541,13 +494,11 @@ export class RouterOsRender {
         RouterOsVlanTranslation.bridgePorts(this, this.device);
     }
 
-    /** The split horizon of a bridge port: an isolated port's, a pseudowire's, or none. */
     private horizon(port: string, isolated: boolean): number | undefined {
         if (isolated) return RouterOsRender.ISOLATED_HORIZON;
         return this.device.interfaces?.pseudowire?.[port] ? RouterOsPseudowire.HORIZON : undefined;
     }
 
-    /** A VLAN is tagged on every trunk carrying it, but one that carries it translated, and on the bridge itself when the router has an interface in it. */
     private bridgeVlans(): void {
         for (const [vlanName, vlan] of RouterOsSyntax.entries(this.device.switching?.vlans)) {
             const routedHere = this.declaredVlanInterfaces().some(([, iface]) => iface.vlan === vlanName);
@@ -569,7 +520,6 @@ export class RouterOsRender {
         }
     }
 
-    /** Interface lists scope what works at layer 2: neighbor discovery, and the platform's own client over MAC. The IP firewall never sees either. An interface set that sessions join is a list too, which the firewall matches, since a session's interface is named only when it comes up. */
     private interfaceLists(): void {
         const lists = new Map<string, string[]>();
 
@@ -598,7 +548,6 @@ export class RouterOsRender {
                 });
     }
 
-    /** Where LLDP runs, when it is limited to some ports. Undefined when it runs everywhere or nowhere, which the discovery settings say directly. */
     private lldpMembers(): string[] | undefined {
         const lldp = this.device.switching?.lldp;
         if (!lldp) return undefined;
@@ -642,13 +591,11 @@ export class RouterOsRender {
         for (const { name, settings } of this.routed()) {
             for (const entry of settings.addresses ?? []) {
                 const address = typeof entry === "string" ? entry : entry.address;
-                // The far end of a point-to-point address, which the platform calls its network.
                 const peer = typeof entry === "string" ? undefined : entry.peer_address;
 
                 if (Address.family(address) === "ipv4") {
                     this.add("/ip address", "add", { address, comment: settings.description, interface: name, network: peer });
                 } else {
-                    // The address announces its own network. Prefixes written in `ipv6_ra` are announced instead, each with its settings.
                     const ra = Derive.routerAdvertisement(settings);
                     this.add("/ipv6 address", "add", {
                         address,
@@ -659,7 +606,6 @@ export class RouterOsRender {
                 }
             }
 
-            // A VRRP address lives on the group's own interface, as a host address.
             for (const group of settings.vrrp ?? []) {
                 const vrrpInterface = RouterOsRender.vrrpName(name, group.id);
                 const comment = `VRRP ${group.id} on ${name}`;
@@ -677,13 +623,11 @@ export class RouterOsRender {
         }
     }
 
-    /** Each address of `proxy_arp` is a published ARP entry of its VLAN interface. The router answers ARP for it with its own MAC address while it has a route to it (TRAPS.md). */
     private proxyArp(): void {
         for (const [name, iface] of this.declaredVlanInterfaces())
             for (const address of iface.proxy_arp ?? []) this.add("/ip arp", "add", { address, interface: name, published: "yes" });
     }
 
-    /** The platform's default entry covers every interface, and sends router advertisements only where an address has `advertise=yes` (TRAPS.md). Once one interface sends its own, the default is turned off. A device that sends none keeps it, and so does a PPPoE server: only the default entry announces a session's /64 (TRAPS.md). */
     private routerAdvertisements(): void {
         const sending = this.routed().flatMap(({ name, settings }) => {
             const ra = Derive.routerAdvertisement(settings);
@@ -698,7 +642,6 @@ export class RouterOsRender {
             const { interval, lifetime } = ra;
             const servers = ra.dns_servers?.length ? ra.dns_servers : undefined;
             this.add("/ipv6 nd", "add", {
-                // Without `advertise-dns`, the servers are kept but not announced.
                 "advertise-dns": servers && "yes",
                 dns: servers?.join(","),
                 interface: name,
@@ -707,7 +650,6 @@ export class RouterOsRender {
                 "ra-interval":
                     interval !== undefined &&
                     `${RouterOsSyntax.duration(Derive.minAdvertisementInterval(interval))}-${RouterOsSyntax.duration(interval)}`,
-                // The device prints a lifetime of 0 as `none`.
                 "ra-lifetime": lifetime !== undefined && (lifetime ? RouterOsSyntax.duration(lifetime) : "none"),
             });
 
@@ -723,7 +665,6 @@ export class RouterOsRender {
         }
     }
 
-    /** A port that takes its address by DHCP. The client is named after its port, and the server's DNS and time servers are never used. */
     private dhcpClients(): void {
         for (const [port, settings] of Object.entries(this.ports)) {
             const client = settings.dhcp_client;
@@ -744,7 +685,6 @@ export class RouterOsRender {
         }
     }
 
-    /** UPnP: on, with where hosts ask and where the opened ports are reached from. */
     private upnp(): void {
         const upnp = this.device.services?.upnp;
         if (!upnp) return;
@@ -766,13 +706,11 @@ export class RouterOsRender {
         });
     }
 
-    /** Address lists come from firewall address sets, prefix sets typed in the config, and what BGP originates. A prefix set from a registry that was not fetched, as Studio renders it, is only marked, and the plan leaves its entries alone. */
     private addressLists(): void {
         const { device } = this;
         const entries: { list: string; address: string }[] = [];
 
         for (const [list, members] of RouterOsSyntax.entries(device.firewall?.address_sets)) {
-            // The entries of a list written outside Circuit stay as the router holds them.
             if (members === "external") this.addLine("/ip firewall address-list", `# generated ${list}`);
             else for (const address of members) entries.push({ list, address });
         }
@@ -806,13 +744,11 @@ export class RouterOsRender {
         this.certificates();
     }
 
-    /** The sources a service takes: its own, or `management.allow`. `unsupported()` refuses an address set named there. */
     allowed(own: readonly Prefix[] | undefined): readonly string[] {
         const shared = this.device.management?.allow;
         return own ?? (typeof shared === "string" ? [] : shared) ?? [];
     }
 
-    /** Every service the platform has is stated. One the config does not name is disabled. */
     private services(): void {
         const management = this.device.management ?? {};
 
@@ -833,9 +769,7 @@ export class RouterOsRender {
             });
         }
 
-        // A newer service with no neutral name. Off, as everything not stated is.
         this.add("/ip service", "set reverse-proxy", { disabled: "yes" });
-        // A user with a key of its own may otherwise not log in by password, which is how Circuit logs in (RB5009, 7.24.6).
         const keys = Object.values(this.device.system?.users ?? {}).some((user) => user?.ssh_keys?.length);
         this.add("/ip ssh", "set", {
             "password-authentication": keys ? "yes" : undefined,
@@ -843,7 +777,6 @@ export class RouterOsRender {
         });
     }
 
-    /** What works at layer 2: the platform's client over MAC, MAC ping, the bandwidth test server and neighbor discovery. */
     private layerTwo(): void {
         const nativeList = this.device.management?.native_protocol?.interfaces ? RouterOsRender.NATIVE_LIST : "none";
         this.add("/tool mac-server", "set", { "allowed-interface-list": nativeList });
@@ -857,7 +790,6 @@ export class RouterOsRender {
         this.add("/ip neighbor discovery-settings", "set", { "discover-interface-list": discovery, protocol: "lldp" });
     }
 
-    /** RADIUS servers for one service of the router, such as `login` or `ppp`, in the order they are asked. */
     radius(servers: readonly RadiusServer[], service: string): void {
         for (const server of servers)
             this.add("/radius", "add", {
@@ -870,7 +802,6 @@ export class RouterOsRender {
             });
     }
 
-    /** An export leaves certificates out, so the reader lists them in this same form: the name, the SHA-256 fingerprint, and whether the device holds the private key. A difference is installed from the config, not edited. */
     private certificates(): void {
         for (const [name, certificate] of RouterOsSyntax.entries(this.device.system?.certificates)) {
             this.add("/certificate", "add", {
@@ -880,7 +811,6 @@ export class RouterOsRender {
             });
         }
 
-        // RouterOS downloads a list only while `crl-download` is on, and checks certificates against the lists only while `crl-use` is (TRAPS.md).
         const lists = RouterOsSyntax.entries(this.device.system?.certificates).flatMap(([, certificate]) => certificate.crl_url ?? []);
         if (lists.length) this.add("/certificate settings", "set", { "crl-download": "yes", "crl-use": "yes" });
         for (const url of lists) this.add("/certificate crl", "add", { url });
@@ -889,7 +819,6 @@ export class RouterOsRender {
     private system(): void {
         const system = this.device.system ?? {};
 
-        // One mode for the whole router: `unsupported()` names the interfaces that don't share it.
         this.add("/ip settings", "set", {
             "rp-filter": Derive.sharedUrpf(Derive.holders(this.device), "ipv4").mode,
             "send-redirects": RouterOsSyntax.yesNo(system.ip_stack?.icmp_redirects),
@@ -897,7 +826,6 @@ export class RouterOsRender {
         });
         this.add("/system identity", "set", { name: this.device.name });
 
-        // Autodetect wins after a restart and has moved a router to another zone, so it is always off.
         this.add("/system clock", "set", { "time-zone-autodetect": "no", "time-zone-name": system.timezone ?? "UTC" });
         this.add("/system note", "set", { note: system.banner ?? "", "show-at-login": "yes" });
 
@@ -908,7 +836,6 @@ export class RouterOsRender {
         this.logging();
 
         this.add("/system package update", "set", { channel: system.release_channel ?? "stable" });
-        // Bootloader setup only from a deliberate key on the console, so line noise on a serial cable cannot enter it. A CHR has no bootloader of its own (TRAPS.md).
         const { platform, model } = this.device;
         if (Catalog.serialConsole(platform, model) && !Catalog.virtual(platform, model))
             this.add("/system routerboard settings", "set", { "enter-setup-on": "delete-key" });
@@ -917,7 +844,6 @@ export class RouterOsRender {
         RouterOsMonitoring.probes(this, this.device);
     }
 
-    /** Local logging uses the platform's built-in disk action, number 1. Each syslog collector gets an action of its own. */
     private logging(): void {
         const local = this.device.system?.logging?.local;
 

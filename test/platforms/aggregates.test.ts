@@ -1,5 +1,3 @@
-// BGP aggregates. Tested on a FortiGate 3700D with FortiOS 6.2.2 and a QFX5100 with Junos 21.4R3, each in a session with a CCR2216 (TRAPS.md). On each, the next plan was empty.
-
 import { expect, test } from "bun:test";
 import type { Device, Prefix } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -7,7 +5,6 @@ import { Fixtures } from "../fixtures";
 
 type Aggregates = NonNullable<NonNullable<NonNullable<Device["routing"]>["bgp"]>["aggregates"]>;
 
-/** A fixture's device with these aggregates, and these originated prefixes when given. */
 function withAggregates(fixture: string, aggregates: Aggregates, originated?: readonly Prefix[]): Device {
     const device = Fixtures.device(fixture);
     const bgp = device.routing!.bgp!;
@@ -17,13 +14,14 @@ function withAggregates(fixture: string, aggregates: Aggregates, originated?: re
     };
 }
 
-// A CCR2216 and a CHR with RouterOS 7.24.6 have no BGP aggregates (TRAPS.md).
-test("RouterOS refuses aggregates", () => {
+test("RouterOS rejects aggregates", () => {
     const device = withAggregates("edge-router--edge-01", [{ prefix: "198.51.100.0/24" }]);
-    expect(Platforms.get("routeros").unsupported(device)).toContain("routing.bgp.aggregates, RouterOS 7 BGP has no aggregate routes");
+    expect(Platforms.get("routeros").unsupported(device)).toContain(
+        "routing.bgp.aggregates: RouterOS 7 has no BGP aggregate routes. Remove aggregates."
+    );
 });
 
-test("FortiOS writes each aggregate in its family's table", () => {
+test("FortiOS writes each aggregate in the table of its family", () => {
     const device = withAggregates("platforms--example-firewall", [
         { prefix: "198.51.100.0/24", summary_only: true },
         { prefix: "2001:db8:100::/40" },
@@ -46,7 +44,7 @@ test("FortiOS writes each aggregate in its family's table", () => {
     );
 });
 
-test("Junos counts only BGP's routes and the originated prefixes, rejects what an aggregate summarizes, and passes the aggregate on, a term per family", () => {
+test("Junos aggregates only BGP routes and originated prefixes, rejects the prefixes in an aggregate, and accepts the aggregate, with a term for each family", () => {
     const device = withAggregates(
         "platforms--example-aggregation-switch",
         [
@@ -71,7 +69,6 @@ test("Junos counts only BGP's routes and the originated prefixes, rejects what a
         "set policy-options policy-statement circuit-aggregate-contributors term others then reject",
     ]);
 
-    // Before BGP's own routes, so a learned route inside an aggregate stays here too.
     expect(lines.findIndex((line) => line.includes("circuit-bgp-origin term summary-only "))).toBeLessThan(
         lines.findIndex((line) => line.includes("circuit-bgp-origin term bgp "))
     );

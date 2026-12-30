@@ -1,5 +1,3 @@
-// Classes, schedulers, and marking on FortiOS (decision 226), as a FG-3700D on FortiOS 6.2.2 took them in a test VDOM.
-
 import { expect, test } from "bun:test";
 import type { Device, QosTrust } from "../../src/model";
 import { FortiOs } from "../../src/platforms/fortios";
@@ -46,12 +44,11 @@ const firewall: Device = {
     },
 };
 
-/** The sections a render holds, each as `show` prints it. */
 function section(rendered: string, name: string): string {
     return new RegExp(`^config ${name}\\n[\\s\\S]*?^end$`, "m").exec(rendered)?.[0] ?? "";
 }
 
-test("classes are traffic classes from 2, and each DSCP a class lists is a shaping policy of each family", () => {
+test("each class becomes a traffic class from 2, and each DSCP becomes one shaping policy for each address family", () => {
     const rendered = platform.render(firewall);
 
     expect(section(rendered, "firewall traffic-class")).toBe(
@@ -87,11 +84,10 @@ test("classes are traffic classes from 2, and each DSCP a class lists is a shapi
     );
     expect(policies).toContain('        set name "voice-ef-v6"\n        set ip-version 6');
     expect(policies).toContain('        set name "video-af41"');
-    // The default class takes what no policy sorts.
     expect(policies).not.toContain("best-cs0");
 });
 
-test("a class's DSCP sorts only sessions from the interfaces that trust the DSCP, and FortiOS refuses trust in the PCP", () => {
+test("a DSCP gives a class only to sessions from interfaces that trust it, and Circuit rejects trust in the PCP", () => {
     const ethernet = firewall.interfaces!.ethernet!;
     const trusting = (upstream: readonly QosTrust[], tenants: readonly QosTrust[]): Device => ({
         ...firewall,
@@ -105,17 +101,16 @@ test("a class's DSCP sorts only sessions from the interfaces that trust the DSCP
     const both = section(platform.render(trusting(["dscp"], ["dscp"])), "firewall shaping-policy");
     expect(both).toContain('        set name "voice-ef"\n        set srcintf "port5" "port6"');
 
-    // Trusted nowhere, a class's DSCP sorts nothing: only the marking rules give a session a class.
     const none = section(platform.render(trusting([], [])), "firewall shaping-policy");
     expect(none).not.toContain("voice-ef");
     expect(none).toContain('set name "marking-3"');
 
     expect(platform.unsupported(trusting(["dscp", "pcp"], []))).toEqual([
-        "interfaces.ethernet.10g-1.qos_trust pcp, FortiOS 6.2's shaping policies match no PCP: trust the DSCP alone",
+        "interfaces.ethernet.10g-1.qos_trust pcp: A shaping policy of FortiOS 6.2 cannot match a PCP. Trust only the DSCP.",
     ]);
 });
 
-test("a marking rule comes first, sets the DSCP, and gives the class of the DSCP it sets or the class it names", () => {
+test("a marking rule comes before the classes, sets the DSCP, and gives the class of that DSCP or the specified class", () => {
     const policies = section(platform.render(firewall), "firewall shaping-policy");
 
     expect(policies).toContain(
@@ -141,7 +136,7 @@ test("a marking rule comes first, sets the DSCP, and gives the class of the DSCP
     expect(policies).not.toMatch(/set name "marking-3"\n(?:.*\n)*? {8}set diffserv-forward/);
 });
 
-test("a scheduler is a shaping profile that queues, in whole percents of the interface's outbandwidth", () => {
+test("a scheduler becomes a shaping profile with queues, in integer percentages of the interface rate", () => {
     const rendered = platform.render(firewall);
 
     expect(section(rendered, "firewall shaping-profile")).toBe(
@@ -180,13 +175,13 @@ test("a scheduler is a shaping profile that queues, in whole percents of the int
     expect(platform.experimental(firewall)).toEqual(["interfaces.ethernet.10g-1.qos_trust"]);
 });
 
-test("FortiOS refuses what its shaping policies and profiles can't hold", () => {
+test("Circuit rejects QoS settings that FortiOS cannot have", () => {
     const refused = (device: Device) => platform.unsupported(device).filter((gap) => /qos|rate_limit|offload|fast_path/.test(gap));
     const qos = firewall.qos!;
     const wan = qos.schedulers!.wan!;
 
     expect(refused({ ...firewall, system: { ...firewall.system, hardware_offload: true } })).toEqual([
-        "system.hardware_offload beside qos.marking or a scheduler: on 6.2 an offloaded session skips the egress shaping profile (Fortinet bug 469798), and no offloaded session was seen marked. Write system.hardware_offload: false, which writes auto-asic-offload disable on each policy that accepts, or leave qos out",
+        "system.hardware_offload with qos.marking or a scheduler: On FortiOS 6.2, the egress shaping profile does not apply to an offloaded session (Fortinet bug 469798). No test showed that FortiOS marks such a session. Write system.hardware_offload: false, and Circuit writes auto-asic-offload disable on each policy that accepts. As an alternative, remove qos.",
     ]);
     expect(
         refused({
@@ -213,14 +208,14 @@ test("FortiOS refuses what its shaping policies and profiles can't hold", () => 
             },
         })
     ).toEqual([
-        "qos.classes.voice.pcp, FortiOS 6.2's shaping policies match no PCP: list the DSCPs the class's packets carry",
-        "qos.marking[0].then.pcp, FortiOS 6.2 sets a PCP only in a firewall policy: set a DSCP",
-        "qos.schedulers.wan.queues[0].max, FortiOS takes a whole percent of the scheduler's rate, 100M",
-        "qos.schedulers.wan.queues[1].red, FortiOS's RED needs a drop probability, which Circuit has no key for: write depth_packets alone",
-        "qos.schedulers.wan.queues[2].depth_packets, FortiOS takes 5 to 10000 packets",
+        "qos.classes.voice.pcp: A shaping policy of FortiOS 6.2 cannot match a PCP. Write the DSCPs of the packets in dscp.",
+        "qos.marking[0].then.pcp: FortiOS 6.2 sets a PCP only in a firewall policy. Set a DSCP.",
+        "qos.schedulers.wan.queues[0].max: FortiOS accepts only an integer percentage of the scheduler rate, 100M. Write a different max.",
+        "qos.schedulers.wan.queues[1].red: RED on FortiOS must have a drop probability, and Circuit has no key for it. Write only depth_packets.",
+        "qos.schedulers.wan.queues[2].depth_packets: FortiOS accepts 5 to 10000 packets. Write a number in that range.",
     ]);
     expect(refused({ ...firewall, qos: { ...qos, schedulers: { wan: { ...wan, rate: undefined } } } })).toEqual([
-        "qos.schedulers.wan without rate: FortiOS shares out an interface's outbandwidth, so write the rate",
+        "qos.schedulers.wan without rate: FortiOS divides the `outbandwidth` of an interface between the queues. Write rate.",
     ]);
 
     const limited: Device = {
@@ -233,12 +228,12 @@ test("FortiOS refuses what its shaping policies and profiles can't hold", () => 
         },
     };
     expect(refused(limited)).toEqual([
-        "interfaces.ethernet.10g-2.rate_limit.per_prefix, FortiOS 6.2's per-IP shaper counts a session by the address that started it, so a session from outside would count against the far end",
-        "interfaces.ethernet.10g-2.rate_limit beside qos.marking or qos.classes: FortiOS gives a session one shaping policy, and both need it. Write a scheduler's rate instead",
+        "interfaces.ethernet.10g-2.rate_limit.per_prefix: The `per-ip-shaper` of FortiOS 6.2 counts a session for the address that started it. If the far end starts the session, the limit applies to the incorrect address. Remove this limit.",
+        "interfaces.ethernet.10g-2.rate_limit with qos.marking or qos.classes: Each of the two must have its shaping policy, but FortiOS applies only one to a session. Write the rate in a scheduler.",
     ]);
 });
 
-test("an interface takes its shaping profile after the profile is made, and lets go of it before the profile goes", () => {
+test("an interface gets its shaping profile after the plan makes it, and releases it before the plan deletes it", () => {
     const rendered = platform.render(firewall);
     const bare = platform.render({
         ...firewall,
@@ -272,8 +267,7 @@ test("an interface takes its shaping profile after the profile is made, and lets
     ]);
 });
 
-// A FG-3700D on 6.2.2 refused a shaping entry that raised its guarantee first: `Sum of 'guaranteed-bandwidth-percentage' of all shaping-entries > 100%`.
-test("a shaping entry that lowers its guarantee goes before one that raises it", () => {
+test("the plan decreases the minimum rate of an entry before it increases the minimum rate of a different entry", () => {
     const wan = firewall.qos!.schedulers!.wan!;
     const before = platform.render(firewall);
     const after = platform.render({
@@ -296,7 +290,7 @@ test("a shaping entry that lowers its guarantee goes before one that raises it",
     ]);
 });
 
-test("what the device leaves out at its default plans nothing", () => {
+test("when the device does not show its default values, the plan is empty", () => {
     const wan = firewall.qos!.schedulers!.wan!;
     const device: Device = {
         ...firewall,
@@ -307,7 +301,6 @@ test("what the device leaves out at its default plans nothing", () => {
         },
     };
     const rendered = platform.render(device);
-    // As `show` printed them on 6.2.2: a queue of 1000 packets, and a DSCP of 0, are the defaults.
     const printed = rendered.replace(/\n {16}set limit 1000/, "").replaceAll(/\n {8}set diffservcode-forward 000000/g, "");
 
     expect(printed).not.toBe(rendered);

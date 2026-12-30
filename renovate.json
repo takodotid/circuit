@@ -3,12 +3,12 @@
     "extends": ["local>takodotid/renovate-config"],
     "packageRules": [
         {
-            "description": "typescript-6 is an npm alias of typescript, so it is matched by its dependency name. It is the TypeScript that VS Code bundles, which the editor-types test checks against, and the one vue-tsc runs on. It moves to 7 only when VS Code and vue-tsc do.",
+            "description": "`typescript-6` is an npm alias of `typescript`, thus this rule uses the name of the dependency. The test of the editor types and vue-tsc use it, because VS Code contains TypeScript 6. Keep version 6 until VS Code and vue-tsc use version 7.",
             "matchDepNames": ["typescript-6"],
             "allowedVersions": "<7"
         },
         {
-            "description": "The docs site pins vite to a patched 6.x under VitePress 1 (docs/package.json overrides); VitePress 1 is not tested on a newer major.",
+            "description": "The `overrides` of docs/package.json pin Vite 6 for VitePress 1. No test uses VitePress 1 with a newer major version of Vite.",
             "matchFileNames": ["docs/package.json"],
             "matchPackageNames": ["vite"],
             "allowedVersions": "<7"

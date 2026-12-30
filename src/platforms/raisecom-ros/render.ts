@@ -14,13 +14,15 @@ import { RaisecomRosServices } from "./services";
 import { RaisecomRosSwitching } from "./switching";
 
 export class RaisecomRosRender {
-    /** The access-list that guards every management service. */
     static readonly MANAGEMENT_ACL = 1000;
 
-    /** The access-list that guards SNMP when it has sources of its own. */
     static readonly SNMP_ACL = 1001;
 
-    /** A log level as the platform prints it, a number. It takes the names too (`warnings`), but prints the number. */
+    private static readonly FIRST_MAC_ACL = 3001;
+
+    private static readonly RULE_STEP = 10;
+    private static readonly DENY_RULE = 100;
+
     private static readonly LOG_LEVELS: Record<Severity, number> = {
         emergency: 0,
         alert: 1,
@@ -32,52 +34,39 @@ export class RaisecomRosRender {
         debug: 7,
     };
 
-    /** The most MAC addresses port security takes on a port, and its default. */
     static readonly MAC_LIMIT_MAX = 1024;
 
-    /** A rate limit's rate is in kbit/s and its burst in kB of 1000 bytes. The switch's own burst for 10000 kbit/s is 1250 kB, one second at the rate. */
     static readonly BITS_PER_KBIT = 1000;
     static readonly BYTES_PER_KB = 1000;
 
-    /** The rate a port's limit takes at most, in kbit/s, and the burst, in kB. A rate above the port's speed is refused by the switch. */
     static readonly RATE_KBPS_MAX = 100_000_000;
     static readonly BURST_KB = { min: 1, max: 4096 };
 
-    /** A storm-control threshold in packets per second. */
     static readonly STORM_PPS = { min: 1, max: 262_143 };
 
-    /** A port's speed in kbit/s, by the unit in its key `<speed>-<position>`. */
     private static readonly PORT_SPEED_KBPS: Record<string, number> = { m: 1000, g: 1_000_000 };
 
-    /** A kind of frame as a MAC access-list rule matches it, in the form the device prints. It takes a type as hex without `0x`, and names IPv4 and ARP. */
     private static readonly ETHERTYPES: Record<Ethertype, string> = { ipv4: "ip", arp: "arp", ipv6: "86dd ffff" };
 
-    /** The log level and UDP port a log host has unless told otherwise. Neither prints. */
     private static readonly LOG_DEFAULTS = { level: 6, port: 514 };
 
-    /** The SNMPv3 authentication each `auth` takes on this platform. One missing here cannot be expressed. */
     static readonly SNMP_AUTH: Partial<Record<SnmpUser["auth"], string>> = { sha1: "sha" };
 
-    /** The SNMPv3 access group every user belongs to, read-only on the whole tree. */
     private static readonly SNMP_GROUP = "circuit";
 
-    /** A port's speed in kbit/s, from its key: `10g-12` is 10000000. Undefined for a key without one. */
     static portKbps(name: string): number | undefined {
         const speed = /^(\d+)([mg])-/.exec(name);
         return speed ? Number(speed[1]) * RaisecomRosRender.PORT_SPEED_KBPS[speed[2]!]! : undefined;
     }
 
-    /** Whether any port has BPDU guard, one setting for the whole switch here. */
     static bpduGuard(device: Device): boolean {
         return Derive.ports(device).some(([, port]) => typeof port.stp === "object" && port.stp.bpdu_guard);
     }
 
-    /** Whether a port or LAG switches any VLAN. */
     static switches(settings: Switched): boolean {
         return Boolean(settings.access_vlan || settings.trunk_vlans || settings.qinq_vlan);
     }
 
-    /** Whether LLDP runs on a port: its own setting, else the device's. A LAG member runs it when its LAG is listed. */
     private static lldpRuns(device: Device, name: string, port: Port): boolean {
         if (port.lldp !== undefined) return port.lldp;
 
@@ -86,12 +75,10 @@ export class RaisecomRosRender {
         return lldp.interfaces.includes(name) || (port.in_lag !== undefined && lldp.interfaces.includes(port.in_lag));
     }
 
-    /** LLDP is on for the switch once it runs on any port. Each port runs it then, unless told not to. */
     private static lldpOn(device: Device): boolean {
         return Boolean(device.switching?.lldp) || Derive.ports(device).some(([, port]) => port.lldp === true);
     }
 
-    /** `99,200-201,999`, the platform's compression of a VLAN list. */
     static vlanList(ids: number[]): string {
         const sorted = [...new Set(ids)].sort((a, b) => a - b);
         const ranges: string[] = [];
@@ -141,16 +128,17 @@ export class RaisecomRosRender {
 
         const ports = Catalog.ports(device.platform, device.model);
 
-        // Each port that takes only some kinds of frame has a MAC access-list of its own, so changing one releases only that port.
         ports.forEach((port, index) => {
             const ethertypes = device.interfaces?.ethernet?.[port]?.ethertypes;
             if (!ethertypes) return;
 
             lines.push(`access-list ${RaisecomRosRender.ethertypeAcl(index)}`);
             ethertypes.forEach((type, rule) =>
-                lines.push(`  rule ${(rule + 1) * 10} permit any any ethertype ${RaisecomRosRender.ETHERTYPES[type]}`)
+                lines.push(
+                    `  rule ${(rule + 1) * RaisecomRosRender.RULE_STEP} permit any any ethertype ${RaisecomRosRender.ETHERTYPES[type]}`
+                )
             );
-            lines.push("  rule 100 deny any any", "!");
+            lines.push(`  rule ${RaisecomRosRender.DENY_RULE} deny any any`, "!");
         });
 
         for (const [name, user] of Object.entries(device.system?.users ?? {}))
@@ -201,24 +189,19 @@ export class RaisecomRosRender {
 
         lines.push(...RaisecomRosOspf.process(device), ...RaisecomRosIsis.process(device), ...RaisecomRosBgp.lines(device));
 
-        // Storm control acts only once detection is on.
         if (Derive.ports(device).some(([, port]) => port.storm_control)) lines.push("storm-control detection enable");
         if (device.monitoring?.transceivers) lines.push("transceiver ddm enable");
-        // LLDP and spanning tree are off by default and turned on by the config.
         const switching = device.switching;
         if (RaisecomRosRender.lldpOn(device)) lines.push("lldp enable");
         if (switching?.stp) {
             lines.push("spanning-tree enable");
             if (switching.stp.priority !== undefined) lines.push(`spanning-tree priority ${switching.stp.priority}`);
-            // One setting guards every edge port.
             if (RaisecomRosRender.bpduGuard(device)) lines.push("spanning-tree bpduguard enable");
         }
-        // Each switched port snoops once the switch does, unless it is trusted, and checks ARP against what it saw.
         if (switching?.dhcp_snooping) lines.push("ip dhcp snooping");
         if (switching?.arp_inspection) lines.push(RaisecomRosSwitching.ARP_INSPECTION);
         lines.push(...RaisecomRosServices.relayGlobal(device));
 
-        // The factory communities survive a reset, and one of them can write, so they are always removed.
         lines.push("no snmp-server community public", "no snmp-server community private");
         if (snmp?.community) lines.push(`snmp-server community ${Secrets.marker(snmp.community)} ro`);
 
@@ -234,13 +217,11 @@ export class RaisecomRosRender {
             );
         }
 
-        // A receiver of version 3 traps names a user, which exists before it.
         lines.push(...RaisecomRosServices.trapHosts(device));
 
         const snmpAcl = snmpSources ? RaisecomRosRender.SNMP_ACL : allow.length ? RaisecomRosRender.MANAGEMENT_ACL : undefined;
         if ((snmp?.community || snmpUsers.length) && snmpAcl) lines.push(`snmp-server access-list ${snmpAcl}`);
 
-        // A static route watched by BFD tracks a BFD session, one per next hop, bound to the VLAN interface the next hop is on.
         for (const [via, session] of RaisecomRosRouting.bfdSessions(device)) {
             lines.push(`bfd ${session.id} bind peer-ip ${via} interface vlan ${vlanId(session.vlan)}`, "session enable", "!");
         }
@@ -272,29 +253,26 @@ export class RaisecomRosRender {
         return `${lines.join("\n")}\n`;
     }
 
-    /** The sources every management service takes. The project has already turned an address set's name here into the set's addresses. */
     private static managementAllow(device: Device): readonly Prefix[] {
         const allow = device.management?.allow ?? [];
         if (typeof allow === "string")
-            throw new Error(`${device.name}: management.allow is still the address set ${allow}, not its addresses`);
+            throw new Error(`${device.name}: \`management.allow\` is the address set ${allow}, and not the addresses of the set`);
         return allow;
     }
 
-    /** An access-list permitting `sources`, then denying the rest. Its description takes one word. */
     private static accessList(number: number, description: string, sources: readonly Prefix[]): string[] {
+        const { RULE_STEP, DENY_RULE } = RaisecomRosRender;
         const rules = sources.map(
-            (cidr, index) => `  rule ${(index + 1) * 10} permit ${Address.host(cidr)} ${Address.netmask(Address.split(cidr).len)}`
+            (cidr, index) => `  rule ${(index + 1) * RULE_STEP} permit ${Address.host(cidr)} ${Address.netmask(Address.split(cidr).len)}`
         );
+        const denyRule = Math.max(DENY_RULE, (sources.length + 1) * RULE_STEP);
 
-        // Stated, so the list reads the same without knowing the firmware's implicit end.
-        const deny = Math.max(100, (sources.length + 1) * 10);
-        return [`access-list ${number}`, `  description ${description}`, ...rules, `  rule ${deny} deny any`, "!"];
+        return [`access-list ${number}`, `  description ${description}`, ...rules, `  rule ${denyRule} deny any`, "!"];
     }
 
     private static switching(settings: Switched, vlanId: (name: string) => number): string[] {
         const lines: string[] = [];
         if (settings.access_vlan) lines.push(`switchport access vlan ${vlanId(settings.access_vlan)}`);
-        // QinQ is an access port that pushes its VLAN's tag on every frame, tagged or not. The outer tag is 0x8100, the default.
         if (settings.qinq_vlan) lines.push(`switchport access vlan ${vlanId(settings.qinq_vlan)}`, "dot1q-tunnel");
 
         if (settings.trunk_vlans) {
@@ -308,7 +286,6 @@ export class RaisecomRosRender {
         return lines;
     }
 
-    /** A VRRP group. The platform enables a group once it has an address, and preempts unless told not to. */
     private static vrrp(group: Vrrp): string[] {
         const lines = [`vrrp ${group.id} ip ${group.address}`];
         if (group.interval !== undefined && group.interval !== 1)
@@ -318,7 +295,6 @@ export class RaisecomRosRender {
         return lines;
     }
 
-    /** A routed port: one without `portswitch`, the switch's default for a port, with its addresses and routing. */
     static routedPort(device: Device, name: string, settings: Port, lldpOff: boolean): string[] {
         const lines = settings.description ? [`description ${settings.description}`] : [];
         lines.push(...RaisecomRosRouting.layer3(device, name, settings));
@@ -326,7 +302,6 @@ export class RaisecomRosRender {
         return [...lines, ...RaisecomRosQos.portLines(device, settings, true)];
     }
 
-    /** A port the config does not declare is shut down. A LAG member holds its membership, description, and LLDP; the LAG holds the rest. */
     private static physicalPort(
         device: Device,
         settings: Port | undefined,
@@ -338,7 +313,6 @@ export class RaisecomRosRender {
 
         const lines: string[] = [];
         if (settings.description) lines.push(`description ${settings.description}`);
-        // LLDP runs on each port once it runs on the switch, and is turned off where the config doesn't want it.
         const lldp = settings.lldp === false || lldpOff ? ["lldp disable"] : [];
         if (settings.in_lag) return [...lines, `port-channel ${lagNumbers.get(settings.in_lag)}`, ...lldp];
 
@@ -349,7 +323,6 @@ export class RaisecomRosRender {
             ...RaisecomRosRender.portStp(settings.stp)
         );
 
-        // Every threshold takes the one mode, and kbps, the default, prints nothing.
         const storm = settings.storm_control;
         const thresholds = [
             ["broadcast", storm?.broadcast],
@@ -362,7 +335,6 @@ export class RaisecomRosRender {
 
         lines.push(...RaisecomRosRender.rateLimit(settings.rate_limit));
 
-        // Port security drops frames from any source past the limit, its default `protect` action. The default limit prints nothing.
         if (settings.mac_limit !== undefined) {
             lines.push("switchport port-security");
             if (settings.mac_limit !== RaisecomRosRender.MAC_LIMIT_MAX)
@@ -370,14 +342,12 @@ export class RaisecomRosRender {
         }
 
         if (settings.dhcp_trusted) lines.push("ip dhcp snooping trust");
-        // A port that switches no VLAN is a routed port, the switch's default.
         const routed = !RaisecomRosRender.switches(settings);
         lines.push(...RaisecomRosQos.portLines(device, settings, routed), ...RaisecomRosAcls.portLines(device, settings.ingress_acl));
 
         return lines;
     }
 
-    /** A port's spanning tree. The switch finds edge ports itself unless told, `auto`, its default. A port's priority is the common instance's, 0, as the switch prints it. */
     private static portStp(stp: Switched["stp"]): string[] {
         if (stp === false) return ["spanning-tree disable"];
         if (typeof stp !== "object") return [];
@@ -389,7 +359,6 @@ export class RaisecomRosRender {
         return lines;
     }
 
-    /** What arrives and what leaves, the rate in kbit/s. A burst the same as the switch's own, one second at the rate up to the most it takes, prints nothing. */
     private static rateLimit(rateLimit: RateLimit | undefined): string[] {
         const line = (direction: string, limit: Limit) => {
             const { rate, burst } = Derive.limit(limit);
@@ -399,14 +368,12 @@ export class RaisecomRosRender {
             return `rate-limit ${direction} cir ${kbps}${kilobytes === own ? "" : ` cbs ${kilobytes}`}`;
         };
 
-        // Two rates are refused in `RaisecomRosQos`.
         const input = Derive.oneRate(rateLimit?.input);
         const output = Derive.oneRate(rateLimit?.output);
         return [...(input ? [line("ingress", input)] : []), ...(output ? [line("egress", output)] : [])];
     }
 
-    /** The MAC access-list of the port at `index` in the catalog, for its `ethertypes`. MAC access-lists are 3000 and up. */
     static ethertypeAcl(index: number): number {
-        return 3001 + index;
+        return RaisecomRosRender.FIRST_MAC_ACL + index;
     }
 }

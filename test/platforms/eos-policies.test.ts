@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { EosPolicies } from "../../src/platforms/eos/policies";
 
-// Terramix is a customer of our network, AS64500. The wrongdoers are AS64496 to AS64511.
 const device = (routing: Device["routing"]) =>
     ({ name: "lab-7060", site: "lab", platform: "eos", model: "DCS-7060CX-32S", routing }) as Device;
 
@@ -11,11 +10,11 @@ const prefixSets = {
     terramix: { prefixes: { office: "203.0.113.0/24" } },
 } as const;
 
-test("a device with no policy or prefix set renders nothing", () => {
+test("a device without a policy or a prefix set gives an empty render", () => {
     expect(EosPolicies.lines(device({ bgp: { asn: 64500 } }))).toEqual([]);
 });
 
-test("a prefix set is a list for each family, and each prefix matches itself and the prefixes inside it", () => {
+test("a prefix set is a list for each family, and each prefix matches it and the smaller prefixes in it", () => {
     expect(EosPolicies.lines(device({ prefix_sets: prefixSets }))).toEqual([
         "ip prefix-list bogons",
         "   seq 10 permit 192.0.2.0/24 le 32",
@@ -27,7 +26,7 @@ test("a prefix set is a list for each family, and each prefix matches itself and
     ]);
 });
 
-test("a rule on a set of both families is a statement for each family, as two match lines in one would never both hold", () => {
+test("a rule on a set with two families is a statement for each family, because all match lines must be true", () => {
     const lines = EosPolicies.lines(
         device({
             prefix_sets: prefixSets,
@@ -46,7 +45,7 @@ test("a rule on a set of both families is a statement for each family, as two ma
     ]);
 });
 
-test("a rule on a set that holds one family is one statement, and a rule for the other family is refused as one no route meets", () => {
+test("a rule on a set with one family is one statement, and Circuit rejects a rule for the other family", () => {
     const routing = {
         prefix_sets: { terramix: prefixSets.terramix },
         policies: {
@@ -58,10 +57,10 @@ test("a rule on a set that holds one family is one statement, and a rule for the
     expect(EosPolicies.lines(device(routing)).filter((line) => line.startsWith("route-map customer-in"))).toEqual([
         "route-map customer-in permit 10",
     ]);
-    expect(EosPolicies.refused(device(routing)).map((text) => text.split(", ")[0])).toEqual(["routing.policies.wrong[0].if"]);
+    expect(EosPolicies.refused(device(routing)).map((text) => text.split(": ")[0])).toEqual(["routing.policies.wrong[0].if"]);
 });
 
-test("a rule without then lets the route go on, and a policy that does so ends in a statement that denies the rest", () => {
+test("after a rule without then, the route continues, and the policy ends with a statement that denies the other routes", () => {
     const lines = EosPolicies.lines(
         device({
             policies: {
@@ -84,7 +83,7 @@ test("a rule without then lets the route go on, and a policy that does so ends i
     ]);
 });
 
-test("a last rule that only changes the route still ends in the denying statement, as Circuit rejects what no rule accepts", () => {
+test("when the last rule only changes the route, the policy also ends with the statement that denies", () => {
     expect(EosPolicies.lines(device({ policies: { lonely: [{ set: { med: 5 } }] } }))).toEqual([
         "route-map lonely permit 10",
         "   set metric 5",
@@ -93,11 +92,11 @@ test("a last rule that only changes the route still ends in the denying statemen
     ]);
 });
 
-test("a policy without a rule denies every route, and a route-map never stays empty", () => {
+test("a policy without a rule denies all routes, and a route map is not empty", () => {
     expect(EosPolicies.lines(device({ policies: { none: [] } }))).toEqual(["route-map none deny 10"]);
 });
 
-test("a rejected route changes nothing, so a deny statement holds no set line", () => {
+test("a rejected route has no change, thus a deny statement has no set line", () => {
     const lines = EosPolicies.lines(
         device({ policies: { drop: [{ if: { prefix: "192.0.2.0/24" }, set: { local_pref: 50 }, then: "reject" }] } })
     );
@@ -106,7 +105,7 @@ test("a rejected route changes nothing, so a deny statement holds no set line", 
     expect(lines).toContain("route-map drop deny 10");
 });
 
-test("prefix lengths and a prefix set are one list with the lengths inside each prefix, and a prefix shorter than the range drops out", () => {
+test("prefix lengths and a prefix set become one list, without the prefixes that no length matches", () => {
     const lines = EosPolicies.lines(
         device({
             prefix_sets: { customers: { prefixes: ["203.0.113.0/24", "198.51.100.0/26", "10.0.0.0/8"] } },
@@ -123,7 +122,7 @@ test("prefix lengths and a prefix set are one list with the lengths inside each 
     ]);
 });
 
-test("prefix lengths alone apply to both families, each to its own bits", () => {
+test("prefix lengths without a prefix apply to the two families, each with its number of bits", () => {
     const lines = EosPolicies.lines(device({ policies: { "peer-in": [{ if: { prefix_length: { min: 8, max: 24 } }, then: "accept" }] } }));
 
     expect(lines).toEqual([
@@ -138,13 +137,13 @@ test("prefix lengths alone apply to both families, each to its own bits", () => 
     ]);
 });
 
-test("a range of every length on every family matches every route, so it writes no list", () => {
+test("a range of all lengths on the two families matches all routes, thus it writes no list", () => {
     expect(EosPolicies.lines(device({ policies: { all: [{ if: { prefix_length: { min: 0, max: 128 } }, then: "accept" }] } }))).toEqual([
         "route-map all permit 10",
     ]);
 });
 
-test("an exact prefix outside the prefix set, or outside the length range, matches no route", () => {
+test("an accurate prefix that is not in the prefix set, or not in the length range, matches no route", () => {
     const routing = {
         prefix_sets: { terramix: prefixSets.terramix },
         policies: {
@@ -154,14 +153,14 @@ test("an exact prefix outside the prefix set, or outside the length range, match
         },
     } as const;
 
-    expect(EosPolicies.refused(device(routing)).map((text) => text.split(", ")[0])).toEqual([
+    expect(EosPolicies.refused(device(routing)).map((text) => text.split(": ")[0])).toEqual([
         "routing.policies.outside[0].if",
         "routing.policies.short[0].if",
     ]);
     expect(EosPolicies.lines(device(routing))).toContain("   seq 10 permit 203.0.113.128/25");
 });
 
-test("a route with any one of several communities matches one list, and a wildcard makes the entries regular expressions", () => {
+test("a route with one of many communities matches one list, and a wildcard makes regular expressions of the entries", () => {
     const lines = EosPolicies.lines(
         device({
             policies: {
@@ -193,7 +192,7 @@ test("a route with any one of several communities matches one list, and a wildca
     ]);
 });
 
-test("communities are replaced, added, or removed, and a removal with a wildcard goes through a list", () => {
+test("a rule replaces, adds, or removes communities, and a wildcard to remove uses a list", () => {
     const lines = EosPolicies.lines(
         device({
             policies: {
@@ -226,7 +225,7 @@ test("communities are replaced, added, or removed, and a removal with a wildcard
     ]);
 });
 
-test("a rule's AS fields are lists anchored where the field looks, and a range is digit patterns", () => {
+test("the AS fields of a rule are lists for their position in the path, and a range is a pattern of digits", () => {
     const lines = EosPolicies.lines(
         device({
             policies: {
@@ -250,7 +249,7 @@ test("a rule's AS fields are lists anchored where the field looks, and a range i
     expect(lines).toContain("   match as-path customer-in-20-as-path");
 });
 
-test("the AS path length is written as EOS prints it: equal, at most, or a range up to 4000", () => {
+test("the AS path length prints as EOS prints it, as one number, a maximum, or a range to 4000", () => {
     const lengths = [{ min: 2, max: 2 }, { max: 4 }, { min: 3 }, { min: 0, max: 6 }, { min: 2, max: 5 }, { min: 4000 }];
     const lines = EosPolicies.lines(
         device({ policies: { long: lengths.map((as_path_length) => ({ if: { as_path_length }, then: "reject" as const })) } })
@@ -266,7 +265,7 @@ test("the AS path length is written as EOS prints it: equal, at most, or a range
     ]);
 });
 
-test("local preference, metric, prepend of our own AS, and the next hop of the statement's family", () => {
+test("a statement sets the local preference, the metric, the local AS prepend, and the next hop of its family", () => {
     const lines = EosPolicies.lines(
         device({
             bgp: { asn: 64500 },
@@ -294,7 +293,7 @@ test("local preference, metric, prepend of our own AS, and the next hop of the s
     ]);
 });
 
-test("a call is the called policy's rules in its place, and a policy that calls itself is not followed again", () => {
+test("a call becomes the rules of the policy that it calls, and a policy cannot call the same policy again", () => {
     const lines = EosPolicies.lines(
         device({
             policies: {
@@ -308,7 +307,7 @@ test("a call is the called policy's rules in its place, and a policy that calls 
     expect(lines.filter((line) => line.startsWith("route-map inner"))).toEqual(["route-map inner deny 10", "route-map inner permit 20"]);
 });
 
-test("a prefix set from a registry that is not fetched has no list yet, and a rule on it still matches the set's family", () => {
+test("a prefix set from a registry has no list before the fetch, but a rule on it matches the family of the set", () => {
     const lines = EosPolicies.lines(
         device({
             prefix_sets: { novaram: { source: { registry: "ripe-stat", query: "AS64501", family: "ipv6" } } },
@@ -319,7 +318,7 @@ test("a prefix set from a registry that is not fetched has no list yet, and a ru
     expect(lines).toEqual(["route-map customer-in permit 10", "   match ipv6 address prefix-list novaram"]);
 });
 
-test("what EOS can't take is refused with what to write instead", () => {
+test("Circuit rejects the settings that EOS cannot accept, and tells the user the correction", () => {
     const refused = EosPolicies.refused(
         device({
             policies: {
@@ -331,7 +330,7 @@ test("what EOS can't take is refused with what to write instead", () => {
                 help: [{ description: "why?", then: "accept" }],
             },
         })
-    ).map((text) => text.split(", ")[0]);
+    ).map((text) => text.split(": ")[0]);
 
     expect(refused).toEqual([
         "routing.policies.bad name",
@@ -345,7 +344,7 @@ test("what EOS can't take is refused with what to write instead", () => {
     ]);
 });
 
-test("a later rule that reads what an earlier one changes is refused, as EOS reads the route as it came in", () => {
+test("Circuit rejects a rule that reads a value that a previous rule changes, because EOS reads the initial route", () => {
     const refused = EosPolicies.refused(
         device({
             policies: {
@@ -361,12 +360,12 @@ test("a later rule that reads what an earlier one changes is refused, as EOS rea
         })
     );
 
-    expect(refused.map((text) => text.split(", ")[0])).toEqual(["routing.policies.peer-in[0].set.add_standard_communities"]);
+    expect(refused.map((text) => text.split(": ")[0])).toEqual(["routing.policies.peer-in[0].set.add_standard_communities"]);
 });
 
-test("a prefix list that outgrows EOS's sequence numbers is refused", () => {
+test("Circuit rejects a prefix list with more entries than EOS can number", () => {
     const prefixes = Array.from({ length: 65536 }, (_, index) => `10.${Math.floor(index / 256)}.${index % 256}.0/24` as const);
     const refused = EosPolicies.refused(device({ prefix_sets: { big: { prefixes } } }));
 
-    expect(refused.map((text) => text.split(", ")[0])).toEqual(["routing.prefix_sets.big.prefixes"]);
+    expect(refused.map((text) => text.split(": ")[0])).toEqual(["routing.prefix_sets.big.prefixes"]);
 });

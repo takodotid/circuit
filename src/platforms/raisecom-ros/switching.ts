@@ -1,16 +1,11 @@
-// Private VLANs, VLAN translation, the service tag, and ARP inspection on a RAX721. Each was applied to a spare port and read back; see TRAPS.md.
-
 import { Derive } from "../../core/derive";
 import type { Device, Port } from "../../model";
 
 export class RaisecomRosSwitching {
-    /** The TPID a port takes for 802.1ad's service tag, in hex without `0x`. 0x8100 is the switch's default and prints nothing. */
     private static readonly SERVICE_TAG = "88a8";
 
-    /** Turns ARP inspection on for the whole switch, against what DHCP snooping saw. */
     static readonly ARP_INSPECTION = "ip arp-inspection dhcp-snooping";
 
-    /** Each primary VLAN, by name, with its secondary VLANs. */
     static primaries(device: Device): Map<string, string[]> {
         const primaries = new Map<string, string[]>();
 
@@ -22,13 +17,11 @@ export class RaisecomRosSwitching {
         return primaries;
     }
 
-    /** The private VLANs, for the whole switch: each primary, each secondary's kind, and which secondaries are a primary's. */
     static privateVlans(device: Device, vlanId: (name: string) => number, list: (ids: number[]) => string): string[] {
         const vlans = device.switching?.vlans ?? {};
         const primaries = RaisecomRosSwitching.primaries(device);
         const lines = [...primaries.keys()].map((primary) => `private-vlan primary vlan ${vlanId(primary)}`);
 
-        // An isolated VLAN prints on a line of its own, and every community VLAN on one line.
         const secondaries = Object.entries(vlans).flatMap(([name, vlan]) => (vlan?.private_vlan ? [{ name, ...vlan.private_vlan }] : []));
         for (const { name } of secondaries.filter((each) => each.type === "isolated"))
             lines.push(`private-vlan isolated vlan ${vlanId(name)}`);
@@ -41,9 +34,6 @@ export class RaisecomRosSwitching {
         return lines;
     }
 
-    /**
-     * A port's private VLAN, VLAN translation, and TPID lines, after its VLANs. An access port in a secondary VLAN is a host there. An access port in a primary VLAN is promiscuous, and a trunk that carries a primary VLAN maps its secondaries too.
-     */
     static portLines(device: Device, settings: Port, vlanId: (name: string) => number, list: (ids: number[]) => string): string[] {
         const lines: string[] = [];
         const primaries = RaisecomRosSwitching.primaries(device);
@@ -75,7 +65,6 @@ export class RaisecomRosSwitching {
         return lines;
     }
 
-    /** Applied to a spare port and read back, but no frame crossed it, and how a trunk or a VLAN interface reaches an isolated host is not known. ARP inspection's switch was only parsed: it turns on for every port at once. */
     static experimental(device: Device): string[] {
         const found: string[] = [];
 
@@ -86,7 +75,6 @@ export class RaisecomRosSwitching {
         return found;
     }
 
-    /** What was tried on a port alone, or the switch can't do. */
     static unsupported(device: Device): string[] {
         const found: string[] = [];
         const primaries = RaisecomRosSwitching.primaries(device);
@@ -98,24 +86,35 @@ export class RaisecomRosSwitching {
             const where = `interfaces.lag.${name}`;
 
             if (privateVlan(lag.access_vlan) || lag.trunk_vlans?.some((vlan) => primaries.has(vlan)))
-                found.push(`${where}, a private VLAN on a LAG, tested on a port alone`);
-            if (lag.vlan_translation) found.push(`${where}.vlan_translation, tested on a port alone`);
-            if (lag.tpid === "0x88a8") found.push(`${where}.tpid, the switch sets a TPID on a port alone`);
+                found.push(`${where} with a private VLAN: Circuit tested private VLANs only on a port. Write the private VLAN on a port.`);
+            if (lag.vlan_translation)
+                found.push(`${where}.vlan_translation: Circuit tested VLAN translation only on a port. Remove vlan_translation.`);
+            if (lag.tpid === "0x88a8") found.push(`${where}.tpid: The switch sets a TPID only on a port. Remove tpid.`);
             if (lag.dhcp_trusted && device.switching?.arp_inspection)
-                found.push(`${where}.dhcp_trusted beside switching.arp_inspection, ARP inspection's trust was tested on a port alone`);
+                found.push(
+                    `${where}.dhcp_trusted with switching.arp_inspection: Circuit tested the trust of ARP inspection only on a port. Remove one of them.`
+                );
         }
 
         for (const { where, settings } of Derive.switchedHolders(device)) {
             const carried = (settings.trunk_vlans ?? []).filter((vlan) => primaries.has(vlan));
-            if (carried.length > 1) found.push(`${where}.trunk_vlans, ${carried.length} primary VLANs: a trunk was tested with one`);
-            if (settings.qinq_vlan && privateVlan(settings.qinq_vlan)) found.push(`${where}.qinq_vlan, a private VLAN`);
+            if (carried.length > 1)
+                found.push(
+                    `${where}.trunk_vlans, ${carried.length} primary VLANs: Circuit tested a trunk with only one primary VLAN. Write only one.`
+                );
+            if (settings.qinq_vlan && privateVlan(settings.qinq_vlan))
+                found.push(
+                    `${where}.qinq_vlan with a private VLAN: Circuit does not build this on Raisecom ROS at this time. Write a VLAN that is not private.`
+                );
             if (settings.native_vlan && privateVlan(settings.native_vlan))
-                found.push(`${where}.native_vlan, a private VLAN as a native VLAN, not tried`);
+                found.push(
+                    `${where}.native_vlan with a private VLAN: Circuit did not test a private VLAN as a native VLAN. Write a VLAN that is not private.`
+                );
         }
 
-        // ROS 6.5.2 refused a second tag after `interface vlan <id>`.
         const { innerVlans } = Derive.stackedTags(device);
-        for (const where of innerVlans) found.push(`${where}, a VLAN interface here is on one VLAN ID`);
+        for (const where of innerVlans)
+            found.push(`${where}: A VLAN interface on this platform has only one VLAN ID. Remove inner_vlan_id.`);
 
         return found;
     }

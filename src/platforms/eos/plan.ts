@@ -3,29 +3,24 @@ import type { Dialect } from "../line-diff";
 import type { ApplyOptions, Plan } from "../platform";
 import { EosRender } from "./render";
 
-/** What changes, shown line by line as a diff, and sent as the whole configuration: an apply replaces it in a session. */
 export class EosPlan {
-    /** The step that holds the configuration an apply sends. */
-    private static readonly REPLACE = "the whole configuration, in a session from the factory default";
+    private static readonly REPLACE = "The full configuration, in a session from the factory default";
 
-    /** Lines a switch prints from its factory default whatever the render holds, which an apply that starts from the factory default keeps. */
-    private static readonly FACTORY = ["no aaa root", "spanning-tree mode mstp", "no ip routing"];
+    private static readonly FACTORY_LINES = ["no aaa root", "spanning-tree mode mstp", "no ip routing"];
 
-    /** The line a fold gives a banner. */
     private static readonly BANNER = "banner login";
 
     private static readonly DIALECT: Dialect = {
-        // Every block is indented, so a line followed by deeper lines opens one.
         block: /$^/,
         indented: true,
         terminator: "!",
-        // An SNMPv3 user's engine ID line is the switch's own, written when the first user is.
         ignore: (line) =>
-            line.startsWith("!") || line === "end" || EosPlan.FACTORY.includes(line) || line.startsWith("snmp-server engineID local "),
-        // Nothing is undone line by line: the session starts from the factory default.
+            line.startsWith("!") ||
+            line === "end" ||
+            EosPlan.FACTORY_LINES.includes(line) ||
+            line.startsWith("snmp-server engineID local "),
         undo: (line) => `no ${line}`,
         leave: "exit",
-        // A password prints as its hash with a salt of its own, an SNMP community in clear, and the other keys as ciphers or localized keys, which the read hides.
         canon: (line) =>
             line
                 .replace(/ secret sha512 \S+$/, " secret sha512 <secret>")
@@ -46,7 +41,6 @@ export class EosPlan {
                 ),
     };
 
-    /** Each VLAN ID of a list on its own, so two lists of the same VLANs compare as equal however each writes its runs. */
     private static ids(list: string): string {
         const ids = list.split(",").flatMap((run) => {
             const [first = 0, last = first] = run.split("-").map(Number);
@@ -73,7 +67,7 @@ export class EosPlan {
                 ...shown,
                 {
                     title: EosPlan.REPLACE,
-                    show: [`= ${config.length} lines, committed with a timer, confirmed after a fresh login, then written`],
+                    show: [`= ${config.length} lines: a commit with a timer, a new login to confirm it, then a write`],
                     send: config,
                 },
             ],
@@ -81,12 +75,10 @@ export class EosPlan {
         };
     }
 
-    /** The configuration a plan sends, or nothing when it sends nothing. */
     static configOf(plan: Plan): readonly string[] | undefined {
         return plan.steps.find((step) => step.title === EosPlan.REPLACE)?.send;
     }
 
-    /** A banner's text on one line, so its lines compare as one setting and none is taken for a line at the top level. */
     private static fold(config: string): string {
         const lines = config.replace(/\r/g, "").split("\n");
         const start = lines.indexOf(EosPlan.BANNER);

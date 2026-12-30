@@ -1,4 +1,3 @@
-<!-- The project now against another branch, tag or commit: devices added, removed and changed with their config line by line, the graph's lines added and gone, and what validate finds newly or no longer. -->
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -14,7 +13,6 @@ const props = defineProps<{ data: StudioData }>();
 const route = useRoute();
 const router = useRouter();
 
-/** The branch, tag, or commit the path names, such as `main` in `/compare/main`. */
 const asked = computed(() => paramOf(route, "ref"));
 
 const refs = ref<{ names: string[]; commits: Commit[] }>();
@@ -44,7 +42,7 @@ watch(
             const answer = await api<{ commit: Commit; network: StudioData | { error: string } }>(
                 `/api/compare?ref=${encodeURIComponent(name)}`
             );
-            if ("error" in answer.network) throw new Error(`The project at ${name} cannot be read:\n${answer.network.error}`);
+            if ("error" in answer.network) throw new Error(`Studio cannot read the project at ${name}:\n${answer.network.error}`);
             comparison.value = { commit: answer.commit, network: answer.network };
         } catch (error) {
             compareError.value = (error as Error).message;
@@ -85,7 +83,6 @@ const edges = computed(() => {
     };
 });
 
-/** The graph's lines added and gone, as a table, each with its layer and both ends by name. */
 const edgeRows = computed<Row[]>(() => {
     const then = comparison.value?.network;
     if (!then || !edges.value) return [];
@@ -98,18 +95,16 @@ const edgeRows = computed<Row[]>(() => {
 
     return [
         ...edges.value.added.map((edge) => row(edge, { level: "added", text: "added" })),
-        ...edges.value.gone.map((edge) => row(edge, { level: "error", text: "gone" })),
+        ...edges.value.gone.map((edge) => row(edge, { level: "error", text: "removed" })),
     ];
 });
 
-/** Show the lines added and gone on the graph, on the first layer that changes. */
 function showChanges(): void {
     const then = comparison.value?.network;
     if (!then || !edges.value) return;
     const changed = [...edges.value.added, ...edges.value.gone];
     const first = GraphLayer.LAYERS.find((layer) => changed.some((edge) => edge.layer === layer)) ?? "l1";
 
-    // A line gone can end at a device or AS that is gone too: the graph draws it back from the other commit.
     const now = new Set(props.data.graph.nodes.map((node) => node.id));
     const ends = new Set(edges.value.gone.flatMap((edge) => [edge.from, edge.to]));
     const removedNodes = then.graph.nodes.filter((node) => ends.has(node.id) && !now.has(node.id));
@@ -147,12 +142,12 @@ const findings = computed(() => {
         <button class="primary" type="submit">Compare</button>
     </form>
 
-    <p v-if="reading" class="muted">Reading the project at {{ asked }}…</p>
+    <p v-if="reading" class="muted">Studio reads the project at {{ asked }}…</p>
     <pre v-if="compareError" class="banner">{{ compareError }}</pre>
 
     <template v-if="comparison && devices && edges && findings">
         <p>
-            Against <strong>{{ comparison.commit.short }}</strong>, {{ comparison.commit.subject }}, by {{ comparison.commit.author }},
+            Comparison with <strong>{{ comparison.commit.short }}</strong>: {{ comparison.commit.subject }}, {{ comparison.commit.author }},
             {{ new Date(comparison.commit.date).toLocaleString() }}.
         </p>
 
@@ -174,7 +169,7 @@ const findings = computed(() => {
         <template v-else>
             <p><button type="button" class="link" @click="showChanges">Show in the graph</button></p>
             <DataTable
-                :head="['Layer', 'Change', 'What', 'From', 'To']"
+                :head="['Layer', 'Change', 'Line', 'From', 'To']"
                 :rows="edgeRows"
                 :csv="`compare-${comparison.commit.short}-graph`"
             />
@@ -188,7 +183,7 @@ const findings = computed(() => {
                 >{{ finding.device ? `${finding.device}: ` : "" }}{{ finding.message }}
             </li>
             <li v-for="(finding, index) in findings.gone" :key="`gone ${index}`">
-                <span class="badge">no longer</span>{{ finding.device ? `${finding.device}: ` : "" }}{{ finding.message }}
+                <span class="badge">corrected</span>{{ finding.device ? `${finding.device}: ` : "" }}{{ finding.message }}
             </li>
         </ul>
     </template>

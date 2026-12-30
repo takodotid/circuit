@@ -1,12 +1,9 @@
-// EVPN over VXLAN (RFC 7432, RFC 8365) on the three CHRs of the devices workflow. Each routes its loopback in OSPF over a trunk to the first, and runs iBGP with the other two. Each has a VXLAN segment in EVPN, a port of one VLAN. The first also holds two hosts in VRFs: one behind the second, one behind the third. The tests run in order. Skipped without the three CHRs.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-/** Each CHR's SSH, as `host:port`. Each has the user `operator`, with the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const firstChr = process.env.CIRCUIT_TEST_CHR;
 const secondChr = process.env.CIRCUIT_TEST_CHR_B;
 const thirdChr = process.env.CIRCUIT_TEST_CHR_C;
@@ -15,31 +12,24 @@ const password = process.env.CIRCUIT_TEST_CHR_PASSWORD ?? "";
 const repo = join(import.meta.dir, "..", "..");
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-chr-evpn-")));
 
-/** A test applies to three routers, and waits for OSPF, BGP, and EVPN. */
 const TEST_MS = 400_000;
 
-/** How long routes have to arrive, or go. */
 const WAIT_MS = 120_000;
 
 const POLL_MS = 3000;
 
-/** The segment's VNI. */
 const VNI = 10100;
 
-/** What the segment writes: every VTEP's route targets, and the number in each one's route distinguisher. Also the VLAN ID of the second's VLAN, which the first's trunk carries too. */
 type Segment = { target: string; distinguisher: number; secondVlanId: number };
 
-/** The segment as first applied, then changed in each. */
 const SEGMENT: Segment = { target: "64500:10100", distinguisher: 100, secondVlanId: 102 };
 const CHANGED: Segment = { target: "64500:10101", distinguisher: 101, secondVlanId: 112 };
 
-/** The hosts, on the first router: each a VLAN interface with a MAC of its own, in a VRF of its own. */
 const HOSTS = {
     second: { name: "host-02", vrf: "site-02", vlan: "lan-02", mac: "02:00:00:00:01:02", address: "198.51.100.2" },
     third: { name: "host-03", vrf: "site-03", vlan: "lan-03", mac: "02:00:00:00:01:03", address: "198.51.100.3" },
 };
 
-/** One router of the lab: its CHR, management network, loopback, the VLAN its segment is a port of, and its VLAN interfaces toward the first router. */
 type Router = {
     name: string;
     chr: string;
@@ -78,7 +68,6 @@ const THIRD: Router = {
 };
 const ROUTERS = [FIRST, SECOND, THIRD];
 
-/** Runs Circuit from the sources in the lab project, and prints what it printed, so the job's log shows each plan. */
 function circuit(...args: string[]): { status: number | null; output: string } {
     const run = spawnSync("bun", [join(repo, "src", "cli", "index.ts"), ...args], {
         cwd: folder,
@@ -90,7 +79,6 @@ function circuit(...args: string[]): { status: number | null; output: string } {
     return { status: run.status, output };
 }
 
-/** Whether `check` holds within `WAIT_MS`, asking every `POLL_MS`. */
 function eventually(check: () => boolean): boolean {
     const deadline = Date.now() + WAIT_MS;
     while (!check()) {
@@ -100,13 +88,11 @@ function eventually(check: () => boolean): boolean {
     return true;
 }
 
-/** A file of the lab project. */
 function write(path: string, text: string): void {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
 }
 
-/** A router of the lab, with its segment in EVPN and its sessions when `segment` is given. The first router also holds the hosts. */
 function writeRouter(router: Router, segment: Segment | undefined): void {
     const [host, port] = router.chr.split(":");
     const secondVlan = { name: HOSTS.second.vlan, id: (segment ?? SEGMENT).secondVlanId };
@@ -192,19 +178,16 @@ export default lab.device({
     );
 }
 
-/** The three routers, each with this segment in EVPN, or without EVPN. */
 function writeLab(segment: Segment | undefined): void {
     for (const router of ROUTERS) writeRouter(router, segment);
 }
 
-/** What `exec` printed for `commands` on `device`. */
 function exec(device: string, ...commands: string[]): string {
     const { status, output } = circuit("exec", device, ...commands);
     expect(status).toBe(0);
     return output;
 }
 
-/** The far VTEPs a router's segment learned, `/interface vxlan vteps` entries it added itself: `0  D interface=vxlan-lan remote-ip=192.0.2.102`. */
 function vteps(router: Router): string[] {
     return exec(router.name, "/interface vxlan vteps print detail without-paging")
         .split("\n")
@@ -212,12 +195,10 @@ function vteps(router: Router): string[] {
         .sort();
 }
 
-/** The EVPN routes a router holds, each entry as `print detail` shows it: flags, then its properties, `Ab afi=evpn ... dst-address=[192.0.2.103:10100]macip:0|02:00:00:00:01:03 ...`. */
 function evpnRoutes(router: Router): string[] {
     return exec(router.name, "/routing route print detail without-paging where afi=evpn").split(/\n\s*\n/);
 }
 
-/** The destinations of the EVPN routes a router learned over BGP, flagged `b`, such as `[192.0.2.103:10100]macip:0|02:00:00:00:01:03`. */
 function learned(router: Router): string[] {
     return evpnRoutes(router).flatMap((entry) => {
         const flags = /^\s*([A-Za-z]*)\s+afi=evpn/m.exec(entry)?.[1] ?? "";
@@ -226,7 +207,6 @@ function learned(router: Router): string[] {
     });
 }
 
-/** The route targets of the EVPN routes a router learned over BGP, as `rt:64500:10100`. */
 function learnedTargets(router: Router): string[] {
     return evpnRoutes(router).flatMap((entry) => {
         const flags = /^\s*([A-Za-z]*)\s+afi=evpn/m.exec(entry)?.[1] ?? "";
@@ -234,12 +214,10 @@ function learnedTargets(router: Router): string[] {
     });
 }
 
-/** Whether the host behind the second router reaches the one behind the third. */
 function hostsReach(): boolean {
     return /received=[1-9]/.test(exec(FIRST.name, `/ping ${HOSTS.third.address} vrf=${HOSTS.second.vrf} count=3`));
 }
 
-/** What each router holds of EVPN, for the job's log. */
 function logEvpn(): void {
     for (const { name } of ROUTERS)
         exec(
@@ -251,17 +229,14 @@ function logEvpn(): void {
         );
 }
 
-/** Applies to each router, and finds nothing to change after. */
 function applyAll(): void {
     for (const { name } of ROUTERS) {
-        // A diff first: the first export after a boot leaves out what the apply's read would then miss (TRAPS.md).
         circuit("diff", name);
         expect(circuit("apply", name, "--confirm").status).toBe(0);
         expect(circuit("diff", name).status).toBe(0);
     }
 }
 
-/** Whether a router learned a type 3 route from each of the other two, with `segment`'s route distinguishers and route targets alone. */
 function hasTypeThree(router: Router, segment: Segment): boolean {
     const routes = learned(router);
     const targets = learnedTargets(router);
@@ -274,7 +249,6 @@ function hasTypeThree(router: Router, segment: Segment): boolean {
     );
 }
 
-/** Each router's far VTEPs: the other two loopbacks. */
 const everyVtep = () =>
     ROUTERS.every(
         (router) =>
@@ -285,7 +259,7 @@ const everyVtep = () =>
                 .join()
     );
 
-describe.skipIf(!firstChr || !secondChr || !thirdChr)("EVPN over VXLAN among three CHRs", () => {
+describe.skipIf(!firstChr || !secondChr || !thirdChr)("EVPN with VXLAN between three CHRs", () => {
     beforeAll(() => {
         write(
             "circuit.ts",
@@ -297,11 +271,10 @@ describe.skipIf(!firstChr || !secondChr || !thirdChr)("EVPN over VXLAN among thr
     afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
     test(
-        "the segment forms over iBGP with no VTEP written: each router floods to the other two by their type 3 routes, learns the hosts' MAC addresses as type 2 routes, and the hosts reach each other",
+        "The segment operates through iBGP without a VTEP in the config. Each router floods to the other two by their type 3 routes, and gets the MAC addresses of the hosts as type 2 routes. The hosts can ping each other",
         () => {
             applyAll();
             const formed = eventually(everyVtep);
-            // A frame from each host makes the router it is behind announce its MAC address.
             const reached = eventually(hostsReach);
             const typeTwo = eventually(() => {
                 hostsReach();
@@ -319,17 +292,15 @@ describe.skipIf(!firstChr || !secondChr || !thirdChr)("EVPN over VXLAN among thr
             expect(formed).toBe(true);
             expect(reached).toBe(true);
             expect(typeTwo).toBe(true);
-            // Each router holds a type 3 route from each of the other two.
             for (const router of ROUTERS) expect(hasTypeThree(router, SEGMENT)).toBe(true);
 
-            // The sessions, the VTEPs, and the MAC addresses EVPN learned change nothing to plan.
             for (const { name } of ROUTERS) expect(circuit("diff", name).status).toBe(0);
         },
         TEST_MS
     );
 
     test(
-        "new route targets and route distinguishers on all three, and another VLAN ID at the second, converge, and the segment forms again with them",
+        "The three routers get new route targets and route distinguishers, and the second gets a different VLAN ID. After that, the segment operates again",
         () => {
             writeLab(CHANGED);
             applyAll();
@@ -344,7 +315,7 @@ describe.skipIf(!firstChr || !secondChr || !thirdChr)("EVPN over VXLAN among thr
     );
 
     test(
-        "without EVPN in the config, each apply removes the segment and its entry, and diff then finds nothing to change",
+        "Without EVPN in the config, each apply removes the segment and its entry, and then the diff has no changes",
         () => {
             writeLab(undefined);
             for (const { name } of ROUTERS) {

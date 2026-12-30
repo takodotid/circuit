@@ -1,5 +1,3 @@
-// The network, AS64500: a colocation site whose tenants each get their own VLANs, addresses, and ports.
-
 import { blocksApart } from "./lib/checks";
 
 export const as64500 = circuit({
@@ -14,7 +12,7 @@ export const as64500 = circuit({
     sites: {
         "dc-1": {
             description:
-                "The data center: the edge router, which reflects routes to the routers of halls 2 and 3, a top-of-rack switch for the tenants' servers, one for small tenants with a server each, one for tenants who rent a routed port, and the meet-me room's switch, where carriers hand off.",
+                "The data center. The edge router reflects routes to the routers of halls 2 and 3. Switch tor-01 is for tenants with some servers, tor-02 is for tenants with one server, and tor-03 is for tenants with a routed port. Carriers connect to switch mmr-01.",
         },
     },
     checks: {

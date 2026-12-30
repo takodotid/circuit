@@ -1,5 +1,3 @@
-// A password written as plain text, in a device file or in circuit.ts, stops `circuit validate`. The message gives the file, the line, and the key, and never repeats the text.
-
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,10 +49,10 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-test("a secret written as plain text is named, with what to write instead", () => {
+test("the error for a plain-text secret gives the file, the line, the key, and the correction, but not the text", () => {
     expect(stopped).toEqual([
-        `circuit.ts:4: integrations.peeringdb.api_key: a secret can't be written as plain text. Write secret("NAME") instead, and set its value with circuit secrets set NAME --file .circuit/lab-secrets.`,
-        `sites/home/router.ts:10: router: system.users.admin.password: a secret can't be written as plain text. Write secret("NAME") instead, and set its value with circuit secrets set NAME --file .circuit/lab-secrets.`,
+        `circuit.ts:4: integrations.peeringdb.api_key: the project must not contain the value of a secret. Write secret("NAME"), and set its value with circuit secrets set NAME --file .circuit/lab-secrets.`,
+        `sites/home/router.ts:10: router: system.users.admin.password: the project must not contain the value of a secret. Write secret("NAME"), and set its value with circuit secrets set NAME --file .circuit/lab-secrets.`,
     ]);
     expect(stopped.join("\n")).not.toContain("hunter2");
     expect(stopped.join("\n")).not.toContain("pdb-key-1");

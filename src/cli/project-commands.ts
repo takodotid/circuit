@@ -25,22 +25,17 @@ import { SecretsPassword } from "./secrets-password";
 import { Setup } from "./setup";
 import { Ui } from "./ui";
 
-/** The flags of `diff` and `apply`: how a device is reached and what a plan sends. */
 export type ReachFlags = { secrets?: boolean; rollback?: number; console?: boolean; experimental?: boolean };
 
 export class ProjectCommands {
-    /** Ctrl-], the key that leaves `circuit access-console`, as telnet uses it. */
-    private static readonly LEAVE_KEY = 0x1d;
+    private static readonly CTRL_RIGHT_BRACKET = 0x1d;
 
-    /** `apply --rollback`'s default. */
     static readonly ROLLBACK_MINUTES = 10;
 
-    /** `bgp --log`'s default. */
     static readonly BGP_LOG_MINUTES = 5;
 
     private static readonly SECOND_MS = 1000;
 
-    /** How much of a plan's line, or of a line that mentions a renamed device, is printed. */
     private static readonly PLAN_LINE_CHARS = 220;
     private static readonly MENTION_CHARS = 160;
 
@@ -49,15 +44,12 @@ export class ProjectCommands {
     private constructor(
         readonly root: string,
         readonly project: ProjectRead,
-        /** `apply`'s flags, or the defaults for every other command. */
         private readonly options: ApplyOptions,
-        /** `--experimental`, or a command that sends nothing to a device: fields a platform renders but has not tested are warnings, not errors, and its untested tools run. */
         private readonly experimental = false
     ) {
         this.devices = project.networks.flatMap((network) => Object.values(network.devices));
     }
 
-    /** The working directory, or the nearest folder above it with `circuit.ts`. */
     static find(): string | undefined {
         let current = process.cwd();
         while (true) {
@@ -73,23 +65,21 @@ export class ProjectCommands {
         return (
             ProjectCommands.find() ??
             Ui.fail(
-                "No Circuit project here: no circuit.ts in this folder or above it. Go to a project's folder, or start one with circuit new."
+                "This folder and the folders above it have no `circuit.ts`. Go to the folder of a project, or start a project with `circuit new`."
             )
         );
     }
 
-    /** Stops with every error when the project can't be read. */
     static async open(flags: ReachFlags = {}): Promise<ProjectCommands> {
         const root = ProjectCommands.findOrFail();
 
         Setup.prepare(root);
         Secrets.useRoot(root);
-        // A device's answer can quote a secret, as in an error about the line that holds it.
         Ui.filterOutput((text) => Secrets.scrub(text));
 
         let project: ProjectRead;
         try {
-            project = await Ui.step("Reading the project", () => Project.read(root));
+            project = await Ui.step("Read the project", () => Project.read(root));
         } catch (error) {
             if (error instanceof ProjectError) Ui.fail(`${error.lines.join("\n")}\n\n${error.lines.length} error(s).`);
             throw error;
@@ -99,7 +89,7 @@ export class ProjectCommands {
 
         const names = project.networks.flatMap((network) => Object.keys(network.devices));
         const twice = names.filter((name, i) => names.indexOf(name) !== i);
-        if (twice.length) Ui.fail(`${twice.join(", ")}: the same hostname in two networks. Give each device its own hostname.`);
+        if (twice.length) Ui.fail(`${twice.join(", ")}: two networks use the same hostname. Give each device a different hostname.`);
 
         const options: ApplyOptions = {
             secrets: flags.secrets ?? false,
@@ -112,23 +102,24 @@ export class ProjectCommands {
         return commands;
     }
 
-    /** Without a name, a person picks the device from a list. A script must name it. */
     async pick(name: string | undefined, devices: readonly Device[] = this.devices): Promise<Device> {
         if (name !== undefined) {
             const known = this.devices.map((device) => device.name).join(", ");
-            return this.devices.find((device) => device.name === name) ?? Ui.fail(`No device ${name}. The project has: ${known}`);
+            return (
+                this.devices.find((device) => device.name === name) ??
+                Ui.fail(`The project has no device ${name}. Its devices are: ${known}`)
+            );
         }
 
-        if (!devices.length) Ui.fail("The project has no device yet.");
-        if (!Ui.interactive) Ui.fail("Give the device's name.");
+        if (!devices.length) Ui.fail("The project has no devices.");
+        if (!Ui.interactive) Ui.fail("Give the name of the device.");
 
         return Ui.select(
-            "Which device?",
+            "Select a device.",
             devices.map((device) => ({ value: device, label: device.name, hint: device.platform }))
         );
     }
 
-    /** Stops on validation errors first, as `apply` does. */
     async sync(target: string | undefined, confirmed: boolean): Promise<void> {
         this.guard(this.devices);
 
@@ -136,9 +127,8 @@ export class ProjectCommands {
         await SyncCommand.run(this.root, this.project, target, confirmed);
     }
 
-    /** The address space used and free under `prefix`, or under the space every network owns. */
     addresses(prefix: string | undefined, length: number | undefined, format: "text" | "json"): void {
-        if (prefix !== undefined && !Address.isCidr(prefix)) Ui.fail(`${prefix} is not a prefix. Write one such as 192.0.2.0/24.`);
+        if (prefix !== undefined && !Address.isCidr(prefix)) Ui.fail(`${prefix} is not a prefix. Write a prefix such as 192.0.2.0/24.`);
 
         const owned: Record<string, Record<string, string>> = {};
         for (const network of this.project.networks) {
@@ -151,10 +141,9 @@ export class ProjectCommands {
         process.stdout.write(format === "json" ? `${JSON.stringify(report, null, 2)}\n` : AddressSpace.text(report, length));
     }
 
-    /** Which subscriber an address and port of a NAT pool belong to, or where a subscriber leaves. From the config, never from a device. */
     natLookup(address: string, port: number | undefined, format: "text" | "json"): void {
         if (!Address.isValid(address) || Address.family(address) !== "ipv4")
-            Ui.fail(`${address} is not an IPv4 address. Write one such as 198.51.100.7.`);
+            Ui.fail(`${address} is not an IPv4 address. Write an address such as 198.51.100.7.`);
 
         const found = NatLookup.find(this.devices, address, port);
         if (!found.answers.length) {
@@ -162,8 +151,8 @@ export class ProjectCommands {
 
             const where = found.pools.length
                 ? `The pools are:\n${found.pools.map((pool) => `  ${pool}`).join("\n")}`
-                : "No device has a firewall.nat.source rule with to_pool.";
-            Ui.fail(`${address} is in no NAT pool and in no subscribers' prefix (if.src). ${where}`);
+                : "No device has a `firewall.nat.source` rule with `to_pool`.";
+            Ui.fail(`${address} is not in a NAT pool, and not in a prefix of subscribers (\`if.src\`). ${where}`);
         }
 
         process.stdout.write(
@@ -171,15 +160,16 @@ export class ProjectCommands {
         );
     }
 
-    /** Without a name, the only network with a scheme, or one a person picks. */
     async communities(name: string | undefined, format: CommunityFormat): Promise<void> {
         const schemes = this.project.networks.filter((network) => network.communities.length);
-        if (!schemes.length) Ui.fail("No network has communities in circuit.ts.");
+        if (!schemes.length) Ui.fail("No network has communities in `circuit.ts`.");
 
         const named = name === undefined ? undefined : this.project.networks.find((network) => network.name === name);
         if (name !== undefined && !named)
-            Ui.fail(`No network ${name}. The project has: ${this.project.networks.map((network) => network.name).join(", ")}`);
-        if (named && !named.communities.length) Ui.fail(`${name} has no communities in circuit.ts.`);
+            Ui.fail(
+                `The project has no network ${name}. Its networks are: ${this.project.networks.map((network) => network.name).join(", ")}`
+            );
+        if (named && !named.communities.length) Ui.fail(`${name} has no communities in \`circuit.ts\`.`);
 
         const [only] = schemes;
         const network =
@@ -188,7 +178,7 @@ export class ProjectCommands {
                 ? only
                 : Ui.interactive
                   ? await Ui.select(
-                        "Which network?",
+                        "Select a network.",
                         schemes.map((each) => ({ value: each, label: each.name, hint: each.asn === undefined ? "" : `AS${each.asn}` }))
                     )
                   : Ui.fail(`Give one of the networks: ${schemes.map((each) => each.name).join(", ")}.`));
@@ -196,13 +186,12 @@ export class ProjectCommands {
         process.stdout.write(Communities.text(network, format));
     }
 
-    /** The device with its prefix sets from a registry fetched now, so the plan holds them like any list written out. */
     private static async fetched(device: Device): Promise<Device> {
         const sourced = Object.values(device.routing?.prefix_sets ?? {}).filter((set) => set && "source" in set).length;
         if (!sourced) return device;
 
         try {
-            return await Ui.step(`Fetching ${sourced} prefix set(s) from their registries`, () =>
+            return await Ui.step(`Fetch ${sourced} prefix set(s) from their registries`, () =>
                 Registries.resolve(device, (line) => console.log(Ui.dim(`   ${line}`)))
             );
         } catch (error) {
@@ -210,12 +199,10 @@ export class ProjectCommands {
         }
     }
 
-    /** Whether a tool runs on this platform: one built from the vendor's documentation only with `--experimental`. */
     private allows(adapter: Platform, tool: Tool): boolean {
         return this.experimental || !adapter.experimentalTools.includes(tool);
     }
 
-    /** Opens the device's secrets file, asking the person for its password when nothing else gives it. */
     private async withSecrets(device: Device): Promise<Device> {
         const network = this.project.networks.find((each) => device.name in each.devices);
         Secrets.useFile(network ? Project.secretsFile(network) : undefined);
@@ -224,34 +211,29 @@ export class ProjectCommands {
         return device;
     }
 
-    /** Relative to the project. */
     secretsFiles(): string[] {
         return [...new Set(this.project.networks.map((network) => Project.secretsFile(network)))];
     }
 
-    /** How a device is reached: through its console when `--console` asks, or when it has no management address. */
     private optionsFor(device: Device): ApplyOptions {
         return this.options.console || !device.connection.host ? { ...this.options, console: true } : this.options;
     }
 
-    /** Stops when the device is reached through its console and the adapter or the device has none. */
     private adapterOf(device: Device): Platform {
-        const adapter = Platforms.find(device.platform) ?? Ui.fail(`No adapter for ${device.platform}.`);
+        const adapter = Platforms.find(device.platform) ?? Ui.fail(`Circuit has no adapter for ${device.platform}.`);
         if (!this.optionsFor(device).console) return adapter;
 
-        if (!adapter.console) Ui.fail(`${device.name}: Circuit can't reach ${device.platform} through a console yet.`);
-        if (!device.connection.console) Ui.fail(`${device.name}: --console needs connection.console.`);
+        if (!adapter.console) Ui.fail(`${device.name}: Circuit cannot connect to ${device.platform} through a console.`);
+        if (!device.connection.console) Ui.fail(`${device.name}: \`connection.console\` is necessary for \`--console\`.`);
         return adapter;
     }
 
-    /** What each platform can't express or does otherwise, and the built-in checks each network turns on. */
     private modelFindings(): Finding[] {
         return this.project.networks.flatMap((network) =>
             Checks.run(Object.values(network.devices), network.settings.checks, { experimental: this.experimental })
         );
     }
 
-    /** Print what was found, and stop on an error about one of these devices. */
     private guard(devices: readonly Device[], all: readonly Finding[] = this.modelFindings()): void {
         const relevant = new Set(devices.map((device) => device.name));
         const findings = all.filter((finding) => !finding.device || relevant.has(finding.device));
@@ -266,11 +248,10 @@ export class ProjectCommands {
         if (errors) Ui.fail(`\n${errors} error(s).`);
     }
 
-    /** Returns how many commands and problems the plan holds. */
     private static printPlan(device: Device, plan: Plan): number {
         const commands = plan.steps.reduce((count, step) => count + step.send.length, 0);
         if (!commands && !plan.problems.length) {
-            Ui.done(`${device.name} already matches its config.`);
+            Ui.done(`${device.name} matches its config.`);
             return 0;
         }
 
@@ -286,7 +267,6 @@ export class ProjectCommands {
         return commands + plan.problems.length;
     }
 
-    /** Warns where LLDP and `link` disagree, and where a port doesn't fit its module, both read in one login. It only warns: LLDP can be off at the far end, and the config may be changed before the module. */
     private async checkCabling(device: Device, adapter: Platform): Promise<void> {
         const lldp = Cabling.runsAnywhere(device) && adapter.neighbors !== undefined;
         const session = adapter.moduleWarnings && (await this.cablingSession(device, adapter, lldp));
@@ -299,7 +279,6 @@ export class ProjectCommands {
         }
     }
 
-    /** The login for the neighbors and the modules. When it fails, only the neighbors stop the run, as a login of their own would. They don't try again: a device may lock the account. */
     private async cablingSession(device: Device, adapter: Platform, lldp: boolean): Promise<ReadSession | undefined> {
         try {
             return await adapter.session(device, this.optionsFor(device));
@@ -311,7 +290,7 @@ export class ProjectCommands {
     }
 
     private async checkLinks(device: Device, adapter: Platform, session: ReadSession | undefined): Promise<void> {
-        const neighbors = await Ui.step(`Reading ${device.name}'s LLDP neighbors`, () =>
+        const neighbors = await Ui.step(`Read the LLDP neighbors of ${device.name}`, () =>
             adapter.neighbors!(device, this.devices, { ...this.optionsFor(device), session })
         );
         for (const finding of Cabling.compare(this.devices, new Map([[device.name, neighbors]])))
@@ -320,7 +299,9 @@ export class ProjectCommands {
 
     private static async checkModules(device: Device, adapter: Platform, session: ReadSession): Promise<void> {
         try {
-            const warnings = await Ui.step(`Reading the modules in ${device.name}'s ports`, () => adapter.moduleWarnings!(device, session));
+            const warnings = await Ui.step(`Read the modules in the ports of ${device.name}`, () =>
+                adapter.moduleWarnings!(device, session)
+            );
             for (const warning of warnings) Ui.warn(`${device.name}: ${warning}`);
         } catch (error) {
             ProjectCommands.warnUnreadModules(device, error);
@@ -328,13 +309,11 @@ export class ProjectCommands {
     }
 
     private static warnUnreadModules(device: Device, error: unknown): void {
-        Ui.warn(`${device.name}: can't tell if each port fits its module: ${(error as Error).message}`);
+        Ui.warn(`${device.name}: Circuit cannot check the modules in the ports: ${(error as Error).message}`);
     }
 
     private async plan(device: Device, adapter: Platform): Promise<Plan> {
-        const live = await Ui.step(`Reading ${device.name}'s running config`, () =>
-            adapter.read(device, this.devices, this.optionsFor(device))
-        );
+        const live = await Ui.step(`Read the config of ${device.name}`, () => adapter.read(device, this.devices, this.optionsFor(device)));
         await this.checkCabling(device, adapter);
 
         return adapter.plan(adapter.render(device), live, this.options);
@@ -345,7 +324,6 @@ export class ProjectCommands {
         Ui.done(`${this.devices.length} device(s), no errors.`);
     }
 
-    /** Exits 1 when something would change. */
     async diff(name: string | undefined): Promise<void> {
         const device = await ProjectCommands.fetched(await this.withSecrets(await this.pick(name)));
         this.guard([device]);
@@ -357,57 +335,55 @@ export class ProjectCommands {
         process.exit(changes ? 1 : 0);
     }
 
-    /** Sends the plan once the person says yes, or with `--confirm`. */
     async apply(name: string | undefined, confirmed: boolean, force: boolean): Promise<void> {
         const device = await ProjectCommands.fetched(await this.withSecrets(await this.pick(name)));
         this.guard([device]);
         const adapter = this.adapterOf(device);
 
-        // A lossy path also cuts the read short, so the path is checked before the read.
         await this.checkPath(device, force);
 
         const plan = await this.plan(device, adapter);
         if (!ProjectCommands.printPlan(device, plan)) return;
 
-        if (plan.problems.length) Ui.fail("\nNot sent. Fix the problems above first.");
+        if (plan.problems.length) Ui.fail("\nCircuit did not send the changes. First correct the problems above.");
 
         if (!confirmed) {
-            if (!Ui.interactive) Ui.fail("\nNot sent. Without a terminal, add --confirm to send.");
+            if (!Ui.interactive) Ui.fail("\nCircuit did not send the changes. Without a terminal, add `--confirm`.");
             console.log();
             if (!(await Ui.confirm(`Send these changes to ${device.name}?`))) {
-                console.log("Nothing sent.");
+                console.log("Circuit did not send the changes.");
                 return;
             }
         }
 
-        // What the checks after the apply compare against, such as the BGP sessions up now, is read before anything is sent.
         const untested = !this.allows(adapter, "health");
-        // Where the checks are untested, BGP is all they look at.
         if (adapter.health && untested && Object.keys(device.routing?.bgp?.neighbors ?? {}).length)
             console.log(
-                `\nNot checking the BGP sessions after the change: on ${device.platform} the check is built from the vendor's documentation, not tested on a device yet. Add --experimental to check them.`
+                `\nCircuit does not check the BGP sessions after the change. On ${device.platform}, this check comes from the documentation of the vendor, and is not tested on a real device. To check the sessions, add \`--experimental\`.`
             );
         const health =
             adapter.health &&
             !untested &&
-            (await Ui.step(`Reading ${device.name}'s state before the change`, () =>
+            (await Ui.step(`Read the state of ${device.name} before the change`, () =>
                 adapter.health!(device, plan, this.optionsFor(device))
             ));
 
-        await Ui.step(`Sending the changes to ${device.name}`, () => adapter.apply(device, this.devices, plan, this.optionsFor(device)));
+        await Ui.step(`Send the changes to ${device.name}`, () => adapter.apply(device, this.devices, plan, this.optionsFor(device)));
 
         if (!health) {
-            Ui.done(`${device.name} applied.`);
+            Ui.done(`Circuit applied the changes to ${device.name}.`);
             return;
         }
 
-        const problems = await Ui.step(`Checking ${device.name} after the change`, () => health.run());
-        if (problems.length) Ui.fail(`\nApplied, but the device is not healthy:\n${problems.map((problem) => `  ${problem}`).join("\n")}`);
+        const problems = await Ui.step(`Check ${device.name} after the change`, () => health.run());
+        if (problems.length)
+            Ui.fail(
+                `\nCircuit sent the changes, but the device has these problems:\n${problems.map((problem) => `  ${problem}`).join("\n")}`
+            );
 
-        Ui.done(`${device.name} applied. No problems found.`);
+        Ui.done(`Circuit applied the changes to ${device.name}, and found no problems.`);
     }
 
-    /** Runs read-only commands, each under a header with how long it took, in `context` when given. Every command, and the context, is checked before anything connects. */
     async exec(
         name: string | undefined,
         given: string[],
@@ -420,7 +396,7 @@ export class ProjectCommands {
 
         if (context) {
             if (!adapter.contextProblem)
-                Ui.fail(`--vdom and --global are for a FortiGate with VDOMs; ${device.name} runs ${device.platform}. Leave them out.`);
+                Ui.fail(`Use \`--vdom\` and \`--global\` only for a FortiGate with VDOMs. ${device.name} runs ${device.platform}.`);
             const problem = adapter.contextProblem(device, context);
             if (problem) Ui.fail(problem);
         }
@@ -429,28 +405,25 @@ export class ProjectCommands {
         const listed = fromFile.map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
         const commands = [...given, ...listed];
         if (!commands.length && Ui.interactive)
-            commands.push(await Ui.text("Command to run", { check: (value) => (value.trim() ? undefined : "Type a command.") }));
-        if (!commands.length) Ui.fail("Give a command to run, or --file.");
+            commands.push(await Ui.text("Type a command.", { check: (value) => (value.trim() ? undefined : "Type a command.") }));
+        if (!commands.length) Ui.fail("Give a command, or a file with `--file`.");
 
-        // A shell runs each line as a command of its own, so a second line would pass the read-only check unseen. A control character edits the line in the shell: Ctrl-U removes what was checked.
-        const multiLine = commands.filter((command) => /\p{Cc}/u.test(command));
-        if (multiLine.length)
+        const unsafe = commands.filter((command) => /\p{Cc}/u.test(command));
+        if (unsafe.length)
             Ui.fail(
-                `Nothing sent: a command is one line, without a Tab or another control character. Give each line as a command of its own, or list them in --file.\n${multiLine.map((command) => `  ${JSON.stringify(command)}`).join("\n")}`
+                `Circuit did not send the commands. A command must be one line, without a tab or a different control character. Give each line as one command, or put the lines in a file for \`--file\`.\n${unsafe.map((command) => `  ${JSON.stringify(command)}`).join("\n")}`
             );
 
-        const refused = commands.filter((command) => !adapter.readOnly(command));
-        if (refused.length) {
+        const rejected = commands.filter((command) => !adapter.readOnly(command));
+        if (rejected.length) {
             Ui.fail(
-                `Nothing sent: Circuit can't tell that these commands only read on ${device.platform}. Make changes with circuit apply.\n${refused.map((command) => `  ${command}`).join("\n")}`
+                `Circuit did not send the commands. On ${device.platform}, Circuit accepts only commands that read, and it does not accept the commands below. To make a change, use \`circuit apply\`.\n${rejected.map((command) => `  ${command}`).join("\n")}`
             );
         }
 
-        const session = await Ui.step(`Connecting to ${device.name}`, () =>
-            adapter.session(device, { ...this.optionsFor(device), context })
-        );
+        const session = await Ui.step(`Connect to ${device.name}`, () => adapter.session(device, { ...this.optionsFor(device), context }));
         const timeout = timeoutSeconds * ProjectCommands.SECOND_MS;
-        let failed = false;
+        let unfinished = false;
 
         try {
             for (const command of commands) {
@@ -462,40 +435,44 @@ export class ProjectCommands {
                     output = adapter.scrubOutput?.(answer, command) ?? answer;
                 } catch (error) {
                     output = `stopped: ${(error as Error).message}`;
-                    failed = true;
+                    unfinished = true;
                 }
 
                 const took = Date.now() - started;
-                const stoppedAtLimit = !failed && took >= timeout ? `\n(stopped at the ${timeoutSeconds} second limit)` : "";
+                const stoppedAtLimit = !unfinished && took >= timeout ? `\n(stopped at the limit of ${timeoutSeconds} seconds)` : "";
                 const block = `${Ui.bold(`>>> ${command}`)}  ${Ui.dim(`(${(took / ProjectCommands.SECOND_MS).toFixed(1)}s)`)}\n${output.replace(/\r/g, "").trimEnd()}${stoppedAtLimit}\n\n`;
                 process.stdout.write(block);
 
-                // A shell or a console still runs a command that did not finish, so nothing more can be sent.
-                if (failed) break;
+                if (unfinished) break;
             }
         } finally {
             session.close();
         }
 
-        if (failed) process.exitCode = 1;
+        if (unfinished) process.exitCode = 1;
     }
 
-    /** Shows every change, and writes once the person says yes, or with `--confirm`. */
     async rename(from: string | undefined, to: string | undefined, file: boolean | undefined, confirmed: boolean): Promise<void> {
         const device = await this.pick(from);
         const network = this.project.networks.find((candidate) => device.name in candidate.devices)!;
-        const declaring = network.files[device.name] ?? Ui.fail(`Circuit can't find the file of ${device.name}, so rename it by hand.`);
+        const declaring =
+            network.files[device.name] ?? Ui.fail(`Circuit cannot find the file of ${device.name}. Rename the device manually.`);
 
         const check = (name: string) => {
-            if (!Rename.HOSTNAME.test(name)) return `${name} is not a hostname. Use letters, digits, dots, dashes, and underscores.`;
-            if (this.devices.some((candidate) => candidate.name === name)) return `There is already a device ${name}.`;
-            return;
+            if (!Rename.HOSTNAME.test(name))
+                return `${name} is not a hostname. Use only letters, digits, and the symbols \`.\`, \`-\`, and \`_\`. Start with a letter or a digit.`;
+            return this.devices.some((candidate) => candidate.name === name)
+                ? `The project has a device with the name ${name}. Give a different name.`
+                : undefined;
         };
-        const name = to ?? (Ui.interactive ? await Ui.text(`New name for ${device.name}`, { check }) : Ui.fail("Give the new name."));
+        const name =
+            to ??
+            (Ui.interactive
+                ? await Ui.text(`Type the new name of ${device.name}.`, { check })
+                : Ui.fail("Give the new name of the device."));
         const wrong = check(name);
         if (wrong) Ui.fail(wrong);
 
-        // A file named after the device follows it, unless the person says otherwise.
         const namedAfter = basename(declaring, extname(declaring)) === device.name;
         const moveFile =
             file ??
@@ -516,32 +493,30 @@ export class ProjectCommands {
         for (const move of plan.moves) console.log(`${Ui.bold("move")} ${move.from} to ${move.to}`);
 
         if (plan.mentions.length) {
-            console.log(`\nThese lines mention ${device.name} inside other text. Change them by hand if they mean the device:`);
+            console.log(`\nThese lines have ${device.name} in other text. If they refer to the device, change them manually:`);
             for (const mention of plan.mentions)
                 console.log(`  ${mention.file}:${mention.line}  ${mention.text.slice(0, ProjectCommands.MENTION_CHARS)}`);
         }
 
         if (!confirmed) {
-            if (!Ui.interactive) Ui.fail("\nNothing written. Without a terminal, add --confirm.");
+            if (!Ui.interactive) Ui.fail("\nCircuit did not write the changes. Without a terminal, add `--confirm`.");
             console.log();
             if (!(await Ui.confirm(`Rename ${device.name} to ${name}?`))) {
-                console.log("Nothing written.");
+                console.log("Circuit did not write the changes.");
                 return;
             }
         }
 
         Rename.apply(this.root, plan);
-        Ui.done(`Renamed. Run circuit validate, then circuit apply ${name}: the device keeps its old hostname until then.`);
+        Ui.done(
+            `Circuit renamed ${device.name} to ${name} in the project. Run \`circuit validate\`, and then \`circuit apply ${name}\` to change the hostname on the device.`
+        );
     }
 
-    /** Every secret the config names, as `secret("NAME")` writes it. */
     references(): string[] {
         return [...Secrets.referencesIn([this.devices, this.project.networks.map((network) => network.settings.integrations)])].sort();
     }
 
-    /**
-     * Each BGP neighbor in the config next to its live session, only those whose name matches `neighbors` when given. With `wait`, reads again until every neighbor shown, or that many, is up. With `clearLimit`, opens again the neighbors shown that closed on their prefix limit.
-     */
     async bgp(
         deviceName: string | undefined,
         flags: { neighbors?: string; wait?: true | number; max: number; log?: true | number; clearLimit?: true }
@@ -554,14 +529,17 @@ export class ProjectCommands {
             .filter((platform) => platform.bgpSessions)
             .map((platform) => platform.name)
             .join(", ");
-        if (!adapter.bgpSessions) Ui.fail(`circuit bgp doesn't support ${device.platform} yet. It supports ${supported}.`);
+        if (!adapter.bgpSessions) Ui.fail(`\`circuit bgp\` is not available for ${device.platform}. It is available for ${supported}.`);
         if (!this.allows(adapter, "bgp"))
             Ui.fail(
-                `circuit bgp on ${device.platform} is built from the vendor's documentation, not tested on a device with BGP sessions yet. Add --experimental to run it, and compare what it shows with the device.`
+                `On ${device.platform}, \`circuit bgp\` comes from the documentation of the vendor, and is not tested on a device with BGP sessions. To run it, add \`--experimental\`. Then compare the output with the device.`
             );
-        if (flags.log && !adapter.bgpLog) Ui.fail(`circuit bgp --log doesn't support ${device.platform} yet.`);
-        if (flags.clearLimit && !adapter.bgpClearLimit) Ui.fail(`circuit bgp --clear-limit doesn't support ${device.platform} yet.`);
-        if (flags.clearLimit && flags.wait !== undefined) Ui.fail("Use --clear-limit and --wait in two runs: clear first, then wait.");
+        if (flags.log && !adapter.bgpLog) Ui.fail(`\`circuit bgp --log\` is not available for ${device.platform}.`);
+        if (flags.clearLimit && !adapter.bgpClearLimit) Ui.fail(`\`circuit bgp --clear-limit\` is not available for ${device.platform}.`);
+        if (flags.clearLimit && flags.wait !== undefined)
+            Ui.fail(
+                "You cannot use `--clear-limit` and `--wait` together. First use `--clear-limit`, and then use `--wait` in a second command."
+            );
 
         let matcher: RegExp;
         try {
@@ -571,17 +549,17 @@ export class ProjectCommands {
         }
 
         const names = Object.keys(device.routing?.bgp?.neighbors ?? {});
-        if (!names.length) Ui.fail(`${device.name} has no BGP neighbors.`);
+        if (!names.length) Ui.fail(`${device.name} has no BGP neighbors in its config.`);
 
         const shown = names.filter((name) => matcher.test(name));
-        if (!shown.length) Ui.fail(`No BGP neighbor of ${device.name} matches ${matcher}. Its neighbors: ${names.join(", ")}.`);
+        if (!shown.length) Ui.fail(`No BGP neighbor of ${device.name} matches ${matcher}. Its neighbors are: ${names.join(", ")}.`);
 
         const want = flags.wait === undefined ? 0 : flags.wait === true ? shown.length : flags.wait;
-        const session = await Ui.step(`Connecting to ${device.name}`, () => adapter.session(device, this.optionsFor(device)));
+        const session = await Ui.step(`Connect to ${device.name}`, () => adapter.session(device, this.optionsFor(device)));
 
         try {
             const read = () =>
-                Ui.step(`Reading ${device.name}'s BGP sessions`, async () =>
+                Ui.step(`Read the BGP sessions of ${device.name}`, async () =>
                     (await adapter.bgpSessions!(device, session)).filter((neighbor) => shown.includes(neighbor.neighbor))
                 );
 
@@ -598,11 +576,10 @@ export class ProjectCommands {
                     limits,
                     (sessions) =>
                         console.log(
-                            `${new Date().toLocaleTimeString()}: ${BgpWait.upCount(sessions)}/${want} up, checking again in ${limits.every}s`
+                            `${new Date().toLocaleTimeString()}: ${BgpWait.upCount(sessions)}/${want} up. Circuit will read again in ${limits.every} s.`
                         )
                 );
-            // While it waits, one spinner covers the whole wait, and each read inside it shows none of its own.
-            const sessions = want ? await Ui.step(`Waiting for ${want} BGP session(s) of ${device.name} to come up`, until) : await until();
+            const sessions = want ? await Ui.step(`Wait until ${want} BGP session(s) of ${device.name} are up`, until) : await until();
 
             ProjectCommands.printBgp(sessions);
             if (BgpWait.upCount(sessions) < want) process.exitCode = 1;
@@ -614,48 +591,47 @@ export class ProjectCommands {
         }
     }
 
-    /** Open again the sessions closed on their limit, say which others were left alone, and show them all after. */
     private static async clearLimits(adapter: Platform, session: ReadSession, read: () => Promise<BgpSession[]>): Promise<void> {
         const sessions = await read();
         const closed = sessions.filter((bgp) => bgp.limit);
 
         if (!closed.length) {
             ProjectCommands.printBgp(sessions);
-            console.error("\nNo neighbor shown closed on its prefix limit, so nothing was cleared.");
+            console.error("\nNo session closed because of its prefix limit. Circuit did not clear a session.");
             process.exitCode = 1;
             return;
         }
 
-        for (const bgp of sessions) if (!bgp.limit) console.log(`${bgp.neighbor}: not closed on its limit, left alone`);
-        await Ui.step(`Clearing ${closed.map((bgp) => bgp.neighbor).join(", ")}`, () => adapter.bgpClearLimit!(session, closed));
+        for (const bgp of sessions)
+            if (!bgp.limit) console.log(`${bgp.neighbor}: its prefix limit did not close it, and Circuit does not clear it`);
+        await Ui.step(`Clear ${closed.map((bgp) => bgp.neighbor).join(", ")}`, () => adapter.bgpClearLimit!(session, closed));
         console.log(
-            `Cleared ${closed.map((bgp) => bgp.neighbor).join(", ")}. Each one closes again if it still sends too many prefixes.\n`
+            `Circuit cleared ${closed.map((bgp) => bgp.neighbor).join(", ")}. If a neighbor continues to send too many prefixes, its session closes again.\n`
         );
 
         ProjectCommands.printBgp(await read());
     }
 
-    /** The device `circuit bgp` reads: the one named, the only device with BGP neighbors, or one a person picks from those. */
     private async bgpDevice(name: string | undefined): Promise<Device> {
         if (name !== undefined) return this.pick(name);
 
         const withBgp = this.devices.filter((device) => Object.keys(device.routing?.bgp?.neighbors ?? {}).length);
         if (withBgp.length === 1) return withBgp[0]!;
-        if (!withBgp.length) Ui.fail("No device has BGP neighbors.");
+        if (!withBgp.length) Ui.fail("No device in the project has BGP neighbors.");
         if (Ui.interactive) return this.pick(undefined, withBgp);
 
-        return Ui.fail(`Several devices have BGP neighbors. Give one: ${withBgp.map((device) => device.name).join(", ")}.`);
+        return Ui.fail(`More than one device has BGP neighbors. Give one of these: ${withBgp.map((device) => device.name).join(", ")}.`);
     }
 
     private static printBgp(sessions: readonly BgpSession[]): void {
-        const why = sessions.some((session) => session.reason);
+        const showsCause = sessions.some((session) => session.reason);
         const columns = [
             { title: "Neighbor" },
             { title: "State" },
             { title: "Prefixes", right: true },
             { title: "Uptime" },
             { title: "Remote" },
-            ...(why ? [{ title: "Why" }] : []),
+            ...(showsCause ? [{ title: "Cause" }] : []),
         ];
         const rows = sessions.map((session) => [
             session.neighbor,
@@ -663,7 +639,7 @@ export class ProjectCommands {
             session.prefixes,
             session.uptime,
             session.remote,
-            ...(why ? [ProjectCommands.downReason(session)] : []),
+            ...(showsCause ? [ProjectCommands.downReason(session)] : []),
         ]);
 
         console.log(Ui.table(columns, rows));
@@ -675,33 +651,29 @@ export class ProjectCommands {
             const seconds = Math.round((burst.at(-1)!.limit!.stoppedAt! - burst[0]!.limit!.stoppedAt!) / ProjectCommands.SECOND_MS);
 
             console.log(
-                `
-${listed} closed on their prefix limit within ${seconds} s of each other, from ${burst[0]!.limit!.stopped}. Several limits hit at once usually means a leak upstream, not growth. Find the leak before you raise a limit, then clear them with --clear-limit.`
+                `\n${listed} closed because of their prefix limits in ${seconds} s, from ${burst[0]!.limit!.stopped}. The usual cause is a route leak upstream, not an increase in correct routes. Before you increase a limit, find the leak. Then clear the sessions with \`--clear-limit\`.`
             );
         }
     }
 
-    /** With the limit and when the session closed, when the limit is why. */
     private static downReason(session: BgpSession): string {
         const { limit } = session;
         if (!limit) return session.reason ?? "";
 
-        const over = limit.max !== undefined ? `: over ${limit.max} prefixes` : "";
+        const over = limit.max !== undefined ? `: more than ${limit.max} prefixes` : "";
         const when = limit.stopped ? `, closed ${limit.stopped}` : "";
         return `${session.reason}${over}${when}`;
     }
 
-    /** A message repeated is folded into one line. */
     private static async printBgpLog(adapter: Platform, session: ReadSession, minutes: number): Promise<void> {
         const lines = ProjectCommands.foldLog(
-            await Ui.step(`Reading the BGP log of the last ${minutes} min`, () => adapter.bgpLog!(session, minutes))
+            await Ui.step(`Read the BGP log of the last ${minutes} min`, () => adapter.bgpLog!(session, minutes))
         );
-        const text = `\n--- BGP log, last ${minutes} min\n${lines.join("\n") || "(nothing)"}\n`;
+        const text = `\n--- BGP log, last ${minutes} min\n${lines.join("\n") || "(empty)"}\n`;
 
         process.stdout.write(text);
     }
 
-    /** A message repeated, such as one every 10 seconds, becomes one line with when it came first, when last, and how many times. */
     private static foldLog(lines: readonly BgpLogLine[]): string[] {
         const folded = new Map<string, { count: number; first: string; last: string }>();
 
@@ -721,23 +693,20 @@ ${listed} closed on their prefix limit within ${seconds} s of each other, from $
         });
     }
 
-    /**
-     * Logs in with the platform's own login, then joins the console to this terminal, or sends each line. Logs out when done, and frees the port on Ctrl-C or when the terminal closes, so no other program finds it held.
-     */
     async accessConsole(name: string | undefined, lines: string[], raw: boolean): Promise<void> {
         const device = await this.withSecrets(await this.pick(name));
         const dialect =
-            Platforms.find(device.platform)?.console ?? Ui.fail(`Circuit can't reach ${device.platform} through a console yet.`);
-        const serial = device.connection.console ?? Ui.fail(`${device.name} has no connection.console.`);
+            Platforms.find(device.platform)?.console ?? Ui.fail(`Circuit cannot connect to ${device.platform} through a console.`);
+        const serial = device.connection.console ?? Ui.fail(`${device.name} has no \`connection.console\`.`);
         const login = raw ? undefined : SerialConsole.of(device);
 
         let opened: ConsoleSession;
         try {
-            opened = await Ui.step(`Opening ${device.name}'s console, ${serial.port}`, () => SerialConsole.open(serial, 1));
+            opened = await Ui.step(`Open the console of ${device.name}, ${serial.port}`, () => SerialConsole.open(serial, 1));
         } catch (error) {
             const message = (error as Error).message;
             if (message.startsWith("busy:")) {
-                Ui.fail(`${device.name}: another program is using ${serial.port}. Close it, then try again.`);
+                Ui.fail(`${device.name}: a different program uses ${serial.port}. Close that program, and then try again.`);
             }
             Ui.fail(`${device.name}: ${message}`);
         }
@@ -767,7 +736,7 @@ ${listed} closed on their prefix limit within ${seconds} s of each other, from $
 
         if (login) {
             try {
-                await Ui.step(`Logging in to ${device.name}'s console as ${login.user}`, () =>
+                await Ui.step(`Log in to the console of ${device.name} as ${login.user}`, () =>
                     SerialConsole.login(opened.channel, dialect, login.user, login.password, serial.password_only)
                 );
             } catch (error) {
@@ -786,21 +755,19 @@ ${listed} closed on their prefix limit within ${seconds} s of each other, from $
         ProjectCommands.join(opened, device, loggedIn ? login?.user : undefined, leave);
     }
 
-    /** Joins the console to this terminal until Ctrl-] or the end of input. Every other key, Ctrl-C too, goes to the device. */
     private static join(opened: ConsoleSession, device: Device, user: string | undefined, leave: (code: number) => Promise<void>): void {
         const stdin = process.stdin;
-        const as = user ? `, logged in as ${user}` : "";
-        console.error(`${device.name}'s console${as}. Ctrl-] leaves.`);
+        const as = user ? ` as ${user}` : "";
+        console.error(`You are on the console of ${device.name}${as}. To close it, press Ctrl-].`);
 
         opened.channel.on("data", (chunk: Buffer) => process.stdout.write(chunk));
 
         if (stdin.isTTY) stdin.setRawMode(true);
 
         stdin.on("data", (data: Buffer) => {
-            const at = data.indexOf(ProjectCommands.LEAVE_KEY);
+            const at = data.indexOf(ProjectCommands.CTRL_RIGHT_BRACKET);
             const keys = at !== -1 ? data.subarray(0, at) : data;
 
-            // A terminal sends a carriage return for Enter. Text piped in ends its lines with a line feed, which the console takes as Enter too.
             if (keys.length) opened.channel.write(stdin.isTTY ? keys : keys.toString("utf8"));
             if (at !== -1) void leave(0);
         });
@@ -809,14 +776,13 @@ ${listed} closed on their prefix limit within ${seconds} s of each other, from $
         stdin.resume();
     }
 
-    /** Ping the device and stop when the path loses too much or is too slow, unless `force`. A device reached through its console has no path to measure. */
     private async checkPath(device: Device, force: boolean): Promise<void> {
         const host = device.connection.host;
         if (!host || this.optionsFor(device).console) return;
 
-        const measure = await Ui.step(`Measuring the path to ${host}`, () => PathCheck.measure(host));
+        const measure = await Ui.step(`Measure the path to ${host}`, () => PathCheck.measure(host));
         if (!measure) {
-            console.log(`path: not measured, because ping is not installed`);
+            console.log("path: Circuit did not measure it, because `ping` is not installed");
             return;
         }
 
@@ -824,14 +790,14 @@ ${listed} closed on their prefix limit within ${seconds} s of each other, from $
         console.log(`path: ${summary}`);
         if (!refuse) return;
 
-        const limits = `at most ${PathCheck.MAX_LOSS_PERCENT}% lost and ${PathCheck.MAX_AVERAGE_MS} ms on average`;
+        const limits = `${PathCheck.MAX_LOSS_PERCENT}% packet loss and an average of ${PathCheck.MAX_AVERAGE_MS} ms`;
         if (force) {
-            console.log(`path: worse than ${limits}; sending anyway because of --force`);
+            console.log(`path: worse than the limit of ${limits}, but Circuit continues because of \`--force\``);
             return;
         }
 
         Ui.fail(
-            `\nNot sent: the path is worse than ${limits}. A change sent over a lossy path can stop halfway and cut the device off. Fix the path, or add --force to send anyway.`
+            `\nCircuit did not send the changes. The path is worse than the limit of ${limits}. With packet loss, a change can stop before its end, and can disconnect the device. Correct the path, or add \`--force\` to ignore the limit.`
         );
     }
 }

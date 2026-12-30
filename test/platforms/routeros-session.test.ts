@@ -1,5 +1,3 @@
-// RouterOS read and apply over a real SSH session, against a fake device that answers like RouterOS 7.
-
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Platforms } from "../../src/platforms";
 import type { Device } from "../../src/model";
@@ -22,7 +20,6 @@ const before: Device = {
 let version = "7.23.5";
 let running = platform.render(before);
 
-/** Any command that is not a read, a dry parse, or the rollback guard changes the device to the desired config. */
 const fake = new FakeSshDevice("operator", (command) => {
     if (command === ":put [/system resource get version]") return `${version}\n`;
     if (command === RouterOsExport.READ) return `# 2026-10-23 10:00:00 by RouterOS ${version}\n${running}${RouterOsExport.END}\n`;
@@ -32,6 +29,7 @@ const fake = new FakeSshDevice("operator", (command) => {
         command.startsWith(":foreach k in=[/user ssh-keys find]")
     )
         return "";
+    if (command.startsWith(":foreach p in=[/interface ethernet find]")) return "# port ether1\r\n# port ether2\r\n";
     if (command.startsWith(":put [:parse ")) return "(evaluate)\n";
     if (/^\/system (backup|scheduler)|^\/file remove/.test(command)) return "";
 
@@ -51,7 +49,7 @@ afterAll(() => {
     fake.close();
 });
 
-test("a read and an apply over SSH change only what differs, guarded by a backup and a fresh login, and converge", async () => {
+test("A read and an apply through SSH change only the differences, with a backup and a new login as protection, and then converge", async () => {
     const plan = platform.plan(platform.render(device), await platform.read(device, [device]), options);
     expect(plan.steps.flatMap((step) => step.send)).toEqual(["/interface ethernet set [ find default-name=sfp28-1 ] comment=Switch"]);
 
@@ -67,12 +65,25 @@ test("a read and an apply over SSH change only what differs, guarded by a backup
     expect(again.steps).toEqual([]);
 });
 
-test("a RouterOS 6 device is refused before anything is read", async () => {
+test("Circuit rejects a RouterOS 6 device before it reads the config", async () => {
     version = "6.49.10";
     const count = fake.commands.length;
 
-    await expect(platform.read(device, [device])).rejects.toThrow("router runs RouterOS 6.49.10; this adapter renders for version 7");
+    await expect(platform.read(device, [device])).rejects.toThrow("router runs RouterOS 6.49.10. This adapter renders for version 7.");
     expect(fake.commands.slice(count)).toEqual([":put [/system resource get version]"]);
 
     version = "7.23.5";
+});
+
+test("A read of a CHR also gives its virtual ports, because the plan must disable a port that is not in the config", async () => {
+    const { name, site, platform: os, connection, system } = device;
+    const interfaces = { ethernet: { "virtual-1": { description: "Uplink" } } };
+    const chr: Device = { name, site, platform: os, connection, system, model: "CHR", interfaces };
+    running = platform.render(chr);
+
+    const current = await platform.read(chr, [chr]);
+    expect(current).toEndWith("\n# port ether1\n# port ether2\n");
+    expect(platform.plan(platform.render(chr), current, options).steps.flatMap((step) => step.send)).toEqual([
+        "/interface ethernet set [ find default-name=ether2 ] disabled=yes",
+    ]);
 });

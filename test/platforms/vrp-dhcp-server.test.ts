@@ -1,5 +1,3 @@
-// DHCP servers on VRP, against what a CE6855 on V200R005C00SPC800 printed for a pool. Addresses are from documentation ranges.
-
 import { expect, test } from "bun:test";
 import type { Device, DhcpServer } from "../../src/model";
 import { Vrp } from "../../src/platforms/vrp/index";
@@ -11,7 +9,6 @@ const options = { secrets: false, rollback: 10 };
 
 const sent = (desired: string, current: string) => vrp.plan(desired, current, options).steps.flatMap((step) => step.send);
 
-/** The example switch without its DHCP relay, serving `servers` itself. */
 const serving = (servers: Record<string, DhcpServer>): Device => ({
     ...switchDevice,
     services: { dhcp_server: servers },
@@ -31,7 +28,7 @@ const management: DhcpServer = {
     ],
 };
 
-test("a DHCP server renders as the pool the switch prints, outside its range excluded but for the gateway and reservations", () => {
+test("a DHCP server renders as the pool that the switch prints, with each address out of its range as an exclusion", () => {
     const device = serving({ management });
     const rendered = vrp.render(device);
 
@@ -57,7 +54,7 @@ test("a DHCP server renders as the pool the switch prints, outside its range exc
     expect(vrp.experimental(device)).toEqual(["services.dhcp_server.management"]);
 });
 
-test("a pool in a VRF names it first, a one-address exclusion is the address alone, and a lease of a day is the switch's own", () => {
+test("a pool in a VRF gives the VRF first, and does not write the lease time that is the default of the switch", () => {
     const rendered = vrp.render(
         serving({
             guests: {
@@ -83,7 +80,6 @@ test("a pool in a VRF names it first, a one-address exclusion is the address alo
     );
 });
 
-// The pools a CE6855 printed after `commit trial`, its trailing spaces kept. It prints static bindings by address.
 const printed = [
     "ip pool ctest",
     " gateway-list 192.0.2.1 ",
@@ -106,7 +102,7 @@ const printed = [
     "#",
 ].join("\n");
 
-test("the pools the switch printed plan nothing against the render", () => {
+test("the pools that the switch printed give an empty plan", () => {
     const servers = {
         ctest: { ...management, gateway: "192.0.2.1" },
         "ctest-vrf": {
@@ -135,7 +131,7 @@ test("the pools the switch printed plan nothing against the render", () => {
     expect(vrp.plan(pools, printed, options).steps).toEqual([]);
 });
 
-test("a pool whose gateway changes is removed and written again, as the switch changes a gateway only once the network is gone", () => {
+test("a new gateway removes the pool and writes it again", () => {
     const desired = printed.replace(/192\.0\.2\.1 \n/, "192.0.2.254\n").replace("192.0.2.201 192.0.2.254", "192.0.2.201 192.0.2.253");
 
     expect(sent(desired, printed)).toEqual([
@@ -156,7 +152,7 @@ test("a pool whose gateway changes is removed and written again, as the switch c
     ]);
 });
 
-test("a pool that changes undoes each changed line whole before it sends the new one", () => {
+test("a pool that changes removes each changed line before it sends the new line", () => {
     const current = [
         "ip pool management",
         " gateway-list 192.0.2.254",
@@ -191,7 +187,7 @@ test("a pool that changes undoes each changed line whole before it sends the new
     expect(sent("", `${current}\ndhcp enable\n`)).toEqual(["undo dhcp enable", "undo ip pool management"]);
 });
 
-test("what a pool can't hold is refused", () => {
+test("VRP rejects the settings that a pool cannot have", () => {
     const device = serving({
         "on a port": { ...management, interface: "10g-1" },
         elsewhere: { ...management, network: "203.0.113.0/24" },
@@ -205,12 +201,24 @@ test("what a pool can't hold is refused", () => {
     });
 
     expect(vrp.unsupported(device)).toEqual([
-        "services.dhcp_server.on a port, a pool name of letters, digits, '-', '_' and '.', 64 characters at most",
-        "services.dhcp_server.on a port.interface, the switch serves DHCP on VLAN interfaces and routed ports",
-        "services.dhcp_server.elsewhere.interface, which has no address in 203.0.113.0/24: the switch picks a pool by that address",
-        "services.dhcp_server.many-resolvers.dns, 8 servers at most",
-        "services.dhcp_server.ipv6.dns, IPv6, which DHCP gives no client",
-        "services.dhcp_server.seconds.lease_time, whole minutes up to 999 days on the platform",
-        "services.dhcp_server.described.reservations[0].description, which a static binding on the switch has no place for",
+        "services.dhcp_server.on a port: The name of a pool has only letters, digits, '-', '_', and '.', and a maximum of 64 characters. Write a different name.",
+        "services.dhcp_server.on a port.interface: The switch runs a DHCP server only on VLAN interfaces and routed ports. Write one of these.",
+        "services.dhcp_server.elsewhere.interface: The interface has no address in 203.0.113.0/24. The switch uses that address to select a pool. Write an interface with an address in that network.",
+        "services.dhcp_server.many-resolvers.dns: The switch accepts a maximum of 8 servers. Remove the others.",
+        "services.dhcp_server.ipv6.dns: DHCP gives only IPv4 servers to a client. Remove the IPv6 servers.",
+        "services.dhcp_server.seconds.lease_time: The switch accepts an integer number of minutes, to a maximum of 999 days, 23 hours, and 59 minutes. Write a multiple of 60 in that range.",
+        "services.dhcp_server.described.reservations[0].description: A static binding on the switch has no description. Remove description.",
+    ]);
+});
+
+test("VRP rejects a DHCPv6 pool with an incorrect name, and a DHCPv6 server on a port that has no routes", () => {
+    const device: Device = {
+        ...switchDevice,
+        services: { dhcpv6_server: { "guest-pool": { interface: "10g-1", dns: ["2001:db8::53"] } } },
+    };
+
+    expect(vrp.unsupported(device)).toEqual([
+        "services.dhcpv6_server.guest-pool: The name of a pool has only letters, digits, and '_', and a maximum of 31 characters. The switch rejects a '-'. Write a different name.",
+        "services.dhcpv6_server.guest-pool.interface: The switch runs a DHCPv6 server only on VLAN interfaces and routed ports. Write one of these.",
     ]);
 });

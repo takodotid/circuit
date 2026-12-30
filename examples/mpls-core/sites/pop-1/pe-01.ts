@@ -1,5 +1,3 @@
-// A provider edge router, a MikroTik CCR2216. IS-IS carries its loopback to pe-02, and LDP labels each loopback, so traffic crosses the core by label. iBGP carries the bank's VRF to pe-02 (L3VPN), and joins the museum and the library to their other sites (VPLS). Pseudowires carry the clinic's frames and the ISP's to pe-02 (VPWS). A targeted LDP session joins it to pe-03, across pe-02.
-
 import { as64500 } from "../../circuit";
 
 export default as64500.device({
@@ -34,7 +32,6 @@ export default as64500.device({
             },
         },
         loopback: { loopback: { addresses: ["10.255.0.1/32", "2001:db8:100:ffff::1/128"] } },
-        // The clinic's frames cross the core to pe-02 on this pseudowire, which has the same pw_id, MTU, and control word there.
         pseudowire: {
             "pw-clinic": {
                 description: "Clinic, to site 2 at pe-02",
@@ -44,24 +41,19 @@ export default as64500.device({
                 mtu: 1500,
                 control_word: true,
             },
-            // A QinQ port of the ISP's VLAN, as the ISP's port is: the ISP's frames cross with their own tags.
             "pw-isp": { description: "ISP, to handoff 2 at pe-02", peer: "10.255.0.2", pw_id: 500, qinq_vlan: "isp" },
         },
     },
 
     switching: {
         vlans: {
-            // The clinic's port and its pseudowire, alone in one VLAN.
             clinic: { id: 201, description: "Clinic, sites 1 and 2" },
-            // The ISP's own VLANs cross the core inside this one.
             isp: { id: 500, description: "ISP, handoffs 1 and 2" },
-            // The museum's two sites share one LAN: BGP finds the other PE with the museum's route target, and sets up a pseudowire to it.
             museum: {
                 id: 303,
                 description: "Museum, sites 1 and 2",
                 vpls: { route_distinguisher: "64500:303", route_targets: { import: ["64500:303"], export: ["64500:303"] }, site_id: 1 },
             },
-            // The library's two branches share one LAN as well: BGP finds the other PE, and LDP sets up the pseudowire (RFC 6074).
             library: {
                 id: 302,
                 description: "Library, branches 1 and 2",
@@ -76,13 +68,11 @@ export default as64500.device({
 
     routing: {
         router_id: "10.255.0.1",
-        // The bank's VRF, in an L3VPN with its VRF on pe-02: both export and import the bank's route target.
         vrfs: {
             bank: {
                 description: "Bank, offices 1 and 2",
                 route_distinguisher: "64500:101",
                 route_targets: { import: ["64500:101"], export: ["64500:101"] },
-                // Only the offices' networks cross the core, not the links to the bank's routers.
                 import_policy: "bank-offices",
                 export_policy: "bank-offices",
             },
@@ -91,7 +81,6 @@ export default as64500.device({
             { prefix: "10.1.1.0/24", next_hop: "172.16.1.2", vrf: "bank", description: "Bank, office 1's network" },
             { prefix: "2001:db8:b1:1::/64", next_hop: "2001:db8:b1:ff01::2", vrf: "bank", description: "Bank, office 1's IPv6 network" },
         ],
-        // Both routers are in area 49.0001, at level 2 only. The system ID is the loopback address.
         isis: {
             net: "49.0001.0102.5500.0001.00",
             level_capability: "level-2",
@@ -101,7 +90,6 @@ export default as64500.device({
                 "100g-1": { network: "point-to-point", metric: 10 },
             },
         },
-        // The LSR ID is the loopback, which IS-IS announces. LDP labels IPv4 and IPv6 routes, for the loopbacks only, on the link to pe-02. Its sessions run over IPv4, as on every router here, since the pseudowire and the targeted session run to an LSR ID. pe-03 is no neighbor, so LDP holds a targeted session with it, and pe-03 has one back.
         mpls: {
             ldp: {
                 lsr_id: "10.255.0.1",
@@ -112,11 +100,9 @@ export default as64500.device({
                 targets: ["10.255.0.3"],
                 import_policy: "loopbacks",
                 export_policy: "loopbacks",
-                // Traffic between pe-01 and pe-03 goes by pe-02's labels, so over their session the two give each other only their own loopback's.
                 neighbors: { "10.255.0.3": { import_policy: "pe-03-loopback", export_policy: "own-loopback" } },
             },
         },
-        // The iBGP sessions between the loopbacks carry the VRFs' routes, each with its label, and the VPLS routes, and no other routes. IPv4 and VPLS routes go between the LSR IDs, and IPv6 routes between the IPv6 loopbacks (RFC 4659).
         bgp: {
             neighbors: {
                 "pe-02": {

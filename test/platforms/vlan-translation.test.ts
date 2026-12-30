@@ -1,5 +1,3 @@
-// VLAN translation. The Junos statements are as a QFX5100 with Junos 21.4R3 printed them in the candidate of a `commit check`, which was rolled back: nothing was committed. The RouterOS lines are as a CHR with RouterOS 7.24.6 exported them.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, Port } from "../../src/model";
@@ -7,7 +5,6 @@ import { Platforms } from "../../src/platforms";
 
 const options = { secrets: false, rollback: 10 };
 
-/** A switch whose port `port` carries `bank` tagged 300 on its cable, and `servers` as its own ID. */
 function translating(platform: string, model: string, port: string, settings: Port = {}): Device {
     return {
         name: "sw-01",
@@ -32,13 +29,13 @@ const sent = (platform: string, desired: string, current: string) =>
 
 const messages = (device: Device) => Checks.run([device], undefined, { experimental: true }).map((finding) => finding.message);
 
-test("Junos translates on the trunk's unit, with the VLAN still a member, experimentally, and plans nothing against how the switch printed it", () => {
+test("Junos translates on the unit of the trunk and keeps the VLAN as a member, with `--experimental`, and the printed config causes no change", () => {
     const junos = Platforms.get("junos");
     const device = translating("junos", "QFX5100-48S-6Q", "10g-21");
     const desired = junos.render(device);
 
     expect(messages(device)).toEqual([
-        "interfaces.ethernet.10g-21.vlan_translation is not tested on a real device yet. circuit apply sends it only with --experimental: try it on a lab device first.",
+        "interfaces.ethernet.10g-21.vlan_translation is not tested on a real device. To send it, use circuit apply --experimental. First, test it on a lab device.",
     ]);
     expect(junos.unsupported(device)).toEqual([]);
     expect(junos.experimental!(device)).toEqual(["interfaces.ethernet.10g-21.vlan_translation"]);
@@ -54,11 +51,11 @@ set interfaces xe-0/0/20 unit 0 family ethernet-switching vlan-rewrite translate
     expect(sent("junos", plain, desired)).toEqual(["delete interfaces xe-0/0/20 unit 0 family ethernet-switching vlan-rewrite"]);
 });
 
-test("Junos refuses translation beside a native VLAN, which the switch warns about, and to a QinQ VLAN", () => {
+test("Junos rejects translation to a QinQ VLAN, and translation on a port with a native VLAN, which causes a warning on the switch", () => {
     const junos = Platforms.get("junos");
     const native = translating("junos", "QFX5100-48S-6Q", "10g-21", { native_vlan: "servers" });
     expect(junos.unsupported(native)).toContain(
-        "interfaces.ethernet.10g-21.vlan_translation beside native_vlan, which the switch warns a trunk should not have"
+        "interfaces.ethernet.10g-21.vlan_translation: The trunk also has native_vlan, and the switch gives a warning for the two together. Remove one of them."
     );
 
     const qinq = translating("junos", "QFX5100-48S-6Q", "10g-21", {
@@ -67,11 +64,11 @@ test("Junos refuses translation beside a native VLAN, which the switch warns abo
     });
     qinq.interfaces!.ethernet!["10g-22"] = { qinq_vlan: "hall-2" };
     expect(junos.unsupported(qinq)).toContain(
-        "interfaces.ethernet.10g-21.vlan_translation to hall-2, a QinQ VLAN, which a trunk joins on a unit of its own"
+        "interfaces.ethernet.10g-21.vlan_translation to hall-2: This is a QinQ VLAN, and a trunk joins it with a different unit. Write a different VLAN."
     );
 });
 
-test("RouterOS translates with a VLAN interface on the port, a bridge port of its own, off the switch chip, and plans nothing as a CHR printed it", () => {
+test("RouterOS translates with a VLAN interface on the port and a bridge port without hardware offload, and the plan against the printed config is empty", () => {
     const routeros = Platforms.get("routeros");
     const device = translating("routeros", "CCR2216-1G-12XS-2XQ", "25g-3", { native_vlan: "hall-2" });
     const desired = routeros.render(device);
@@ -100,7 +97,7 @@ test("RouterOS translates with a VLAN interface on the port, a bridge port of it
     );
 });
 
-test("RouterOS refuses translation beside spanning tree, which its VLAN interface's BPDUs break, on a LAG, beside a switch rule, and under a taken name", () => {
+test("RouterOS rejects translation with spanning tree, on a LAG, with a switch rule, and with a name that is in use", () => {
     const routeros = Platforms.get("routeros");
     const device = translating("routeros", "CCR2216-1G-12XS-2XQ", "25g-3", { ingress_acl: "edge" });
     device.switching = { ...device.switching, stp: {}, acls: { edge: [{ then: "accept" }] } };
@@ -109,25 +106,27 @@ test("RouterOS refuses translation beside spanning tree, which its VLAN interfac
 
     expect(routeros.unsupported(device)).toEqual(
         expect.arrayContaining([
-            "interfaces.lag.uplink.vlan_translation, on a LAG, which is not tested on a device yet",
-            "interfaces.ethernet.25g-3.vlan_translation beside switching.stp: RouterOS translates with a VLAN interface on the port, which sends BPDUs of its own, tagged with the ID on the cable, even with stp: false. Remove one of them",
-            "interfaces.ethernet.25g-3.ingress_acl beside vlan_translation, not tested on a device yet",
-            "interfaces.ethernet.25g-3.vlan_translation from 300: RouterOS names the VLAN interface that translates it sfp28-3-vlan300, which another interface has. Rename that one",
+            "interfaces.lag.uplink.vlan_translation: This key was not tested on a LAG. Remove vlan_translation.",
+            "interfaces.ethernet.25g-3.vlan_translation with switching.stp: RouterOS translates with a VLAN interface on the port. That interface sends BPDUs with the ID on the cable as their tag, also with stp: false. Remove one of the two keys.",
+            "interfaces.ethernet.25g-3.ingress_acl with vlan_translation: This was not tested on a device. Remove one of the two keys.",
+            "interfaces.ethernet.25g-3.vlan_translation from 300: The VLAN interface that translates it gets the name sfp28-3-vlan300, and a different interface has that name. Rename that interface.",
         ])
     );
 });
 
-test("FortiOS refuses translation, and Raisecom ROS builds it on a port", () => {
+test("FortiOS rejects translation, and Raisecom ROS builds it on a port", () => {
     expect(Platforms.get("raisecom-ros").unsupported(translating("raisecom-ros", "RAX721-C-6C48", "10g-1"))).toEqual([]);
 
-    const refusals: [string, string, string, string][] = [["fortios", "FG-3700D", "10g-1", "ports are routed"]];
+    const refusals: [string, string, string, string][] = [
+        ["fortios", "FG-3700D", "10g-1", "FortiOS routes all ports, and does not switch. Remove it."],
+    ];
     for (const [platform, model, port, reason] of refusals)
         expect(Platforms.get(platform).unsupported(translating(platform, model, port))).toContain(
-            `interfaces.ethernet.${port}.vlan_translation, ${reason}`
+            `interfaces.ethernet.${port}.vlan_translation: ${reason}`
         );
 });
 
-test("validate gives each translated VLAN one ID on the cable, from the port's trunk VLANs, and no ID of a VLAN the port carries", () => {
+test("validate accepts one cable ID for each translated VLAN of the trunk, and rejects the ID of a different VLAN on the port", () => {
     const device = translating("junos", "QFX5100-48S-6Q", "10g-21", {
         trunk_vlans: ["bank", "servers"],
         vlan_translation: [
@@ -140,14 +139,14 @@ test("validate gives each translated VLAN one ID on the cable, from the port's t
 
     expect(messages(device)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-21.vlan_translation[1].from 300 is translated twice on the port: write it once",
-            "interfaces.ethernet.10g-21.vlan_translation[1].to hall-2 is not in trunk_vlans: the port carries its trunk VLANs only. Add it there",
-            "interfaces.ethernet.10g-21.vlan_translation[2].from 4095 is outside 1-4094",
-            "interfaces.ethernet.10g-21.vlan_translation[2].to bank has two IDs on the port: write it once",
-            "interfaces.ethernet.10g-21.vlan_translation[3].from 100 is the ID of servers, which the port carries: pick another ID",
+            "interfaces.ethernet.10g-21.vlan_translation[1].from 300 is on the port two times. Remove one of them.",
+            "interfaces.ethernet.10g-21.vlan_translation[1].to hall-2 is not in trunk_vlans. Add it there.",
+            "interfaces.ethernet.10g-21.vlan_translation[2].from 4095 is not an integer from 1 to 4094.",
+            "interfaces.ethernet.10g-21.vlan_translation[2].to bank has two IDs on the port. Remove one of them.",
+            "interfaces.ethernet.10g-21.vlan_translation[3].from 100 is the ID of servers, which is also on the port. Write a different ID.",
         ])
     );
     expect(messages(translating("junos", "QFX5100-48S-6Q", "10g-21", { vlan_translation: [] }))).toContain(
-        "interfaces.ethernet.10g-21.vlan_translation is empty: write each VLAN and the ID it has on this port, or remove it"
+        "interfaces.ethernet.10g-21.vlan_translation is empty. Write each VLAN and its ID on this port, or remove vlan_translation."
     );
 });

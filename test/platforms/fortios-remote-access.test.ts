@@ -1,12 +1,9 @@
-// IPsec remote access on FortiOS (decision 227), as a FG-3700D on FortiOS 6.2.2 took it in a test VDOM.
-
 import { expect, test } from "bun:test";
 import type { Device, IpsecRemoteAccess } from "../../src/model";
 import { FortiOs } from "../../src/platforms/fortios";
 import { Fixtures } from "../fixtures";
 
 const platform = new FortiOs();
-// Its certificate's file stands in for both, from the fixtures' folder.
 const pem = Object.values(Fixtures.device("platforms--example-firewall").system?.certificates ?? {})[0]!.certificate_file;
 const options = { secrets: false, rollback: 10 };
 
@@ -45,12 +42,11 @@ const firewall: Device = {
     services: { ipsec_remote_access: { laptops: access } },
 };
 
-/** A section of the render, as `show` prints it. */
 function section(rendered: string, name: string): string {
     return new RegExp(`^config ${name}\\n[\\s\\S]*?^end$`, "m").exec(rendered)?.[0] ?? "";
 }
 
-test("remote access with certificates is a dial-up phase 1 with mode-cfg, the peer of its CA, and a phase 2 for the selector", () => {
+test("remote access with certificates becomes a dial-up phase 1, a peer for its CA, and a phase 2 for the selector", () => {
     const rendered = platform.render(firewall);
 
     expect(section(rendered, "vpn ipsec phase1-interface")).toBe(
@@ -96,7 +92,7 @@ test("remote access with certificates is a dial-up phase 1 with mode-cfg, the pe
     expect(platform.experimental(firewall)).toEqual([]);
 });
 
-test("remote access with EAP passes users to a RADIUS entry of its name, through a group of another name, and stays experimental", () => {
+test("remote access with EAP is experimental, and uses a RADIUS entry through a group with a different name", () => {
     const eap: Device = {
         ...firewall,
         services: {
@@ -128,20 +124,20 @@ test("remote access with EAP passes users to a RADIUS entry of its name, through
     expect(platform.experimental(eap)).toEqual(["services.ipsec_remote_access.laptops.radius"]);
 });
 
-test("FortiOS refuses what it can't hold, or no FortiGate tried", () => {
+test("Circuit rejects remote access settings that FortiOS cannot have, or that we did not test", () => {
     const refused = (changes: Partial<IpsecRemoteAccess>, name = "laptops") =>
         platform
             .unsupported({ ...firewall, services: { ipsec_remote_access: { [name]: { ...access, ...changes } as IpsecRemoteAccess } } })
             .filter((gap) => gap.startsWith("services.ipsec_remote_access"));
 
     expect(refused({ traffic_selectors: [{ local_prefix: "198.51.100.0/27" }, { local_prefix: "198.51.100.32/27" }] })).toEqual([
-        "services.ipsec_remote_access.laptops.traffic_selectors holds 2: one was tested on FortiOS. Write one prefix that holds them",
+        "services.ipsec_remote_access.laptops.traffic_selectors has 2 selectors: We tested only one on FortiOS. Write one prefix that contains them all.",
     ]);
     expect(refused({ dns: ["192.0.2.53", "192.0.2.54", "192.0.2.55", "192.0.2.56"] })).toEqual([
-        "services.ipsec_remote_access.laptops.dns, at most 3 on FortiOS",
+        "services.ipsec_remote_access.laptops.dns: FortiOS accepts a maximum of 3 DNS servers. Remove the others.",
     ]);
     expect(refused({}, "laptops-and-phones")).toEqual([
-        "services.ipsec_remote_access.laptops-and-phones, a name of 15 characters at most: its phase 1 makes an interface of it",
+        "services.ipsec_remote_access.laptops-and-phones: Its phase 1 makes an interface with this name. Thus the name has a maximum of 15 characters. Write a shorter name.",
     ]);
     expect(
         refused({
@@ -149,11 +145,11 @@ test("FortiOS refuses what it can't hold, or no FortiGate tried", () => {
             radius: [{ address: "192.0.2.10", secret_key: { secret: "EXAMPLE_RADIUS" }, acct_port: 1646 }],
         })
     ).toEqual([
-        "services.ipsec_remote_access.laptops.radius[0].acct_port, FortiOS 6.2.2 leaves an accounting server's port out of show at times, so the plan would never settle: leave it out for 1813",
+        "services.ipsec_remote_access.laptops.radius[0].acct_port: At times, FortiOS 6.2.2 does not show the port of an accounting server. Thus the plan is not always empty. Remove acct_port, and the device uses 1813.",
     ]);
 });
 
-test("a remote access goes before the peer of its CA is deleted", () => {
+test("the plan deletes the remote access before it deletes the peer of its CA", () => {
     const rendered = platform.render(firewall);
     const bare = platform.render({ ...firewall, services: undefined });
     const titles = platform.plan(bare, rendered, options).steps.map((step) => step.title);

@@ -4,7 +4,7 @@ import { EditorBuffer, TextEditor } from "../../src/cli/text-editor";
 import type { TerminalInput, TerminalOutput } from "../../src/cli/text-editor";
 
 describe("keys", () => {
-    test("arrows, Home, End, Delete and the controls", () => {
+    test("the editor knows the arrows, `Home`, `End`, `Delete`, and the control keys", () => {
         expect(TextEditor.keys("\x1b[A\x1b[B\x1b[C\x1b[D\x1b[H\x1b[F\x1b[3~\x1b[5~\x1b[6~").map((key) => key.kind)).toEqual([
             "up",
             "down",
@@ -20,20 +20,20 @@ describe("keys", () => {
         expect(TextEditor.keys("\x18").map((key) => key.kind)).toEqual(["quit"]);
     });
 
-    test("Esc alone leaves; Esc that starts a sequence does not", () => {
+    test("`Esc` closes the editor, but not when it is the start of a sequence", () => {
         expect(TextEditor.keys("\x1b")).toEqual([{ kind: "quit" }]);
         expect(TextEditor.keys("\x1b[A")).toEqual([{ kind: "up" }]);
     });
 
-    test("typed text stays together, and Enter sent as \\r\\n is one Enter", () => {
+    test("the text stays together, and `\\r\\n` is one `Enter`", () => {
         expect(TextEditor.keys("ab\r\ncd")).toEqual([{ kind: "text", text: "ab" }, { kind: "enter" }, { kind: "text", text: "cd" }]);
     });
 
-    test("a paste is text, even with lines and escapes in it", () => {
+    test("the pasted data is text, although it contains lines and control sequences", () => {
         expect(TextEditor.keys("\x1b[200~A=1\r\nB=\x1b2\x1b[201~")).toEqual([{ kind: "text", text: "A=1\r\nB=\x1b2" }]);
     });
 
-    test("an unknown sequence, and Ctrl with an arrow, are read without breaking the rest", () => {
+    test("the editor ignores an unknown sequence, and reads the keys after it", () => {
         expect(TextEditor.keys("\x1b[1;5Cx\x1b[99zy")).toEqual([
             { kind: "right" },
             { kind: "text", text: "x" },
@@ -43,7 +43,7 @@ describe("keys", () => {
 });
 
 describe("the buffer", () => {
-    test("typing, a new line, backspace across lines, delete", () => {
+    test("you can add text, add a line, and remove characters", () => {
         const buffer = new EditorBuffer("A=1\nB=2\n");
         buffer.move("end");
         buffer.insert("0");
@@ -59,7 +59,7 @@ describe("the buffer", () => {
         expect(buffer.modified).toBe(true);
     });
 
-    test("a paste of several lines lands at the cursor", () => {
+    test("the pasted lines go to the position of the cursor", () => {
         const buffer = new EditorBuffer("X=\n");
         buffer.move("end");
         buffer.insert("a\r\nY=b\nZ=");
@@ -67,7 +67,34 @@ describe("the buffer", () => {
         expect([buffer.row, buffer.col]).toEqual([2, 2]);
     });
 
-    test("the cursor stays inside the text", () => {
+    test("at the end of a line, `Delete` and `Backspace` put two lines together, and the arrows go to the next line", () => {
+        const buffer = new EditorBuffer("a\nb\nc\n");
+        buffer.move("end");
+        buffer.delete();
+        expect(buffer.text()).toBe("ab\nc\n");
+
+        buffer.move("end");
+        buffer.move("right");
+        expect([buffer.row, buffer.col]).toEqual([1, 0]);
+        buffer.move("left");
+        expect([buffer.row, buffer.col]).toEqual([0, 2]);
+
+        buffer.move("right");
+        buffer.backspace();
+        expect(buffer.text()).toBe("abc\n");
+        expect([buffer.row, buffer.col]).toEqual([0, 2]);
+    });
+
+    test("at the start and at the end of the text, `Backspace` and `Delete` change nothing", () => {
+        const buffer = new EditorBuffer("a");
+        buffer.backspace();
+        buffer.move("end");
+        buffer.delete();
+        expect(buffer.text()).toBe("a\n");
+        expect(buffer.modified).toBe(false);
+    });
+
+    test("the cursor stays in the text", () => {
         const buffer = new EditorBuffer("long line\nab\n");
         buffer.move("end");
         buffer.move("down");
@@ -78,7 +105,6 @@ describe("the buffer", () => {
     });
 });
 
-/** A terminal the test types into. */
 function terminal() {
     const input = Object.assign(new EventEmitter(), {
         raw: false,
@@ -95,7 +121,7 @@ function terminal() {
 }
 
 describe("the editor", () => {
-    test("saves with Ctrl+S, leaves with Ctrl+Q, and gives the terminal back", async () => {
+    test("saves with `Ctrl+S`, closes with `Ctrl+Q`, and restores the terminal", async () => {
         const t = terminal();
         const saved: string[] = [];
         const done = TextEditor.open({
@@ -116,7 +142,7 @@ describe("the editor", () => {
         expect(t.drawn.at(-1)).toContain("\x1b[?1049l");
     });
 
-    test("a save that fails says why, and leaving unsaved takes a second Ctrl+Q", async () => {
+    test("shows the problem if it cannot save, and closes without a save only at the second `Esc`", async () => {
         const t = terminal();
         let left = false;
         const done = TextEditor.open({

@@ -1,7 +1,5 @@
-// Classes and trust on Raisecom ROS, as a RAX721 on ROS 6.5.2 printed them on spare ports (tako-mmr-01, 2026-11-27, #419). One port was switched, one switched nothing, and one was routed. Circuit's plans applied, changed, and removed them, each plan after empty but for the ports in service, which the test left alone.
-
 import { expect, test } from "bun:test";
-import type { Device } from "../../src/model";
+import type { Device, Port } from "../../src/model";
 import { Platforms } from "../../src/platforms";
 import { Fixtures } from "../fixtures";
 
@@ -20,7 +18,6 @@ const CLASSES: Qos = {
     default_class: "best-effort",
 };
 
-/** The core switch with three spare ports, without its LAG: a switched port that trusts the DSCP, a port that trusts nothing, and a routed port that trusts both. */
 function tested(qos: Qos | null = CLASSES, ethernet: object = {}): Device {
     return {
         ...core,
@@ -38,7 +35,6 @@ function tested(qos: Qos | null = CLASSES, ethernet: object = {}): Device {
     } as Device;
 }
 
-/** How the switch printed the maps and the three ports. The maps print one after the other, with no `!` between them. */
 const PRINTED = `mls qos mapping dscp-to-local-priority 1
    dscp 8 to local-priority 0
    dscp 9 to local-priority 0
@@ -174,7 +170,6 @@ mls qos dscp-to-local-priority 1
 !
 `;
 
-/** The maps and the three ports, from a render or from what the switch printed. */
 const blocks = (config: string) =>
     config
         .split("!\n")
@@ -185,7 +180,7 @@ const blocks = (config: string) =>
 const sent = (desired: string, current: string) =>
     platform.plan(desired, current, { secrets: false, rollback: 0 }).steps.flatMap((step) => step.send);
 
-test("classes render as the switch printed them, and the next plan is empty", () => {
+test("the configuration of classes agrees with the output of the switch, and the next plan is empty", () => {
     expect(platform.unsupported(tested())).toEqual([]);
     expect(platform.experimental?.(tested())).toEqual([
         "qos.classes",
@@ -195,7 +190,6 @@ test("classes render as the switch printed them, and the next plan is empty", ()
 
     const rendered = platform.render(tested());
     expect(rendered).toContain("   dscp 46 to local-priority 1\n   dscp 47 to local-priority 0\n   dscp 48 to local-priority 3\n");
-    // A switched port trusts the PCP until told, and a routed port the DSCP, which prints nothing.
     expect(blocks(rendered)).toContain(
         "interface tengigabitethernet 1/3/12\ndescription ctest-trusted\nswitchport access vlan 3990\nmls qos trust dscp\nmls qos dscp-to-local-priority 1\n"
     );
@@ -205,11 +199,11 @@ test("classes render as the switch printed them, and the next plan is empty", ()
     expect(sent(blocks(rendered), blocks(PRINTED))).toEqual([]);
 });
 
-test("without classes, a port keeps the switch's own trust, and no map is written", () => {
+test("without classes, a port keeps the trust of the switch, and Circuit writes no map", () => {
     expect(platform.render(tested(null))).not.toContain("mls qos");
 });
 
-test("a map a port uses lets the port go before it changes, and the port takes it again after", () => {
+test("Circuit removes a map from its port, changes the map, and binds it to the port again", () => {
     const changed = tested({ ...CLASSES, classes: { ...CLASSES.classes, video: { dscp: ["af41"] } } });
     expect(sent(blocks(platform.render(changed)), blocks(PRINTED))).toEqual([
         "interface tengigabitethernet 1/3/12",
@@ -231,7 +225,7 @@ test("a map a port uses lets the port go before it changes, and the port takes i
     ]);
 });
 
-test("a DSCP back in the switch's own queue is set to it, and a port that stops trusting takes the other map in place", () => {
+test("Circuit sets a DSCP back to the queue of the switch, and a port without trust gets the other map", () => {
     const changed = tested(
         { ...CLASSES, classes: { ...CLASSES.classes, video: { dscp: ["af41", "af42", "af43", "af31"] } } },
         { "10g-12": { description: "ctest-trusted", access_vlan: "ctest", qos_trust: ["pcp"] } }
@@ -241,13 +235,13 @@ test("a DSCP back in the switch's own queue is set to it, and a port that stops 
     expect(steps.slice(-3)).toEqual(["interface tengigabitethernet 1/3/12", "mls qos dscp-to-local-priority 2", "exit"]);
 });
 
-test("the maps go once no port uses them", () => {
+test("Circuit removes the maps after no port uses them", () => {
     const steps = sent(blocks(platform.render(tested(null))), blocks(PRINTED));
     expect(steps.slice(-2)).toEqual(["no mls qos mapping dscp-to-local-priority 2", "no mls qos mapping dscp-to-local-priority 1"]);
     expect(steps).toContain("no mls qos trust");
 });
 
-test("what the switch can't do with classes is refused, with why", () => {
+test("Circuit rejects each class setting that the switch does not have, and tells the cause", () => {
     const device = {
         ...tested({
             ...CLASSES,
@@ -262,14 +256,26 @@ test("what the switch can't do with classes is refused, with why", () => {
         },
     } as Device;
     expect(platform.unsupported(device).filter((message) => /qos|scheduler/.test(message))).toEqual([
-        "qos.classes.phones.pcp, a port here binds no PCP map: `mls qos mapping cos-to-local-priority` makes one, but no line on a port takes it",
-        "qos.classes beside a LAG, not built yet: no LAG has taken the trust settings",
-        "qos.schedulers.uplink, ROS 6.5.2 has no queue scheduler to set: a port's flow-queue profile shapes each queue alone, and `mls qos queue` is refused",
-        "qos.marking, not built: the switch marks with a traffic policy on the port a packet arrives on, which marks what it switches within a VLAN as well as what it routes",
-        "interfaces.vlan_interface.ctest.qos_trust on a VLAN interface: the switch sorts a packet on the port it arrives on. Write it on the VLAN's ports",
+        "qos.classes.phones.pcp: A port on this platform cannot use a PCP map. `mls qos mapping cos-to-local-priority` makes a map, but no command on a port accepts it. Remove pcp.",
+        "qos.classes with a LAG: Circuit did not test the trust settings on a LAG. Remove the LAG or qos.classes.",
+        "qos.schedulers.uplink: ROS 6.5.2 has no queue scheduler. The flow-queue profile of a port shapes each queue independently, and the switch rejects `mls qos queue`. Remove the scheduler.",
+        "qos.marking: Circuit does not build this on Raisecom ROS. The switch marks with a traffic policy on the input port, and this policy marks the packets that the port routes and also those that it switches in a VLAN. Remove qos.marking.",
+        "interfaces.vlan_interface.ctest.qos_trust on a VLAN interface: The switch sorts a packet on its input port. Write qos_trust on the ports of the VLAN.",
     ]);
 
     const nine = ["cs0", "cs1", "cs2", "cs3", "cs4", "cs5", "cs6", "cs7", "ef"];
     const many = tested({ classes: Object.fromEntries(nine.map((dscp) => [dscp, { dscp: [dscp] }])), default_class: "cs0" } as Qos);
-    expect(platform.unsupported(many)).toEqual(["qos.classes, 9 of them: a port has 8 queues"]);
+    expect(platform.unsupported(many)).toEqual(["qos.classes, 9 classes: A port has 8 queues, one for each class. Remove the others."]);
+});
+
+test("Circuit rejects a rate limit with two rates, because the switch writes no DSCP on the packets above them", () => {
+    const device = structuredClone(tested(CLASSES));
+    const [port] = Object.keys(device.interfaces!.ethernet!);
+    device.interfaces!.ethernet![port as "10g-1"]!.rate_limit = {
+        input: { cir: "100 Mbps", pir: "200 Mbps", exceed: { dscp: "cs1" } },
+    } as unknown as NonNullable<Port["rate_limit"]>;
+
+    expect(platform.unsupported(device).filter((message) => message.includes("two rates"))).toEqual([
+        `interfaces.ethernet.${port}.rate_limit.input, two rates: The switch polices them, but writes no DSCP on the packets above them. A policer sets only a local priority. Write one rate.`,
+    ]);
 });

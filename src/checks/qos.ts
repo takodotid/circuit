@@ -5,12 +5,9 @@ import { RateLimitChecks } from "./rate-limit";
 
 type Report = (message: string) => void;
 
-/** Marking rules write a DSCP by its IANA name, an IEEE 802.1Q priority, or a class. Classes split the DSCPs and PCPs between them, and each scheduler has a queue for each class, with a depth and the thresholds of RED in whole numbers. */
 export class QosChecks {
-    /** The highest PCP, three bits (IEEE 802.1Q). */
     private static readonly MAX_PCP = 7;
 
-    /** A share is a percent, and the shares of a scheduler add up to all of it. */
     private static readonly PERCENT = 100;
 
     static check(device: Device, report: Report): void {
@@ -20,10 +17,10 @@ export class QosChecks {
 
             if (!then || typeof then !== "object")
                 report(
-                    `${where}.then ${JSON.stringify(then)} is no marking: write it as { dscp: "ef" }, { pcp: 5 }, { class: "voice" }, or several`
+                    `${where}.then ${JSON.stringify(then)} is not a marking. Write one or more of dscp, pcp, and class, such as { dscp: "ef" }, { pcp: 5 }, or { class: "voice" }.`
                 );
             else if (rule.then.dscp === undefined && rule.then.pcp === undefined && rule.then.class === undefined)
-                report(`${where}.then marks nothing: write dscp, pcp, class, or several`);
+                report(`${where}.then has no mark. Write one or more of dscp, pcp, and class.`);
             else {
                 if (rule.then.dscp !== undefined) QosChecks.dscp(`${where}.then.dscp`, rule.then.dscp, report);
                 if (rule.then.pcp !== undefined) QosChecks.pcp(`${where}.then.pcp`, rule.then.pcp, report);
@@ -31,7 +28,7 @@ export class QosChecks {
 
             const matched = rule.if?.dscp;
             if (Array.isArray(matched) && !matched.length)
-                report(`${where}.if.dscp is an empty list, which matches no packet: leave it out`);
+                report(`${where}.if.dscp is an empty list, thus the rule matches no packet. Write a DSCP, or remove dscp.`);
             for (const dscp of [matched ?? []].flat()) QosChecks.dscp(`${where}.if.dscp`, dscp, report);
         });
 
@@ -44,7 +41,6 @@ export class QosChecks {
             if (limit.exceed && typeof limit.exceed === "object") QosChecks.dscp(`${where}.exceed.dscp`, limit.exceed.dscp, report);
     }
 
-    /** What a port trusts is a DSCP or a PCP, each once, on the LAG rather than its members. */
     private static trust(device: Device, report: Report): void {
         const kinds = ["ethernet", "lag", "vlan_interface"] as const;
         for (const kind of kinds)
@@ -53,21 +49,18 @@ export class QosChecks {
                 if (trust === undefined) continue;
                 const where = `interfaces.${kind}.${name}.qos_trust`;
                 if (!Array.isArray(trust)) {
-                    report(`${where} ${JSON.stringify(trust)} is no list: write ["dscp"], ["pcp"], or ["dscp", "pcp"]`);
+                    report(`${where} ${JSON.stringify(trust)} is not a list. Write ["dscp"], ["pcp"], or ["dscp", "pcp"].`);
                     continue;
                 }
 
                 for (const value of trust as unknown[])
-                    if (value !== "dscp" && value !== "pcp") report(`${where}: ${JSON.stringify(value)} is neither "dscp" nor "pcp"`);
-                if (new Set(trust).size < trust.length) report(`${where} lists a mark twice: write each once`);
+                    if (value !== "dscp" && value !== "pcp") report(`${where}: ${JSON.stringify(value)} is not "dscp" or "pcp".`);
+                if (new Set(trust).size < trust.length) report(`${where} has a mark two times. Remove one of them.`);
                 const lag = kind === "ethernet" ? device.interfaces?.ethernet?.[name]?.in_lag : undefined;
-                if (lag && trust.length) report(`${where} is on a member of ${lag}: write it on the LAG`);
+                if (lag && trust.length) report(`${where} is on a member of ${lag}. Write it on the LAG.`);
             }
     }
 
-    /**
-     * The DSCPs or PCPs that classes list, which no port or interface trusts. A packet that arrives then takes those classes only through a marking rule. It is a warning: a network may sort by marking alone.
-     */
     static warnings(device: Device): Finding[] {
         const qos = device.qos;
         if (!qos?.classes) return [];
@@ -84,26 +77,27 @@ export class QosChecks {
             found.push({
                 level: "warning",
                 device: device.name,
-                message: `qos.classes: no port or interface trusts the ${mark}, so a packet that arrives takes ${listing.join(", ")} only through a marking rule. Write qos_trust: ["${field}"] on each port whose ${mark} you trust`,
+                message: `qos.classes: no port or interface trusts the ${mark}, thus only a marking rule can put a packet in ${listing.join(", ")}. Write qos_trust: ["${field}"] on each port that has a ${mark} that you trust.`,
             });
         }
         return found;
     }
 
-    /** Each DSCP is in one class at most, and the default class takes the rest. A scheduler's queues hold classes. */
     private static classes(device: Device, report: Report): void {
         const qos = device.qos;
         const names = Object.keys(qos?.classes ?? {});
         if (names.length && qos?.default_class === undefined)
-            report(`qos.classes without default_class: write the class of every packet no other class takes, one of ${names.join(", ")}`);
+            report(
+                `qos.classes is set without default_class, which is the class for all other packets. Write default_class, with one of ${names.join(", ")}.`
+            );
         if (!names.length && Object.keys(qos?.schedulers ?? {}).length)
-            report("qos.schedulers without classes: write qos.classes, the classes their queues hold");
+            report("qos.schedulers is set without qos.classes. Write qos.classes, which gives the classes of the queues.");
 
         const owners = { dscp: new Map<unknown, string>(), pcp: new Map<unknown, string>() };
         for (const [name, settings] of Object.entries(qos?.classes ?? {})) {
             const where = `qos.classes.${name}`;
             if (settings?.dscp === undefined && settings?.pcp === undefined) {
-                report(`${where} lists no DSCP and no PCP: write at least one, such as dscp: ["ef"]`);
+                report(`${where} has no DSCP and no PCP. Write a minimum of one, such as dscp: ["ef"].`);
                 continue;
             }
 
@@ -112,7 +106,7 @@ export class QosChecks {
                 if (values === undefined) continue;
                 if (!Array.isArray(values) || !values.length) {
                     report(
-                        `${where}.${field} lists no ${field.toUpperCase()}: write at least one, such as ${field === "dscp" ? '["ef"]' : "[5]"}, or leave it out`
+                        `${where}.${field} has no ${field.toUpperCase()}. Write a minimum of one, such as ${field === "dscp" ? '["ef"]' : "[5]"}, or remove ${field}.`
                     );
                     continue;
                 }
@@ -124,23 +118,20 @@ export class QosChecks {
                     if (first === undefined) owners[field].set(value, name);
                     else
                         report(
-                            `${where}.${field}: ${String(value)} is in qos.classes.${first} too. A ${field.toUpperCase()} is in one class at most`
+                            `${where}.${field}: ${String(value)} is also in qos.classes.${first}. A ${field.toUpperCase()} can be in only one class. Remove it from one of the two.`
                         );
                 }
             }
         }
     }
 
-    /**
-     * One queue for each class. A queue is strict, with a `max` at most the rate, or weighted, with a whole percent. The shares add up to 100, and the strict queues' `max` leave the weighted queues something.
-     */
     private static scheduler(device: Device, name: string, scheduler: Scheduler, report: Report): void {
         const where = `qos.schedulers.${name}`;
         const rate =
             scheduler.rate !== undefined && RateLimitChecks.rate(`${where}.rate`, scheduler.rate, report) ? scheduler.rate : undefined;
         const queues: unknown = scheduler.queues;
         if (!Array.isArray(queues) || !queues.length) {
-            report(`${where}.queues is empty: write one queue for each class`);
+            report(`${where}.queues is empty. Write one queue for each class.`);
             return;
         }
 
@@ -151,53 +142,55 @@ export class QosChecks {
         scheduler.queues.forEach((queue, index) => {
             const at = `${where}.queues[${index}]`;
             QosChecks.management(at, queue, report);
-            if (seen.has(queue.class)) report(`${at}.class ${queue.class} has a queue already: write one queue for each class`);
+            if (seen.has(queue.class)) report(`${at}.class ${queue.class} has two queues. Write only one queue for each class.`);
             seen.add(queue.class);
 
             const priority: unknown = queue.priority;
             if (priority !== undefined) {
                 if (priority !== "strict")
-                    report(`${at}.priority ${JSON.stringify(priority)} is not one: write "strict", or a share instead`);
-                if (queue.share !== undefined)
-                    report(`${at} has both priority and share: a strict queue has no share, so write one of them`);
+                    report(`${at}.priority ${JSON.stringify(priority)} is not a priority. Write "strict", or write share.`);
+                if (queue.share !== undefined) report(`${at} has priority and share, but a strict queue has no share. Remove one of them.`);
                 if (queue.max === undefined || !RateLimitChecks.rate(`${at}.max`, queue.max, report)) return;
                 strictBits += Derive.bitsPerSecond(queue.max);
                 if (rate !== undefined && Derive.bitsPerSecond(queue.max) > Derive.bitsPerSecond(rate))
-                    report(`${at}.max ${queue.max} is above the scheduler's rate, ${rate}: write ${rate} or less`);
+                    report(`${at}.max ${queue.max} is more than the rate of the scheduler, ${rate}. Write ${rate} or less.`);
                 return;
             }
 
             if (queue.share === undefined) {
-                report(`${at} is neither strict nor weighted: write priority: "strict", or a share`);
+                report(`${at} has no priority and no share. Write priority: "strict", or write share.`);
                 return;
             }
             weighted++;
             if (Number.isInteger(queue.share) && queue.share >= 1 && queue.share <= QosChecks.PERCENT) shares += queue.share;
-            else report(`${at}.share ${queue.share} is not a whole percent from 1 to ${QosChecks.PERCENT}`);
+            else report(`${at}.share ${queue.share} is not an integer from 1 to ${QosChecks.PERCENT}, in percent.`);
         });
 
         const missing = Object.keys(device.qos?.classes ?? {}).filter((each) => !seen.has(each));
-        if (missing.length) report(`${where}.queues has no queue for ${missing.join(", ")}: write one for each class, so none is left out`);
-        if (weighted && shares !== QosChecks.PERCENT) report(`${where}.queues: the shares add up to ${shares}. Make them add up to 100`);
+        if (missing.length) report(`${where}.queues has no queue for ${missing.join(", ")}. Write one queue for each class.`);
+        if (weighted && shares !== QosChecks.PERCENT)
+            report(`${where}.queues: the sum of the shares is ${shares}. Change the shares until the sum is 100.`);
         if (weighted && rate !== undefined && strictBits >= Derive.bitsPerSecond(rate))
             report(
-                `${where}: the strict queues' max add up to the rate, ${rate}, or more, which leaves the weighted queues nothing. Lower a max, or raise the rate`
+                `${where}: the sum of max on the strict queues is not less than the rate, ${rate}, thus the weighted queues get no bandwidth. Decrease a max, or increase the rate.`
             );
     }
 
-    /** A queue's depth is a whole number of packets. The thresholds of RED are whole percents of it, the lower one first. */
     private static management(at: string, queue: Queue, report: Report): void {
         const depth = queue.depth_packets;
         if (depth !== undefined && !(Number.isInteger(depth) && depth >= 1))
-            report(`${at}.depth_packets ${depth} is not a whole number of packets above 0`);
+            report(`${at}.depth_packets ${depth} is not an integer of 1 or more, in packets.`);
 
         const red: unknown = queue.red;
         if (red === undefined) return;
         if (!red || typeof red !== "object") {
-            report(`${at}.red ${JSON.stringify(red)} is no RED: write it as { min_threshold_percent: 20, max_threshold_percent: 80 }`);
+            report(
+                `${at}.red ${JSON.stringify(red)} is not a RED profile. Write it as { min_threshold_percent: 20, max_threshold_percent: 80 }.`
+            );
             return;
         }
-        if (depth === undefined) report(`${at}.red without depth_packets: write the queue's depth, which the thresholds are percents of`);
+        if (depth === undefined)
+            report(`${at}.red is set without depth_packets. Write depth_packets, because each threshold is a percentage of it.`);
 
         const { min_threshold_percent: min, max_threshold_percent: max } = queue.red!;
         const whole = (value: number) => Number.isInteger(value) && value >= 0 && value <= QosChecks.PERCENT;
@@ -205,30 +198,33 @@ export class QosChecks {
             ["min_threshold_percent", min],
             ["max_threshold_percent", max],
         ] as const)
-            if (!whole(value)) report(`${at}.red.${key} ${value} is not a whole percent from 0 to ${QosChecks.PERCENT}`);
+            if (!whole(value)) report(`${at}.red.${key} ${value} is not an integer from 0 to ${QosChecks.PERCENT}, in percent.`);
         if (whole(min) && whole(max) && min >= max)
-            report(`${at}.red.min_threshold_percent ${min} is not below max_threshold_percent, ${max}: lower it, or raise the other`);
+            report(
+                `${at}.red.min_threshold_percent ${min} is not less than max_threshold_percent ${max}. Decrease min_threshold_percent, or increase max_threshold_percent.`
+            );
     }
 
-    /** A scheduler is the one thing that shapes what leaves an interface, on the LAG rather than its members. */
     private static scheduled(device: Device, report: Report): void {
         for (const { where, kind, name } of Derive.scheduled(device)) {
             const settings = device.interfaces?.[kind]?.[name] as Pick<Port, "shaping" | "rate_limit"> | undefined;
             if (settings?.shaping)
                 report(
-                    `${where}.scheduler beside shaping, which also shapes what leaves: write the scheduler's rate, and leave shaping out`
+                    `${where}.scheduler is set with shaping, but each of them shapes the output. Write rate in the scheduler, and remove shaping.`
                 );
             const output = settings?.rate_limit && Derive.limitsOutput(settings.rate_limit);
             if (output)
-                report(`${where}.scheduler beside rate_limit.${output}, which also limits what leaves: write the scheduler's rate instead`);
+                report(
+                    `${where}.scheduler is set with rate_limit.${output}, but each of them limits the output. Write rate in the scheduler, and remove rate_limit.${output}.`
+                );
             const lag = kind === "ethernet" ? device.interfaces?.ethernet?.[name]?.in_lag : undefined;
-            if (lag) report(`${where}.scheduler is on a member of ${lag}: write it on the LAG`);
+            if (lag) report(`${where}.scheduler is on a member of ${lag}. Write it on the LAG.`);
         }
     }
 
     private static pcp(where: string, value: unknown, report: Report): void {
         if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= QosChecks.MAX_PCP) return;
-        report(`${where} ${JSON.stringify(value)} is not a whole number from 0 to ${QosChecks.MAX_PCP}`);
+        report(`${where} ${JSON.stringify(value)} is not an integer from 0 to ${QosChecks.MAX_PCP}.`);
     }
 
     private static dscp(where: string, value: unknown, report: Report): void {
@@ -236,6 +232,8 @@ export class QosChecks {
         if (typeof value === "string" && names.includes(value)) return;
 
         const hint = typeof value === "string" ? closest(value.toLowerCase(), names) : undefined;
-        report(`${where} ${JSON.stringify(value)} is no DSCP name. ${hint ? `Did you mean ${hint}?` : `It takes: ${names.join(", ")}.`}`);
+        report(
+            `${where} ${JSON.stringify(value)} is not a DSCP name. ${hint ? `The nearest name is ${hint}.` : `The names are ${names.join(", ")}.`}`
+        );
     }
 }

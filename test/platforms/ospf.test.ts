@@ -1,5 +1,3 @@
-// OSPF area types, timers, and keys on RouterOS 7.24.6, Junos 21.4R3, and FortiOS 6.2.2 (TRAPS.md). Ranges, priorities, NBMA and point-to-multipoint links, and virtual links ran on CHRs, and on a FG-3700D against a second VDOM; Junos's are in junos-ospf.test.ts. The lines each device printed are fed to the adapters, with names and addresses replaced.
-
 import { expect, test } from "bun:test";
 import type { Device, Ospf, OspfInterface } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -8,13 +6,11 @@ import { Fixtures } from "../fixtures";
 const options = { secrets: false, rollback: 10 };
 const key = { secret: "OSPF_KEY" };
 
-/** A fixture's device with only this OSPF. */
 function withOspf(fixture: string, ospf: Ospf): Device {
     const device = Fixtures.device(fixture);
     return { ...device, routing: { ...device.routing, ospf } };
 }
 
-/** An ABR: `backbone` in area 0 with timers and a key, `other` alone in a totally NSSA. */
 const abr = (backbone: string, other: string, algorithm: "md5" | "hmac-sha-256" = "md5"): Ospf => ({
     areas: {
         "0.0.0.0": { interfaces: { [backbone]: { hello_interval: 5, dead_interval: 20, authentication: { algorithm, key_id: 7, key } } } },
@@ -27,7 +23,6 @@ const sent = (platform: string, desired: string, current: string) =>
         .plan(desired, current, options)
         .steps.flatMap((step) => step.send);
 
-/** The OSPF menus of a RouterOS render, as the router printed them: defaults left out, flags last, no key. */
 const ROUTEROS_PRINTED = `/routing ospf instance
 add name=ospf-v2 router-id=192.0.2.255
 /routing ospf area
@@ -39,7 +34,7 @@ add area=ospf-v2-0.0.0.10 interfaces=management passive`;
 
 const routerosOspf = (render: string) => render.replace(/\/routing ospf instance\n[\s\S]*?(?=\n\/(?!routing ospf))/, ROUTEROS_PRINTED);
 
-test("RouterOS writes the area type and the template's timers and key, and plans nothing against how the router prints them", () => {
+test("RouterOS writes the area type and the timers and key of the template, and the plan against the printed config is empty", () => {
     const routeros = Platforms.get("routeros");
     const desired = routeros.render(withOspf("platforms--example-router", abr("uplink", "management", "hmac-sha-256")));
 
@@ -48,7 +43,7 @@ test("RouterOS writes the area type and the template's timers and key, and plans
     expect(routeros.plan(desired, routerosOspf(desired), options).steps).toEqual([]);
 });
 
-test("RouterOS changes a flag in place, unsets a default cost before the area becomes normal, and sends the key with a new auth", () => {
+test("RouterOS changes a flag, unsets a default cost before the area gets the default type, and sends the key with a new auth", () => {
     const routeros = Platforms.get("routeros");
     const ospf: Ospf = {
         areas: {
@@ -68,7 +63,7 @@ test("RouterOS changes a flag in place, unsets a default cost before the area be
     ]);
 });
 
-test("Junos writes the area type and the interface's timers and key, and plans nothing against how the switch prints them", () => {
+test("Junos writes the area type and the timers and key of the interface, and the plan against the printed config is empty", () => {
     const junos = Platforms.get("junos");
     const device = withOspf("platforms--example-aggregation-switch", abr("10g-48", "loopback"));
     const desired = junos.render(device);
@@ -82,7 +77,6 @@ test("Junos writes the area type and the interface's timers and key, and plans n
     ])
         expect(desired).toContain(statement);
 
-    // The switch prints the key encrypted, and `nssa` only through what it holds.
     const printed = desired
         .replace("key <secret:OSPF_KEY>", 'key "$9$DniP59Apu1Rk.Qn9A0OdbwYaZk"')
         .replace("set protocols ospf area 0.0.0.10 nssa\n", "");
@@ -95,26 +89,26 @@ test("Junos writes the area type and the interface's timers and key, and plans n
     );
 });
 
-test("Junos and FortiOS refuse HMAC-SHA, and FortiOS and VRP a key ID of 0", () => {
+test("Junos and FortiOS reject HMAC-SHA, and FortiOS and VRP reject a key ID of 0", () => {
     const sha = (fixture: string, backbone: string, other: string) => withOspf(fixture, abr(backbone, other, "hmac-sha-256"));
 
     expect(Platforms.get("junos").unsupported(sha("platforms--example-aggregation-switch", "10g-48", "loopback"))).toContain(
-        "routing.ospf.areas.0.0.0.0.interfaces.10g-48.authentication.algorithm hmac-sha-256, Junos 21 signs OSPF with md5 only"
+        "routing.ospf.areas.0.0.0.0.interfaces.10g-48.authentication.algorithm hmac-sha-256: Junos 21 signs OSPF only with md5. Write md5."
     );
     expect(Platforms.get("fortios").unsupported(sha("platforms--example-firewall", "management", "loopback"))).toContain(
-        "routing.ospf.areas.0.0.0.0.interfaces.management.authentication.algorithm hmac-sha-256, FortiOS 6.2 signs OSPF with md5 only"
+        "routing.ospf.areas.0.0.0.0.interfaces.management.authentication.algorithm hmac-sha-256: FortiOS 6.2 has only md5 for OSPF. Write md5."
     );
 
     const zero: Ospf = { areas: { "0.0.0.0": { interfaces: { management: { authentication: { algorithm: "md5", key_id: 0, key } } } } } };
     expect(Platforms.get("fortios").unsupported(withOspf("platforms--example-firewall", zero))).toContain(
-        "routing.ospf.areas.0.0.0.0.interfaces.management.authentication.key_id 0, FortiOS numbers keys from 1"
+        "routing.ospf.areas.0.0.0.0.interfaces.management.authentication.key_id 0: The first key ID on FortiOS is 1. Write a different key ID."
     );
     expect(Platforms.get("vrp").unsupported(withOspf("platforms--example-switch", zero))).toContain(
-        "routing.ospf.areas.0.0.0.0.interfaces.management.authentication.key_id 0, the platform numbers keys from 1"
+        "routing.ospf.areas.0.0.0.0.interfaces.management.authentication.key_id 0: The switch numbers keys from 1. Write a different number."
     );
 });
 
-test("FortiOS announces an NSSA's default route as a type-7 LSA of its own, and plans nothing against how the firewall prints the area", () => {
+test("FortiOS announces the default route of an NSSA as a type-7 LSA, and the plan against the printed config is empty", () => {
     const fortios = Platforms.get("fortios");
     const nssa: Ospf = {
         areas: {
@@ -127,7 +121,6 @@ test("FortiOS announces an NSSA's default route as a type-7 LSA of its own, and 
     const section = /^config router ospf\n[\s\S]*?^end\n/m;
     const desired = fortios.render(withOspf("platforms--example-firewall", nssa)).match(section)![0];
 
-    // In the firewall's own order, with the key encrypted.
     const printed = `config router ospf
     set router-id 198.51.100.255
     config area
@@ -158,7 +151,7 @@ end
     expect(sent("fortios", desired, printed)).toEqual([]);
 });
 
-test("VRP renders the new keys behind --experimental, and Raisecom ROS writes them behind it too", () => {
+test("VRP and Raisecom ROS write the new OSPF settings only with `--experimental`", () => {
     const vrp = Platforms.get("vrp");
     const device = withOspf("platforms--example-switch", {
         areas: {
@@ -192,7 +185,6 @@ test("VRP renders the new keys behind --experimental, and Raisecom ROS writes th
     ]);
 });
 
-/** An ABR whose uplink is point-to-multipoint and whose port to a carrier's service is NBMA, each with a neighbor, and whose area 1 is summarized. */
 const designed: Ospf = {
     areas: {
         "0.0.0.0": {
@@ -211,7 +203,6 @@ const designed: Ospf = {
     },
 };
 
-/** The ranges, templates, and static neighbors of `designed`, as a CHR on 7.24.6 printed them: `advertise=yes` left out, and each neighbor's address unquoted. */
 const DESIGNED_PRINTED = `/routing ospf area range
 add area=ospf-v2-0.0.0.1 prefix=198.51.100.64/26
 add advertise=no area=ospf-v2-0.0.0.1 prefix=192.0.2.0/24
@@ -224,13 +215,12 @@ add area=ospf-v2-0.0.0.1 interfaces=management passive
 add address=203.0.113.1%uplink area=ospf-v2-0.0.0.0
 add address=198.51.100.1%ether1 area=ospf-v2-0.0.0.0`;
 
-/** A RouterOS render of `designed`, with its OSPF ranges, templates, and neighbors as the router printed them. */
 const designedPrinted = () =>
     Platforms.get("routeros")
         .render(withOspf("platforms--example-router", designed))
         .replace(/\/routing ospf area range\n[\s\S]*?(?=\n\/(?!routing ospf))/, DESIGNED_PRINTED);
 
-test("RouterOS writes ranges, priorities, and point-to-multipoint and NBMA links with their neighbors, and plans nothing against how the router prints them", () => {
+test("RouterOS writes ranges, priorities, and point-to-multipoint and NBMA links with their neighbors, and the plan against the printed config is empty", () => {
     const routeros = Platforms.get("routeros");
     const desired = routeros.render(withOspf("platforms--example-router", designed));
 
@@ -247,7 +237,7 @@ test("RouterOS writes ranges, priorities, and point-to-multipoint and NBMA links
     expect(routeros.plan(desired, designedPrinted(), options).steps).toEqual([]);
 });
 
-test("RouterOS sets a range's advertise and a template's priority and type back, which unset refuses, and removes a static neighbor", () => {
+test("RouterOS sets the default advertise, priority, and type because it rejects unset for them, and it removes a static neighbor", () => {
     const plain: Ospf = {
         areas: {
             "0.0.0.0": { interfaces: { uplink: {}, "1g-1": {} } },
@@ -272,14 +262,15 @@ test("RouterOS sets a range's advertise and a template's priority and type back,
     ]);
 });
 
-test("Raisecom ROS writes ranges, priorities, and NBMA links behind --experimental, and refuses point-to-multipoint, which it has none of", () => {
+test("Raisecom ROS writes ranges, priorities, and NBMA links with `--experimental`, and rejects point-to-multipoint, because it does not have it", () => {
     const found = Platforms.get("raisecom-ros").unsupported(withOspf("platforms--example-core-switch", designed));
 
-    expect(found).toContain("routing.ospf.areas.0.0.0.0.interfaces.uplink.network point-to-multipoint, the switch has none");
+    expect(found).toContain(
+        "routing.ospf.areas.0.0.0.0.interfaces.uplink.network point-to-multipoint: The switch does not have this network type. Write a different type."
+    );
     expect(found.filter((field) => /priority|non-broadcast|ranges|neighbors/.test(field))).toEqual([]);
 });
 
-/** A border router with no link into the backbone, which a virtual link across area 1 joins to it. It sums area 2 into a range at a cost of its own. */
 const cutOff: Ospf = {
     areas: {
         "0.0.0.0": { virtual_links: [{ transit_area_id: "0.0.0.1", router_id: "192.0.2.1" }], interfaces: {} },
@@ -291,7 +282,6 @@ const cutOff: Ospf = {
     },
 };
 
-/** The OSPF of `cutOff` as a CHR on 7.24.6 printed it: the virtual link as an OSPF interface of its own, before the templates. */
 const CUT_OFF_PRINTED = `/routing ospf instance
 add name=ospf-v2 router-id=192.0.2.255
 /routing ospf area
@@ -311,7 +301,7 @@ const cutOffPrinted = () =>
         .render(withOspf("platforms--example-router", cutOff))
         .replace(/\/routing ospf instance\n[\s\S]*?(?=\n\/(?!routing ospf))/, CUT_OFF_PRINTED);
 
-test("RouterOS writes a virtual link and a range's cost, and plans nothing against how the router prints them", () => {
+test("RouterOS writes a virtual link and the cost of a range, and the plan against the printed config is empty", () => {
     const routeros = Platforms.get("routeros");
     const desired = routeros.render(withOspf("platforms--example-router", cutOff));
 
@@ -323,16 +313,15 @@ test("RouterOS writes a virtual link and a range's cost, and plans nothing again
     expect(routeros.unsupported(withOspf("platforms--example-router", cutOff)).filter((gap) => gap.startsWith("routing.ospf"))).toEqual([]);
 });
 
-// On a CHR with 7.24.6, each version's virtual link ran alone, and with both, `print` marked each `duplicate config` and neither came up.
-test("RouterOS refuses virtual links where OSPF runs for IPv4 and IPv6", () => {
+test("RouterOS rejects virtual links when OSPF runs for IPv4 and IPv6", () => {
     const both: Ospf = { ...cutOff, address_families: ["ipv4", "ipv6"] };
     const gaps = Platforms.get("routeros").unsupported(withOspf("platforms--example-router", both));
     expect(gaps.filter((gap) => gap.startsWith("routing.ospf"))).toEqual([
-        "routing.ospf.areas.0.0.0.0.virtual_links with OSPF for IPv4 and IPv6, RouterOS 7.24 runs neither the OSPFv2 nor the OSPFv3 virtual link when it has both. Run OSPF for one family on this router",
+        "routing.ospf.areas.0.0.0.0.virtual_links with OSPF for IPv4 and IPv6: If RouterOS 7.24 has an OSPFv2 and an OSPFv3 virtual link, it does not run them. Run OSPF for one family on this router.",
     ]);
 });
 
-test("RouterOS unsets a range's cost, and removes a virtual link before its transit area", () => {
+test("RouterOS unsets the cost of a range, and removes a virtual link before its transit area", () => {
     const joined: Ospf = {
         areas: {
             "0.0.0.0": { interfaces: { uplink: { network: "point-to-point" } } },
@@ -350,21 +339,19 @@ test("RouterOS unsets a range's cost, and removes a virtual link before its tran
     ]);
 });
 
-test("Raisecom ROS refuses a virtual link and a range's cost, which ROS 6.5.2 has none of", () => {
+test("Raisecom ROS rejects a virtual link and the cost of a range, because ROS 6.5.2 does not have them", () => {
     expect(Platforms.get("raisecom-ros").unsupported(withOspf("platforms--example-core-switch", cutOff))).toEqual(
         expect.arrayContaining([
-            "routing.ospf.areas.0.0.0.0.virtual_links, ROS 6.5.2 has no virtual link",
-            "routing.ospf.areas.0.0.0.2.ranges[0].cost, the switch has no cost for a range",
+            "routing.ospf.areas.0.0.0.0.virtual_links: ROS 6.5.2 has no virtual link. Remove virtual_links.",
+            "routing.ospf.areas.0.0.0.2.ranges[0].cost: The switch has no cost for a range. Remove cost.",
         ])
     );
 });
 
-/** What `show router ospf` prints after the section's own settings when nothing is redistributed. */
 const FORTIOS_REDISTRIBUTE = ["connected", "static", "rip", "bgp", "isis"]
     .map((source) => `    config redistribute "${source}"\n    end\n`)
     .join("");
 
-/** A border router whose uplink is NBMA, with its neighbor and the highest priority, and whose area 1 is summarized. A FG-3700D on 6.2.2 ran it against a second VDOM. */
 const fortiosNbma: Ospf = {
     areas: {
         "0.0.0.0": { interfaces: { loopback: {}, uplink: { network: "non-broadcast", neighbors: ["203.0.113.9"], priority: 200 } } },
@@ -378,7 +365,6 @@ const fortiosNbma: Ospf = {
     },
 };
 
-/** `fortiosNbma` as the firewall printed it: `advertise enable` left out, the neighbors after the networks. */
 const FORTIOS_NBMA_PRINTED = `config router ospf
     set router-id 198.51.100.255
     config area
@@ -435,7 +421,6 @@ const FORTIOS_NBMA_PRINTED = `config router ospf
 ${FORTIOS_REDISTRIBUTE}end
 `;
 
-/** The OSPF sections of a FortiOS render. */
 const fortiosOspf = (ospf: Ospf) =>
     Platforms.get("fortios")
         .render(withOspf("platforms--example-firewall", ospf))
@@ -447,8 +432,7 @@ const fortiosGaps = (ospf: Ospf) =>
         .unsupported(withOspf("platforms--example-firewall", ospf))
         .filter((gap) => gap.startsWith("routing.ospf"));
 
-// The second VDOM elected the firewall its DR, and took the range at the largest cost inside it, 300, and not the range that isn't advertised.
-test("FortiOS writes ranges, a priority, and an NBMA link with its neighbor, and plans nothing against how the firewall prints them", () => {
+test("FortiOS writes ranges, a priority, and an NBMA link with its neighbor, and the plan against the printed config is empty", () => {
     const desired = fortiosOspf(fortiosNbma);
 
     expect(desired).toContain(
@@ -458,7 +442,7 @@ test("FortiOS writes ranges, a priority, and an NBMA link with its neighbor, and
     expect(sent("fortios", desired, FORTIOS_NBMA_PRINTED)).toEqual([]);
 });
 
-test("FortiOS sets a range, a priority, and a link type in place, and deletes a neighbor and a range", () => {
+test("FortiOS changes a range, a priority, and a link type without a new entry, and deletes a neighbor and a range", () => {
     const changed: Ospf = {
         areas: {
             "0.0.0.0": { interfaces: { loopback: {}, uplink: { priority: 0 } } },
@@ -466,7 +450,6 @@ test("FortiOS sets a range, a priority, and a link type in place, and deletes a 
         },
     };
 
-    // The firewall took the neighbor's deletion while its link was still NBMA, and a range's prefix that another range held until the next line.
     expect(sent("fortios", fortiosOspf(changed), FORTIOS_NBMA_PRINTED)).toEqual([
         "config router ospf",
         "config neighbor",
@@ -492,8 +475,7 @@ test("FortiOS sets a range, a priority, and a link type in place, and deletes a 
     ]);
 });
 
-// The firewall refused a neighbor without a cost on a point-to-multipoint link: `Cost should not be empty for point to multipoint network.`
-test("FortiOS sends a point-to-multipoint link's hellos to its neighbors alone, each at the link's cost, and refuses neighbors without one", () => {
+test("FortiOS sends the hellos of a point-to-multipoint link only to its neighbors, at the cost of the link, and rejects neighbors without a cost", () => {
     const p2mp = (uplink: OspfInterface): Ospf => ({ areas: { "0.0.0.0": { interfaces: { uplink } } } });
 
     const unicast = fortiosOspf(p2mp({ network: "point-to-multipoint", neighbors: ["203.0.113.9"], cost: 10 }));
@@ -504,11 +486,10 @@ test("FortiOS sends a point-to-multipoint link's hellos to its neighbors alone, 
     expect(fortiosOspf(p2mp({ network: "point-to-multipoint", cost: 10 }))).toContain("set network-type point-to-multipoint\n");
 
     expect(fortiosGaps(p2mp({ network: "point-to-multipoint", neighbors: ["203.0.113.9"] }))).toEqual([
-        "routing.ospf.areas.0.0.0.0.interfaces.uplink.neighbors on a point-to-multipoint link without cost, FortiOS 6.2 needs a cost for each neighbor there. Write cost on uplink",
+        "routing.ospf.areas.0.0.0.0.interfaces.uplink.neighbors on a point-to-multipoint link without cost: On such a link, FortiOS 6.2 must have a cost for each neighbor. Write cost on uplink.",
     ]);
 });
 
-/** A border router joined to the backbone across area 1 by a virtual link, for both versions, with a range of each family. */
 const fortiosVirtual: Ospf = {
     address_families: ["ipv4", "ipv6"],
     areas: {
@@ -523,7 +504,6 @@ const fortiosVirtual: Ospf = {
     },
 };
 
-/** The OSPFv3 part of `fortiosVirtual` as the firewall printed it: each interface's area before its name. */
 const FORTIOS_VIRTUAL_PRINTED6 = `config router ospf6
     set router-id 198.51.100.255
     config area
@@ -559,8 +539,7 @@ const FORTIOS_VIRTUAL_PRINTED6 = `config router ospf6
 ${FORTIOS_REDISTRIBUTE}end
 `;
 
-// Both versions' virtual links came up at once, and each carried the far area's networks to the firewall.
-test("FortiOS writes a virtual link under the area it crosses, for OSPF and OSPFv3, and plans nothing against how the firewall prints them", () => {
+test("FortiOS writes a virtual link below its transit area, for OSPF and OSPFv3, and the plan against the printed config is empty", () => {
     const desired = fortiosOspf(fortiosVirtual);
 
     expect(desired).toContain(
@@ -570,8 +549,8 @@ test("FortiOS writes a virtual link under the area it crosses, for OSPF and OSPF
     expect(sent("fortios", desired, `${desired.slice(0, desired.indexOf("config router ospf6"))}${FORTIOS_VIRTUAL_PRINTED6}`)).toEqual([]);
 });
 
-test("FortiOS refuses a range's cost, which its ranges have no setting for", () => {
+test("FortiOS rejects the cost of a range, because its ranges have no setting for it", () => {
     expect(fortiosGaps(cutOff)).toContain(
-        "routing.ospf.areas.0.0.0.2.ranges[0].cost, FortiOS 6.2 has no cost for a range, which takes the largest cost inside it"
+        "routing.ospf.areas.0.0.0.2.ranges[0].cost: FortiOS 6.2 has no cost setting for a range, and uses the largest cost in the range. Remove cost."
     );
 });

@@ -1,5 +1,3 @@
-// EVPN over VXLAN on VRP (decision 201). Each segment is a bridge domain bound to its VLAN, with its VNI and its EVPN instance. One NVE interface sends every segment to the far VTEPs BGP finds. A CE6855 on V200R005C00SPC800 took it with `commit trial` (TRAPS.md).
-
 import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
 import type { Device } from "../../model";
@@ -8,13 +6,10 @@ import type { Dialect } from "../line-diff";
 import { VrpBgp } from "./bgp";
 
 export class VrpEvpn {
-    /** The largest VNI the switch takes: `The VNI must not be more than the maximum value(16000000)`. */
     private static readonly MAX_VNI = 16_000_000;
 
-    /** The one NVE interface, which every segment leaves through. */
     private static readonly NVE = "interface Nve1";
 
-    /** `evpn-overlay enable`, then a bridge domain for each segment, numbered by its VNI, bound to its VLAN. */
     static lines(device: Device): string[] {
         const segments = Derive.evpnVxlans(device);
         if (!segments.length) return [];
@@ -38,7 +33,6 @@ export class VrpEvpn {
         return lines;
     }
 
-    /** The NVE interface: the VTEP's address, and each segment's far VTEPs, which BGP finds. */
     static nve(device: Device): string[] {
         const segments = Derive.evpnVxlans(device);
         if (!segments.length) return [];
@@ -52,30 +46,32 @@ export class VrpEvpn {
         ];
     }
 
-    /** What EVPN can't do here. */
     static unsupported(device: Device): string[] {
         const found: string[] = [];
         for (const [name, segment] of Derive.evpnVxlans(device)) {
             const where = `interfaces.vxlan.${name}`;
-            if (segment.vni > VrpEvpn.MAX_VNI) found.push(`${where}.vni ${segment.vni}, the switch takes ${VrpEvpn.MAX_VNI} at most`);
-            if (segment.port !== undefined) found.push(`${where}.port, not built yet`);
-            if (segment.mac !== undefined) found.push(`${where}.mac, the switch gives the NVE interface its own`);
+            if (segment.vni > VrpEvpn.MAX_VNI)
+                found.push(`${where}.vni ${segment.vni}: The maximum on the switch is ${VrpEvpn.MAX_VNI}. Write a smaller number.`);
+            if (segment.port !== undefined) found.push(`${where}.port: Circuit cannot do this on VRP at this time. Remove port.`);
+            if (segment.mac !== undefined) found.push(`${where}.mac: The switch sets the MAC address of the NVE interface. Remove mac.`);
             const local = Address.host(segment.local_address);
-            if (Address.family(local) === "ipv6") found.push(`${where}.local_address, IPv6: not built yet`);
+            if (Address.family(local) === "ipv6")
+                found.push(`${where}.local_address, an IPv6 address: Circuit cannot do this on VRP at this time. Write an IPv4 address.`);
             else if (!VrpBgp.interfaceOf(device, local, false))
-                found.push(`${where}.local_address ${local}, no VLAN interface or loopback of the device holds it`);
+                found.push(
+                    `${where}.local_address ${local}: No VLAN interface or loopback of the device has this address. Write an address of one of them.`
+                );
             const vlanInterface = Object.entries(device.interfaces?.vlan_interface ?? {}).find(
                 ([, iface]) => iface?.vlan === segment.access_vlan
             );
             if (vlanInterface)
                 found.push(
-                    `interfaces.vlan_interface.${vlanInterface[0]}, on the VLAN of ${where}: a VLAN in a bridge domain is not routed here yet`
+                    `interfaces.vlan_interface.${vlanInterface[0]}, on the VLAN of ${where}: Circuit cannot route a VLAN of a bridge domain on VRP at this time. Remove the VLAN interface.`
                 );
         }
         return found;
     }
 
-    /** A segment whose route distinguisher changes. The switch takes a new one only once the undo of the old is committed, and the undo takes the segment's targets with it. */
     static problems(desired: string, current: string, dialect: Dialect): string[] {
         const distinguishers = (text: string) =>
             new Map(
@@ -88,7 +84,7 @@ export class VrpEvpn {
             .filter(([domain, line]) => had.has(domain) && had.get(domain) !== line)
             .map(
                 ([domain]) =>
-                    `the route distinguisher of ${domain} changes: the switch takes a new one only once the old is gone, so remove the segment in one apply and add it in the next`
+                    `The route distinguisher of ${domain} changes, and the switch accepts a new one only after you remove the previous one. Remove the segment and apply. Then add the segment and apply again.`
             );
     }
 }

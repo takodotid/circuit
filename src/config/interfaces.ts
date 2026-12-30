@@ -15,226 +15,232 @@ import type {
 } from "./common";
 import type { RouteDistinguisher, VrfRouteTargets } from "./routing";
 
-/** A storm-control threshold: packets per second, or percent of the link's speed. */
+/** A limit for storm control: packets for each second, or a percentage of the link speed. */
 export type Threshold =
     | {
-          /** Packets per second. */
+          /** The number of packets for each second. */
           pps: number;
       }
     | {
-          /** Percent of the link's speed, above 0 and up to 100. */
+          /** The percentage of the link speed. It is more than 0, and the maximum is 100. */
           percent: number;
       };
 
-/** A kind of frame, by the ethertype in its header: `ipv4` is 0x0800, `ipv6` 0x86DD, `arp` 0x0806. */
+/** A type of frame. The ethertype in the frame header is 0x0800 for `ipv4`, 0x86DD for `ipv6`, and 0x0806 for `arp`. */
 export type Ethertype = "ipv4" | "ipv6" | "arp";
 
-/** A host on an access port: its MAC address and the IP addresses it sends from. */
+/** A host on an access port, with its MAC address and its IP source addresses. */
 export type BoundHost = {
-    /** The MAC address of the host's network card, or of a virtual machine bridged onto it, for example `02:00:00:00:00:01`. */
+    /** The MAC address of the host, for example `02:00:00:00:00:01`. This is the address of its network card, or of a virtual machine that has a bridge to that card. */
     mac: MacAddress;
-    /** The IPv4 and IPv6 addresses it sends from. Each is an address, or a prefix routed to the host. Some addresses are always allowed, so don't list them. These are `0.0.0.0` while the host asks DHCP for an address, its IPv6 link-local addresses, and `::` while it checks that an address is free. */
+    /** The IPv4 and IPv6 addresses that the host sends packets from. Each one is an address, or a prefix with a route to the host. Do not write the addresses that all hosts can always use. A host sends from `0.0.0.0` while it gets an address from DHCP. It sends from `::` while it checks that an address is free. It can always use its IPv6 link-local addresses. */
     addresses: readonly (IP | Prefix)[];
 };
 
-/** A virtual router address shared with other devices on the same segment, RFC 9568 (VRRPv3). */
+/** A virtual router address that this device and other devices on the same segment have together (VRRPv3, RFC 9568). */
 export type Vrrp = {
-    /** Virtual router ID, 1 to 255. Use the same ID on every device that shares the address. */
+    /** The virtual router ID, from 1 to 255. Use the same ID on all devices that have the address. */
     id: number;
-    /** The shared address, without a length. */
+    /** The virtual router address, without a length. */
     address: IP;
-    /** Priority, 1 to 254. The device with the highest priority becomes the master. 100 when absent. */
+    /** The priority, from 1 to 254. The device with the highest priority becomes the master. The default is 100. */
     priority?: number;
-    /** When this device comes back, it takes the master role back from a device with a lower priority. Off when absent. */
+    /** When this device starts again, it becomes the master again if its priority is higher than the priority of the master. The default is off. */
     preempt?: boolean;
-    /** Seconds between advertisements. 1 when absent. */
+    /** The number of seconds between two advertisements. The default is 1. */
     interval?: number;
 };
 
-/** This interface's connection to an internet exchange, as a registry such as PeeringDB lists it. The addresses are the interface's own. */
+/** The connection of this interface to an internet exchange, as a registry such as PeeringDB shows it. The addresses are the addresses of the interface. */
 export type Exchange = {
-    /** The exchange's name, shown in Circuit's output. */
+    /** The name of the exchange. Circuit shows it in its output. */
     name: string;
-    /** Capacity toward the exchange, in Mbit/s. */
+    /** The capacity of the connection to the exchange, in Mbit/s. */
     speed: number;
-    /** The exchange LAN's id at PeeringDB, its `ixlan_id`. */
+    /** The ID of the exchange LAN at PeeringDB, which is its `ixlan_id`. */
     peeringdb_ixlan?: number;
 };
 
-/** An address with its length. On a point-to-point link whose far end is outside the address's prefix, write `{ address, peer_address }`. */
+/** An address with its length. On a point-to-point link, the far end can be out of the prefix of the address. For such a link, write `{ address, peer_address }`. */
 export type Address =
     | InterfaceAddress
     | {
-          /** Our address, with its length. */
+          /** The address of this device, with its length. */
           address: InterfaceAddress;
-          /** The far end's address. */
+          /** The address of the far end. */
           peer_address: IP;
       };
 
-/** How a uRPF check decides (RFC 3704). */
+/** The mode of a uRPF check (RFC 3704). */
 export type UrpfMode = "strict" | "loose";
 
-/** A prefix a router advertisement announces (RFC 4861), with what hosts may do with it. */
+/** A prefix that a router advertisement announces (RFC 4861), and how hosts can use it. */
 export type AdvertisedPrefix = {
-    /** The prefix, such as `2001:db8:100:1::/64`. Hosts make their own addresses only in a /64. */
+    /** The prefix, such as `2001:db8:100:1::/64`. All bits after its length must be zero. Hosts make addresses only in a /64. */
     prefix: Prefix;
-    /** Seconds an address made from it stays valid. Up to 4294967295, which is forever. */
+    /** The number of seconds for which an address from this prefix is valid. With the maximum, 4294967295, the address is always valid. On EOS, write `valid_lifetime` and `preferred_lifetime`, or write no lifetime. */
     valid_lifetime?: number;
-    /** Seconds an address made from it is used for new connections, at most `valid_lifetime`. */
+    /** The number of seconds for which hosts use an address from this prefix for new connections. The maximum is `valid_lifetime`. */
     preferred_lifetime?: number;
-    /** Hosts make no address from it themselves, such as servers whose addresses are written by hand. It still tells them the prefix is on the link. */
+    /** Hosts do not make addresses from the prefix. Use this for servers that have manual addresses. The prefix continues to tell the hosts that it is on the link. Without this field, Circuit shows a warning for a prefix that is not a /64. */
     disable_autoconfiguration?: true;
 };
 
-/** What this interface's router advertisements say (RFC 4861). A field left out is the device's own default. */
+/** The contents of the router advertisements of this interface (RFC 4861). The default of each field is the default of the device. */
 export type RouterAdvertisement = {
-    /** The most seconds between two advertisements, 4 to 1800. The device sends each one after a random time between a third of it and all of it. */
+    /** The maximum number of seconds between two advertisements, from 4 to 1800. The device sends each one after a random time. The minimum of that time is one third of this value. */
     interval?: number;
-    /** Seconds hosts may use this router as their gateway, 0 to 9000. With 0, hosts don't use it as their gateway. Any other value is at least `interval`. */
+    /** The number of seconds for which hosts can use this router as their gateway, from 0 to 9000. With 0, hosts do not use it as their gateway. The minimum of a different value is `interval`. */
     lifetime?: number;
-    /** The prefixes it announces. Each IPv6 network of the interface when absent. */
+    /** The prefixes that the advertisement announces. The default is each IPv6 network of the interface. */
     prefixes?: readonly AdvertisedPrefix[];
-    /** The DNS servers it announces (RDNSS, RFC 8106). */
+    /** The DNS servers that the advertisement announces (RDNSS, RFC 8106). */
     dns_servers?: readonly IPv6[];
-    /** The domains it announces (DNSSL, RFC 8106). A host adds one to a name without a domain, such as `mail` for `mail.example.net`. */
+    /** The domains that the advertisement announces (DNSSL, RFC 8106). A host adds one of them to a name without a domain, such as `mail` for `mail.example.net`. */
     dns_search_list?: readonly string[];
-    /** Hosts take an address from a DHCPv6 server, such as `services.dhcpv6_server` (the M flag). */
+    /** Hosts get an address from a DHCPv6 server, such as `services.dhcpv6_server` (the M flag). */
     managed?: true;
-    /** Hosts take other settings, such as DNS servers, from a DHCPv6 server (the O flag). */
+    /** Hosts get other settings, such as DNS servers, from a DHCPv6 server (the O flag). */
     other_config?: true;
 };
 
-/** The uRPF check of each family. */
+/** The uRPF check of each family. For each family that you write, the interface must have an address of that family. */
 export type Urpf = {
-    /** The check on IPv4 packets. */
+    /** The check of IPv4 packets. */
     ipv4?: UrpfMode;
-    /** The check on IPv6 packets. */
+    /** The check of IPv6 packets. */
     ipv6?: UrpfMode;
 };
 
-/** Layer 3 settings shared by every interface that can have an address. `Vrf` is the device's VRF names. */
+/** The layer 3 settings of all interfaces that can have an address. `Vrf` is the VRF names of the device. */
 export type Routed<Vrf extends string> = {
-    /** Addresses with their length. On a point-to-point link whose far end is outside the address's prefix, write `{ address, peer_address }`. */
+    /** The addresses, with their length. On a point-to-point link, the far end can be out of the prefix of the address. For such a link, write `{ address, peer_address }`. */
     addresses?: readonly Address[];
     /**
-     * Unicast reverse path forwarding (uRPF, RFC 3704): drop a packet that arrives here when its source fails the check. `strict` drops it unless the best route to its source leaves through this interface. `loose` drops it only when no route covers its source. A source routed to a blackhole fails both, so a blackhole route for an attacker's prefix also drops what it sends (source-based RTBH, RFC 5635). The device's own default when absent.
+     * Unicast Reverse Path Forwarding (uRPF, RFC 3704) checks the source of each packet that comes in on this interface. If the check rejects the source, the device discards the packet. With `strict`, the best route to the source must go out through this interface. With `loose`, the device needs only a route to the source. The default is the default of the device.
      *
-     * RouterOS checks IPv4 only, with one mode for the whole router: write the same `ipv4` on every interface with an IPv4 address. Its `strict` beside VRFs or routing tables is experimental. FortiOS checks feasible paths (RFC 3704) by default. There `strict` is one setting for a whole VDOM: write it for each family on every interface in the VDOM with an address of that family. A Junos QFX switch doesn't check a packet whose source has several equal-cost routes. On VRP, `loose` also drops a source whose only route is the default route.
+     * The check always rejects a source with a blackhole route. Thus a blackhole route for the prefix of an attacker also discards the packets from that prefix (S/RTBH, RFC 5635).
+     *
+     * RouterOS checks IPv4 only, with one mode for the full router. Write the same `ipv4` on each interface that has an IPv4 address. On RouterOS, `strict` is experimental together with VRFs or routing tables.
+     *
+     * For the limits of FortiOS, Junos, and VRP, refer to the page of the platform in the reference.
      */
     urpf?: Urpf;
-    /** Send IPv6 router advertisements on this interface, so hosts find their gateway and make their own addresses. `true` announces each IPv6 network of the interface, with the device's own settings. Off when absent. */
+    /** Send IPv6 router advertisements on this interface. Hosts use them to find their gateway and to make addresses. `true` announces each IPv6 network of the interface with the default settings of the device. The default is off. */
     ipv6_ra?: boolean | RouterAdvertisement;
-    /** Overrides `system.hardware_offload` for traffic routed through this interface. The firewall applies only to traffic forwarded in software. */
+    /** Replaces `system.hardware_offload` for the traffic that the device routes through this interface. The firewall applies only to traffic that the software forwards. */
     hardware_offload?: boolean;
-    /** Virtual router addresses on this interface. */
+    /** The virtual router addresses on this interface. */
     vrrp?: readonly Vrrp[];
-    /** The VRF this interface routes in, from `routing.vrfs`. The main table when absent. */
+    /** The VRF that this interface routes in, from `routing.vrfs`. The default is the main routing table. */
     vrf?: Vrf;
-    /** Set it if this interface connects to an internet exchange. Circuit writes nothing to the device for it. `circuit sync peeringdb` publishes it to PeeringDB. */
+    /** If the interface connects to an internet exchange, write this field. Circuit does not send it to the device. `circuit sync peeringdb` publishes it to PeeringDB. */
     exchange?: Exchange;
 };
 
-/** Spanning tree settings for one port. */
+/** The spanning tree settings of one port. */
 export type PortStp = {
-    /** The port connects to a host, never a switch, so it starts forwarding at once. */
+    /** The port connects to a host and not to a switch. Thus the port starts to forward immediately. */
     edge?: boolean;
-    /** Path cost. Lower is preferred. Derived from speed when absent. */
+    /** The path cost. A lower cost is better. Without this field, the device calculates the cost from the port speed. */
     cost?: number;
-    /** Port priority, 0 to 240 in steps of 16. Lower is preferred. */
+    /** The port priority, from 0 to 240 in steps of 16. A lower priority is better. */
     priority?: number;
-    /** BPDU guard: a BPDU arriving on the port shuts it down, so a switch plugged into a host's port can't join the spanning tree. It stays down until someone brings it back up. Write it with `edge`. */
+    /** BPDU guard: if a BPDU comes in on the port, the device disables the port. Thus a switch on a host port cannot join the spanning tree. The port stays down until a person enables it again. This field is only for a port or LAG that switches a VLAN. This field also needs `edge: true` and `switching.stp`. */
     bpdu_guard?: true;
-    /** `root`, root guard: the port never becomes the root port. While a better root bridge is seen through it, the port blocks. Use it toward a switch that must never be the root, such as a customer's. */
+    /** With `root` (root guard), the port cannot become the root port. While the port receives BPDUs from a better root bridge, it blocks traffic. Use it on a port to a switch that must not become the root, such as a customer switch. This field is only for a port or LAG that switches a VLAN. This field needs `switching.stp`. */
     guard?: "root";
 };
 
-/** Drop flooded traffic above these thresholds. */
+/** The device discards flooded traffic above these limits. */
 export type StormControl = {
-    /** Frames to every host. */
+    /** The limit for broadcast frames, which go to all hosts. */
     broadcast?: Threshold;
-    /** Frames to a group. */
+    /** The limit for multicast frames, which go to a group. */
     multicast?: Threshold;
-    /** Frames to a MAC address the switch has not learned. */
+    /** The limit for frames to a MAC address that the switch does not know. */
     unknown_unicast?: Threshold;
 };
 
-/** One VLAN that a port tags with another ID. `Vlan` is the device's VLAN names. */
+/** One VLAN to which a port gives a different tag. `Vlan` is the VLAN names of the device. */
 export type VlanTranslation<Vlan extends string> = {
-    /** The VLAN ID on this port's cable, 1 to 4094. */
+    /** The VLAN ID on the cable of this port, from 1 to 4094. */
     from: number;
-    /** The VLAN it is switched in, from `trunk_vlans`. */
+    /** The VLAN in which the device switches the frame, from `trunk_vlans`. */
     to: Vlan;
 };
 
-/** Layer 2 membership. A port or LAG with none of these is routed. `Vlan` is the device's VLAN names. */
+/** The VLAN settings of a port or LAG. A port or LAG without these settings is routed. If a port is a member of a LAG, write these settings on the LAG. `Vlan` is the VLAN names of the device. */
 export type Switched<Vlan extends string> = {
-    /** The one VLAN this port or LAG is in, untagged, from `switching.vlans`. */
+    /** The one VLAN of this port or LAG, from `switching.vlans`. Its frames are untagged. */
     access_vlan?: Vlan;
-    /** The VLANs this port or LAG carries, tagged, from `switching.vlans`. */
+    /** The VLANs that this port or LAG transmits with a tag, from `switching.vlans`. */
     trunk_vlans?: readonly Vlan[];
-    /** The VLAN for untagged frames on a trunk, from `switching.vlans`. Only with `trunk_vlans`. */
+    /** The VLAN for the untagged frames on a trunk, from `switching.vlans`. This field needs `trunk_vlans`. */
     native_vlan?: Vlan;
     /**
-     * QinQ: every frame that arrives on this port or LAG, tagged or not, takes this VLAN's tag on top, and a frame that leaves loses it. So a customer's own VLANs cross your network inside one VLAN, from `switching.vlans`. A trunk carries it as any other VLAN, each frame 4 bytes longer, with the trunk's `tpid`. DHCP snooping, ARP inspection, and RA guard don't look inside it. Not with `access_vlan` or `trunk_vlans`.
+     * QinQ: the device adds the tag of this VLAN to all frames that come in on this port or LAG, tagged or untagged. It removes the tag from each frame that goes out. Thus the VLANs of a customer go across your network in one VLAN, from `switching.vlans`. A trunk transmits this VLAN with the `tpid` of the trunk, and each frame is 4 bytes longer.
+     *
+     * DHCP snooping, ARP inspection, and RA guard do not check the frames in this VLAN. Do not write this field together with `dhcp_trusted`, `ra_trusted`, `ethertypes`, or `ingress_acl`. Do not write it together with `access_vlan` or `trunk_vlans`. The VLAN cannot be in a private VLAN. A VLAN interface on this VLAN must have an `inner_vlan_id`.
      */
     qinq_vlan?: Vlan;
     /**
-     * The TPID of the VLAN tags this port or LAG sends and takes, OpenConfig's `tpid`. `0x88a8` is IEEE 802.1ad's service tag (S-tag), such as on a trunk that carries QinQ VLANs to another provider. A frame tagged with another TPID counts as untagged: an access port with `0x88a8` takes a frame tagged 0x8100 into its VLAN, with its tag inside. Write the same at the far end. `0x8100`, 802.1Q's customer tag, when absent.
+     * The TPID of the VLAN tags that this port or LAG sends and accepts (OpenConfig `tpid`). `0x8100` is the customer tag of 802.1Q, and it is the default. `0x88a8` is the service tag (S-tag) of IEEE 802.1ad. Use it, for example, on a trunk that transmits QinQ VLANs to a different provider. Write the same value at the far end.
+     *
+     * A frame with a different TPID is untagged for this port. For example, an access port with `0x88a8` accepts a frame with the tag 0x8100 into its VLAN. That tag stays in the frame.
      */
     tpid?: "0x8100" | "0x88a8";
-    /**
-     * VLAN translation (IEEE 802.1Q's VID translation): a frame that arrives tagged `from` is switched in VLAN `to`, and a frame of `to` leaves tagged `from`. So a switch or a customer on the far end keeps its own VLAN IDs, such as `[{ from: 20, to: "mgmt" }]`. Each `to` is one of `trunk_vlans`, once. No `from` is the ID of a VLAN the port carries.
-     */
+    /** VLAN translation (IEEE 802.1Q VID translation). A frame that comes in with the tag `from` goes into VLAN `to`. A frame of VLAN `to` goes out with the tag `from`. Thus a switch or a customer at the far end can keep its VLAN IDs, such as `[{ from: 20, to: "mgmt" }]`. Each `to` is one of `trunk_vlans`, and you can write it only one time. A `from` cannot be the ID of a VLAN on this port. */
     vlan_translation?: readonly VlanTranslation<Vlan>[];
-    /** Overrides `switching.stp` for this port. With `false`, the port sends no BPDUs and ignores the ones it gets. */
+    /** Replaces `switching.stp` for this port. With `false`, the port does not send BPDUs, and it ignores the BPDUs that it receives. */
     stp?: boolean | PortStp;
-    /** Drop flooded traffic above these thresholds. */
+    /** The device discards flooded traffic above these limits. */
     storm_control?: StormControl;
-    /** The most MAC addresses this port or LAG learns, 1 or more. It drops frames from any other source MAC. An exchange sets 1 on a member's port, so each member sends from one router only. No limit when absent. */
+    /** The maximum number of MAC addresses that this port or LAG learns. The minimum is 1. The device discards frames from all other source MAC addresses. An exchange writes 1 on the port of a member, and thus each member sends from one router only. The default is no limit. */
     mac_limit?: number;
-    /** The only kinds of frame this port or LAG takes in. It drops every other kind. An exchange allows `ipv4`, `ipv6`, and `arp` on a member's port. Every kind when absent. */
+    /** The only types of frame that this port or LAG accepts. Write one or more types, and each type only one time. The device discards all other types. An exchange accepts `ipv4`, `ipv6`, and `arp` on the port of a member. The default is all types. */
     ethertypes?: readonly Ethertype[];
     /**
-     * The only hosts allowed on this access port. The port takes frames and ARP only from their MAC addresses, and IP packets only from their addresses. It also takes the addresses every host sends from: `0.0.0.0` for DHCP, IPv6 link-local, and `::`. It drops everything else, so a host can't pretend to be its neighbor. For a server with a management card on the same cable, or with virtual machines bridged onto it, list each MAC. Any host when absent.
+     * The only hosts that can use this access port. The port accepts frames and ARP only from the MAC addresses of these hosts, and IP packets only from their addresses. The device discards all other traffic. Thus a host cannot use the address of its neighbor. The default is all hosts.
+     *
+     * The port also accepts the source addresses that all hosts use: `0.0.0.0` for DHCP, the IPv6 link-local addresses, and `::`. A server can have a management card on the same cable, or virtual machines with a bridge to the cable. For such a server, write each MAC address. This field needs `access_vlan`.
      */
     bound_to?: readonly BoundHost[];
-    /** DHCP servers' messages may arrive on this port or LAG, such as the uplink toward the DHCP server. Only with `switching.dhcp_snooping`. */
+    /** The port or LAG accepts the messages of DHCP servers. Use this for the uplink to the DHCP server. This field needs `switching.dhcp_snooping`. */
     dhcp_trusted?: true;
-    /** Router advertisements may arrive on this port or LAG, such as the uplink toward the router. Only with `switching.ra_guard`. */
+    /** The port or LAG accepts router advertisements. Use this for the uplink to the router. This field needs `switching.ra_guard`. */
     ra_trusted?: true;
 };
 
 /**
- * The other end of a cable: another of your devices, and its port. Both ends must agree on how they are switched, and the far end must link back to this port.
+ * The far end of a cable: a different device of the project, and its port. The VLAN settings of the two ends must agree, and the far end must have a link back to this port.
  *
- * Write the far end in the port's `description`, as `<far device> <far port as that device prints it>`, such as `fw-01 port6`. Circuit warns if it doesn't match, but never writes it for you.
+ * Write the far end in the `description` of the port, as `<far device> <far port as that device prints it>`, such as `fw-01 port6`. Circuit shows a warning if they are different, but it does not write the description for you.
  */
 export type Link = {
-    /** The device at the other end, by its `name`. */
+    /** The `name` of the device at the far end. */
     device: string;
     /** The port on that device, such as `10g-2`. */
     port: string;
-    /**
-     * What is between the two ends when the cable is not direct, such as a carrier's local loop or layer 2 transport: `"Zayo local loop"`. LLDP then sees the carrier's switches, not the far end, so Circuit doesn't check LLDP on this port. Write the same carrier at both ends.
-     */
+    /** The equipment between the two ends when the cable does not go directly to the far end. An example is the local loop or the layer 2 transport of a carrier: `"Zayo local loop"`. On such a link, LLDP finds the switches of the carrier and not the far end. Thus Circuit does not check the LLDP neighbor of this port. Write the same carrier at the two ends. */
     through?: string;
 };
 
-/** Where a DHCP client puts the default route from its server: a table, at a distance. */
+/** The position of a default route from a DHCP server: a table, and the distance in that table. */
 export type DhcpDefaultRoute<Table extends string> = {
-    /** One of `routing.tables`, or `main`. `main` when absent. */
+    /** The table for the route: one of `routing.tables`, or `main`. The default is `main`. */
     routing_table?: Table | "main";
-    /** Preference among routes to the same prefix. Lower wins. 1 when absent. */
+    /** The preference between routes to the same prefix. The device uses the route with the lowest distance. The default is 1. */
     distance?: number;
 };
 
-/** Take an IPv4 address from a DHCP server on the link, such as an ISP's modem. The device doesn't use the DNS and time servers the DHCP server offers. It uses `system.dns` and `system.ntp`. */
+/** Get an IPv4 address from a DHCP server on the link, such as the modem of an ISP. The device does not use the DNS servers and time servers that the DHCP server gives. It uses `system.dns` and `system.ntp`. */
 export type DhcpClient<Table extends string> = {
-    /** Where the default route from the server goes: each table, at its distance. The main table at distance 1 when absent. An empty list installs no default route. */
+    /** The tables for the default route from the server, each with its distance. The default is `main`, the main routing table, with distance 1. An empty list installs no default route. */
     default_routes?: readonly DhcpDefaultRoute<Table>[];
 };
 
-/** A physical port, by its key `<speed>-<position>`, such as `10g-4`. Circuit shuts down every port the device doesn't list. */
+/** A port of the device. Its key is `<speed>-<position>`, such as `10g-4`. Circuit disables all ports that the device does not list. */
 export type Port<
     Vlan extends string,
     Acl extends string,
@@ -244,361 +250,356 @@ export type Port<
     Scheduler extends string = string,
 > = Routed<Vrf> &
     Switched<Vlan> & {
-        /** What is plugged in. On a port with a `link`, write the far end as `<far device> <far port as that device prints it>`. */
+        /** The equipment that the port connects to. On a port with a `link`, write the far end as `<far device> <far port as that device prints it>`. */
         description?: string;
-        /** Largest IP packet, in bytes. 1500 when absent. */
+        /** The size of the largest IP packet, in bytes. The default is 1500. */
         mtu?: number;
-        /** Fixed speed, for an optic slower than the cage. Negotiated when absent. */
+        /** A specified speed, for an optic that is slower than the cage. Without this field, the port negotiates the speed. */
         speed?: "100m" | "1g" | "10g" | "25g" | "40g" | "50g" | "100g";
-        /**
-         * Forward error correction (FEC), which repairs bit errors on fast links. Both ends of the cable need the same: `rs` is RS-FEC (IEEE 802.3 Clause 91, Reed-Solomon), `base_r` is BASE-R FEC (Clause 74, FireCode), and `off` is none. The platform chooses when absent.
-         */
+        /** Forward error correction (FEC), which repairs bit errors on fast links. The two ends of the cable must have the same value. `rs` is RS-FEC (IEEE 802.3 Clause 91, Reed-Solomon), and `base_r` is BASE-R FEC (Clause 74, FireCode). `off` disables FEC. Without this field, the platform selects the mode. */
         fec?: "rs" | "base_r" | "off";
-        /** Overrides `switching.lldp` for this port. */
+        /** Replaces `switching.lldp` for this port. */
         lldp?: boolean;
-        /** The hardware ACL for traffic that arrives on this port, from `switching.acls`. */
+        /** The hardware ACL for the traffic that comes in on this port, from `switching.acls`. */
         ingress_acl?: Acl;
-        /** The LAG this port is in, from `interfaces.lag`. Write every other setting on the LAG. */
+        /** The LAG that this port is a member of, from `interfaces.lag`. Write all other settings on the LAG. */
         in_lag?: Lag;
-        /** Your device at the other end of the cable. Circuit checks that it links back, and warns if `description` doesn't match it. */
+        /** The device and the port at the far end of the cable, in the same project. Circuit checks that the far end has a link back. It shows a warning if `description` does not agree with the link. */
         link?: Link;
-        /** Also take an IPv4 address from a DHCP server on the link, besides any in `addresses`. Off when absent. */
+        /** Also get an IPv4 address from a DHCP server on the link. The port has this address together with the addresses in `addresses`. The default is off. */
         dhcp_client?: DhcpClient<Table>;
-        /** Limits the traffic that leaves through this port to a rate, with a queue. Not limited when absent. */
+        /** Limits the traffic that goes out through this port to a rate, with a queue. The default is no limit. */
         shaping?: Shaping;
-        /** Limits the traffic through this port, each way. Not limited when absent. */
+        /** Limits the traffic through this port, in each direction. The default is no limit. */
         rate_limit?: RateLimit;
-        /** How this port sends what leaves it, by class: one of `qos.schedulers`. When absent, it keeps the queues of its platform, which the platforms page gives. */
+        /** How this port sends its egress traffic by class: one of `qos.schedulers`. Do not write it together with `shaping` or `rate_limit.output`. Without this field, the port keeps the queues of its platform. The platforms page shows these queues. */
         scheduler?: Scheduler;
         /**
-         * Which marks of a packet that arrives on this port pick its class in `qos.classes`: its DSCP, its PCP, or both, the DSCP first. Write `["dscp"]` on a link to your own core, whose marks you trust. Nothing is trusted when absent or empty: the packet takes `default_class`, unless a marking rule gives it a class. Trust only picks the class: the packet leaves with the DSCP and PCP it came with, unless a marking rule writes them.
+         * The marks of an ingress packet that select its class in `qos.classes`: the DSCP, the PCP, or the two marks. If you write the two marks, the DSCP comes first. Write `["dscp"]` on a link to your core, where you trust the marks.
+         *
+         * Without this field, or with an empty list, the port does not trust the marks. Thus the packet gets `default_class`, unless a marking rule gives it a different class. Trust only selects the class. The packet keeps its DSCP and PCP, unless a marking rule writes them.
          */
         qos_trust?: readonly QosTrust[];
     };
 
-/** Limits the traffic through an interface to a rate, each way. Traffic above the rate waits in a queue or is dropped, as the platform does. */
+/** Limits the traffic through an interface to a rate, in each direction. The platform puts the traffic above the rate in a queue, or discards it. */
 export type RateLimit = {
-    /** The traffic that arrives on the interface: one rate, or two with `pir`. */
+    /** The limit for the traffic that comes in on the interface: one rate, or two rates with `pir`. */
     input?: Limit | TwoRateLimit;
-    /** The traffic that leaves through the interface: one rate, or two with `pir`. */
+    /** The limit for the traffic that goes out through the interface: one rate, or two rates with `pir`. Do not write it together with `shaping`. */
     output?: Limit | TwoRateLimit;
-    /** Limits each prefix on the interface's side on its own as well, such as each customer on a VLAN interface. Only the interface as a whole when absent. */
+    /** Also gives a limit to each prefix on the side of the interface, such as each customer on a VLAN interface. Without this field, only the full interface has a limit. */
     per_prefix?: PerPrefix;
 };
 
 /**
- * A rate for each prefix of these lengths, such as `{ ipv4: 32, ipv6: 64, input: "5M", output: "20M" }` for each IPv4 address and each IPv6 /64. What arrives is counted by its source, and what leaves by its destination, so write it on the interface toward the customers. A customer's IPv4 and IPv6 traffic each get the rates. Beside `input` and `output` of the interface as a whole, the prefixes share those.
+ * A rate for each prefix of these lengths. For example, `{ ipv4: 32, ipv6: 64, input: "5M", output: "20M" }` is for each IPv4 address and each IPv6 /64. Write `input`, `output`, or the two rates.
+ *
+ * The device counts ingress traffic by its source, and egress traffic by its destination. Thus write this field on the interface to the customers. The IPv4 traffic and the IPv6 traffic of a customer each get these rates. If the full interface also has an `input` and an `output`, all prefixes together use those limits.
  */
 export type PerPrefix = {
-    /** 32 for each address, or shorter, such as 30, for each network of that length. */
+    /** The prefix length, from 1 to 32. Use 32 for each address, or a shorter length, such as 30, for each network of that length. */
     ipv4: number;
-    /** 128 for each address, or shorter, such as 64 or 56, for each customer's network. */
+    /** The prefix length, from 1 to 128. Use 128 for each address, or a shorter length, such as 64 or 56, for the network of each customer. */
     ipv6: number;
-    /** What each prefix sends: the traffic from it that arrives on the interface. */
+    /** The rate for the traffic from each prefix, which comes in on the interface. */
     input?: Rate;
-    /** What each prefix gets: the traffic to it that leaves through the interface. */
+    /** The rate for the traffic to each prefix, which goes out through the interface. Do not write it together with `shaping`. */
     output?: Rate;
 };
 
-/**
- * Limits the traffic that leaves through an interface to a rate, with a queue. CAKE is FQ-CoDel (RFC 8290) with its own shaper. It keeps latency low under load if the rate is a little below the slowest link on the path.
- */
+/** Limits the traffic that goes out through an interface to a rate, with a queue. CAKE is FQ-CoDel (RFC 8290) with a shaper. It keeps the latency low during a high load. For this, the rate must be less than the speed of the slowest link on the path. */
 export type Shaping = {
-    /** The queue: `cake`. */
+    /** The queue algorithm: `cake`. */
     algorithm: "cake";
-    /** The rate limit, in Mbit/s. */
+    /** The maximum rate, in Mbit/s. */
     mbps: number;
 };
 
-/** Settings every interface that is not a physical port shares. */
+/** The settings of all interfaces that are not ports of the device. */
 export type Base<Vrf extends string> = Routed<Vrf> & {
-    /** What the interface is for. */
+    /** The function of the interface. */
     description?: string;
-    /** Largest IP packet, in bytes. */
+    /** The size of the largest IP packet, in bytes. */
     mtu?: number;
-    /** Limits the traffic that leaves through this interface to a rate, with a queue. Not limited when absent. */
+    /** Limits the traffic that goes out through this interface to a rate, with a queue. The default is no limit. */
     shaping?: Shaping;
 };
 
 /** A layer 3 interface on a VLAN. */
 export type VlanInterface<Vlan extends string, Vrf extends string, Scheduler extends string = string> = Base<Vrf> & {
-    /** The VLAN it is on, from `switching.vlans`. With `inner_vlan_id`, its tag is the outer one. */
+    /** The VLAN of this interface, from `switching.vlans`. With `inner_vlan_id`, the tag of this VLAN is the outer tag. */
     vlan: Vlan;
-    /**
-     * QinQ: the ID of the inner tag, 1 to 4094, OpenConfig's `inner-vlan-id`. The interface ends one customer VLAN inside `vlan`, as a BNG or a PE does. It takes the frames of `vlan` whose inner tag has this ID, and sends its own with both tags, such as `{ vlan: "olt-3", inner_vlan_id: 1001 }`. The outer tag has the `tpid` of the ports that carry `vlan`, and the inner tag is 0x8100.
-     */
+    /** QinQ: the ID of the inner tag, from 1 to 4094 (OpenConfig `inner-vlan-id`). The interface terminates one customer VLAN in `vlan`, as a BNG or a PE does, such as `{ vlan: "olt-3", inner_vlan_id: 1001 }`. It accepts the frames of `vlan` that have this ID in the inner tag, and it sends its frames with the two tags. The outer tag has the `tpid` of the ports that transmit `vlan`. The inner tag has the TPID 0x8100. */
     inner_vlan_id?: number;
-    /**
-     * A MAC address of its own, instead of the one it shares with the device's other VLAN interfaces. A gateway in front of a transparent firewall needs one. Frames to it come back on another VLAN, and with a shared MAC the bridge would take them as its own and keep them.
-     */
+    /** A different MAC address from the other VLAN interfaces of the device. A gateway in front of a transparent firewall needs this field, because the frames to that gateway come back on a different VLAN. If the MAC address is the same, the bridge accepts these frames and does not forward them. At this time, only RouterOS can set it. */
     mac?: MacAddress;
     /**
-     * Addresses in its subnet that are really somewhere else. It answers ARP for them with its own MAC, then routes their traffic. Use it for an address you moved out of the subnet to another link, which the hosts on the subnet still think is a neighbor. Give the device a route to each, such as a static route: RouterOS answers only while it has one. None when absent.
+     * Addresses in the subnet of the interface that are in a different location. The device answers ARP for them with the MAC address of the interface, and then routes their traffic.
+     *
+     * This is for an address that you moved from the subnet to a different link. The hosts on the subnet continue to look for it there. Give the device a route to each address, such as a static route. RouterOS answers only while it has this route. The default is none.
      */
     proxy_arp?: readonly IPv4[];
-    /** Limits the traffic through this VLAN interface, each way. Not limited when absent. */
+    /** Limits the traffic through this VLAN interface, in each direction. The default is no limit. */
     rate_limit?: RateLimit;
-    /** How this VLAN interface sends what leaves it, by class: one of `qos.schedulers`. When absent, it keeps the queues of its platform, which the platforms page gives. */
+    /** How this VLAN interface sends its egress traffic by class: one of `qos.schedulers`. Do not write it together with `shaping` or `rate_limit.output`. Without this field, the VLAN interface keeps the queues of its platform. The platforms page shows these queues. */
     scheduler?: Scheduler;
     /**
-     * Which marks of a packet that arrives on this VLAN interface pick its class in `qos.classes`: its DSCP, its PCP, or both, the DSCP first. Write `["dscp"]` on a link to your own core, whose marks you trust. Nothing is trusted when absent or empty: the packet takes `default_class`, unless a marking rule gives it a class. Trust only picks the class: the packet leaves with the DSCP and PCP it came with, unless a marking rule writes them.
+     * The marks of an ingress packet that select its class in `qos.classes`: the DSCP, the PCP, or the two marks. If you write the two marks, the DSCP comes first. Write `["dscp"]` on a link to your core, where you trust the marks.
+     *
+     * Without this field, or with an empty list, the VLAN interface does not trust the marks. Thus the packet gets `default_class`, unless a marking rule gives it a different class. Trust only selects the class. The packet keeps its DSCP and PCP, unless a marking rule writes them.
      */
     qos_trust?: readonly QosTrust[];
 };
 
-/** An interface that is always up and is not on any link. Use it for addresses that must not depend on a link. No packet arrives on it, so it has no `urpf`. */
+/** An interface that is always up and is not on a link. Use it for addresses that must not be related to a link. Packets do not come in on it, and thus it has no `urpf`. */
 export type Loopback<Vrf extends string> = Omit<Base<Vrf>, "urpf">;
 
-/**
- * How a LAG finds a member that no longer carries traffic. Every `interval_ms`, the LAG sends an ARP request to each target over every member. A member that gets no reply leaves the LAG until it gets one again. Use it for members whose link stays up when the path behind them fails, such as tunnels.
- */
+/** How a LAG finds a member that does not transmit traffic. The LAG sends an ARP request to each target through each member, one time in each `interval_ms`. If a member gets no reply, the LAG removes it until it gets a reply again. If the link of a member stays up when the path after it is down, use this field. An example is a tunnel. */
 export type LinkCheck = {
-    /** The addresses to ask, in the LAG's own subnet, such as the far end's address on the LAG. */
+    /** The addresses that must reply, in the subnet of the LAG, such as the address of the far end on the LAG. */
     arp_targets: readonly IP[];
-    /** Milliseconds between requests. */
+    /** The number of milliseconds between two requests, an integer above 0. */
     interval_ms: number;
 };
 
-/** A link aggregation. Each member port or EoIP tunnel points to it with `in_lag`. */
+/** A link aggregation. Each member is a port or an EoIP tunnel that has the name of this LAG in `in_lag`. */
 export type Lag<Vlan extends string, Vrf extends string, Scheduler extends string = string> = Base<Vrf> &
     Switched<Vlan> & {
         /**
-         * How the members join. `lacp` agrees on the members with the far end. `static` joins them without asking. `round_robin` sends each packet over the next member in turn, so one flow uses every member (Linux's balance-rr), and it uses no LACP. `lacp` when absent.
+         * How the members join the LAG. With `lacp`, the device agrees on the members with the far end. With `static`, the members join without LACP. The default is `lacp`.
+         *
+         * With `round_robin`, the LAG sends each packet through the next member in the sequence (the balance-rr mode of Linux). Thus one flow uses all members. This mode does not use LACP. A LAG with EoIP members must have `round_robin`.
          */
         mode?: "lacp" | "static" | "round_robin";
-        /** The LAG's number, on platforms where a LAG has a number, not a name. Its position among the device's LAGs when absent. */
+        /** The number of the LAG, on platforms where a LAG has a number and not a name. The default is its position in the list of LAGs of the device. */
         id?: number;
-        /** Use ARP to find a member that no longer carries traffic, and take it out. When absent, only each member's link state counts. */
+        /** Use ARP to find and remove a member that does not transmit traffic. Without this field, the LAG uses only the link state of each member. */
         link_check?: LinkCheck;
-        /** A fixed MAC address. Without it, the LAG takes a member's MAC. A tunnel may make up a new MAC each time the device starts, while the far end keeps the old one in its ARP table. */
+        /** A specified MAC address. Without this field, the LAG uses the MAC address of a member. A tunnel can get a new MAC address each time that the device starts. But the far end keeps the previous address in its ARP table. */
         mac?: MacAddress;
-        /** Limits the traffic through this LAG, each way. Not limited when absent. */
+        /** Limits the traffic through this LAG, in each direction. The default is no limit. */
         rate_limit?: RateLimit;
-        /** How this LAG sends what leaves it, by class: one of `qos.schedulers`. When absent, it keeps the queues of its platform, which the platforms page gives. */
+        /** How this LAG sends its egress traffic by class: one of `qos.schedulers`. Do not write it together with `shaping` or `rate_limit.output`. Without this field, the LAG keeps the queues of its platform. The platforms page shows these queues. */
         scheduler?: Scheduler;
         /**
-         * Which marks of a packet that arrives on this LAG pick its class in `qos.classes`: its DSCP, its PCP, or both, the DSCP first. Write `["dscp"]` on a link to your own core, whose marks you trust. Nothing is trusted when absent or empty: the packet takes `default_class`, unless a marking rule gives it a class. Trust only picks the class: the packet leaves with the DSCP and PCP it came with, unless a marking rule writes them.
+         * The marks of an ingress packet that select its class in `qos.classes`: the DSCP, the PCP, or the two marks. If you write the two marks, the DSCP comes first. Write `["dscp"]` on a link to your core, where you trust the marks.
+         *
+         * Without this field, or with an empty list, the LAG does not trust the marks. Thus the packet gets `default_class`, unless a marking rule gives it a different class. Trust only selects the class. The packet keeps its DSCP and PCP, unless a marking rule writes them.
          */
         qos_trust?: readonly QosTrust[];
     };
 
 /** A GRE tunnel. */
 export type Gre<Vrf extends string> = Base<Vrf> & {
-    /** Our tunnel endpoint, alone or with its length. */
+    /** The tunnel endpoint on this device, with or without its length. */
     local_address: HostAddress;
-    /** The far tunnel endpoint. */
+    /** The tunnel endpoint at the far end. */
     remote_address: IP;
 };
 
 /** A point-to-point VXLAN tunnel. */
 export type Vxlan<Vrf extends string> = Base<Vrf> & {
-    /** The VXLAN segment ID, 1 to 16777215. Use the same ID on both ends. */
+    /** The VXLAN segment ID, from 1 to 16777215. Use the same ID at the two ends. */
     vni: number;
-    /** Our tunnel endpoint, alone or with its length. */
+    /** The tunnel endpoint on this device, with or without its length. */
     local_address: HostAddress;
-    /** The far tunnel endpoint. */
+    /** The tunnel endpoint at the far end. */
     remote_address: IP;
-    /** UDP port. 4789 when absent. */
+    /** The UDP port. The default is 4789. */
     port?: number;
-    /** A fixed MAC address, so the tunnel keeps the MAC the far end learned, even after it is rebuilt. */
+    /** A specified MAC address. With it, the tunnel keeps the MAC address that the far end learned, also after you make the tunnel again. */
     mac?: MacAddress;
     access_vlan?: never;
     evpn?: never;
 };
 
-/** The EVPN instance of one VXLAN segment: the EVPN routes it sends and takes over BGP. */
+/** The EVPN instance of one VXLAN segment: the EVPN routes that it sends and accepts through BGP. */
 export type VxlanEvpn = {
-    /** Keeps this segment's EVPN routes apart from another's inside BGP, such as `192.0.2.1:10100`: this VTEP's address and a number (RFC 7432, section 7.9). Each EVPN segment and VRF of the device has its own. */
+    /** Identifies the EVPN routes of this segment in BGP, and keeps them isolated from the routes of other segments. It is the address of this VTEP and a number, such as `192.0.2.1:10100` (RFC 7432, section 7.9). Each EVPN segment and each VRF of the device must have a different one. */
     route_distinguisher: RouteDistinguisher;
-    /**
-     * Which EVPN routes the segment takes, and which its own carry, such as `{ import: ["64500:10100"], export: ["64500:10100"] }`. It learns the far VTEPs (type 3 routes) and the MAC addresses behind them (type 2) from the routes with an `import` target. Each VTEP of the segment writes the same targets.
-     */
+    /** The targets of the EVPN routes that the segment accepts, and the targets that its routes contain. An example is `{ import: ["64500:10100"], export: ["64500:10100"] }`. The segment uses the routes with an `import` target to find the far VTEPs (type 3 routes) and their MAC addresses (type 2 routes). Write the same targets on each VTEP of the segment. */
     route_targets: VrfRouteTargets;
 };
 
 /**
- * A VXLAN segment (RFC 8365) that is a port of a VLAN, as a pseudowire is. BGP EVPN (RFC 7432) finds its far VTEPs and the MAC addresses behind each, so it has no `remote_address`. Each VTEP announces itself in a type 3 route, and each MAC address it learns in a type 2 route. It floods broadcasts to every far VTEP, one copy each (ingress replication).
+ * A VXLAN segment (RFC 8365) that is a port of a VLAN, as a pseudowire is. BGP EVPN (RFC 7432) finds the far VTEPs of the segment and their MAC addresses. Thus the segment has no `remote_address`. One VLAN has one segment, with a different VNI for each segment.
+ *
+ * Each VTEP announces its address in a type 3 route, and each MAC address that it learns in a type 2 route. It sends one copy of each broadcast to each far VTEP (ingress replication). The segment needs a BGP neighbor with `l2vpn-evpn` in its `address_families`.
  */
 export type EvpnVxlan<Vlan extends string> = {
-    /** What the segment carries. */
+    /** The function of the segment. */
     description?: string;
-    /** The VXLAN segment ID, 1 to 16777215. Use the same ID on every VTEP of the segment. */
+    /** The VXLAN segment ID, from 1 to 16777215. Use the same ID on each VTEP of the segment. */
     vni: number;
-    /** Our VTEP address, alone or with its length, such as the loopback's. The far VTEPs send the segment's frames to it. */
+    /** The VTEP address of this device, with or without its length, such as the address of the loopback. An interface of the device must have this address. All EVPN segments of the device use the same address. The far VTEPs send the frames of the segment to it. */
     local_address: HostAddress;
-    /** UDP port. 4789 when absent. Use the same port on every VTEP of the segment. */
+    /** The UDP port. The default is 4789. Use the same port on each VTEP of the segment. */
     port?: number;
-    /** A fixed MAC address for the segment's interface. */
+    /** A specified MAC address for the interface of the segment. */
     mac?: MacAddress;
-    /** The VLAN the segment is a port of, from `switching.vlans`. Its frames cross without the VLAN's tag, so the VLAN ID may differ on each VTEP. */
+    /** The VLAN that this segment is a port of, from `switching.vlans`. The segment transmits the frames without the VLAN tag. Thus the VLAN ID can be different on each VTEP. */
     access_vlan: Vlan;
-    /** BGP EVPN finds the far VTEPs and the MAC addresses behind them. */
+    /** The settings for BGP EVPN, which finds the far VTEPs and their MAC addresses. */
     evpn: VxlanEvpn;
     remote_address?: never;
 } & { [K in Exclude<keyof Base<string>, "description">]?: never };
 
-/**
- * An Ethernet over IP tunnel (EoIP): MikroTik's GRE tunnel that carries Ethernet frames, IP protocol 47. It carries layer 2 between two routers, so it can be a member of a LAG. Both ends use the same `tunnel_id`.
- */
+/** An EoIP tunnel (Ethernet-over-IP). This is the GRE tunnel of MikroTik, IP protocol 47, with Ethernet frames in it. It transmits layer 2 between two routers, and thus it can be a member of a LAG. The two ends use the same `tunnel_id`. */
 export type Eoip<Lag extends string, Vrf extends string> = Base<Vrf> & {
-    /** Our tunnel endpoint, alone or with its length. */
+    /** The tunnel endpoint on this device, with or without its length. */
     local_address: HostAddress;
-    /** The far tunnel endpoint. */
+    /** The tunnel endpoint at the far end. */
     remote_address: IP;
-    /** The tunnel's number, 0 to 65535. Use the same number on both ends, and a different one for each EoIP tunnel on the device. */
+    /** The number of the tunnel, from 0 to 65535. Use the same number at the two ends. Use a different number for each EoIP tunnel on the device. */
     tunnel_id: number;
-    /** The LAG this tunnel is a member of, from `interfaces.lag`. */
+    /** The LAG that this tunnel is a member of, from `interfaces.lag`. */
     in_lag?: Lag;
 };
 
 /**
- * An Ethernet pseudowire (RFC 4448) across the MPLS core to another PE, set up by LDP with the PWid FEC (RFC 8077). It is a port of the device in its VLANs, with one of `access_vlan`, `trunk_vlans`, and `qinq_vlan`, as a port is. With a customer's port in the same VLAN, it carries that port's frames to the far PE: a point-to-point service, VPWS. With several pseudowires in one VLAN, the PEs make a VPLS (RFC 4762), and a frame from one pseudowire never leaves by another. Needs `routing.mpls`.
+ * An Ethernet pseudowire (RFC 4448) across the MPLS core to a different PE. LDP configures it with the PWid FEC (RFC 8077). It is a port of the device in its VLANs, with one of `access_vlan`, `trunk_vlans`, and `qinq_vlan`. A pseudowire needs `routing.mpls`.
+ *
+ * If the port of a customer is in the same VLAN, the pseudowire transmits the frames of that port to the far PE. This is a point-to-point service (VPWS). If one VLAN has two or more pseudowires, the PEs make a VPLS (RFC 4762). A frame from one pseudowire does not go out through a different pseudowire.
  */
 export type Pseudowire<Vlan extends string> = {
-    /** What it carries, such as the customer and its far site. */
+    /** The function of the pseudowire, such as the customer and its far site. */
     description?: string;
-    /** The far PE's LSR ID, its `routing.mpls.ldp.lsr_id`. */
+    /** The LSR ID of the far PE, which is its `routing.mpls.ldp.lsr_id`. */
     peer: IPv4;
-    /** The pseudowire's ID, 1 to 4294967295, the same at both ends. Each pseudowire of the device to one peer has its own. */
+    /** The ID of the pseudowire, from 1 to 4294967295. Use the same ID at the two ends. Each pseudowire from the device to one peer must have a different ID. */
     pw_id: number;
-    /** The one VLAN it is in, from `switching.vlans`. Its frames cross the pseudowire without the VLAN's tag, raw mode (RFC 4448, section 4.4.1), and it takes untagged frames only. */
+    /** The one VLAN of this pseudowire, from `switching.vlans`. The pseudowire transmits its frames without the VLAN tag (raw mode, RFC 4448, section 4.4.1). It accepts untagged frames only. */
     access_vlan?: Vlan;
     /**
-     * The VLANs it carries, from `switching.vlans`. Each frame crosses the pseudowire with its VLAN's tag: tagged mode, PW type 4 (RFC 4448, section 4.4.1). At the far PE, it joins the VLAN of that ID. Every frame crosses tagged, so there is no native VLAN. Write the same VLAN IDs on the pseudowire back, in `trunk_vlans` too: RFC 4448 wants both ends tagged, or both untagged.
+     * The VLANs that the pseudowire transmits, from `switching.vlans`. Each frame keeps the tag of its VLAN (tagged mode, PW type 4, RFC 4448, section 4.4.1). At the far PE, the frame goes into the VLAN with that ID. All frames have a tag, and thus there is no native VLAN.
+     *
+     * Also write the same VLAN IDs in `trunk_vlans` on the pseudowire at the far PE. The two ends must use the same mode, tagged or raw (RFC 4448).
      */
     trunk_vlans?: readonly Vlan[];
-    /**
-     * QinQ, from `switching.vlans`: every frame from the far PE, tagged or not, takes this VLAN's tag on top, and a frame that leaves by the pseudowire loses it. So a customer's own VLANs cross inside one VLAN of yours, each frame with its tags, raw mode (RFC 4448, section 4.4.1).
-     */
+    /** QinQ, from `switching.vlans`: the device adds the tag of this VLAN to all frames from the far PE, tagged or untagged. It removes the tag from each frame that goes out through the pseudowire. Thus the VLANs of a customer go across in one of your VLANs. Each frame keeps its tags (raw mode, RFC 4448, section 4.4.1). */
     qinq_vlan?: Vlan;
-    /** The MTU the pseudowire tells the far PE, in bytes: the largest frame it carries, without its Ethernet header (RFC 8077, section 6.4). Write the same at the far PE: RFC 8077 keeps the pseudowire down otherwise. The platform's own when absent, 1500 on RouterOS. */
+    /** The MTU that the pseudowire tells the far PE, from 1 to 65535 bytes. It is the size of the largest frame without its Ethernet header (RFC 8077, section 6.4). Write the same MTU at the far PE. If the two are different, RFC 8077 keeps the pseudowire down. The default is the default of the platform, which is 1500 on RouterOS. */
     mtu?: number;
-    /** Put the control word (RFC 4385) in front of each frame. A P router that shares traffic out among links then never takes a frame for an IP packet (RFC 4448, section 4.6). The platform's own when absent, without it on RouterOS. */
+    /** Put the control word (RFC 4385) in front of each frame. Then a P router that divides traffic between links cannot identify a frame as an IP packet by accident (RFC 4448, section 4.6). The default is the default of the platform, which is off on RouterOS. */
     control_word?: boolean;
 };
 
-/** An encryption algorithm with its key length in bits (IANA, IKEv2 transform type 1). A `gcm` one also protects integrity (AEAD, RFC 4106 and RFC 5282), so it takes no `integrity`. */
+/** An encryption algorithm with its key length in bits (IANA, IKEv2 Transform Type 1). A `gcm` algorithm also gives integrity protection (AEAD, RFC 4106 and RFC 5282). Do not write `integrity` with it. */
 export type IpsecEncryption = "aes-128-cbc" | "aes-256-cbc" | "aes-128-gcm" | "aes-256-gcm";
 
-/** An integrity algorithm (IANA, IKEv2 transform type 3): HMAC with SHA-256 or SHA-512, which sends the first 128 or 256 bits of the result (RFC 4868). */
+/** An integrity algorithm (IANA, IKEv2 Transform Type 3). It is HMAC with SHA-256 or SHA-512, and it sends the first 128 or 256 bits of the result (RFC 4868). */
 export type IpsecIntegrity = "hmac-sha2-256-128" | "hmac-sha2-512-256";
 
-/** A Diffie-Hellman group by its IANA number: 14, 15, and 16 are MODP groups of 2048, 3072, and 4096 bits (RFC 3526). 19, 20, and 21 are elliptic curve groups of 256, 384, and 521 bits (RFC 5903). */
+/** A Diffie-Hellman group, by its IANA number. Groups 14, 15, and 16 are MODP groups of 2048, 3072, and 4096 bits (RFC 3526). Groups 19, 20, and 21 are Elliptic Curve groups of 256, 384, and 521 bits (RFC 5903). */
 export type DhGroup = 14 | 15 | 16 | 19 | 20 | 21;
 
-/** The IKE SA (RFC 7296), which authenticates the peer and makes the keys of the ESP SA. Both ends need the same algorithms. */
+/** The IKE SA (RFC 7296), which authenticates the peer and makes the keys of the ESP SA. The two ends must have the same algorithms. */
 export type IpsecIke = {
+    /** The algorithm that encrypts the IKE messages. */
     encryption: IpsecEncryption;
-    /** Needed with a `cbc` encryption, and only with one. */
+    /** The integrity algorithm. A `cbc` encryption needs this field. If `encryption` is a `gcm` algorithm, do not write this field. */
     integrity?: IpsecIntegrity;
-    /** The pseudorandom function that makes the keys (IANA, IKEv2 transform type 2, RFC 4868). */
+    /** The pseudorandom function (PRF) that makes the keys (IANA, IKEv2 Transform Type 2, RFC 4868). */
     prf: "hmac-sha2-256" | "hmac-sha2-512";
+    /** The Diffie-Hellman group for the keys. */
     dh_group: DhGroup;
-    /** Seconds before the IKE SA is made again, with new keys. */
+    /** The number of seconds before the device makes the IKE SA again, with new keys. */
     lifetime: number;
 };
 
-/** The ESP SA (RFC 4303), which encrypts the packets in the tunnel. Both ends need the same algorithms. */
+/** The ESP SA (RFC 4303), which encrypts the packets in the tunnel. The two ends must have the same algorithms. */
 export type IpsecEsp = {
+    /** The algorithm that encrypts the packets. */
     encryption: IpsecEncryption;
-    /** Needed with a `cbc` encryption, and only with one. */
+    /** The integrity algorithm. A `cbc` encryption needs this field. If `encryption` is a `gcm` algorithm, do not write this field. */
     integrity?: IpsecIntegrity;
-    /** A Diffie-Hellman exchange of this group each time the SA is made again (perfect forward secrecy). Without it, the new keys come from the IKE SA's. */
+    /** The group for a Diffie-Hellman exchange each time that the device makes the SA again (PFS, Perfect Forward Secrecy). Without this field, the new keys come from the keys of the IKE SA. */
     pfs_group?: DhGroup;
-    /** Seconds before the SA is made again, with new keys. */
+    /** The number of seconds before the device makes the SA again, with new keys. */
     lifetime: number;
 };
 
-/**
- * Liveness checks (RFC 7296 §2.4), also called dead peer detection. When nothing has come from the peer for `interval` seconds, the device asks whether it is still there, with an empty IKE request. A peer that leaves `retries` requests in a row unanswered is dead, and the tunnel goes down until IKE sets it up again.
- */
+/** The liveness check (RFC 7296, section 2.4), also known as dead peer detection. If no packet comes from the peer for `interval` seconds, the device sends it an empty IKE request. If the peer does not answer `retries` requests in sequence, the peer is dead. Then the tunnel goes down until IKE makes it again. */
 export type IpsecLivenessCheck = {
-    /** Seconds without a packet from the peer before the device asks, and between two requests. */
+    /** The number of seconds without a packet from the peer before the device sends a request. This is also the time between two requests. */
     interval: number;
-    /** How many requests in a row may go unanswered before the peer is dead. */
+    /** The number of requests in sequence without an answer before the peer is dead. */
     retries: number;
 };
 
-/**
- * Who the peer must be, as an IKEv2 identity (RFC 7296 §3.5), matched against its certificate as RFC 4945 §3.1 says. Write one of the four.
- */
+/** The IKEv2 identity that the peer must have (RFC 7296, section 3.5). The certificate of the peer must contain it (RFC 4945, section 3.1). Write one of the four fields. */
 export type IpsecIdentity =
     | {
-          /** The attributes the certificate's subject must hold, each with exactly this value, as RFC 4514 writes a name: `CN=branch-1,O=Example` (ID_DER_ASN1_DN, RFC 4945 §3.1.5). */
+          /** The attributes that the subject of the certificate must contain, each with the same value. Write them as RFC 4514 writes a name: `CN=branch-1,O=Example` (ID_DER_ASN1_DN, RFC 4945, section 3.1.5). */
           distinguished_name: string;
           fqdn?: never;
           email?: never;
           address?: never;
       }
     | {
-          /** A domain name the certificate holds as a `dNSName` in its subject alternative names (ID_FQDN, RFC 4945 §3.1.2). */
+          /** A domain name that the certificate contains as a `dNSName` in its subject alternative names (ID_FQDN, RFC 4945, section 3.1.2). */
           fqdn: string;
           distinguished_name?: never;
           email?: never;
           address?: never;
       }
     | {
-          /** An email address the certificate holds as an `rfc822Name` in its subject alternative names (ID_RFC822_ADDR, RFC 4945 §3.1.3). */
+          /** An email address that the certificate contains as an `rfc822Name` in its subject alternative names (ID_RFC822_ADDR, RFC 4945, section 3.1.3). */
           email: string;
           distinguished_name?: never;
           fqdn?: never;
           address?: never;
       }
     | {
-          /** An IP address the certificate holds as an `iPAddress` in its subject alternative names (ID_IPV4_ADDR or ID_IPV6_ADDR, RFC 4945 §3.1.1). */
+          /** An IP address that the certificate contains as an `iPAddress` in its subject alternative names (ID_IPV4_ADDR or ID_IPV6_ADDR, RFC 4945, section 3.1.1). */
           address: IP;
           distinguished_name?: never;
           fqdn?: never;
           email?: never;
       };
 
-/** How each end proves who it is (RFC 7296 §2.15): with a key both ends share, or with its own certificate, signed by a CA the other end trusts. `Identity` is what `remote_identity` takes: `never` where a tunnel takes none yet. */
+/** How each end shows its identity (RFC 7296, section 2.15). Each end uses a key that the two ends have, or a certificate from a CA that the far end trusts. `Identity` is the type of `remote_identity`. It is `never` for a tunnel that cannot have this field at this time. */
 export type IpsecAuthentication<C extends string, Identity = IpsecIdentity> =
     | {
-          /** The key both ends share. */
+          /** The key that the two ends have. */
           pre_shared_key: Secret;
           certificate?: never;
           ca_certificate?: never;
           remote_identity?: never;
       }
     | {
-          /** This end's certificate, one of `system.certificates` with its private key. The device signs with it, and sends it to the peer (RFC 7296 §3.6). */
+          /** The certificate of this end: one of `system.certificates`, with its private key. The device signs with it, and sends it to the peer (RFC 7296, section 3.6). */
           certificate: C;
-          /**
-           * The CA that signed the peer's certificate: one of `system.certificates`, without its private key. Without `remote_identity`, the device takes any certificate this CA signed, so use a CA that signs only your own tunnel ends.
-           */
+          /** The CA that signed the certificate of the peer: one of `system.certificates`, without its private key. Without `remote_identity`, the device accepts all certificates that this CA signed. Thus use a CA that signs only the certificates of your tunnel ends. */
           ca_certificate: C;
-          /** Who the peer must be: the device takes only a certificate of `ca_certificate`'s that holds this identity. Any certificate that CA signed when absent. */
+          /** The identity that the peer must have. The device accepts only a certificate that `ca_certificate` signed and that contains this identity. The default is all certificates that the CA signed. */
           remote_identity?: Identity;
           pre_shared_key?: never;
       };
 
-/**
- * What every IPsec tunnel to one peer holds, route-based or policy-based: its endpoints and the algorithms of its SAs. IKEv2 (RFC 7296) authenticates the peer with a key both ends share, or with certificates. `presets.ipsec_rfc8247` holds IKE algorithms every IKEv2 peer has.
- */
+/** The settings that all IPsec tunnels to one peer have, route-based or policy-based: the endpoints and the algorithms of the SAs. The two endpoints are of the same family. IKEv2 (RFC 7296) authenticates the peer with a key that the two ends have, or with certificates. `presets.ipsec_rfc8247` contains IKE algorithms that all IKEv2 peers have. */
 export type IpsecTunnel<C extends string = string, Identity = IpsecIdentity> = {
-    /** Our tunnel endpoint, alone or with its length. */
+    /** The tunnel endpoint on this device, with or without its length. */
     local_address: HostAddress;
-    /** The far tunnel endpoint. */
+    /** The tunnel endpoint at the far end. */
     remote_address: IP;
+    /** The algorithms and the lifetime of the IKE SA. */
     ike: IpsecIke;
+    /** The algorithms and the lifetime of the ESP SA. */
     esp: IpsecEsp;
 } & IpsecAuthentication<C, Identity>;
 
-/**
- * A route-based IPsec tunnel (RFC 4301) to one peer: what is routed into the interface leaves encrypted with ESP, so BGP or OSPF can run over it. It carries IPv4, and IPv6 too once one of its `addresses` is IPv6. For a tunnel without an interface, see `firewall.ipsec`.
- */
+/** A route-based IPsec tunnel (RFC 4301) to one peer. ESP encrypts the traffic that the device routes into the interface. Thus BGP or OSPF can run through the tunnel. The tunnel transmits IPv4. It also transmits IPv6 if one of its `addresses` is IPv6. For a tunnel without an interface, use `firewall.ipsec`. */
 export type Ipsec<C extends string = string, Vrf extends string = string> = Pick<Base<never>, "description" | "addresses"> &
     IpsecTunnel<C> & {
-        /** The VRF the tunnel's interface routes in, from `routing.vrfs`: its addresses, and the routes through it. IKE and ESP still leave from `local_address`, in the table that holds it. The main table when absent. */
+        /** The VRF that the interface of the tunnel routes in, from `routing.vrfs`. It is for the addresses of the interface and the routes through it. IKE and ESP continue to go out from `local_address`, in the table that contains it. The default is the main routing table. */
         vrf?: Vrf;
-        /** Ask a silent peer whether it is still there, so a dead peer takes the tunnel down. With `false`, the device never asks. The device's own default when absent. */
+        /** The device sends a request to a peer that sends no packets. If the peer is dead, the tunnel goes down. With `false`, the device does not send these requests. The default is the default of the device. */
         liveness_check?: false | IpsecLivenessCheck;
-        /**
-         * NAT traversal (RFC 7296 §2.23). When IKE finds a NAT between the ends, both put ESP in UDP on port 4500 (RFC 3948). The end behind the NAT sends keepalives, so the NAT keeps its mapping. `always` puts ESP in UDP even when there is no NAT, for a path that drops ESP. Only when IKE finds a NAT, when absent.
-         */
+        /** NAT traversal (RFC 7296, section 2.23). When IKE finds a NAT between the ends, the two ends put ESP in UDP on port 4500 (RFC 3948). The end behind the NAT sends keepalives, and thus the NAT keeps its mapping. With `always`, ESP is in UDP also when there is no NAT. If the path discards ESP, use `always`. Without this field, ESP is in UDP only when IKE finds a NAT. */
         nat_traversal?: "always";
-        /** Seconds between the NAT-keepalive packets (RFC 3948 §2.3) this end sends while it is behind a NAT. Use it for a NAT that forgets an idle mapping sooner than the device's own interval. The device's own interval when absent. */
+        /** The number of seconds between the NAT-keepalive packets (RFC 3948, section 2.3) that this end sends while it is behind a NAT. It is an integer above 0. If the NAT removes an idle mapping before the default interval of the device, use a lower value. The default is the default of the device. */
         nat_keepalive?: number;
     };
 
@@ -607,84 +608,97 @@ export type Endpoint = `${string}:${number}`;
 
 /** One peer of a WireGuard interface. */
 export type WireGuardPeer = {
-    /** Who or what the peer is. */
+    /** The name of the peer. */
     name: string;
-    /** The peer's public key. Public keys are not secrets. */
+    /** The public key of the peer. A public key is not a secret. */
     public_key: string;
-    /** The addresses the peer may send from. Traffic to them goes to this peer. */
+    /** The addresses that the peer can send from. The device sends the traffic for these addresses to this peer. */
     allowed_addresses: readonly Prefix[];
-    /** The peer's `host:port`, if this side connects to it. When absent, the peer connects in. */
+    /** The `host:port` of the peer. If this device connects to the peer, write this field. Without this field, the peer connects to this device. */
     endpoint?: Endpoint;
-    /** Seconds between keepalives, for a peer behind NAT. None when absent. */
+    /** The number of seconds between keepalives, for a peer behind NAT. The default is none. */
     keepalive?: number;
-    /** What a generated client config sends into the tunnel. It changes nothing on this device. */
+    /** The prefixes that a generated client config sends into the tunnel. This field changes no setting on this device. */
     client_allowed_addresses?: readonly Prefix[];
 };
 
 /** A WireGuard interface. */
 export type WireGuard<Vrf extends string, Table extends string = string> = Base<Vrf> & {
-    /** UDP port peers connect to. */
+    /** The UDP port that the peers connect to. */
     listen_port: number;
-    /** The table that routes the tunnel's own packets to its peers, from `routing.tables`. Use a table that leaves through one uplink only, so the tunnel never moves to another uplink. The main table when absent. */
+    /** The table that routes the packets of the tunnel to its peers, from `routing.tables`. Use a table that goes out through one uplink only. Then the tunnel does not move to a different uplink. The default is the main routing table. */
     routing_table?: Table;
-    /** The address clients connect to, alone or with its length. Generated client configs use it. */
+    /** The address that clients connect to, with or without its length. Generated client configs use it. */
     endpoint?: HostAddress;
-    /** This interface's private key. The public key comes from it. */
+    /** The private key of this interface. The device calculates the public key from it. */
     private_key: Secret;
-    /** Who may connect. */
+    /** The peers that can connect. */
     peers?: readonly WireGuardPeer[];
 };
 
-/**
- * A layer 2 bridge between VLAN interfaces, each keeping its own VLAN. A frame that comes in on one member leaves another with that member's tag. A firewall filters the traffic that crosses it with its forward chain, without routing it.
- */
+/** A layer 2 bridge between VLAN interfaces, each with a different VLAN. A frame that comes in on one member goes out on a different member with the tag of that member. The forward chain of the firewall filters the traffic across the bridge, but the firewall does not route that traffic. At this time, only FortiOS can have a bridge. */
 export type Bridge<VlanInterface extends string, Vrf extends string> = Omit<Base<Vrf>, "description" | "urpf"> & {
-    /** What the bridge is for. On FortiOS it is documentation only: there a bridge is a forward domain, which has no place for it. */
+    /** The function of the bridge. On FortiOS, a bridge is a forward domain, and it has no field for this text. Thus the description is only documentation there. */
     description?: string;
-    /** The VLAN interfaces it joins, from `interfaces.vlan_interface`. They have no addresses of their own. */
+    /** The VLAN interfaces that the bridge joins, from `interfaces.vlan_interface`. Write two or more, and put each one in one bridge only. These interfaces have no addresses. */
     member_interfaces: readonly VlanInterface[];
 };
 
-/**
- * An IPv6 prefix a PPPoE client asks its server for (DHCPv6 prefix delegation, RFC 9915), as a home router does (RFC 7084). The router gives each of `interfaces` a /64 of it, so a /64 delegated serves one.
- */
+/** An IPv6 prefix that a PPPoE client gets from its server (DHCPv6 prefix delegation, RFC 9915), as a home router does (RFC 7084). The router gives a /64 of the prefix to each of `interfaces`. Thus a delegated /64 is enough for one interface only. */
 export type ClientPrefixDelegation<I extends string> = {
-    /** The prefix it asks for, with its length, such as `2001:db8:100:a500::/56`: a prefix hint (RFC 9915 §18.2.1). The server may give it when it is free, or give another prefix, and the router takes what it gets. A router that holds a prefix asks for that one again, so a changed hint takes effect only when it next asks for a new prefix. It holds its length, so write it in place of `prefix_length`, not beside it. No prefix is asked for when both are absent. */
+    /**
+     * The prefix that the router writes in its request, with its length, such as `2001:db8:100:a500::/56`. This is a prefix hint (RFC 9915, section 18.2.1). The server can give this prefix if it is free, or it can give a different prefix. The router accepts the prefix that it gets. Do not write `prefix_length` together with this field, because the prefix contains a length.
+     *
+     * A router that has a prefix writes that prefix in its next request. Thus a new hint has an effect only when the router next sends a request for a new prefix. Without `prefix` and `prefix_length`, the request does not contain a hint.
+     */
     prefix?: Prefix;
-    /** The length of the prefix it asks for, such as 56: a prefix-length hint (RFC 8168). The server may give another length, and the router takes it. To ask for a whole prefix, write `prefix` instead. No length is asked for when absent. */
+    /** The length of the prefix that the router writes in its request, such as 56. This is a prefix-length hint (RFC 8168). The prefix must contain a /64 for each of `interfaces`. The server can give a different length, and the router accepts it. If you want a specified prefix, write `prefix` as an alternative. Without this field, the request does not contain a length. */
     prefix_length?: number;
-    /** The ports and interfaces that each take a /64 of the delegated prefix, with the router's address in it written by its last 64 bits, such as `{ home: "::1" }`. One with `ipv6_ra` announces its /64, so hosts there make their own addresses. */
+    /** The ports and interfaces that each get a /64 of the delegated prefix. The value is the last 64 bits of the router address in that /64, such as `{ home: "::1" }`. It cannot be `::`. An interface with `ipv6_ra` announces its /64, and thus its hosts make addresses from it. Each interface routes in the VRF of the session, and gets a prefix from one client only. */
     interfaces: Named<I, IPv6>;
 };
 
 /**
- * A PPPoE client (RFC 2516): the session the router opens over `interface` to its provider's PPPoE server, logged in with `user` and `password`. The server gives it its IPv4 address (IPCP, RFC 1332), so it has no `addresses`. A route through it, such as the default route, is a static route with `interface`, and a source NAT matches it with `out_interface`. The router uses `system.dns`, not the resolvers the server offers.
+ * A PPPoE client (RFC 2516). The router opens a session through `interface` to the PPPoE server of its provider, with `user` and `password`. The server gives the session its IPv4 address (IPCP, RFC 1332), and thus the session has no `addresses`. The router uses `system.dns`, and not the resolvers that the server gives.
+ *
+ * A route through the session, such as the default route, is a static route with `interface`. A source NAT rule matches the session with `out_interface`.
  */
 export type PppoeClient<Carrier extends string, I extends string, Vrf extends string = string> = {
-    /** The port, LAG, or VLAN interface it runs over, toward the provider. It holds no address for the session. */
+    /** The port, LAG, or VLAN interface that the session runs on, to the provider. It must be a routed interface, and it cannot be a member of a LAG. It has no address for the session. */
     interface: Carrier;
-    /** What the link is for, such as the provider and the circuit ID. */
+    /** The function of the link, such as the provider and the circuit ID. */
     description?: string;
-    /** The name it logs in with, as the provider gave it. */
+    /** The user name for the login, from the provider. */
     user: string;
-    /** The password it logs in with. */
+    /** The password for the login. */
     password: Secret;
-    /** The service name it asks for (RFC 2516). A server that offers another name does not answer. Any server answers when absent. */
+    /** The service name that the router writes in its request (RFC 2516). A server with a different name does not answer. Without this field, all servers answer. */
     service_name?: string;
-    /** The largest packet the session carries, in bytes. RFC 2516 allows 1492 at most. The platform agrees on one with the server when absent. */
+    /** The size of the largest packet of the session, from 576 to 1492 bytes. RFC 2516 gives this maximum. Without this field, the platform negotiates the size with the server. */
     mtu?: number;
-    /** Ask the server for an IPv6 prefix over the session. No IPv6 prefix when absent. */
+    /** Get an IPv6 prefix from the server through the session. The default is no IPv6 prefix. */
     prefix_delegation?: ClientPrefixDelegation<I>;
-    /** Make an IPv6 address on the session from the /64 the server announces in its router advertisements (SLAAC, RFC 4862). The router takes the default route they carry too, as a host does (RFC 4861). The session takes it when it next comes up. No IPv6 address on the session when absent. */
+    /** Make an IPv6 address on the session from the /64 that the server announces in its router advertisements (SLAAC, RFC 4862). The router also uses the default route from these advertisements, as a host does (RFC 4861). A change has an effect when the session starts again. The default is no IPv6 address on the session. */
     slaac?: true;
-    /** The VRF the session routes in, from `routing.vrfs`, such as one that keeps a provider's internet apart from the main table. Its address is there, and a route through it is written with that `vrf`. The main table when absent. */
+    /** The VRF that the session routes in, from `routing.vrfs`. Use it, for example, to isolate the internet of a provider from the main routing table. The address of the session is in this VRF, and a route through the session has the same `vrf`. The default is the main routing table. */
     vrf?: Vrf;
 };
 
 /**
- * Every port and interface, by kind, each keyed by its name. A port's key is `<speed>-<position>` from the model.
+ * The ports and interfaces, by type. The key of each one is its name. Two interfaces cannot have the same name, and an interface cannot have the name of a port. The key of a port is `<speed>-<position>` from the model.
  *
- * The type parameters are the names the device declares: `Ethernet` the ports, `L` LAGs, `VI` VLAN interfaces, `T` the other interfaces, `V` VLANs, `F` VRFs, `Table` routing tables, `Certificate` certificates. `S` is its schedulers, and `I` every port and interface.
+ * The type parameters are the names that the device declares:
+ *
+ * - `Ethernet`: the ports
+ * - `L`: the LAGs
+ * - `VI`: the VLAN interfaces
+ * - `T`: the other interfaces
+ * - `V`: the VLANs
+ * - `F`: the VRFs
+ * - `Table`: the routing tables
+ * - `Certificate`: the certificates
+ * - `S`: the schedulers
+ * - `I`: all ports and interfaces
  */
 export type Interfaces<
     Ethernet,
@@ -698,28 +712,28 @@ export type Interfaces<
     I extends string = string,
     S extends string = string,
 > = {
-    /** Physical ports, keyed by `<speed>-<position>` from the model, such as `10g-4`. Ports not listed are shut down. */
+    /** The ports of the device. The key is `<speed>-<position>` from the model, such as `10g-4`. Circuit disables a port that is not in the list. */
     ethernet?: Ethernet;
-    /** Link aggregations, keyed by name. Each member port points to one with `in_lag`. */
+    /** The link aggregations, by name. Each member port gives this name in `in_lag`. */
     lag?: Named<L, Lag<V, F, S>>;
-    /** Layer 3 interfaces on a VLAN, keyed by name. Each gives its VLAN in `vlan`. */
+    /** The layer 3 interfaces on a VLAN, by name. Each one gives its VLAN in `vlan`. */
     vlan_interface?: Named<VI, VlanInterface<V, F, S>>;
-    /** Layer 2 bridges between VLAN interfaces, keyed by name. */
+    /** The layer 2 bridges between VLAN interfaces, by name. */
     bridge?: Named<T, Bridge<NoInfer<VI>, F>>;
-    /** Loopback interfaces, keyed by name. They are always up and on no link. */
+    /** The loopback interfaces, by name. They are always up, and they are not on a link. */
     loopback?: Named<T, Loopback<F>>;
-    /** GRE tunnels, keyed by name. */
+    /** The GRE tunnels, by name. */
     gre?: Named<T, Gre<F>>;
-    /** VXLANs, keyed by name: point-to-point tunnels, and segments that are ports of a VLAN, whose far VTEPs BGP EVPN finds. */
+    /** The VXLANs, by name. A VXLAN is a point-to-point tunnel, or a segment that is a port of a VLAN. BGP EVPN finds the far VTEPs of a segment. */
     vxlan?: Named<T, Vxlan<F> | EvpnVxlan<V>>;
-    /** Route-based IPsec tunnels, keyed by name. */
+    /** The route-based IPsec tunnels, by name. */
     ipsec?: Named<T, Ipsec<Certificate, F>>;
-    /** WireGuard interfaces, keyed by name. */
+    /** The WireGuard interfaces, by name. */
     wireguard?: Named<T, WireGuard<F, Table>>;
-    /** Ethernet tunnels over IP, keyed by name. Each may be a member of a LAG with `in_lag`. */
+    /** The EoIP tunnels (Ethernet-over-IP), by name. Each one can be a member of a LAG with `in_lag`. */
     eoip?: Named<T, Eoip<NoInfer<L>, F>>;
-    /** Ethernet pseudowires to other PEs, keyed by name. Each is a port in its VLANs. */
+    /** The Ethernet pseudowires to other PEs, by name. Each one is a port in its VLANs. */
     pseudowire?: Named<T, Pseudowire<V>>;
-    /** PPPoE clients, keyed by name: each a session to a provider over a port, a LAG, or a VLAN interface. */
+    /** The PPPoE clients, by name. Each one is a session to a provider through a port, a LAG, or a VLAN interface. */
     pppoe_client?: Named<T, PppoeClient<NoInfer<(keyof Ethernet & string) | L | VI>, I, F>>;
 };

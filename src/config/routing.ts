@@ -3,112 +3,123 @@ import type { CommunitiesRule, NeighborCommunities } from "./communities";
 import { ACTIONS, CALL_RULE, closest, COMMUNITIES_EXPORT, COMMUNITIES_IMPORT, ROUTE_MATCH, ROUTE_RULE, ROUTE_SET } from "./keys";
 import type { AnyFacts, NetworkFacts } from "./network";
 
-/** A route you write by hand, not one the device learns. `I` is the device's ports and interfaces, `F` its VRFs, `T` its tables. */
+/** A route that you write manually, and not a route that the device learns. `I` is the ports and interfaces of the device, `F` its VRFs, and `T` its tables. */
 export type StaticRoute<I extends string, F extends string, T extends string> = {
     /** The destination prefix. */
     prefix: Prefix;
-    /** Next-hop address, alone or with its length. A link-local next hop, in `fe80::/10`, needs `interface` too. */
+    /** The next-hop address, with or without its length. A link-local next hop, in `fe80::/10`, also needs `interface`. */
     next_hop?: HostAddress;
-    /** The port or interface to send the traffic out of. Alone, for a link without a next-hop address. With `next_hop`, the interface that reaches the next hop, such as `{ next_hop: "fe80::1", interface: "10g-1" }`. Some platforms refuse the two together: the feature matrix in the platforms reference says which. */
+    /** The port or interface that the traffic goes out through. For a link without a next-hop address, write only this field. With `next_hop`, it is the interface that connects to the next hop, such as `{ next_hop: "fe80::1", interface: "10g-1" }`. Some platforms reject a route with the two fields. The feature matrix in the platforms reference shows these platforms. */
     interface?: I;
-    /** Drop the traffic. This is the usual way to originate an aggregate in BGP. */
+    /** Discard the traffic. This is the usual method to originate an aggregate in BGP. Do not write it together with `next_hop` or `interface`. */
     blackhole?: true;
-    /** Remove the route while BFD sees `next_hop` as down, and put it back once `next_hop` answers again. Needs `next_hop`. */
+    /** Remove the route while BFD shows that `next_hop` is down. When `next_hop` answers again, the device installs the route again. This field needs `next_hop`. */
     bfd?: true;
-    /** Preference against other routes to the same prefix, 1 to 255. Lower wins. 1 when absent. */
+    /** The preference between routes to the same prefix, from 1 to 255. The device uses the route with the lowest distance. The default is 1. */
     distance?: number;
-    /** The VRF the route is in, from `routing.vrfs`. A route has a `vrf` or a `routing_table`, not both. */
+    /** The VRF of the route, from `routing.vrfs`. Do not write `vrf` and `routing_table` together. */
     vrf?: F;
-    /** The table the route is in, from `routing.tables`, or `main`. The main table when absent. A route has a `vrf` or a `routing_table`, not both. */
+    /** The table of the route, from `routing.tables`, or `main`. The default is the main routing table. Do not write `vrf` and `routing_table` together. */
     routing_table?: T | "main";
-    /** Why the route exists. */
+    /** The function of the route. */
     description?: string;
 };
 
 /**
- * What a BGP neighbor is to us, with the roles of RFC 9234:
+ * The relation of a BGP neighbor to your network, with the roles of RFC 9234:
  *
- * - `provider`: a transit we buy from.
- * - `customer`: a network we sell transit to.
- * - `peer`: a network we exchange our own routes with.
- * - `rs`: an exchange's route server.
- * - `rs-client`: a network that uses our route server.
+ * - `provider`: a network that gives transit to you.
+ * - `customer`: a network that you give transit to.
+ * - `peer`: a network that you exchange routes with. Each network sends only its routes.
+ * - `rs`: the route server of an exchange.
+ * - `rs-client`: a network that uses your route server.
  */
 export type BgpRole = "provider" | "customer" | "peer" | "rs" | "rs-client";
 
-/** A prefix limit that does not keep the session closed: it opens again after a time, or it never closes. */
+/** A prefix limit that does not keep the session closed. The session opens again after a time, or it does not close. */
 export type PrefixLimit =
     | {
-          /** The most prefixes the neighbor may announce. */
+          /** The maximum number of prefixes that the neighbor can announce. */
           limit: number;
-          /** Close the session, then open it again after this many seconds. */
+          /** Close the session, and open it again after this number of seconds. */
           restart_after: number;
           warn_only?: never;
       }
     | {
-          /** The most prefixes the neighbor may announce. */
+          /** The maximum number of prefixes that the neighbor can announce. */
           limit: number;
-          /** Keep the session up and only log a message. */
+          /** Keep the session up, and only log a message. */
           warn_only: true;
           restart_after?: never;
       };
 
-/** What a BGP session carries: `ipv4` or `ipv6` routes, or the routes of VRFs with route targets, `vpnv4` (RFC 4364) or `vpnv6` (RFC 4659). `l2vpn-vpls` carries those of VLANs with `vpls` (RFC 4761), OpenConfig's `L2VPN_VPLS`. `l2vpn-evpn` carries the EVPN routes of VXLAN segments (RFC 7432, RFC 8365). */
+/**
+ * The type of routes that a BGP session transmits:
+ *
+ * - `ipv4` and `ipv6`: the usual routes.
+ * - `vpnv4` (RFC 4364) and `vpnv6` (RFC 4659): the routes of VRFs with route targets.
+ * - `l2vpn-vpls`: the routes of VLANs with `vpls` (RFC 4761, OpenConfig `L2VPN_VPLS`).
+ * - `l2vpn-evpn`: the EVPN routes of VXLAN segments (RFC 7432, RFC 8365).
+ */
 export type BgpFamily = Family | "vpnv4" | "vpnv6" | "l2vpn-vpls" | "l2vpn-evpn";
 
-/** Settings a BGP neighbor can set itself or take from its group. `P` is the device's policies, `T` its tables, `F` its VRFs, `Net` what the network writes. */
+/** The settings that a BGP neighbor has, or gets from its group. `P` is the policies of the device, `T` its tables, and `F` its VRFs. `Net` is the settings of the network. */
 export type NeighborSettings<P extends string, T extends string, F extends string = string, Net extends NetworkFacts = AnyFacts> = {
-    /** The neighbor's AS. If it is our own AS, the session is internal (iBGP). */
+    /** The neighbor's AS. If it is the same as your AS, the session is internal (iBGP). */
     remote_as?: number;
-    /** Who the neighbor is. */
+    /** The name or the function of the neighbor. */
     description?: string;
-    /** Source address for the session, alone or with its length. The outgoing interface's address when absent. */
+    /** The source address of the session, with or without its length. The default is the address of the egress interface. */
     local_address?: HostAddress;
-    /** The policy for the routes we learn from this neighbor, from `routing.policies`. Nothing is accepted when absent. */
+    /** The policy for the routes that the device learns from this neighbor, from `routing.policies`. Without this field, the device does not accept routes. */
     import_policy?: P;
-    /** The policy for the routes we announce to this neighbor, from `routing.policies`. Nothing is announced when absent. */
+    /** The policy for the routes that the device announces to this neighbor, from `routing.policies`. Without this field, the device does not announce routes. */
     export_policy?: P;
-    /** What the neighbor is to us, such as `provider` for a transit. Both sides then reject a route leak, as RFC 9234 describes. */
+    /** The relation of the neighbor to your network, such as `provider` for a transit. With this field, the two sides reject a route leak (RFC 9234). This field is only for eBGP neighbors that are not in the same confederation. */
     role?: BgpRole;
-    /** The neighbor is more than one hop away. An eBGP neighbor on no network the device shares needs it, or its session never comes up. */
+    /** There is more than one hop between this device and the neighbor. If an eBGP neighbor is not on a network of the device, its session needs this field. Without the field, that session stays down. */
     multihop?: boolean;
-    /** Send with TTL 255, and accept only BGP packets that arrive with TTL 255, so only from a directly connected neighbor (GTSM, RFC 5082). Not with `multihop`. */
+    /** Send packets with TTL 255, and accept only BGP packets that come with TTL 255. Thus the device accepts packets only from a directly connected neighbor (GTSM, RFC 5082). Do not write it together with `multihop`. */
     ttl_security?: boolean;
-    /** This router is a route reflector, and the neighbor is its client: the router passes on to it the routes it learns from its other iBGP neighbors (RFC 4456). For iBGP neighbors only. */
+    /** This router is a route reflector, and the neighbor is its client. The router sends the client the routes that it learns from its other iBGP neighbors (RFC 4456). This field is only for iBGP neighbors. On Junos, this field needs `routing.bgp.cluster_id`. */
     route_reflector_client?: boolean;
-    /** Announce a default route to the neighbor, in each address family the session carries, even when this device has none. The export policy does not apply to it. */
+    /** Announce a default route to the neighbor, in each `ipv4` and `ipv6` family of the session. The device announces it also when it has no default route. The export policy does not apply to it. */
     send_default_route?: boolean;
-    /** TCP MD5 password shared with the neighbor. */
+    /** The TCP MD5 password. The neighbor must have the same password. */
     password?: Secret;
-    /** Close the session if the neighbor announces more prefixes than this. It stays closed until you clear it by hand. On RouterOS, use `/routing bgp session clear <session> flag=limit-exceeded`. Write `{ limit, restart_after }` to open it again after that many seconds, or `{ limit, warn_only: true }` to only log a message. */
+    /** If the neighbor announces more prefixes than this number, the device closes the session. The session stays closed until you clear it manually. On RouterOS, the command is `/routing bgp session clear <session> flag=limit-exceeded`. Write `{ limit, restart_after }` to open the session again after that number of seconds. Write `{ limit, warn_only: true }` to only log a message. */
     max_prefixes?: number | PrefixLimit;
-    /** Seconds without a message before the session goes down, 3 or more. */
+    /** The number of seconds without a message before the session goes down. The minimum is 3. On VRP and Raisecom ROS, this field needs `keepalive`. */
     hold_time?: number;
-    /** Seconds between keepalive messages. */
+    /** The number of seconds between keepalive messages. On VRP and Raisecom ROS, this field needs `hold_time`. */
     keepalive?: number;
     /**
-     * The address families the session carries. The family of the neighbor's address when absent. `vpnv4` and `vpnv6` carry the routes of each VRF with `route_targets` to another PE, and bring back the far VRFs' routes. `l2vpn-vpls` does the same for each VLAN with `vpls`, so the PEs find each other and set up its pseudowires. Write them on an iBGP session from this router's LSR ID, `local_address`, to the far PE's, with `routing.mpls`: the traffic crosses the core by label. Route targets pick the VPN routes a VRF or a VPLS takes, so `import_policy` and `export_policy` apply to `ipv4` and `ipv6` routes only.
+     * The address families of the session. The default is the family of the neighbor address.
      *
-     * `l2vpn-evpn` carries the EVPN routes of each VXLAN with `evpn` to another VTEP, and brings back the far VTEPs' routes. Write it on an iBGP session from the VXLANs' `local_address` to the far VTEP's. Route targets pick these routes too.
+     * `vpnv4` and `vpnv6` send the routes of each VRF with `route_targets` to a different PE, and receive the routes of the far VRFs. `l2vpn-vpls` does the same for each VLAN with `vpls`. Thus the PEs find each other and make the pseudowires. Write these families on an iBGP session in the main routing table. The session goes from the LSR ID of this router, which is its `local_address`, to the LSR ID of the far PE. An IPv6 session goes from `ipv6_transport_address`.
+     *
+     * These families need `routing.mpls`, because the traffic goes across the core with labels.
+     *
+     * `l2vpn-evpn` sends the EVPN routes of each VXLAN with `evpn` to a different VTEP, and receives the routes of the far VTEPs. Write it on an iBGP session from the `local_address` of the VXLANs to the address of the far VTEP.
+     *
+     * Route targets select the routes that a VRF, a VPLS, or an EVPN segment accepts. Thus `import_policy` and `export_policy` apply only to `ipv4` and `ipv6` routes.
      */
     address_families?: readonly BgpFamily[];
-    /** Wait for the neighbor to connect instead of connecting to it. */
+    /** The device waits for the connection from the neighbor, and it does not connect to the neighbor. */
     passive?: boolean;
-    /** Detect a dead link in under a second with BFD. */
+    /** Use BFD to find a dead link in less than one second. */
     bfd?: boolean;
-    /** Graceful restart (RFC 4724): while BGP restarts on one side, the other side keeps its routes and traffic keeps flowing. */
+    /** Graceful restart (RFC 4724). While BGP starts again on one side, the other side keeps its routes, and the traffic continues. */
     graceful_restart?: boolean;
-    /** The table for the routes learned from this neighbor, from `routing.tables`, or `main`. The main table when absent. On RouterOS, the session also announces from that table, so each prefix of `originated_prefixes` it announces needs a route in that table too. A running session uses a new table only after it restarts. */
+    /** The table for the routes from this neighbor, from `routing.tables`, or `main`. The default is the main routing table. On RouterOS, the session also announces routes from that table. Thus, for each prefix of `originated_prefixes` that the session announces, that table must also have a route. A session that is up uses a new table only after it starts again. */
     routing_table?: T | "main";
-    /** The VRF the session runs in, from `routing.vrfs`. The device reaches the neighbor through the VRF's interfaces and puts the routes it learns in the VRF. The session announces only routes the VRF holds, so each prefix of `originated_prefixes` it announces needs a route in the VRF. A neighbor has a `vrf` or a `routing_table`, not both. */
+    /** The VRF of the session, from `routing.vrfs`. The device connects to the neighbor through the interfaces of the VRF, and it puts the routes from the neighbor in the VRF. The session announces only routes of the VRF. Thus, for each prefix of `originated_prefixes` that the session announces, the VRF must have a route. Do not write `vrf` and `routing_table` together. */
     vrf?: F;
-    /**
-     * Its groups in the network's `communities`, and its own blackhole community, such as `{ groups: ["transit"], blackhole: "64501:666" }`. Circuit uses them to write the `{ communities }` rules of its policies. Allowed only when the network writes `communities`.
-     */
-    communities?: Net["communities"] extends true ? NeighborCommunities<Net["groups"]> : "allowed only when circuit.ts writes communities";
+    /** The groups of the neighbor in the `communities` of the network, and the blackhole community of the neighbor. An example is `{ groups: ["transit"], blackhole: "64501:666" }`. Circuit uses them to write the `{ communities }` rules of the policies of this neighbor. You can write this field only if the network has `communities`. */
+    communities?: Net["communities"] extends true ? NeighborCommunities<Net["groups"]> : "permitted only if circuit.ts has communities";
 };
 
-/** One BGP session. Any setting it leaves out comes from its neighbor group. */
+/** One BGP session. It gets each setting that it does not have from its neighbor group. */
 export type Neighbor<
     P extends string,
     G extends string,
@@ -116,114 +127,116 @@ export type Neighbor<
     F extends string = string,
     Net extends NetworkFacts = AnyFacts,
 > = NeighborSettings<P, T, F, Net> & {
-    /** The neighbor's address. */
+    /** The address of the neighbor. */
     address: IP;
-    /** Its neighbor group, from `routing.bgp.neighbor_groups`. The neighbor takes any setting it leaves out from this group. */
+    /** The neighbor group, from `routing.bgp.neighbor_groups`. The neighbor gets each setting that it does not have from this group. */
     neighbor_group?: G;
 };
 
-/** A prefix BGP announces in place of the more specific routes inside it (RFC 4271). */
+/** A prefix that BGP announces for all the longer prefixes in it (RFC 4271). */
 export type BgpAggregate = {
-    /** The aggregate. BGP announces it while it holds a more specific route inside it, learned from a neighbor or in `originated_prefixes`. Like any route, it reaches only the neighbors whose export policy accepts it. Traffic to an address inside it that no more specific route covers is dropped. */
+    /** The aggregate. BGP announces it while BGP has a route to a longer prefix in it, from a neighbor or from `originated_prefixes`. The aggregate goes only to the neighbors with an export policy that accepts it. The device discards the traffic to an address in the aggregate if no route to a longer prefix contains that address. */
     prefix: Prefix;
-    /** Announce the aggregate alone, and none of the more specific routes inside it. */
+    /** Announce only the aggregate, and not the routes to the longer prefixes in it. */
     summary_only?: true;
 };
 
-/** A BGP confederation (RFC 5065): one AS to the outside, made of member ASes that each run their own iBGP. */
+/** A BGP confederation (RFC 5065). Other networks receive routes from one AS, but that AS contains member ASes, and each member AS has a different iBGP. */
 export type BgpConfederation = {
-    /** The AS the confederation shows to every neighbor outside it, usually the network's `asn`. */
+    /** The AS number that the confederation shows to all neighbors that are not in it. This is usually the `asn` of the network. */
     identifier: number;
-    /** The other member ASes, not this router's own. A neighbor whose `remote_as` is one of them is in the confederation, and the router shows it `routing.bgp.asn`. An empty list when the router has no neighbor in another member AS. */
+    /** The other member ASes, without the member AS of this router. If the `remote_as` of a neighbor is in this list, the neighbor is in the confederation. The router shows that neighbor `routing.bgp.asn`. If the router has no neighbor in a different member AS, write an empty list. */
     member_as: readonly number[];
 };
 
-/** BGP on this device. `G` is the device's neighbor groups. */
+/** The BGP settings of this device. `G` is the neighbor groups of the device. */
 export type Bgp<P extends string, G extends string, T extends string, F extends string = string, Net extends NetworkFacts = AnyFacts> = {
-    /** Our AS number. The network's `asn` when absent. In a confederation, this router's member AS. */
+    /** The AS number of this device. The default is the `asn` of the network. In a confederation, it is the member AS of this router. */
     asn?: number;
-    /** This router's AS is a member AS of a confederation, such as `{ identifier: 64500, member_as: [65002, 65003] }`. */
+    /** The AS of this router is a member AS of a confederation, such as `{ identifier: 64500, member_as: [65002, 65003] }`. */
     confederation?: BgpConfederation;
-    /** The cluster ID of this route reflector (RFC 4456). Reflectors that serve the same clients share one. The router ID when absent. Junos needs it for `route_reflector_client`. */
+    /** The cluster ID of this route reflector (RFC 4456). Reflectors with the same clients use the same ID. The default is the router ID. On Junos, `route_reflector_client` needs this field. */
     cluster_id?: IPv4;
-    /** Prefixes this device originates. Each needs a route, such as a static blackhole route. The export policies still decide who gets them. */
+    /** The prefixes that this device originates. The device must have a route for each prefix, such as a static blackhole route. The export policies continue to select the neighbors that get them. */
     originated_prefixes?: readonly Prefix[];
-    /** Aggregates BGP announces, such as `{ prefix: "198.51.100.0/24", summary_only: true }`. */
+    /** The aggregates that BGP announces, such as `{ prefix: "198.51.100.0/24", summary_only: true }`. */
     aggregates?: readonly BgpAggregate[];
-    /** Settings shared by several neighbors, keyed by group name. */
+    /** The settings that two or more neighbors use, by group name. */
     neighbor_groups?: Named<G, NeighborSettings<P, T, F, Net>>;
-    /** BGP sessions, keyed by name. */
+    /** The BGP sessions, by name. */
     neighbors?: Record<string, Neighbor<P, NoInfer<G>, T, F, Net>>;
 };
 
-/** How fast BFD notices a dead neighbor. The neighbor is down after `multiplier` packets in a row are missed, so after `interval` times `multiplier` milliseconds. */
+/** The time that BFD uses to find a dead neighbor. If the device does not receive `multiplier` packets in sequence, the neighbor is down. The time in milliseconds is `interval` multiplied by `multiplier`. */
 export type Bfd = {
-    /** Milliseconds between the packets this device sends. It is also the shortest gap it asks the neighbor to use. */
+    /** The number of milliseconds between the packets that this device sends. The device also tells the neighbor that this is the minimum time between its packets. */
     interval: number;
-    /** How many packets in a row may be missed before the neighbor is down. */
+    /** The number of missing packets in sequence before the neighbor is down. */
     multiplier: number;
 };
 
-/** A route origin validation server, RFC 8210. */
+/** A route origin validation server (RFC 8210). */
 export type RpkiServer = {
-    /** Where the validator listens. */
+    /** The address on which the validator listens. */
     address: IP;
-    /** Its RTR port, often 323 or 8282. */
+    /** The RTR port of the validator, such as 323 or 8282. */
     port: number;
-    /** Who runs it, or why it is here. */
+    /** The operator or the function of the validator. */
     description?: string;
 };
 
-/** How OSPFv2 packets on a link are signed. Every router on the link uses the same algorithm, key ID, and key. */
+/** How OSPFv2 routers sign the packets on a link. All routers on the link use the same algorithm, key ID, and key. */
 export type OspfAuthentication = {
-    /** `md5` (RFC 2328), or HMAC-SHA (RFC 5709). */
+    /** The algorithm: `md5` (RFC 2328), or HMAC-SHA (RFC 5709). */
     algorithm: "md5" | "hmac-sha-1" | "hmac-sha-256" | "hmac-sha-384" | "hmac-sha-512";
-    /** The key's ID, 0 to 255. */
+    /** The ID of the key, from 0 to 255. */
     key_id: number;
-    /** The key. With `md5`, 16 characters at most (RFC 2328). */
+    /** The key. With `md5`, the maximum is 16 characters (RFC 2328). */
     key: Secret;
 };
 
-/** OSPF on one interface. */
+/** The OSPF settings of one interface. */
 export type OspfInterface = {
-    /** Cost of sending through this interface, 1 to 65535. Lower is preferred. Derived from speed when absent. */
+    /** The cost of the traffic out through this interface, from 1 to 65535. A lower cost is better. Without this field, the device calculates the cost from the interface speed. */
     cost?: number;
-    /** Advertise the interface's network but form no adjacency on it. */
+    /** Advertise the network of the interface, but do not make an adjacency on it. */
     passive?: boolean;
     /**
-     * The OSPF network type of the link (RFC 2328). `broadcast` when absent. On `broadcast` and `non-broadcast`, the routers elect a designated router (DR). `point-to-multipoint` treats the link as a point-to-point link to each neighbor, with no DR, as on a radio link where not every router hears the others. `non-broadcast` (NBMA) is a link that carries no multicast, so it needs `neighbors`. These two are OSPFv2 only.
+     * The OSPF network type of the link (RFC 2328). The default is `broadcast`. On `broadcast` and `non-broadcast`, the routers elect a designated router (DR).
+     *
+     * `point-to-multipoint` uses the link as a point-to-point link to each neighbor, without a DR. An example is a radio link on which some routers do not hear the other routers. `non-broadcast` (NBMA) is for a link without multicast. Thus that type needs `neighbors`. These two types are for OSPFv2 only.
      */
     network?: "broadcast" | "point-to-point" | "point-to-multipoint" | "non-broadcast";
-    /** The address on this link of each OSPF neighbor, for a link that carries no multicast: the device sends its hellos to each address. With `network` `non-broadcast`, or `point-to-multipoint`, which without them finds its neighbors by multicast. VRP takes them on `non-broadcast` only. */
+    /** The address on this link of each OSPF neighbor, for a link without multicast. The device sends its hello packets to each address. This field needs the `network` type `non-broadcast` or `point-to-multipoint`. Without this field, `point-to-multipoint` uses multicast to find its neighbors. VRP accepts this field only with `non-broadcast`. */
     neighbors?: readonly IPv4[];
-    /** This device's priority, 0 to 255, in the election of the link's designated router (DR) and its backup (RFC 2328, section 9.4). The highest wins, and 0 never becomes either. On `broadcast` and `non-broadcast` links. The platform's own when absent: 128 on RouterOS, 1 on VRP and FortiOS. */
+    /** The priority of this device, from 0 to 255, in the election of the designated router (DR) and the backup (RFC 2328, section 9.4). The router with the highest priority becomes the DR. A router with 0 cannot become the DR or the backup. This field is for `broadcast` and `non-broadcast` links. The default is the default of the platform: 128 on RouterOS, and 1 on VRP, Raisecom ROS, and FortiOS. */
     priority?: number;
-    /** Seconds between hello packets, 1 to 65535. Every router on the link uses the same. 10 when absent, and 30 on a VRP or FortiOS `non-broadcast` or `point-to-multipoint` link. */
+    /** The number of seconds between hello packets, from 1 to 65535. All routers on the link use the same value. The default is 10. On VRP and FortiOS, the default is 30 for a `non-broadcast` or `point-to-multipoint` link. */
     hello_interval?: number;
-    /** Seconds without a hello before a neighbor is down, more than `hello_interval` and up to 65535. Every router on the link uses the same. 40 when both are absent, and 120 on a VRP or FortiOS `non-broadcast` or `point-to-multipoint` link; write it with `hello_interval`, since platforms differ without it. */
+    /** The number of seconds without a hello packet before a neighbor is down. It is more than `hello_interval`, and the maximum is 65535. All routers on the link use the same value. Write this field together with `hello_interval`, because platforms calculate different values without it. If you write no timer, the default is 40. On VRP and FortiOS, that default is 120 for a `non-broadcast` or `point-to-multipoint` link. */
     dead_interval?: number;
-    /** Sign every packet, so the device ignores a router without the key. OSPFv2 only. */
+    /** Sign all packets. Then the device ignores a router without the key. This field is for OSPFv2 only. */
     authentication?: OspfAuthentication;
-    /** Detect a dead neighbor in under a second with BFD. */
+    /** Use BFD to find a dead neighbor in less than one second. */
     bfd?: boolean;
 };
 
-/** An OSPF area ID, four numbers with dots between them, for example `0.0.0.0` for the backbone. */
+/** An OSPF area ID. It is four numbers with dots between them, for example `0.0.0.0` for the backbone. */
 export type OspfAreaId = `${number}.${number}.${number}.${number}`;
 
-/** Addresses of an area that its border router (ABR) announces to the other areas as one route (RFC 2328, section 3.5). */
+/** A range of addresses of an area. The border router (ABR) announces the range to the other areas as one route (RFC 2328, section 3.5). */
 export type OspfRange = {
-    /** The range, such as `10.1.0.0/16`. The area's networks inside it are not announced one by one. */
+    /** The range, such as `10.1.0.0/16`. The router does not announce each network of the area in this range. */
     prefix: Prefix;
-    /** `true` announces the range as one route, while the area has a network inside it. `false` announces nothing of it, so the other areas don't reach those networks. */
+    /** With `true`, the router announces the range as one route, while the area has a network in it. With `false`, the router does not announce the range. Then the other areas have no route to those networks. */
     advertise: boolean;
-    /** The cost the range is announced with, 0 to 16777214. Without it, the largest cost of the area's networks inside the range (RFC 2328, section 12.4.3). Only with `advertise` `true`. */
+    /** The cost of the range, from 0 to 16777214. The default is the largest cost of the networks of the area in the range (RFC 2328, section 12.4.3). This field needs `advertise: true`. */
     cost?: number;
 };
 
-/** A virtual link to another border router (ABR), across an area both are in, that joins this device to the backbone (RFC 2328, section 15). Both ends write one, each with the other's router ID. */
+/** A virtual link to a different border router (ABR), across an area that contains the two routers. It connects this device to the backbone (RFC 2328, section 15). Write a virtual link at each end, with the router ID of the other end. */
 export type OspfVirtualLink = {
-    /** The area the link crosses, which this device has interfaces in. Not the backbone, and not a stub area or an NSSA. */
+    /** The area that the link goes across. This device must have interfaces in it. It cannot be the backbone, a stub area, or an NSSA. */
     transit_area_id: OspfAreaId;
     /** The router ID of the border router at the far end. */
     router_id: IPv4;
@@ -231,450 +244,437 @@ export type OspfVirtualLink = {
 
 /** One OSPF area of the device. */
 export type OspfArea<I extends string> = {
-    /** `stub` takes no external routes, those redistributed into OSPF (RFC 2328). `nssa` takes none from other areas, but may redistribute its own (RFC 3101). A normal area when absent. Not on the backbone, `0.0.0.0`. */
+    /** The type of the area. `stub` accepts no external routes, which are the routes that a router redistributes into OSPF (RFC 2328). `nssa` accepts no external routes from other areas, but it can redistribute the external routes of its routers (RFC 3101). The default is a usual area. Do not write this field on the backbone, `0.0.0.0`. */
     type?: "stub" | "nssa";
-    /** Announce no routes from other areas into the area, only a default route: a totally stubby area, or a totally NSSA. Only with `type`. */
+    /** Do not announce routes from other areas into the area, but only a default route. The area is then a Totally Stubby Area, or a Totally NSSA. This field needs `type`. */
     no_summaries?: boolean;
-    /** The cost, 1 to 16777214, of the default route this device announces into the area as its border router (ABR). Only with `type`. Without it, RouterOS and Junos announce no default route. */
+    /** The cost of the default route that this device announces into the area as its border router (ABR), from 1 to 16777214. This field needs `type`. Without this field, RouterOS and Junos announce no default route. */
     stub_default_cost?: number;
-    /** What this device, as the area's border router (ABR), announces to the other areas in place of the area's networks, each range once. */
+    /** The ranges that this device announces to the other areas as a replacement for the networks of this area. Write each range only one time. The device must be a border router (ABR), with two or more areas. */
     ranges?: readonly OspfRange[];
-    /** In the backbone, `0.0.0.0`, only: links across another area to border routers in the backbone, for each OSPF version the device runs. For a border router with no link into the backbone, or a backbone cut in two. The device needs `routing.router_id`. */
+    /** Links across a different area to border routers in the backbone, for each OSPF version on the device. Write them only in the backbone, `0.0.0.0`, on a device with two or more areas. They are for a border router without a link into the backbone, or for a backbone in two parts. A virtual link needs `routing.router_id`. */
     virtual_links?: readonly OspfVirtualLink[];
-    /** Tell the routers of the area how much bandwidth each link that runs RSVP-TE has left (RFC 3630). A tunnel with `cspf` finds its path by it. OSPFv2 only, in the main table. */
+    /** Tell the routers of the area how much bandwidth is available on each link that runs RSVP-TE (RFC 3630). A tunnel with `cspf` uses this information to find its path. This field is for OSPFv2 only, in the main routing table. */
     traffic_engineering?: true;
-    /** The device's ports and interfaces in this area, each with its OSPF settings. */
+    /** The ports and interfaces of the device in this area, each with its OSPF settings. */
     interfaces: Named<I, OspfInterface>;
 };
 
-/** OSPF, version 2 for IPv4 and version 3 for IPv6. `F` is the device's VRFs. */
+/** OSPF, version 2 for IPv4 and version 3 for IPv6. `F` is the VRFs of the device. */
 export type Ospf<I extends string, F extends string = string> = {
-    /** Which versions run: `ipv4` for OSPFv2, `ipv6` for OSPFv3. `ipv4` when absent. */
+    /** The versions that run: `ipv4` for OSPFv2, and `ipv6` for OSPFv3. The default is `ipv4`. */
     address_families?: readonly Family[];
-    /** The VRF OSPF runs in, from `routing.vrfs`. Each of its interfaces routes in that VRF, and the routes it learns go there. The main table when absent. */
+    /** The VRF of OSPF, from `routing.vrfs`. All interfaces of this OSPF must route in that VRF. The routes that OSPF learns go into it. The default is the main routing table. */
     vrf?: F;
-    /** Areas keyed by area ID, for example `0.0.0.0`, each with the interfaces in it. */
+    /** The areas, by area ID, for example `0.0.0.0`. Each area contains its interfaces. */
     areas: Record<OspfAreaId, OspfArea<I>>;
-    /** Routes from other sources announced into OSPF. */
+    /** The routes from other sources that OSPF announces. */
     redistribute?: readonly ("connected" | "static")[];
 };
 
-/** An IS-IS network entity title: the area, the system ID of three groups, and `00`. */
+/** An IS-IS network entity title: the area, the system ID in three groups, and `00`. */
 export type IsisNet = `${string}.${string}.${string}.${string}.00`;
 
-/** IS-IS on one interface. */
+/** The IS-IS settings of one interface. */
 export type IsisInterface = {
-    /** Cost of sending through this interface, 1 to 16777214, at each level the device runs, for IPv4 and IPv6 alike. Lower is preferred. The platform's own when absent, usually 10. */
+    /** The cost of the traffic out through this interface, from 1 to 16777214. It applies to IPv4 and IPv6, at each level on the device. A lower cost is better. The default is the default of the platform, which is usually 10. */
     metric?: number;
-    /** Advertise the interface's networks but form no adjacency on it. */
+    /** Advertise the networks of the interface, but do not make an adjacency on it. */
     passive?: boolean;
-    /** The link type. `broadcast` when absent. On `point-to-point`, no designated router is elected. */
+    /** The link type. The default is `broadcast`. On `point-to-point`, the routers do not elect a designated router. */
     network?: "broadcast" | "point-to-point";
-    /** Detect a dead neighbor in under a second with BFD. */
+    /** Use BFD to find a dead neighbor in less than one second. */
     bfd?: boolean;
 };
 
-/**
- * How IS-IS packets are signed, with OpenConfig's key chain names. The device ignores a router without the key. Every router at the level uses the same algorithm, key ID, and key: in its area at level 1, across areas at level 2.
- */
+/** How IS-IS routers sign packets, with the names of the OpenConfig key chain. The device ignores a router without the key. All routers at the level use the same algorithm, key ID, and key. For level 1, these are the routers of the area. For level 2, these are the routers of all areas. */
 export type IsisAuthentication =
     | {
           /** HMAC-MD5 (RFC 5304). */
           algorithm: "hmac-md5";
-          /** The key, 35 characters at most on FortiOS. */
+          /** The key. On FortiOS, the maximum is 35 characters. */
           key: Secret;
           key_id?: never;
       }
     | {
           /** HMAC-SHA (RFC 5310). */
           algorithm: "hmac-sha-1" | "hmac-sha-256" | "hmac-sha-384" | "hmac-sha-512";
-          /** The key's ID, 0 to 65535, which each packet carries so the receiver knows the key (RFC 5310). 0 to 63 on Junos. */
+          /** The ID of the key, from 0 to 65535. On Junos, the maximum is 63. Each packet contains this ID, and thus the receiver can find the key (RFC 5310). */
           key_id: number;
           /** The key. */
           key: Secret;
       };
 
-/** IS-IS settings of one level. */
+/** The IS-IS settings of one level. */
 export type IsisLevel = {
-    /** Sign the level's hellos, LSPs, and sequence number packets. */
+    /** Sign the hello packets, the LSPs, and the sequence number packets of the level. */
     authentication?: IsisAuthentication;
 };
 
-/** Which level 2 routes a router on both levels leaks into level 1 (RFC 5302). `P` is the device's policies. */
+/** The level 2 routes that a router on the two levels leaks into level 1 (RFC 5302). `P` is the policies of the device. */
 export type IsisLevel2ToLevel1<P extends string> = {
-    /** The policy that picks them, from `routing.policies`. It sees each route's prefix, and the routes it accepts go into level 1, marked with the up/down bit so they never go back up. Its rules, and those of policies it calls, match `family`, `prefix`, `prefix_set`, and `prefix_length`, and set nothing. */
+    /** The policy that selects the routes, from `routing.policies`. The policy checks the prefix of each route. The routes that the policy accepts go into level 1 with the up/down bit, and thus they cannot go back to level 2. Its rules can match only `family`, `prefix`, `prefix_set`, and `prefix_length`, and they cannot have `set`. The policies that it calls have the same limits. */
     import_policy: P;
 };
 
-/** IS-IS (ISO/IEC 10589, RFC 1195), with wide metrics (RFC 5305). `P` is the device's policies. */
+/** IS-IS (ISO/IEC 10589, RFC 1195) with wide metrics (RFC 5305). `P` is the policies of the device. */
 export type Isis<I extends string, P extends string = string> = {
-    /** The device's network entity title (NET): its area, its system ID, and `00`, such as `49.0001.0102.5500.1001.00`. No two devices share a system ID. */
+    /** The network entity title (NET) of the device: its area, its system ID, and `00`, such as `49.0001.0102.5500.1001.00`. Two devices cannot have the same system ID. */
     net: IsisNet;
-    /** The levels the device runs: `level-1` inside its area, `level-2` between areas, or `level-1-2` for both. */
+    /** The levels on the device. `level-1` is for the area of the device, `level-2` is between areas, and `level-1-2` runs the two levels. */
     level_capability: "level-1" | "level-2" | "level-1-2";
-    /** What IS-IS routes: `ipv4`, `ipv6`, or both. Both share one topology (RFC 5308), so each link between IS-IS routers needs both, unless `multi_topology` is on. */
+    /** The families that IS-IS routes: `ipv4`, `ipv6`, or the two families. IPv4 and IPv6 use one topology (RFC 5308). Thus each link between IS-IS routers must have the two families, unless `multi_topology` is on. */
     address_families: readonly Family[];
-    /** Route IPv6 in a topology of its own (RFC 5120, MT ID 2). IPv6 then takes only links that run it. A router that routes IPv4 alone still forms adjacencies. Every router that routes IPv6 in IS-IS needs it too. Needs `ipv6` in `address_families`. */
+    /** Route IPv6 in a different topology (RFC 5120, MT ID 2). Then IPv6 uses only the links that run it. A router that routes only IPv4 continues to make adjacencies. Write this field on all routers that route IPv6 in IS-IS. This field needs `ipv6` in `address_families`. */
     multi_topology?: boolean;
-    /** Sign every IS-IS packet with one key, at each level the device runs. For a key per level, write it in `levels` instead. */
+    /** Sign all IS-IS packets with one key, at each level on the device. For a different key for each level, use `levels`. Do not write the two fields together. */
     authentication?: IsisAuthentication;
-    /** Settings of level 1 or level 2, such as `{ 2: { authentication: { algorithm: "hmac-md5", key: secret("ISIS_L2_KEY") } } }`. Only levels the device runs. VRP takes a key for each level on broadcast links only: a point-to-point link sends one hello for both. */
+    /** The settings of level 1 or level 2, such as `{ 2: { authentication: { algorithm: "hmac-md5", key: secret("ISIS_L2_KEY") } } }`. Write only the levels that the device runs. VRP accepts a key for each level on broadcast links only, because a point-to-point link sends one hello packet for the two levels. */
     levels?: { 1?: IsisLevel; 2?: IsisLevel };
-    /** The device's ports and interfaces that run IS-IS, each with its settings. */
+    /** The ports and interfaces of the device that run IS-IS, each with its settings. */
     interfaces: Named<I, IsisInterface>;
-    /** Set the overload bit in the device's LSPs (ISO/IEC 10589). Other routers stop routing through the device, and still reach its own networks: for a router drained for maintenance, or a route reflector out of the traffic's path. */
+    /** Set the overload bit in the LSPs of the device (ISO/IEC 10589). Then other routers do not route traffic through the device, but they keep the routes to its networks. Use it before maintenance, or for a route reflector that is not in the path of the traffic. */
     overload_bit?: boolean;
-    /**
-     * Leak level 2 routes into level 1 (RFC 5302), such as `{ import_policy: "loopbacks" }`. The routers of the area then take the nearest way out to them, not the default route to the nearest router on both levels. Only with `level_capability: "level-1-2"`. Without it, no level 2 route goes into level 1.
-     */
+    /** Leak level 2 routes into level 1 (RFC 5302), such as `{ import_policy: "loopbacks" }`. Then the routers of the area use the shortest path to these routes. Without a leak, they use the default route to the nearest router on the two levels. This field needs `level_capability: "level-1-2"`. Without this field, no level 2 route goes into level 1. */
     level2_to_level1?: IsisLevel2ToLevel1<P>;
 };
 
-/** LDP's label policies for one neighbor. `P` is the device's policies. */
+/** The LDP label policies for one neighbor. `P` is the policies of the device. */
 export type LdpNeighbor<P extends string = string> = {
-    /** The policy for the labels the device takes from this neighbor, from `routing.policies`, in place of `routing.mpls.ldp.import_policy`. Its rules match as that policy's do. */
+    /** The policy for the labels that the device accepts from this neighbor, from `routing.policies`. It replaces `routing.mpls.ldp.import_policy`. Its rules can match the same fields as that policy. */
     import_policy?: P;
-    /** The policy for the labels the device gives this neighbor, from `routing.policies`, in place of `routing.mpls.ldp.export_policy`. Its rules match as that policy's do. */
+    /** The policy for the labels that the device gives to this neighbor, from `routing.policies`. It replaces `routing.mpls.ldp.export_policy`. Its rules can match the same fields as that policy. */
     export_policy?: P;
 };
 
-/** LDP (RFC 5036): the device gives a label to each route of its IGP and tells its LDP neighbors. `P` is the device's policies. */
+/** LDP (RFC 5036). The device gives a label to each route of its IGP, and it tells its LDP neighbors these labels. `P` is the policies of the device. */
 export type Ldp<I extends string, P extends string = string> = {
-    /** The device's LSR ID, which other LDP routers know it by. LDP sessions run between LSR IDs, so it is the address of a loopback that OSPF or IS-IS announces. */
+    /** The LSR ID of the device, which identifies it to other LDP routers. LDP sessions go between LSR IDs. Thus it is the address of a loopback that OSPF or IS-IS announces. */
     lsr_id: IPv4;
-    /**
-     * What LDP gives labels to: routes to IPv4 prefixes, `ipv4`, and with `ipv6`, routes to IPv6 prefixes too (RFC 7552), such as `["ipv4", "ipv6"]`. `ipv4` when absent. With both, each LDP neighbor that runs both holds one session with the device, over IPv6, for the labels of both. Needs `ipv6_transport_address` with `ipv6`.
-     */
+    /** The routes that LDP gives labels to, such as `["ipv4", "ipv6"]`. `ipv4` is for routes to IPv4 prefixes, and `ipv6` is for routes to IPv6 prefixes (RFC 7552). The default is `ipv4`. If the device and an LDP neighbor run the two families, they have one IPv6 session. That session has the labels of the two families. With `ipv6`, this field needs `ipv6_transport_address`. */
     address_families?: readonly Family[];
-    /** The IPv6 address LDP runs its IPv6 sessions from, such as `2001:db8:ffff::1`: an IPv6 address of a loopback that OSPFv3 or IS-IS announces. LDP has no IPv6 LSR ID to take it from. Its IPv4 sessions run from `lsr_id`. With `ipv6` in `address_families` only. */
+    /** The IPv6 address from which LDP runs its IPv6 sessions, such as `2001:db8:ffff::1`. It is an IPv6 address of a loopback that OSPFv3 or IS-IS announces. LDP needs this address because it has no IPv6 LSR ID. The IPv4 sessions go from `lsr_id`. This field needs `ipv6` in `address_families`. */
     ipv6_transport_address?: IPv6;
-    /**
-     * With a neighbor that runs LDP for both families, hold the session over IPv4, between LSR IDs, not over IPv6 (RFC 7552, section 6.1.1). Targeted sessions and pseudowires to an LSR ID need it. Write it on every LDP router the device holds a session with: RFC 7552 keeps a session down when the two ends prefer other families. Over IPv6 when absent. With `ipv6` in `address_families` only.
-     */
+    /** Use an IPv4 session, between LSR IDs, with a neighbor that runs the two families of LDP (RFC 7552, section 6.1.1). Targeted sessions and pseudowires to an LSR ID need this field. Write it on all LDP routers that the device has a session with. RFC 7552 keeps a session down when the two ends prefer different families. The default is IPv6. This field needs `ipv6` in `address_families`. */
     prefer_ipv4_transport?: true;
-    /** The ports and interfaces that forward MPLS and run LDP, each toward another LDP router. */
+    /** The ports and interfaces that forward MPLS and run LDP, each to a different LDP router. Each one must have an IPv4 address, and it must route in the main routing table. */
     interfaces: readonly I[];
-    /**
-     * Targeted LDP (RFC 5036, section 2.4.2): the LSR IDs of LDP routers to hold a session with across the core, such as a PE at another site. Write a target back at the far router, or it may ignore this one. A pseudowire sets up its own session to its peer, so it needs none here.
-     */
+    /** Targeted LDP (RFC 5036, section 2.4.2). These are the LSR IDs of the LDP routers across the core that the device must have a session with. An example is a PE at a different site. Also write this device as a target on the far router. Without that target, the far router can ignore this device. A pseudowire makes a session to its peer, and thus it does not use a target. */
     targets?: readonly IPv4[];
-    /** The policy for the labels the device takes from its LDP neighbors, from `routing.policies`. It sees the prefix of each label, and the device keeps the labels it accepts. Its rules match `family`, `prefix`, `prefix_set`, and `prefix_length` only, and set nothing. Every label when absent. */
+    /** The policy for the labels that the device accepts from its LDP neighbors, from `routing.policies`. The policy checks the prefix of each label, and the device keeps the labels that the policy accepts. Its rules can match only `family`, `prefix`, `prefix_set`, and `prefix_length`, and they cannot have `set`. The default is all labels. */
     import_policy?: P;
-    /** The policy for the labels the device gives its LDP neighbors, from `routing.policies`, such as for its loopbacks only. It sees the prefix of each route LDP labels, and the device tells its neighbors the labels it accepts. Its rules match as `import_policy`'s do. Every label when absent. */
+    /** The policy for the labels that the device gives to its LDP neighbors, from `routing.policies`. For example, the policy can accept only the loopbacks of the device. The policy checks the prefix of each route to which LDP gives a label. The device tells its neighbors the labels that the policy accepts. Its rules can match the same fields as `import_policy`. The default is all labels. */
     export_policy?: P;
-    /** Label policies for some LDP neighbors, each by its LSR ID, such as `{ "192.0.2.3": { import_policy: "its-loopback" } }`. A neighbor's policy takes the place of `import_policy` or `export_policy` for its labels alone. */
+    /** The label policies for some LDP neighbors, by LSR ID, such as `{ "192.0.2.3": { import_policy: "its-loopback" } }`. The policy of a neighbor replaces `import_policy` or `export_policy` only for the labels of that neighbor. */
     neighbors?: Readonly<Record<IPv4, LdpNeighbor<P>>>;
 };
 
-/** RSVP-TE on one port or interface. `A` is the device's admin groups. */
+/** The RSVP-TE settings of one port or interface. `A` is the admin groups of the device. */
 export type RsvpTeInterface<A extends string = string> = {
-    /** The bandwidth the tunnels that cross the link may reserve on it, all of them together, such as `"40G"`: RFC 3630's maximum reservable bandwidth. With `traffic_engineering` in OSPF, the other routers learn it, and CSPF counts it. */
+    /** The bandwidth that all tunnels across the link together can reserve on it, such as `"40G"`. This is the Maximum Reservable Bandwidth of RFC 3630. With `traffic_engineering` in OSPF, the other routers learn it, and CSPF uses it. */
     bandwidth: Rate;
-    /** The admin groups the link is in, from `routing.mpls.rsvp_te.admin_groups`, such as `["red"]`: RFC 3630's administrative group. With `traffic_engineering` in OSPF, the other routers learn them, and a path's `admin_groups` keeps it to the links of some groups, or away from them. */
+    /** The admin groups of the link, from `routing.mpls.rsvp_te.admin_groups`, such as `["red"]`. This is the Administrative Group of RFC 3630. With `traffic_engineering` in OSPF, the other routers learn the groups. The `admin_groups` of a path then select the links of some groups, or do not use them. */
     admin_groups?: readonly A[];
 };
 
-/** One hop of an explicit path (RFC 3209, section 4.3.3), with OpenConfig's names. */
+/** One hop of an `explicit_path` (RFC 3209, section 4.3.3), with the names of OpenConfig. */
 export type ExplicitHop = {
-    /** An address of the router the hop goes to. For a `strict` hop, its address on the link from the router before. */
+    /** An address of the router at the end of the hop. For a `strict` hop, it is the address on the link from the previous router. */
     address: IPv4;
-    /** `strict`: the router is the next one, across a link from the router before. `loose`: the tunnel may cross other routers on its way there, as the IGP routes it. */
+    /** The type of the hop. With `strict`, the router is the next one, across a link from the previous router. With `loose`, the tunnel can go across other routers to get there, as the IGP routes it. */
     hop_type: "strict" | "loose";
 };
 
-/** The links a path may cross, by their admin groups (RFC 3209, section 4.7.4), with OpenConfig's names. Each is a list of groups from `routing.mpls.rsvp_te.admin_groups`. */
+/** The links that a path can use, by admin group (RFC 3209, section 4.7.4), with the names of OpenConfig. Each field is a list of groups from `routing.mpls.rsvp_te.admin_groups`. */
 export type AdminGroupConstraints<A extends string = string> = {
-    /** The path crosses no link that is in any of these groups. */
+    /** The path does not use a link that is in one or more of these groups. */
     exclude_group?: readonly A[];
-    /** The path crosses only links that are in each of these groups. */
+    /** The path uses only links that are in all of these groups. */
     include_all_group?: readonly A[];
-    /** The path crosses only links that are in at least one of these groups. */
+    /** The path uses only links that are in one or more of these groups. */
     include_any_group?: readonly A[];
 };
 
-/** A path of a tunnel: the hops written out, or one CSPF computes. */
+/** The path of a tunnel: the hops that you write, or a path that CSPF calculates. */
 export type TunnelPath<A extends string = string> =
     | {
-          /** The routers the tunnel crosses, in order, the router it ends at last, such as `[{ address: "10.0.12.2", hop_type: "strict" }, { address: "10.0.23.2", hop_type: "strict" }]`. */
+          /** The routers that the tunnel goes across, in sequence. The last one is the router at the end of the tunnel. An example is `[{ address: "10.0.12.2", hop_type: "strict" }, { address: "10.0.23.2", hop_type: "strict" }]`. */
           explicit_path: readonly ExplicitHop[];
           cspf?: never;
           admin_groups?: never;
       }
     | {
-          /** The router computes the path itself with CSPF: the shortest path whose links all have `bandwidth` left. Needs `traffic_engineering` on an OSPF area, which tells the routers each link's bandwidth. */
+          /** The router uses CSPF to calculate the shortest path on which all links have the `bandwidth` available. CSPF needs `traffic_engineering` on an OSPF area, which tells the routers the bandwidth of each link. */
           cspf: true;
           explicit_path?: never;
-          /** The links CSPF may take for the path, by their admin groups, such as `{ exclude_group: ["red"] }`. Every link when absent. */
+          /** The links that CSPF can use for the path, by admin group, such as `{ exclude_group: ["red"] }`. The default is all links. */
           admin_groups?: AdminGroupConstraints<A>;
       };
 
-/** A path a tunnel moves to while its primary path is down. */
+/** A path that a tunnel moves to while its primary path is down. */
 export type SecondaryPath<A extends string = string> = TunnelPath<A> & {
-    /** Set the path up ahead, beside the primary path, so the tunnel moves to it at once when the primary path fails. Without it, the tunnel sets the path up only then. */
+    /** Make the path before the tunnel needs it. Then, when the primary path goes down, the tunnel moves to this path immediately. Without this field, the router makes the path only after the primary path goes down. */
     standby?: true;
 };
 
-/** A priority of RSVP-TE (RFC 3209, section 4.7.1): 0 is the highest, 7 the lowest. */
+/** A priority of RSVP-TE (RFC 3209, section 4.7.1). The highest priority is 0, and the lowest is 7. */
 export type TePriority = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
-/** A tunnel this router starts (RFC 3209): a path of labels to another router, with bandwidth reserved on each link it crosses. Its own `explicit_path` or `cspf` is its primary path. `A` is the device's admin groups. */
+/** A tunnel that starts at this router (RFC 3209). It is a path of labels to a different router, and it reserves bandwidth on each link of the path. The `explicit_path` or the `cspf` of the tunnel is its primary path. `A` is the admin groups of the device. */
 export type RsvpTeTunnel<A extends string = string> = TunnelPath<A> & {
-    /** What the tunnel is for. */
+    /** The function of the tunnel. */
     description?: string;
-    /** The LSR ID of the router the tunnel ends at, such as `10.255.0.3`. It starts at this router's `routing.mpls.ldp.lsr_id`. */
+    /** The LSR ID of the router at the end of the tunnel, such as `10.255.0.3`. The tunnel starts at the `routing.mpls.ldp.lsr_id` of this router. */
     destination: IPv4;
-    /** The bandwidth the tunnel reserves on each link it crosses, such as `"1G"`. A link without that much left takes no part in the path, and with no path left, the tunnel stays down. Nothing is reserved when absent. */
+    /** The bandwidth that the tunnel reserves on each link of its path, such as `"1G"`. The path does not use a link with less bandwidth available. If there is no path with this bandwidth, the tunnel stays down. The default is no reservation. */
     bandwidth?: Rate;
     /**
-     * The paths the tunnel moves to while its primary path is down, keyed by name, tried in the order written, such as `{ "pe-03-around": { cspf: true, admin_groups: { exclude_group: ["red"] } } }`. Once the primary path is up again, the tunnel moves back. Each name is a path on the device, beside the primary path named after its tunnel, so it is unique among the device's tunnels and their paths.
+     * The paths that the tunnel moves to while its primary path is down, by name. The tunnel tries them in the sequence that you write, such as `{ "pe-03-around": { cspf: true, admin_groups: { exclude_group: ["red"] } } }`. When the primary path is up again, the tunnel moves back.
+     *
+     * Each name is a path on the device, and the primary path has the name of its tunnel. Thus all tunnels and paths of the device must have different names.
      */
     secondary_paths?: Readonly<Record<string, SecondaryPath<A>>>;
-    /** How the tunnel ranks for taking bandwidth that other tunnels hold (RFC 3209, section 4.7). Where a link has too little left, it takes the bandwidth of tunnels whose `hold_priority` is lower, which go down. Write `hold_priority` beside it. */
+    /** The rank of the tunnel when it gets bandwidth that other tunnels reserved (RFC 3209, section 4.7). If a link does not have enough bandwidth available, the tunnel gets the bandwidth of tunnels with a lower `hold_priority`. Those tunnels go down. Write `hold_priority` together with this field. */
     setup_priority?: TePriority;
-    /** How the tunnel ranks for keeping its bandwidth: only a tunnel whose `setup_priority` is higher takes it. As high as `setup_priority`, or higher (RFC 3209, section 4.7.3). Write `setup_priority` beside it. */
+    /** The rank of the tunnel when it keeps its bandwidth. Only a tunnel with a higher `setup_priority` can get that bandwidth. The rank must be the same as `setup_priority`, or higher (RFC 3209, section 4.7.3). Write `setup_priority` together with this field. */
     hold_priority?: TePriority;
-    /** Each router the tunnel crosses records its address and label in the tunnel's messages, so this router learns the path the tunnel took (RFC 3209, section 4.4). */
+    /** Each router on the path records its address and label in the messages of the tunnel. Thus this router learns the path of the tunnel (RFC 3209, section 4.4). */
     record_route?: true;
 };
 
-/** RSVP-TE (RFC 3209): tunnels across the core along paths of your choice, each with bandwidth reserved for it. `A` is the device's admin groups. */
+/** RSVP-TE (RFC 3209): tunnels across the core on paths that you select, each with reserved bandwidth. `A` is the admin groups of the device. */
 export type RsvpTe<I extends string, A extends string = string> = {
-    /**
-     * Admin groups, keyed by name, each with its bit, 0 to 31, of RFC 3630's administrative group, such as `{ red: 0, blue: 1 }`. A link is in some of them, and a tunnel's path keeps to the links of some, or away from them. Write the same bit for a name on every router.
-     */
+    /** The admin groups, by name, such as `{ red: 0, blue: 1 }`. Each value is a bit, from 0 to 31, of the Administrative Group of RFC 3630. A link is in some of the groups. The path of a tunnel uses only the links of some groups, or does not use them. Write the same bit for a name on all routers. */
     admin_groups?: Named<A, number>;
-    /** The ports and interfaces that run RSVP-TE, each toward another RSVP-TE router, with the bandwidth tunnels may reserve on it, such as `{ "100g-1": { bandwidth: "40G" } }`. Every router a tunnel crosses, the last too, writes its links here. */
+    /** The ports and interfaces that run RSVP-TE, each to a different RSVP-TE router. Each one has the bandwidth that tunnels can reserve on it, such as `{ "100g-1": { bandwidth: "40G" } }`. Each one must have an IPv4 address, and it must route in the main routing table. Write the links of a tunnel on all routers of its path, and also on the last router. */
     interfaces: Named<I, RsvpTeInterface<NoInfer<A>>>;
-    /** The tunnels this router starts, keyed by name, such as `{ "pe-03": { destination: "10.255.0.3", bandwidth: "1G", cspf: true } }`. Each pseudowire to a tunnel's `destination` crosses the core in it. */
+    /** The tunnels that start at this router, by name, such as `{ "pe-03": { destination: "10.255.0.3", bandwidth: "1G", cspf: true } }`. Each pseudowire to the `destination` of a tunnel goes across the core in that tunnel. */
     tunnels?: Readonly<Record<string, RsvpTeTunnel<NoInfer<A>>>>;
 };
 
-/** MPLS (RFC 3031): packets cross the network by their labels. `A` is the device's admin groups. */
+/** MPLS (RFC 3031): packets go across the network by their labels. `A` is the admin groups of the device. */
 export type Mpls<I extends string, P extends string = string, A extends string = string> = {
-    /** LDP gives the labels. */
+    /** LDP, which gives the labels. */
     ldp: Ldp<I, P>;
-    /** RSVP-TE tunnels, beside LDP, such as one that reserves bandwidth for a pseudowire along a path of your choice. */
+    /** The RSVP-TE tunnels, which you can use together with LDP. For example, a tunnel can reserve bandwidth for a pseudowire on a path that you select. */
     rsvp_te?: RsvpTe<I, A>;
 };
 
-/** A routing table beside the main one. It holds no interfaces. Routes go into it from static routes and BGP neighbors that give it in `routing_table`. `routing.policy_routing` sends traffic to it. */
+/** A routing table that the device has together with the main routing table. It has no interfaces. It gets routes from the static routes, BGP neighbors, and DHCP clients that have its name in `routing_table`. One or more of these must have its name. `routing.policy_routing` sends traffic to the table. */
 export type RoutingTable = {
-    /** What the table is for. */
+    /** The function of the table. */
     description?: string;
 };
 
-/**
- * A route distinguisher (RFC 4364, section 4.2): an AS number and a number, `64500:101`, or an IPv4 address and a number, `192.0.2.1:101`. With an AS up to 65535, the number goes up to 4294967295; with a larger AS or an address, up to 65535.
- */
+/** A route distinguisher (RFC 4364, section 4.2). It is an AS number and a number, `64500:101`, or an IPv4 address and a number, `192.0.2.1:101`. With an AS number of 65535 or less, the maximum of the second number is 4294967295. With a larger AS number or an address, the maximum is 65535. */
 export type RouteDistinguisher = `${number}:${number}` | `${IPv4}:${number}`;
 
-/** A route target, an extended community (RFC 4360, RFC 5668), written as a route distinguisher is: `64500:101`, or `192.0.2.1:101`. */
+/** A route target, which is an extended community (RFC 4360, RFC 5668). Write it as you write a route distinguisher: `64500:101`, or `192.0.2.1:101`. */
 export type RouteTarget = `${number}:${number}` | `${IPv4}:${number}`;
 
-/** Which VPN routes a VRF or an EVPN segment takes, and what its own carry. */
+/** The VPN routes that a VRF or an EVPN segment accepts, and the targets that its routes contain. */
 export type VrfRouteTargets = {
-    /** It takes each VPN route that carries any of these. */
+    /** The targets of the VPN routes to accept. The device accepts a route if it has one of these targets. */
     import?: readonly RouteTarget[];
-    /** Its own routes carry these. */
+    /** The targets that its routes contain. */
     export?: readonly RouteTarget[];
 };
 
-/** A separate routing table, with the interfaces that route in it. `P` is the device's policies. */
+/** An isolated routing table, with the interfaces that route in it. `P` is the policies of the device. */
 export type Vrf<P extends string = string> = {
-    /** What the VRF is for. */
+    /** The function of the VRF. */
     description?: string;
-    /** Keeps the VRF's routes apart from another VRF's with the same prefix among VPN routes, such as `64500:101`. Each VRF of the device has its own. Needed with `route_targets`. */
+    /** Identifies the routes of the VRF in the VPN routes, such as `64500:101`. Thus two VRFs can have the same prefix. Each VRF of the device must have a different one. This field needs `route_targets`. */
     route_distinguisher?: RouteDistinguisher;
     /**
-     * Makes the VRF part of an L3VPN (RFC 4364), such as `{ import: ["64500:101"], export: ["64500:101"] }`. Every route the VRF holds, connected, static, or learned from its OSPF or BGP, goes to the BGP neighbors that carry `vpnv4` or `vpnv6` with the `export` targets. `export_policy` keeps back those it rejects. The VRF takes the VPN routes that carry an `import` target, but those `import_policy` rejects. Needs `route_distinguisher`.
+     * Makes the VRF a part of an L3VPN (RFC 4364), such as `{ import: ["64500:101"], export: ["64500:101"] }`. This field needs `route_distinguisher`.
+     *
+     * All routes of the VRF go with the `export` targets to the BGP neighbors that have `vpnv4` or `vpnv6`. These are the connected routes, the static routes, and the routes from the OSPF or BGP of the VRF. `export_policy` can reject some of them. The VRF accepts the VPN routes that have an `import` target. `import_policy` can reject some of them.
      */
     route_targets?: VrfRouteTargets;
-    /** The policy for the VPN routes the VRF takes, from `routing.policies`, so it takes only some of the routes with its `import` targets. It sees each VPN route that carries one, and the VRF takes those it accepts. Needs `route_targets.import`. */
+    /** The policy for the VPN routes that the VRF accepts, from `routing.policies`. With it, the VRF accepts only some of the routes that have its `import` targets. The policy checks each of these routes, and the VRF gets the routes that the policy accepts. This field needs `route_targets.import`. */
     import_policy?: P;
-    /** The policy for the VRF's own routes that go out as VPN routes, from `routing.policies`. It sees every route the VRF holds, and those it accepts go out with the `export` targets. Needs `route_targets.export`. */
+    /** The policy for the routes of the VRF that become VPN routes, from `routing.policies`. The policy checks all routes of the VRF. The routes that the policy accepts go out with the `export` targets. This field needs `route_targets.export`. */
     export_policy?: P;
 };
 
-/** Routes one table takes from another, through a policy. `F` is the device's VRFs, `P` its policies. */
+/** The routes that one table gets from a different table, through a policy. `F` is the VRFs of the device, and `P` its policies. */
 export type VrfImport<F extends string, P extends string> = {
-    /** Where the routes come from: a VRF of `routing.vrfs`, or `main`. */
+    /** The table that gives the routes: a VRF of `routing.vrfs`, or `main`. */
     from: F | "main";
-    /** Where they go: a VRF of `routing.vrfs`, or `main`. */
+    /** The table that gets the routes: a VRF of `routing.vrfs`, or `main`. */
     to: F | "main";
-    /** The policy that picks the routes `to` takes, from `routing.policies`. It sees every route `from` holds: connected, static, and learned. Traffic routed by a route taken this way leaves through the interfaces of `from`. */
+    /** The policy that selects the routes for `to`, from `routing.policies`. The policy checks all routes of `from`: connected, static, and learned. The traffic that uses such a route goes out through the interfaces of `from`. */
     policy: P;
 };
 
-/** The traffic a policy routing rule matches. All conditions must be true. Every packet when absent. */
+/** The traffic that a policy routing rule matches. All conditions must be true. The default is all packets. */
 export type RoutingRuleMatch<I extends string> = {
-    /** Source prefix. */
+    /** The source prefix. */
     src?: Prefix;
-    /** Destination prefix. */
+    /** The destination prefix. */
     dst?: Prefix;
-    /** The port or interface the traffic arrives on. */
+    /** The port or interface that the traffic comes in on. */
     in_interface?: I;
 };
 
-/** One policy routing rule. The traffic it matches is routed by `routing_table` instead of the main table. */
+/** One policy routing rule. The table in `routing_table` routes the traffic that the rule matches, and not the main routing table. */
 export type RoutingRule<I extends string, T extends string> = {
-    /** Why the rule exists. */
+    /** The function of the rule. */
     description?: string;
-    /** What the traffic must match. Every packet when absent, so a rule without it comes last. */
+    /** The conditions for the traffic. The default is all packets. Thus a rule without conditions must be the last rule. */
     match?: RoutingRuleMatch<I>;
-    /** The table that routes the traffic, from `routing.tables`, or `main`. Always needed, because choosing it is what the rule is for. */
+    /** The table that routes the traffic, from `routing.tables`, or `main`. Each rule needs this field. */
     routing_table: T | "main";
-    /** What happens when `routing_table` has no route for a packet. `none` drops it as unroutable. `main` routes it by the main table instead. `none` when absent. Not for a rule whose table is `main`. */
+    /** The result when `routing_table` has no route for a packet. With `none`, the device discards the packet, because it has no route. With `main`, the main routing table routes the packet. The default is `none`. Do not write this field in a rule that has `main` as its table. */
     fallback?: "none" | "main";
 };
 
-/** A standard BGP community, `asn:value`, for example `64500:100`. Each part is 0 to 65535. */
+/** A standard BGP community, `asn:value`, for example `64500:100`. Each number is from 0 to 65535. */
 export type StandardCommunity = `${number}:${number}`;
 
-/** A large BGP community, `asn:function:parameter`, for example `64500:1:6939`. Each part is 0 to 4294967295. */
+/** A large BGP community, `asn:function:parameter`, for example `64500:1:6939`. Each number is from 0 to 4294967295. */
 export type LargeCommunity = `${number}:${number}:${number}`;
 
-/** A standard community to remove. `*` stands for any value of a part, as in `64500:*`. */
+/** A pattern that matches standard communities. At one position, `*` matches all values, such as `64500:*`. */
 export type StandardCommunityPattern = `${number | "*"}:${number | "*"}`;
 
-/** A large community to remove. `*` stands for any value of a part, as in `64500:*:*`. */
+/** A pattern that matches large communities. At one position, `*` matches all values, such as `64500:*:*`. */
 export type LargeCommunityPattern = `${number | "*"}:${number | "*"}:${number | "*"}`;
 
-/** AS numbers from `min` to `max`, both included. */
+/** A range of AS numbers. It includes `min` and `max`. */
 export type AsRange = {
-    /** The first AS number, 0 to 4294967295. */
+    /** The first AS number, from 0 to 4294967295. */
     min: number;
-    /** The last AS number, 0 to 4294967295, not below `min`. */
+    /** The last AS number, from 0 to 4294967295. It cannot be less than `min`. */
     max: number;
 };
 
-/** An AS number, a range of AS numbers, or any of several. */
+/** An AS number, a range of AS numbers, or a list of them. The rule matches if one item of the list matches. */
 export type AsNumbers = number | AsRange | readonly (number | AsRange)[];
 
-/**
- * A list of prefixes, written here or fetched from a registry. `circuit diff` and `circuit apply` fetch them each time, and the plan adds and removes them one by one, like any list. `circuit validate` and Studio don't fetch them.
- */
+/** A list of prefixes. You write the list here, or Circuit gets it from a registry. `circuit diff` and `circuit apply` fetch the prefixes each time. The plan adds and removes them one by one, as it does for all lists. `circuit validate` and Studio do not fetch them. */
 export type PrefixSet =
     | {
-          /** The prefixes, of either family or both. Write a list, or a map of named prefixes whose values are all used. If the platform keeps one list per family, Circuit writes one list for each. */
+          /** The prefixes, of IPv4, IPv6, or the two families. Write a list, or a map of prefixes with names. Circuit uses all values of the map. If the platform has a different list for each family, Circuit writes one list for each. */
           prefixes: readonly Prefix[] | Readonly<Record<string, Prefix>>;
       }
     | {
-          /** Where `diff` and `apply` fetch the prefixes from. If the answer is empty, or has more than 100,000 prefixes, Circuit stops before it sends anything. */
+          /** The registry query that `diff` and `apply` use to fetch the prefixes. If the answer is empty, or has more than 100,000 prefixes, Circuit stops before it sends data to the device. */
           source: {
-              /** The registry they come from. */
+              /** The registry that gives the prefixes. */
               registry: "ripe-stat";
-              /** What to ask for, for example `AS64501`. */
+              /** The object to find in the registry, for example `AS64501`. */
               query: string;
-              /** Which family to keep. */
+              /** The family of prefixes to keep. */
               family: Family;
           };
       };
 
-/** Conditions on a route. All must be true. An empty match is true for every route. `S` is the device's prefix sets. */
+/** The conditions on a route. All conditions must be true. An empty match is true for all routes. `S` is the prefix sets of the device. */
 export type RouteMatch<S extends string> = {
-    /** Only routes of this family. */
+    /** Only the routes of this family. */
     family?: Family;
-    /** Exactly this prefix. */
+    /** Only the route to this prefix. A longer prefix in it does not match. */
     prefix?: Prefix;
-    /** The route's prefix is one of this set's prefixes, or a more specific prefix inside one, from `routing.prefix_sets`. A set that holds `10.0.0.0/8` also matches `10.1.0.0/16`. */
+    /** The prefix of the route is one of the prefixes in this set, or a longer prefix in one of them. The set is from `routing.prefix_sets`. A set that contains `10.0.0.0/8` also matches `10.1.0.0/16`. */
     prefix_set?: S;
-    /** The prefix length is within this range, both ends included, 0 to 128. */
+    /** The prefix length is in this range, from 0 to 128. The range includes `min` and `max`. */
     prefix_length?: {
         /** The shortest length. */
         min?: number;
         /** The longest length. */
         max?: number;
     };
-    /** The AS path length is within this range, both ends included. Every AS counts, prepends too. */
+    /** The length of the AS path is in this range. The range includes `min` and `max`. The count includes all ASes, also prepended ASes. */
     as_path_length?: {
         /** The shortest path. */
         min?: number;
         /** The longest path. */
         max?: number;
     };
-    /** The AS path has one of these ASes anywhere, so the route came from it or through it, such as `presets.bogon_asns`. */
+    /** The AS path contains one of these ASes, at a position in the path. Thus the route came from that AS or through it. An example is `presets.bogon_asns`. */
     as_path_contains?: AsNumbers;
-    /** The first AS of the path is one of these: the neighbor that sent the route. */
+    /** The first AS of the path is one of these. This is the AS of the neighbor that sent the route. */
     first_as?: AsNumbers;
-    /** The last AS of the path is one of these: the AS that originated the route (RFC 6811). */
+    /** The last AS of the path is one of these. This is the AS that originated the route (RFC 6811). */
     origin_as?: AsNumbers;
-    /** The route's RPKI origin validation state. */
+    /** The RPKI origin validation state of the route. */
     rpki?: "valid" | "invalid" | "not-found";
-    /** The route has this standard community, `asn:value`, or any of several. A part may be `*`, as in `64500:*`. */
+    /** The route has this standard community, `asn:value`, or one of a list. A position can be `*`, such as `64500:*`. */
     standard_community?: OneOrMore<StandardCommunityPattern>;
-    /** The route has this large community, `asn:function:parameter`, or any of several. A part may be `*`, as in `64500:1:*`. */
+    /** The route has this large community, `asn:function:parameter`, or one of a list. A position can be `*`, such as `64500:1:*`. */
     large_community?: OneOrMore<LargeCommunityPattern>;
 };
 
-/** Changes to a route. In community lists to remove, `*` stands for any value of a part, as in `64500:*:*`. */
+/** The changes to a route. In the communities to remove, `*` matches all values of a part, such as `64500:*:*`. */
 export type RouteSet = {
-    /** Preference among routes to the same prefix within our AS. Higher wins. */
+    /** The preference between routes to the same prefix in your AS. The device uses the route with the highest value. */
     local_pref?: number;
-    /** The multi-exit discriminator (MED) sent to the neighbor. Lower wins. */
+    /** The multi-exit discriminator (MED) that the neighbor gets. The neighbor uses the route with the lowest value. */
     med?: number;
-    /** Prepend our own AS this many times, 1 to 16, to make the path look longer. */
+    /** Prepend your AS to the path this number of times, from 1 to 16. This makes the path longer. On RouterOS, the maximum is 15. */
     prepend?: number;
-    /** Replace the route's standard communities with these. */
+    /** Replace the standard communities of the route with these. */
     standard_communities?: readonly StandardCommunity[];
     /** Add these standard communities. */
     add_standard_communities?: readonly StandardCommunity[];
-    /** Remove standard communities matching these. A part may be `*`. */
+    /** Remove the standard communities that match these. A position can be `*`. */
     remove_standard_communities?: readonly StandardCommunityPattern[];
-    /** Replace the route's large communities with these. */
+    /** Replace the large communities of the route with these. */
     large_communities?: readonly LargeCommunity[];
     /** Add these large communities. */
     add_large_communities?: readonly LargeCommunity[];
-    /** Remove large communities matching these. A part may be `*`. */
+    /** Remove the large communities that match these. A position can be `*`. */
     remove_large_communities?: readonly LargeCommunityPattern[];
-    /** Next hop for the route. */
+    /** The next hop of the route. */
     next_hop?: IP;
-    /** The source address for traffic the device itself sends along the route, alone or with its length. It applies only to routes of the address's family. */
+    /** The source address for the traffic that the device sends along the route, with or without its length. It does not change the traffic that the device forwards. It applies only to routes of the same family as the address. */
     preferred_source?: HostAddress;
-    /** Drop traffic to the route on this device, instead of forwarding it. */
+    /** Discard the traffic to the route on this device. The device does not forward it. */
     blackhole?: true;
 };
 
-/** A route policy rule that runs another policy, and holds nothing else: `{ call: "exchange-import" }`. */
+/** A route policy rule that runs a different policy, and contains no other fields: `{ call: "exchange-import" }`. */
 export type CallRule<P extends string> = {
-    /** The policy to run here, from `routing.policies`. A route it accepts or rejects stops there. Any other route goes on to the next rule, with the changes it made. To call it for some routes only, put the condition inside that policy. */
+    /** The policy to run here, from `routing.policies`. If that policy accepts or rejects a route, the policy stops for that route. All other routes go to the next rule, with the changes from that policy. To call the policy only for some routes, put the condition in that policy. */
     call: P;
-    /** A call rule holds nothing else. */
+    /** A call rule contains no other fields. */
     communities?: never;
 };
 
-/** A route policy rule: which routes (`if`), what to change (`set`), and what happens next (`then`). It has `then`, `set`, or both. */
+/** A route policy rule. `if` selects the routes, `set` changes them, and `then` accepts or rejects them. The rule must have `then`, `set`, or the two fields. */
 export type RouteRule<S extends string> = {
-    /** Shown beside the rule on the device. */
+    /** The text that the device shows with the rule. */
     description?: string;
-    /** Which routes the rule applies to. Every route when absent. */
+    /** The routes that the rule applies to. Without this field, the rule applies to all routes. */
     if?: RouteMatch<S>;
-    /** What to change on a route that matches. Without `then`, the route goes on to the next rule, changed. */
+    /** The changes to a route that matches. Without `then`, the route goes to the next rule with these changes. */
     set?: RouteSet;
-    /** What happens to a matching route, after `set`. It is accepted or rejected, and the policy ends for it. Without `then`, the route goes on to the next rule. */
+    /** The result for a route that matches, after `set`. The route is accepted or rejected, and the policy stops for it. Without `then`, the route goes to the next rule. */
     then?: "accept" | "reject";
-    /** A rule that calls another policy holds nothing else. */
+    /** A rule that calls a different policy contains no other fields. */
     call?: never;
-    /** A communities rule holds nothing else. */
+    /** A communities rule contains no other fields. */
     communities?: never;
 };
 
 /**
- * One step of a route policy, written as plain data, with the condition first:
+ * One step of a route policy, as data. The condition comes first:
  *
- * - `{ if: { prefix_set: "bogons" }, then: "reject" }` rejects the routes that match. Without `if`, a rule applies to every route: `{ then: "accept" }`.
- * - `{ if: { prefix: "0.0.0.0/0" }, set: { local_pref: 110 }, then: "accept" }` changes them, then accepts them.
- * - `{ if: { ... }, set: { local_pref: 300 } }` changes them and goes on to the next rule.
- * - `{ call: "other-policy" }` runs one of `routing.policies`, and holds nothing else.
- * - `{ communities: "import" }` or `{ communities: "export" }` stands for the rules the network's `communities` mean here. Circuit writes them for the neighbors that use the policy. Allowed only when the network writes `communities`.
+ * - `{ if: { prefix_set: "bogons" }, then: "reject" }` rejects the routes that match. Without `if`, a rule applies to all routes: `{ then: "accept" }`.
+ * - `{ if: { prefix: "0.0.0.0/0" }, set: { local_pref: 110 }, then: "accept" }` changes the routes, and then accepts them.
+ * - `{ if: { ... }, set: { local_pref: 300 } }` changes the routes, and they go to the next rule.
+ * - `{ call: "other-policy" }` runs one of `routing.policies`, and contains no other fields.
+ * - `{ communities: "import" }` or `{ communities: "export" }` writes the rules from the `communities` of the network here. Circuit writes them for the neighbors that use the policy. You can write it only if the network has `communities`.
  */
 export type PolicyRule<P extends string, S extends string, Net extends NetworkFacts = AnyFacts> =
     | CallRule<P>
     | RouteRule<S>
     | (Net["communities"] extends true
           ? CommunitiesRule<Net["requests"]>
-          : { communities: "allowed only when circuit.ts writes communities" });
+          : { communities: "permitted only if circuit.ts has communities" });
 
-/** What a route policy rule, its `if`, and its `set` may hold at run time, from keys.ts, which the types above check. */
 const RULE_KEYS = Object.keys(ROUTE_RULE);
 const MATCH_KEYS = Object.keys(ROUTE_MATCH);
 const SET_KEYS = Object.keys(ROUTE_SET);
@@ -683,53 +683,61 @@ const COMMUNITIES_RULE: Record<string, string[]> = {
     export: Object.keys(COMMUNITIES_EXPORT).filter((k) => k !== "communities"),
 };
 
-/** Keys of `written` not in `takes`, each with "did you mean" where one is close: `protocl (did you mean protocol?)`. */
 const wrongKeys = (written: string[], takes: string[]) =>
     written
         .filter((k) => !takes.includes(k))
         .map((k) => {
             const hint = closest(k, takes);
-            return hint ? `${k} (did you mean ${hint}?)` : k;
+            return hint ? `${k} (the nearest name is ${hint})` : k;
         });
 
-/** What is wrong with a route policy rule as written, or nothing. */
 export function policyRuleProblem(rule: unknown): string | undefined {
     if (!rule || typeof rule !== "object" || Array.isArray(rule))
-        return `${JSON.stringify(rule)} is no rule. A rule is { if, set, then }, or { call }.`;
+        return `${JSON.stringify(rule)} is not a rule. A rule is { if, set, then }, or { call }.`;
     const r = rule as Record<string, unknown>;
     const keys = Object.keys(r);
     if ("communities" in r) {
         const takes = COMMUNITIES_RULE[r.communities as string];
-        if (!takes) return `communities is import or export, not ${JSON.stringify(r.communities)}.`;
+        if (!takes) return `communities must be import or export, and not ${JSON.stringify(r.communities)}.`;
         const more = wrongKeys(
             keys.filter((k) => k !== "communities"),
             takes
         );
         return more.length
-            ? `a communities ${r.communities as string} rule has no ${more.join(", ")}. It takes: ${takes.join(", ")}.`
+            ? `a communities ${r.communities as string} rule has no ${more.join(", ")}. It accepts: ${takes.join(", ")}.`
             : undefined;
     }
     if ("call" in r) {
-        if (typeof r.call !== "string") return "call takes the name of a policy.";
+        if (typeof r.call !== "string") return "call must be the name of a policy.";
         const more = keys.filter((k) => !Object.hasOwn(CALL_RULE, k));
-        return more.length ? `a call rule holds nothing else, but this one has ${more.join(", ")}.` : undefined;
+        return more.length ? `a call rule contains no other fields, but this one has ${more.join(", ")}.` : undefined;
     }
     const wrong = wrongKeys(keys, RULE_KEYS);
-    if (wrong.length) return `a rule has no ${wrong.join(", ")}. It takes: ${RULE_KEYS.join(", ")}, or call alone.`;
+    if (wrong.length) return `a rule has no ${wrong.join(", ")}. It accepts: ${RULE_KEYS.join(", ")}, or only call.`;
     const then: readonly unknown[] = ACTIONS.policy;
     if (r.then !== undefined && !then.includes(r.then)) {
         const hint = typeof r.then === "string" ? closest(r.then, ACTIONS.policy) : undefined;
-        return `then is accept or reject, not ${JSON.stringify(r.then)}.${hint ? ` Did you mean ${hint}?` : ""}`;
+        return `then must be accept or reject, and not ${JSON.stringify(r.then)}.${hint ? ` The nearest value is ${hint}.` : ""}`;
     }
-    if (r.then === undefined && r.set === undefined) return "the rule does nothing: it needs then, set, or both.";
+    if (r.then === undefined && r.set === undefined) return "the rule has no effect. It must have then, set, or the two fields.";
     const match = wrongKeys(Object.keys((r.if as object | undefined) ?? {}), MATCH_KEYS);
-    if (match.length) return `if has no ${match.join(", ")}. It takes: ${MATCH_KEYS.join(", ")}.`;
+    if (match.length) return `if has no ${match.join(", ")}. It accepts: ${MATCH_KEYS.join(", ")}.`;
     const set = wrongKeys(Object.keys((r.set as object | undefined) ?? {}), SET_KEYS);
-    return set.length ? `set has no ${set.join(", ")}. It takes: ${SET_KEYS.join(", ")}.` : undefined;
+    return set.length ? `set has no ${set.join(", ")}. It accepts: ${SET_KEYS.join(", ")}.` : undefined;
 }
 
 /**
- * Where packets go. The type parameters are the names the device declares: `P` policies, `S` prefix sets, `G` neighbor groups, `T` tables, `F` VRFs, `A` admin groups; `I` is its ports and interfaces. `Part` is true in a part, where BGP holds only what the part adds. `Net` is what the network writes.
+ * The routing of a device. The type parameters are the names that the device declares:
+ *
+ * - `P`: the policies
+ * - `S`: the prefix sets
+ * - `G`: the neighbor groups
+ * - `T`: the tables
+ * - `F`: the VRFs
+ * - `A`: the admin groups
+ * - `I`: the ports and interfaces
+ *
+ * `Part` is true in a part, where BGP has only the fields that the part adds. `Net` is the settings of the network.
  */
 export type Routing<
     P extends string,
@@ -742,32 +750,32 @@ export type Routing<
     Part extends boolean = false,
     Net extends NetworkFacts = AnyFacts,
 > = {
-    /** Identifies this router to its neighbors. */
+    /** The ID that shows this router to its neighbors. */
     router_id?: IP;
-    /** Routing tables beside the main one, keyed by name. A name can't be `main` or the name of a VRF. */
+    /** The routing tables that the device has together with the main routing table, by name. A name cannot be `main` or the name of a VRF. */
     tables?: Named<T, RoutingTable>;
-    /** Separate routing tables with the interfaces that route in them, keyed by name. */
+    /** The isolated routing tables with the interfaces that route in them, by name. */
     vrfs?: Named<F, Vrf<NoInfer<P>>>;
-    /** Routes a VRF or the main table takes from another, each through a policy. For example, a tenant's VRF takes the main table's default route, and main takes the tenant's prefixes. */
+    /** The routes that a VRF or the main routing table gets from a different table, each through a policy. For example, the VRF of a tenant gets the default route of the main routing table. The main routing table gets the prefixes of the tenant. */
     vrf_imports?: readonly VrfImport<NoInfer<F>, NoInfer<P>>[];
-    /** Rules in order that route the traffic they match by another table. For example, traffic from one address block can use its own transit's default route. The first rule that matches decides. The main table routes traffic that no rule matches. */
+    /** The rules, in sequence, that route the traffic that they match through a different table. For example, the traffic from one address block can use the default route of a different transit. The first rule that matches applies. The main routing table routes the traffic that no rule matches. */
     policy_routing?: Ordered<RoutingRule<I, NoInfer<T>>>;
-    /** Routes you write by hand. Their order doesn't matter. */
+    /** The routes that you write manually. Their sequence has no effect. */
     static_routes?: readonly StaticRoute<I, NoInfer<F>, NoInfer<T>>[];
-    /** BGP sessions and what they exchange. In a part, only what the part adds, such as its neighbor groups and neighbors. */
+    /** The BGP sessions and the routes that they exchange. In a part, write only the fields that the part adds, such as its neighbor groups and neighbors. */
     bgp?: Part extends true ? Partial<Bgp<NoInfer<P>, G, NoInfer<T>, NoInfer<F>, Net>> : Bgp<NoInfer<P>, G, NoInfer<T>, NoInfer<F>, Net>;
-    /** OSPF areas and interfaces, in the main table or in one VRF. */
+    /** The OSPF areas and interfaces, in the main routing table or in one VRF. */
     ospf?: Ospf<I, NoInfer<F>>;
-    /** IS-IS, in the main table. */
+    /** IS-IS, in the main routing table only. */
     isis?: Isis<I, NoInfer<P>>;
-    /** MPLS, in the main table, such as `{ ldp: { lsr_id: "192.0.2.1", interfaces: ["100g-1", "100g-2"] } }`. */
+    /** MPLS, in the main routing table only, such as `{ ldp: { lsr_id: "192.0.2.1", interfaces: ["100g-1", "100g-2"] } }`. */
     mpls?: Mpls<I, NoInfer<P>, A>;
-    /** BFD timers for every BFD session on the device: BGP, OSPF, IS-IS, and static routes. Both ends of a link should use the same timers. The platform's defaults when absent. Junos has no default, so there Circuit sends every 300 ms. */
+    /** The BFD timers for all BFD sessions on the device: BGP, OSPF, IS-IS, and static routes. Use the same timers at the two ends of a link. The default is the default of the platform. Junos has no default, and thus Circuit writes 300 ms there. */
     bfd?: Bfd;
-    /** The RPKI validators the device asks for route origin validation. */
+    /** The RPKI validators that the device uses for route origin validation. */
     rpki?: readonly RpkiServer[];
-    /** Route policies, keyed by name. Each is a list of rules in order, written whole in one place. The first rule runs first, and a route that no rule accepts is rejected. */
+    /** The route policies, by name. Each policy is a list of rules in sequence, and you write the full list in one location. The first rule runs first. If no rule accepts a route, the device rejects the route. */
     policies?: Named<P, Ordered<PolicyRule<NoInfer<P>, NoInfer<S>, Net>>>;
-    /** Prefix sets that policies match on, keyed by name. */
+    /** The prefix sets that the policies match, by name. */
     prefix_sets?: Named<S, PrefixSet>;
 };

@@ -16,7 +16,7 @@ const settings = {
 };
 const network = { name: "as64500", asn: 64500, communities: catalog(settings), settings };
 
-test("NLNOG's lines: where the file comes from, then community,description", () => {
+test("the `nlnog` format has the source on the first line, and then `community,description` lines", () => {
     expect(Communities.text(network, "nlnog")).toBe(
         [
             "# AS64500 communities written by Circuit from the network's scheme",
@@ -24,7 +24,7 @@ test("NLNOG's lines: where the file comes from, then community,description", () 
             "64500:1:2,Learned from an exchange",
             "64500:2:1,Learned at jakarta-1",
             "64500:2:nnn,Learned at site $0",
-            "64500:3:0,Do not announce to anyone",
+            "64500:3:0,Do not announce to other networks",
             "64500:3:nnn,Do not announce to AS$0",
             "64500:4:nnn,Prepend once to AS$0",
             "64500:5:nnn,Prepend twice to AS$0",
@@ -34,7 +34,7 @@ test("NLNOG's lines: where the file comes from, then community,description", () 
     );
 });
 
-test("Alice-LG's section: * for any number, and $N for the part it stands in", () => {
+test("the `alice` format has `*` for each number, and `$N` for its part of the community", () => {
     const lines = Communities.text(network, "alice").split("\n");
     expect(lines[0]).toBe("[bgp_communities]");
     expect(lines).toContain("64500:1:1 = Learned from a transit");
@@ -42,7 +42,7 @@ test("Alice-LG's section: * for any number, and $N for the part it stands in", (
     expect(lines).toContain("64500:2:* = Learned at site $2");
 });
 
-test("the YANG model's JSON: one entry per community, named once each, tags informational and requests actions", () => {
+test("the JSON format has one entry with a different name for each community, and its type", () => {
     const json = Communities.json(network, 64500);
     const set = json["ietf-bgp-communities:bgp-communities"];
     const names = set.large.map((entry) => entry.name);

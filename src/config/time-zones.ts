@@ -1,4 +1,4 @@
-/** An IANA time zone name, such as `Asia/Jakarta`, or `UTC`. */
+/** The name of an IANA time zone, for example `Asia/Jakarta`, or `UTC`. */
 export type TimeZone =
     | "UTC"
     | "Africa/Abidjan"

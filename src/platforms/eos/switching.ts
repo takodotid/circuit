@@ -4,18 +4,11 @@ import { EosNames } from "./names";
 
 type Carrier = Port | Lag;
 
-/**
- * QinQ, VLAN translation, private VLANs, and the VLANs EOS keeps for routed ports, on a DCS-7060CX-32S with EOS 4.29. The manual's 4.37 pages show each form below, and the switch must prove it.
- * Circuit's DHCP snooping, ARP inspection, RA guard, bound hosts, 802.1ad TPID, inner VLAN, and proxy ARP for an address are refused: EOS has no command with their meaning.
- */
 export class EosSwitching {
-    /** The VLANs EOS gives routed ports when no range is set, which `show running-config` doesn't print. */
-    private static readonly DEFAULT_INTERNAL = { min: 1006, max: 4094 };
+    private static readonly DEFAULT_ROUTED_PORT_VLANS = { min: 1006, max: 4094 };
 
-    /** The only TPID an EOS port tags with on this switch. `switchport dot1q ethertype` is for 7280E and 7500E. */
     private static readonly TPID = "0x8100";
 
-    /** Keys the adapter reads, and keys it refuses with a reason of their own, which the allowlist must let through. */
     static readonly RENDERED: readonly string[] = [
         "switching.reserved_vlans",
         ...["primary", "type"].map((key) => `switching.vlans.*.private_vlan.${key}`),
@@ -28,16 +21,14 @@ export class EosSwitching {
         ),
     ];
 
-    /** The VLAN range for routed ports, the only top-level line. It comes before any VLAN and any routed port, so neither takes an ID from it. */
     static lines(device: Device): string[] {
         const range = device.switching?.reserved_vlans;
-        const own = EosSwitching.DEFAULT_INTERNAL;
+        const own = EosSwitching.DEFAULT_ROUTED_PORT_VLANS;
         if (!range || (range.min === own.min && range.max === own.max)) return [];
 
         return [`vlan internal order ascending range ${range.min} ${range.max}`];
     }
 
-    /** What a VLAN's block holds besides its name: a secondary VLAN of a private VLAN names its primary VLAN. */
     static vlanLines(device: Device, vlan: string): string[] {
         const secondary = device.switching?.vlans?.[vlan]?.private_vlan;
         if (!secondary) return [];
@@ -45,15 +36,11 @@ export class EosSwitching {
         return [`private-vlan ${secondary.type} primary vlan ${EosSwitching.idOf(device, secondary.primary)}`];
     }
 
-    /** The VLANs in the order a session takes them: a primary VLAN exists before its secondary VLANs name it. */
     static vlanOrder(device: Device): string[] {
         const vlans = Object.entries(device.switching?.vlans ?? {}).flatMap(([name, vlan]) => (vlan ? [[name, vlan] as const] : []));
         return [...vlans.filter(([, vlan]) => !vlan.private_vlan), ...vlans.filter(([, vlan]) => vlan.private_vlan)].map(([name]) => name);
     }
 
-    /**
-     * What a port, a LAG, or a VLAN interface holds for these keys. A QinQ port is a dot1q-tunnel port in its VLAN. Translations go after the trunk's own lines. A VLAN interface on a primary VLAN maps its secondary VLANs.
-     */
     static interfaceLines(device: Device, name: string): string[] {
         const interfaces = device.interfaces;
         const carrier: Carrier | undefined = interfaces?.ethernet?.[name] ?? interfaces?.lag?.[name];
@@ -63,7 +50,6 @@ export class EosSwitching {
         return vlanInterface ? EosSwitching.mapping(device, vlanInterface.vlan) : [];
     }
 
-    /** What EOS can't take on this switch, each with what to write instead. */
     static refused(device: Device): string[] {
         return [
             ...EosSwitching.untrusted(device),
@@ -77,23 +63,19 @@ export class EosSwitching {
         return device.switching!.vlans![vlan]!.id;
     }
 
-    /** QinQ: the port takes the customer's frames, tagged or not, into one VLAN, and puts the tag back off as they leave. */
     private static tunnel(device: Device, carrier: Carrier): string[] {
         if (!carrier.qinq_vlan) return [];
 
-        // VLAN 1 is every port's own access VLAN, which EOS doesn't print.
         const id = EosSwitching.idOf(device, carrier.qinq_vlan);
         return [...(id === 1 ? [] : [`switchport access vlan ${id}`]), "switchport mode dot1q-tunnel"];
     }
 
-    /** Each translation maps the ID on the cable to the VLAN's own, both ways. */
     private static translations(device: Device, carrier: Carrier): string[] {
         return (carrier.vlan_translation ?? []).map(
             ({ from, to }) => `switchport vlan translation ${from} ${EosSwitching.idOf(device, to)}`
         );
     }
 
-    /** A VLAN interface on a primary VLAN reaches the hosts of every secondary VLAN. */
     private static mapping(device: Device, vlan: string): string[] {
         const secondaries = EosSwitching.secondariesOf(device, vlan);
         const ids = secondaries.map((name) => EosSwitching.idOf(device, name));
@@ -106,59 +88,56 @@ export class EosSwitching {
         );
     }
 
-    /** What guards a port by what it hears or has bound, which EOS has no command for. */
     private static untrusted(device: Device): string[] {
         const found: string[] = [];
         const switching = device.switching;
 
         if (switching?.dhcp_snooping)
             found.push(
-                "switching.dhcp_snooping, EOS's DHCP snooping adds Option 82 for a relay and has no trusted port, so a rogue DHCP server still answers: remove it"
+                "switching.dhcp_snooping: On EOS, DHCP snooping adds Option 82 for a relay and has no trusted port. Thus an unauthorized DHCP server can answer. Remove it."
             );
         if (switching?.arp_inspection)
             found.push(
-                "switching.arp_inspection, EOS checks ARP against static source bindings, and Circuit's check also needs DHCP snooping, which EOS has no form of: remove it"
+                "switching.arp_inspection: EOS compares ARP with static source bindings. In Circuit this also uses DHCP snooping, which EOS does not have in that form. Remove it."
             );
-        if (switching?.ra_guard) found.push("switching.ra_guard, EOS has no RA guard: remove it");
+        if (switching?.ra_guard) found.push("switching.ra_guard: EOS has no RA guard. Remove it.");
 
         for (const { where, settings } of Derive.switchedHolders(device)) {
-            if (settings.dhcp_trusted) found.push(`${where}.dhcp_trusted, EOS's DHCP snooping has no trusted port: remove it`);
-            if (settings.ra_trusted) found.push(`${where}.ra_trusted, EOS has no RA guard to trust a port against: remove it`);
+            if (settings.dhcp_trusted) found.push(`${where}.dhcp_trusted: DHCP snooping on EOS has no trusted port. Remove it.`);
+            if (settings.ra_trusted) found.push(`${where}.ra_trusted: EOS has no RA guard, thus it has no trusted port for it. Remove it.`);
             if (settings.bound_to)
                 found.push(
-                    `${where}.bound_to, EOS's IP source guard binds one IP address to a MAC address and checks IP packets only: it takes no prefix and holds no other frame back, so remove it`
+                    `${where}.bound_to: IP source guard on EOS binds one IP address to a MAC address, and examines only IP packets. It accepts no prefix, and does not stop other frames. Remove it.`
                 );
         }
 
         return found;
     }
 
-    /** What EOS can't tag, and the interfaces it can't build on a VLAN's inner tag or for one address. */
     private static tagging(device: Device): string[] {
         const found: string[] = [];
 
         for (const { where, settings } of Derive.switchedHolders(device)) {
             if (settings.tpid && settings.tpid !== EosSwitching.TPID)
                 found.push(
-                    `${where}.tpid ${settings.tpid}, EOS sets a TPID with switchport dot1q ethertype on a 7280E or 7500E only: remove it, and the port tags with ${EosSwitching.TPID}`
+                    `${where}.tpid ${settings.tpid}: EOS sets a TPID with \`switchport dot1q ethertype\` only on a 7280E or 7500E. Remove it, and the port uses the tag ${EosSwitching.TPID}.`
                 );
         }
 
         for (const [name, iface] of Object.entries(device.interfaces?.vlan_interface ?? {})) {
             if (iface?.inner_vlan_id !== undefined)
                 found.push(
-                    `interfaces.vlan_interface.${name}.inner_vlan_id, an EOS VLAN interface belongs to one VLAN ID, and its manual has no inner tag for it: remove it`
+                    `interfaces.vlan_interface.${name}.inner_vlan_id: A VLAN interface of EOS is for one VLAN ID, and the manual has no inner tag for it. Remove it.`
                 );
             if (iface?.proxy_arp?.length)
                 found.push(
-                    `interfaces.vlan_interface.${name}.proxy_arp, EOS answers ARP for every address that has a route (ip proxy-arp) and for no single address: remove it`
+                    `interfaces.vlan_interface.${name}.proxy_arp: EOS answers ARP for all addresses that have a route (ip proxy-arp), but not for only one address. Remove it.`
                 );
         }
 
         return found;
     }
 
-    /** EOS's manual: VLAN translation and uRPF don't work beside a private VLAN, except on a few other platforms. */
     private static privateVlans(device: Device): string[] {
         const vlans = Object.entries(device.switching?.vlans ?? {}).flatMap(([name, vlan]) => (vlan ? [[name, vlan] as const] : []));
         const privateNames = new Set(vlans.flatMap(([name, vlan]) => (vlan.private_vlan ? [name, vlan.private_vlan.primary] : [])));
@@ -168,18 +147,19 @@ export class EosSwitching {
         for (const { where, settings } of Derive.switchedHolders(device)) {
             for (const [index, { to }] of (settings.vlan_translation ?? []).entries())
                 if (privateNames.has(to))
-                    found.push(`${where}.vlan_translation[${index}].to ${to}, EOS has no VLAN translation on a private VLAN: remove it`);
+                    found.push(`${where}.vlan_translation[${index}].to ${to}: EOS has no VLAN translation on a private VLAN. Remove it.`);
         }
 
         for (const { where, settings } of Derive.holders(device)) {
             if (settings.urpf?.ipv4 || settings.urpf?.ipv6)
-                found.push(`${where}.urpf, EOS keeps uRPF and private VLANs apart on a 7060X: remove urpf, or the private VLANs`);
+                found.push(
+                    `${where}.urpf: On a 7060X, EOS cannot use uRPF together with private VLANs. Remove urpf, or remove the private VLANs.`
+                );
         }
 
         return found;
     }
 
-    /** Each routed port and LAG takes one VLAN from the range, so a range with fewer VLANs than there are of them leaves some without. */
     private static internalRange(device: Device): string[] {
         const range = device.switching?.reserved_vlans;
         if (!range) return [];
@@ -193,7 +173,7 @@ export class EosSwitching {
         if (count <= size) return [];
 
         return [
-            `switching.reserved_vlans, EOS takes one VLAN of the range for each routed port and LAG, ${count} here, and the range holds ${size}: widen it`,
+            `switching.reserved_vlans: EOS uses one VLAN of the range for each LAG and each port that routes. The device has ${count}, and the range has ${size}. Write a larger range.`,
         ];
     }
 }

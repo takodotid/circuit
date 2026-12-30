@@ -1,4 +1,3 @@
-<!-- Test a route policy: a route a person describes, through one of a device's route policies, rule by rule and into each policy a rule calls. The route is in the page's address, such as `/tools/policy?device=edge-01&policy=transit-import&prefix=198.51.100.0/24`, to bookmark or send. -->
 <script setup lang="ts">
 import { computed, reactive, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -25,14 +24,12 @@ const ticked = reactive<Record<string, boolean>>({});
 const device = computed(() => props.data.devices.find((candidate) => candidate.name === form.device));
 const policies = computed(() => (device.value ? Evaluate.policiesOf(props.data, device.value) : []));
 
-/** The device's prefix sets fetched from a registry: Studio doesn't fetch them, so the person ticks the ones the route is in. */
 const registrySets = computed(() =>
     Object.entries(device.value?.routing?.prefix_sets ?? {}).flatMap(([name, set]) =>
         set && "source" in set ? [{ name, from: `${set.source.registry} ${set.source.query}, ${set.source.family}` }] : []
     )
 );
 
-// The form shows what the address asks, so a bookmark or the Back button fills it in.
 watch(
     asked,
     (params) => {
@@ -46,7 +43,6 @@ watch(
     { immediate: true }
 );
 
-// Another device has other policies.
 watch(
     () => form.device,
     () => {
@@ -63,10 +59,8 @@ function test(): void {
     void router.push({ name: "policy", query });
 }
 
-/** Words in a list written with spaces or commas between them. */
 const words = (text: string | null) => (text ?? "").split(/[\s,]+/).filter(Boolean);
 
-/** The route the address describes, or what is wrong with it. */
 const route = computed<{ route?: Route; problems: string[] }>(() => {
     const params = asked.value;
     if (!params.get("device")) return { problems: [] };
@@ -74,17 +68,17 @@ const route = computed<{ route?: Route; problems: string[] }>(() => {
     const problems: string[] = [];
     const prefix = params.get("prefix") ?? "";
     if (!prefix.includes("/") || !Net.parseRange(prefix))
-        problems.push("The prefix is an address with its length, such as 198.51.100.0/24.");
+        problems.push("The prefix must be an address with its length, such as 198.51.100.0/24.");
 
     const asPath = params.get("as_path") ? words(params.get("as_path")).map(Number) : undefined;
     if (asPath?.some((asn) => !Number.isInteger(asn) || asn < 0))
-        problems.push("The AS path is AS numbers with spaces between them, such as 6939 13335.");
+        problems.push("The AS path must be AS numbers with spaces between them, such as 6939 13335.");
 
     const communities = words(params.get("communities"));
-    if (communities.some((community) => !/^\d+:\d+$/.test(community))) problems.push("A community is asn:value, such as 64500:100.");
+    if (communities.some((community) => !/^\d+:\d+$/.test(community))) problems.push("A community must be asn:value, such as 64500:100.");
     const large = words(params.get("large_communities"));
     if (large.some((community) => !/^\d+:\d+:\d+$/.test(community)))
-        problems.push("A large community is asn:function:parameter, such as 64500:1:6939.");
+        problems.push("A large community must be asn:function:parameter, such as 64500:1:6939.");
 
     const rpki = params.get("rpki");
     const found: Route = {
@@ -105,17 +99,16 @@ const tested = computed(() => {
     return { device: own, policy, ...Evaluate.policy(own, policy, route.value.route) };
 });
 
-/** What the route carries once the policy accepts it, as the policy left it. */
 function carried(attributes: Attributes): string[] {
     return [
         attributes.localPref !== undefined ? `local_pref ${attributes.localPref}` : "",
         attributes.med !== undefined ? `med ${attributes.med}` : "",
-        attributes.prepend ? `our AS prepended ${attributes.prepend} ${attributes.prepend === 1 ? "time" : "times"}` : "",
+        attributes.prepend ? `prepends of our AS: ${attributes.prepend}` : "",
         `communities: ${attributes.communities.join(", ") || "none"}`,
         `large communities: ${attributes.largeCommunities.join(", ") || "none"}`,
         attributes.nextHop ? `next_hop ${attributes.nextHop}` : "",
         attributes.preferredSource ? `preferred_source ${attributes.preferredSource}` : "",
-        attributes.blackhole ? "blackhole: traffic to it is dropped here" : "",
+        attributes.blackhole ? Evaluate.BLACKHOLE : "",
     ].filter(Boolean);
 }
 </script>
@@ -132,7 +125,7 @@ function carried(attributes: Attributes): string[] {
             >Policy
             <select v-model="form.policy">
                 <option v-for="entry in policies" :key="entry.policy" :value="entry.policy">
-                    {{ entry.policy }}{{ entry.users.length ? `: ${entry.users.join(", ")}` : ", used by no session" }}
+                    {{ entry.policy }}{{ entry.users.length ? `: ${entry.users.join(", ")}` : ": no session uses it" }}
                 </option>
             </select>
         </label>
@@ -141,7 +134,7 @@ function carried(attributes: Attributes): string[] {
         <label class="field"
             >RPKI
             <select v-model="form.rpki">
-                <option value="">not given</option>
+                <option value="">unknown</option>
                 <option value="valid">valid</option>
                 <option value="invalid">invalid</option>
                 <option value="not-found">not-found</option>
@@ -150,7 +143,7 @@ function carried(attributes: Attributes): string[] {
         <label class="field">Communities <input v-model="form.communities" placeholder="64500:100 64500:200" /></label>
         <label class="field">Large communities <input v-model="form.large_communities" placeholder="64500:1:6939" /></label>
         <fieldset v-if="registrySets.length" class="field">
-            <legend>In these sets from a registry</legend>
+            <legend>Registry sets that contain the route</legend>
             <span class="flags">
                 <label v-for="set in registrySets" :key="set.name" class="flag" :title="set.from"
                     ><input v-model="ticked[set.name]" type="checkbox" /> {{ set.name }}</label
@@ -162,23 +155,23 @@ function carried(attributes: Attributes): string[] {
     <p v-if="device && !policies.length" class="muted">{{ device.name }} has no route policies.</p>
 
     <ul v-if="route.problems.length" class="findings">
-        <li v-for="problem in route.problems" :key="problem"><span class="badge error">fix</span>{{ problem }}</li>
+        <li v-for="problem in route.problems" :key="problem"><span class="badge error">error</span>{{ problem }}</li>
     </ul>
 
     <template v-if="tested">
         <p v-if="tested.decision" :class="['verdict', tested.decision]">
-            {{ tested.decision === "accept" ? "Accepted" : "Rejected" }}, by {{ tested.by }}.
+            {{ tested.decision === "accept" ? "Accepted" : "Rejected" }}: {{ tested.by }}.
         </p>
-        <p v-else class="verdict unknown">Stopped at {{ tested.by }}: needs {{ tested.needs.join(", ") }}.</p>
+        <p v-else class="verdict unknown">Studio stopped at {{ tested.by }}. This data is missing: {{ tested.needs.join(", ") }}.</p>
         <template v-if="tested.decision === 'accept'">
-            <h3>The route as the policy leaves it</h3>
+            <h3>The route after the policy</h3>
             <ul class="findings">
                 <li v-for="line in carried(tested.attributes)" :key="line">{{ line }}</li>
             </ul>
         </template>
         <DataTable
             v-if="tested.steps.length"
-            :head="['Policy', 'Rule', 'Description', 'If', 'Set', 'Then', 'Matches', 'Changed']"
+            :head="['Policy', 'Rule', 'Description', 'If', 'Set', 'Then', 'Match', 'Changes']"
             :rows="
                 tested.steps.map((step) => ({
                     muted: step.check?.answer === 'no',
@@ -190,16 +183,11 @@ function carried(attributes: Attributes): string[] {
                             ? `call ${step.written.call}`
                             : 'if' in step.written && step.written.if
                               ? Format.compact(step.written.if)
-                              : 'every route',
+                              : 'all routes',
                         'set' in step.written ? Format.compact(step.written.set) : undefined,
                         'then' in step.written ? step.written.then : undefined,
-                        step.note ??
-                            (step.check?.answer === 'yes'
-                                ? 'matches'
-                                : step.check?.answer === 'no'
-                                  ? `no: ${step.check.why.join('; ')}`
-                                  : `needs ${step.check?.why.join(', ')}`),
-                        step.changed.join('; '),
+                        step.note ?? Evaluate.textOf(step.check),
+                        step.changed.join(' · '),
                     ],
                 }))
             "

@@ -1,5 +1,3 @@
-// What guards a RouterOS apply, over real SSH sessions against a fake device that answers as a CCR2216 on RouterOS 7.24.8 did.
-
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { Platforms } from "../../src/platforms";
 import type { Device } from "../../src/model";
@@ -13,7 +11,6 @@ const options = { secrets: false, rollback: 10 };
 
 const edge = Fixtures.device("edge-router--edge-01");
 
-/** The protocols a switch rule takes, as the CCR2216 listed them for `RouterOsGuard`'s `:foreach` over `/console inspect`. */
 const PROTOCOLS = [
     "Protocol|definition|ProtocolName | ProtocolNumber",
     "ProtocolName|definition|IpProtocol",
@@ -60,14 +57,14 @@ const PROTOCOLS = [
     "Num|definition|0..255    (integer number)",
 ].join("\n");
 
-/** A command that passes `:parse` and is refused once it runs, as a LAG without members is (TRAPS.md). */
+const UNKNOWN = "/interface lagg add name=lag-probe";
 const REFUSED = "/interface bonding add name=lag-probe";
 
-/** What the device answers when asked whether it runs the restored backup, in turn. The last answer repeats. */
 let restored: string[];
 
 const fake = new FakeSshDevice("operator", (command) => {
     if (command === ":put [/system resource get version]") return "7.24.8\n";
+    if (command === `:put [:parse "${UNKNOWN}"]`) return "syntax error (line 1 column 12)\n";
     if (command.startsWith(":put [:parse ")) return "(evaluate)\n";
     if (command.startsWith(":foreach s in=[/console inspect as-value request=syntax path=interface,ethernet,switch,rule,add,protocol]"))
         return `${PROTOCOLS}\n`;
@@ -77,7 +74,6 @@ const fake = new FakeSshDevice("operator", (command) => {
     return "";
 });
 
-/** A plan of one step that sends these commands. */
 const planOf = (...send: string[]): Plan => ({ problems: [], steps: [{ title: "probe", show: [], send }] });
 
 const switchRule = (protocol: string) =>
@@ -106,36 +102,71 @@ afterAll(() => {
     fake.close();
 });
 
-test("a switch rule protocol the device does not list stops the apply before the backup, as :parse passes it", async () => {
+test("If the device does not list a switch rule protocol, the apply stops before the backup, because :parse accepts the protocol", async () => {
     await expect(platform.apply(device, [device], planOf(switchRule("esp")), options)).rejects.toThrow(
-        "probe: the device has no switch rule protocol named esp. It takes a number, dccp,"
+        "probe: The device has no switch rule protocol with the name esp. The device accepts a number, dccp,"
     );
     expect(fake.commands.some((command) => command.startsWith("/system backup save"))).toBe(false);
     expect(fake.commands).not.toContain(switchRule("esp"));
 });
 
-test("a name or a number the device lists passes", async () => {
+test("The guard accepts a name or a number that the device lists", async () => {
     await platform.apply(device, [device], planOf(switchRule("ipsec-esp"), switchRule("50")), options);
 
     expect(fake.commands).toContain(switchRule("ipsec-esp"));
     expect(fake.commands).toContain(switchRule("50"));
 });
 
-test("a refused command restores the backup, which is removed once the device has restarted with it", async () => {
+test("If the device rejects a command, it restores the backup. After the restart with the backup, Circuit removes the backup", async () => {
     restored = ["false", "true"];
 
     const apply = platform.apply(device, [device], planOf("/system identity set name=edge-01", REFUSED), options);
-    await expect(apply).rejects.toThrow(/apply failed, so pre-apply-\d+ was loaded: the device restarted with it, and Circuit removed it/);
+    await expect(apply).rejects.toThrow(
+        /The apply stopped, and the device loaded pre-apply-\d+\. The device started again with the backup, and Circuit removed it/
+    );
 
     const load = fake.commands.findIndex((command) => command.startsWith("/system backup load name=pre-apply-"));
     expect(load).toBeGreaterThan(fake.commands.indexOf(REFUSED));
     expect(fake.commands.at(-1)).toBe('/file remove [find name~"^pre-apply-[0-9]+.backup"]');
 });
 
-test("a restore the device never shows leaves the backup for the rollback, and says how it goes", async () => {
+test("If the device does not show the restore, the backup stays for the rollback, and the message tells the user how to remove it", async () => {
     restored = ["false"];
     RouterOsGuard.restoredWaitMs = 50;
 
-    await expect(platform.apply(device, [device], planOf(REFUSED), options)).rejects.toThrow("the next apply removes it");
+    await expect(platform.apply(device, [device], planOf(REFUSED), options)).rejects.toThrow("The next apply removes it");
     expect(fake.commands).not.toContain('/file remove [find name~"^pre-apply-[0-9]+.backup"]');
+});
+
+test("If the device cannot parse a command, the apply stops before the backup, and the error gives the command and the answer", async () => {
+    await expect(platform.apply(device, [device], planOf(UNKNOWN), options)).rejects.toThrow(
+        `probe: The device cannot parse ${UNKNOWN}\n    syntax error (line 1 column 12)`
+    );
+    expect(fake.commands.some((command) => command.startsWith("/system backup save"))).toBe(false);
+    expect(fake.commands).not.toContain(UNKNOWN);
+});
+
+test("While the device restarts, a login or a command can fail, and Circuit tries again until the device runs the backup", async () => {
+    const answers = [
+        async () => {
+            throw new Error("the connection closed");
+        },
+        async () => "true",
+        async () => "",
+    ];
+    let logins = 0;
+    let closed = 0;
+    const open = async () => {
+        if (!logins++) throw new Error("the device does not answer");
+        return {
+            run: () => answers.shift()!(),
+            end: () => {
+                closed++;
+            },
+        };
+    };
+
+    const removed = await RouterOsGuard.removeRestored(open, "pre-apply-202610231000", Date.now(), 10);
+    expect(removed).toBe("The device started again with the backup, and Circuit removed it.");
+    expect([logins, closed, answers.length]).toEqual([3, 2, 0]);
 });

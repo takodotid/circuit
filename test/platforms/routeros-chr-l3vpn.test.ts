@@ -1,12 +1,9 @@
-// An L3VPN (RFC 4364) on the three CHRs of the devices workflow. OSPF carries the loopbacks and LDP labels them, as in routeros-chr-mpls.test.ts. The second and third are PEs with a VRF bank each. iBGP between their loopbacks carries the VRFs' routes, which the VRFs' policies then pick, and some ipv4 routes. The tests run in order. Skipped without the three CHRs.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-/** Each CHR's SSH, as `host:port`. Each has the user `operator`, with the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const pChr = process.env.CIRCUIT_TEST_CHR;
 const firstPeChr = process.env.CIRCUIT_TEST_CHR_B;
 const secondPeChr = process.env.CIRCUIT_TEST_CHR_C;
@@ -15,40 +12,29 @@ const password = process.env.CIRCUIT_TEST_CHR_PASSWORD ?? "";
 const repo = join(import.meta.dir, "..", "..");
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-chr-l3vpn-")));
 
-/** A test applies to three routers, and waits for OSPF, LDP, and BGP. */
 const TEST_MS = 300_000;
 
-/** How long the routes have to arrive, or go. */
 const WAIT_MS = 90_000;
 
 const POLL_MS = 3000;
 
-/** Each router's loopback, its LSR ID. */
 const LOOPBACK = { p: "192.0.2.101", firstPe: "192.0.2.102", secondPe: "192.0.2.103" };
 
-/** p-01's address on its link to each PE, and the PE's. */
 const FIRST_LINK = { p: "192.0.2.17", pe: "192.0.2.18" };
 const SECOND_LINK = { p: "192.0.2.21", pe: "192.0.2.22" };
 
-/** Each PE's address in the VRF bank, on a loopback there. */
 const BANK = { firstPe: "198.51.100.1", secondPe: "198.51.100.2" };
 
-/** pe-01's second address in the VRF bank, which the VRFs' policies tell apart from its first. */
 const FIRST_PE_OTHER = "198.51.100.129";
 
-/** The prefix sets the VRFs' policies accept: one holds `BANK.firstPe`, the other `FIRST_PE_OTHER`. */
 const BANK_HALVES = { low: "198.51.100.0/26", high: "198.51.100.128/26" };
 
-/** The ipv4 prefix each PE announces over the same session, from a blackhole route. */
 const ANNOUNCED = { firstPe: "203.0.113.64/26", secondPe: "203.0.113.128/26" };
 
-/** The VRF's route distinguisher and its one route target. */
 const BANK_TARGET = "64500:101";
 
-/** The lowest label LDP or BGP gives: 0 to 15 are reserved (RFC 3032). */
 const FIRST_DYNAMIC_LABEL = 16;
 
-/** Runs Circuit from the sources in the lab project, and prints what it printed, so the job's log shows each plan. */
 function circuit(...args: string[]): { status: number | null; output: string } {
     const run = spawnSync("bun", [join(repo, "src", "cli", "index.ts"), ...args], {
         cwd: folder,
@@ -60,7 +46,6 @@ function circuit(...args: string[]): { status: number | null; output: string } {
     return { status: run.status, output };
 }
 
-/** Whether `check` holds within `WAIT_MS`, asking every `POLL_MS`. */
 function eventually(check: () => boolean): boolean {
     const deadline = Date.now() + WAIT_MS;
     while (!check()) {
@@ -70,13 +55,11 @@ function eventually(check: () => boolean): boolean {
     return true;
 }
 
-/** A file of the lab project. */
 function write(path: string, text: string): void {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
 }
 
-/** What a PE adds: its VRF bank with a loopback in it, and the session to the other PE, which carries VPN routes and `ANNOUNCED`. The VRF's policies, when written, accept one half of `BANK_HALVES`. */
 type Pe = {
     bank: string[];
     announced: string;
@@ -85,7 +68,6 @@ type Pe = {
     policies?: { import_policy?: keyof typeof BANK_HALVES; export_policy?: keyof typeof BANK_HALVES };
 };
 
-/** A router of the lab: its loopback and links in OSPF, LDP on its links, and the L3VPN when it is a PE in one. */
 function writeRouter(name: string, chr: string, management: string, loopback: string, links: Record<string, string>, pe?: Pe): void {
     const [host, port] = chr.split(":");
     const ports = Object.entries(links)
@@ -154,7 +136,6 @@ export default lab.device({
     );
 }
 
-/** The three routers: the PEs with the L3VPN or without, the first PE exporting its VRF's routes or not. The first PE's export policy and the second's import policy, when given, accept one half of `BANK_HALVES`. */
 function writeLab(
     l3vpn: boolean,
     firstExports = true,
@@ -195,33 +176,28 @@ function writeLab(
     );
 }
 
-/** What `exec` printed for `commands` on `device`. */
 function exec(device: string, ...commands: string[]): string {
     const { status, output } = circuit("exec", device, ...commands);
     expect(status).toBe(0);
     return output;
 }
 
-/** The label pe-02's VRF bank uses for pe-01's address there, or nothing while it has no such route. */
 function bankLabel(): number | undefined {
     const output = exec("pe-02", `/routing route print detail where routing-table=bank and dst-address=${BANK.firstPe}/32`);
     const label = /\blabel=(\d+)/.exec(output);
     return label ? Number(label[1]) : undefined;
 }
 
-/** Whether pe-02's VRF bank holds a route to one of pe-01's addresses there. */
 function secondBankHas(address: string): boolean {
     const count = exec("pe-02", `/ip route print count-only where dst-address=${address}/32 and routing-table=bank`);
     return count.trim().split("\n").at(-1)!.trim() !== "0";
 }
 
-/** Whether pe-01 reaches pe-02's address in the VRF bank, from its own. */
 function bankPings(): boolean {
     const output = exec("pe-01", `/ping ${BANK.secondPe} src-address=${BANK.firstPe} vrf=bank count=3`);
     return /received=[1-9]/.test(output);
 }
 
-/** What each PE holds of the L3VPN, for the job's log. */
 function logL3vpn(): void {
     for (const device of ["pe-01", "pe-02"])
         exec(
@@ -234,7 +210,7 @@ function logL3vpn(): void {
         );
 }
 
-describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("an L3VPN between two CHRs, across a third", () => {
+describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("An L3VPN between two CHRs, through a third CHR", () => {
     beforeAll(() => {
         write(
             "circuit.ts",
@@ -246,10 +222,9 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("an L3VPN between two CHRs
     afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
     test(
-        "each apply converges, each VRF takes the other's routes with a label, the two VRFs reach each other, and the ipv4 routes go by their policies",
+        "Each apply converges, and each VRF gets the routes of the other with a label. The two VRFs can ping each other, and the policies control the ipv4 routes",
         () => {
             for (const device of ["p-01", "pe-01", "pe-02"]) {
-                // A diff first: the first export after a boot leaves out what the apply's read would then miss (TRAPS.md).
                 circuit("diff", device);
                 expect(circuit("apply", device, "--confirm").status).toBe(0);
                 expect(circuit("diff", device).status).toBe(0);
@@ -265,25 +240,22 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("an L3VPN between two CHRs
             expect(label).toBeGreaterThanOrEqual(FIRST_DYNAMIC_LABEL);
             expect(eventually(bankPings)).toBe(true);
 
-            // The session's ipv4 routes went by the policies, and no VPN route reached the main table.
             expect(exec("pe-02", `/ip route print detail where dst-address=${ANNOUNCED.firstPe} and routing-table=main`)).toContain(
                 `gateway=${LOOPBACK.firstPe}`
             );
             const leaked = exec("pe-02", `/ip route print count-only where dst-address=${BANK.firstPe}/32 and routing-table=main`);
             expect(leaked.trim().split("\n").at(-1)!.trim()).toBe("0");
 
-            // BGP's and LDP's own state, which an export leaves out, changes nothing to plan.
             for (const device of ["p-01", "pe-01", "pe-02"]) expect(circuit("diff", device).status).toBe(0);
         },
         TEST_MS
     );
 
     test(
-        "a VRF's import policy takes only some of the VPN routes with its target, and its export policy sends only some of its routes",
+        "The import policy of a VRF accepts only some of the VPN routes with its target. Its export policy sends only some of its routes",
         () => {
             const both = () => [secondBankHas(BANK.firstPe), secondBankHas(FIRST_PE_OTHER)].join();
 
-            // pe-02 takes the half with pe-01's first address.
             writeLab(true, true, { secondImports: "low" });
             expect(circuit("apply", "pe-02", "--confirm").status).toBe(0);
             expect(circuit("diff", "pe-02").status).toBe(0);
@@ -291,7 +263,6 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("an L3VPN between two CHRs
             logL3vpn();
             expect(imported).toBe(true);
 
-            // pe-01 sends the other half, and pe-02 takes all it gets.
             writeLab(true, true, { firstExports: "high" });
             for (const device of ["pe-01", "pe-02"]) {
                 expect(circuit("apply", device, "--confirm").status).toBe(0);
@@ -301,7 +272,6 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("an L3VPN between two CHRs
             logL3vpn();
             expect(exported).toBe(true);
 
-            // Without its policy, pe-01 sends both again.
             writeLab(true);
             expect(circuit("apply", "pe-01", "--confirm").status).toBe(0);
             expect(circuit("diff", "pe-01").status).toBe(0);
@@ -311,7 +281,7 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("an L3VPN between two CHRs
     );
 
     test(
-        "a VRF that stops exporting converges, and the far VRF loses its routes",
+        "When a VRF stops its export, the apply converges, and the far VRF loses its routes",
         () => {
             writeLab(true, false);
             expect(circuit("apply", "pe-01", "--confirm").status).toBe(0);
@@ -322,7 +292,7 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("an L3VPN between two CHRs
     );
 
     test(
-        "without the L3VPN in the config, each apply removes it, and diff then finds nothing to change",
+        "Without the L3VPN in the config, each apply removes it, and then the diff has no changes",
         () => {
             writeLab(false);
             for (const device of ["p-01", "pe-01", "pe-02"]) {

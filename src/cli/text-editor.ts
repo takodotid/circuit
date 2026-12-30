@@ -1,5 +1,3 @@
-// The editor `circuit secrets` opens. Ctrl+S saves. Esc or Ctrl+X leaves, and so does Ctrl+Q where the terminal passes it on. VS Code's terminal keeps Ctrl+Q for itself. It draws on the alternate screen, so the secrets are gone from the scrollback when it closes. It writes the text only through `save`.
-
 export type Key =
     | { kind: "text"; text: string }
     | { kind: "up" | "down" | "left" | "right" | "home" | "end" | "page-up" | "page-down" | "enter" | "backspace" | "delete" }
@@ -23,7 +21,6 @@ export class EditorBuffer {
         return this.lines[this.row]!;
     }
 
-    /** A paste may hold several lines. */
     insert(text: string): void {
         const parts = text.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n");
         const before = this.line.slice(0, this.col);
@@ -90,7 +87,6 @@ export type TerminalInput = Pick<NodeJS.ReadStream, "on" | "off" | "resume" | "p
 export type TerminalOutput = Pick<NodeJS.WriteStream, "write" | "on" | "off"> & { rows?: number; columns?: number };
 
 export class TextEditor {
-    /** The terminal's size when it doesn't say, and the least the editor draws. */
     private static readonly DEFAULT_ROWS = 24;
     private static readonly DEFAULT_COLUMNS = 80;
     private static readonly MIN_ROWS = 3;
@@ -119,7 +115,6 @@ export class TextEditor {
     private static readonly PASTE_START = "\x1b[200~";
     private static readonly PASTE_END = "\x1b[201~";
 
-    /** An escape sequence it doesn't know is dropped. */
     static keys(data: string): Key[] {
         const keys: Key[] = [];
         let text = "";
@@ -144,7 +139,6 @@ export class TextEditor {
                 const sequence = /^\x1b(\[[0-9;]*[A-Za-z~]|O[A-Za-z])?/.exec(data.slice(i))![0];
                 const kind = TextEditor.SEQUENCES[sequence.replace(/^\x1b\[1;\d+([A-H])$/, "\x1b[$1")];
                 if (kind) keys.push({ kind } as Key);
-                // Esc alone, nothing after it, is the key itself, not the start of a sequence.
                 else if (sequence === "\x1b" && i + 1 === data.length) keys.push({ kind: "quit" });
                 i += sequence.length;
                 continue;
@@ -163,7 +157,6 @@ export class TextEditor {
             };
             if (control[char]) {
                 flush();
-                // A terminal may send Enter as \r\n: one Enter.
                 if (char === "\r" && data[i + 1] === "\n") i++;
                 keys.push({ kind: control[char] } as Key);
             } else if (char === "\t" || char >= " ") text += char;
@@ -174,25 +167,21 @@ export class TextEditor {
         return keys;
     }
 
-    /**
-     * Edits `text` on the whole screen until the person leaves. `save` gets the text on Ctrl+S, and gives back why it can't be saved, or undefined once saved. `note` shows at the bottom until the first key. Leaving with changes not saved asks to leave a second time.
-     */
     static async open(options: {
         title: string;
         text: string;
         note?: string;
         save: (text: string) => string | undefined;
-        /** A test's own terminal, in place of the process's. */
         terminal?: { input: TerminalInput; output: TerminalOutput };
     }): Promise<void> {
         const stdin = options.terminal?.input ?? (process.stdin as TerminalInput);
         const out = options.terminal?.output ?? (process.stdout as TerminalOutput);
         const buffer = new EditorBuffer(options.text);
-        const help = "Ctrl+S save   Esc leave";
+        const help = "Ctrl+S: save   Esc: close";
         let message = options.note ? `${options.note}   ${help}` : help;
         let top = 0;
         let left = 0;
-        let leaving = false;
+        let warnedNotSaved = false;
 
         const draw = () => {
             const rows = Math.max(TextEditor.MIN_ROWS, out.rows ?? TextEditor.DEFAULT_ROWS);
@@ -229,7 +218,7 @@ export class TextEditor {
 
                 const onData = (data: string) => {
                     for (const key of TextEditor.keys(data)) {
-                        if (key.kind !== "quit") leaving = false;
+                        if (key.kind !== "quit") warnedNotSaved = false;
                         message = help;
 
                         if (key.kind === "text") buffer.insert(key.text);
@@ -246,14 +235,14 @@ export class TextEditor {
                                 message = `Saved. ${help}`;
                             }
                         } else if (key.kind === "quit") {
-                            if (!buffer.modified || leaving) {
+                            if (!buffer.modified || warnedNotSaved) {
                                 stdin.off("data", onData);
                                 out.off("resize", redraw);
                                 done();
                                 return;
                             }
-                            leaving = true;
-                            message = "Not saved. Esc again leaves without saving; Ctrl+S saves.";
+                            warnedNotSaved = true;
+                            message = "Not saved. Press Esc again to discard the changes, or Ctrl+S to save them.";
                         } else buffer.move(key.kind);
                     }
                     redraw();

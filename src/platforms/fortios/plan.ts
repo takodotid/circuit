@@ -1,5 +1,3 @@
-// A setting only the device holds is unset, which returns it to its default. A table entry only the device holds is deleted, unless the factory put it there.
-
 import type { ApplyOptions, Plan, Step } from "../platform";
 import { FortiOsDos } from "./dos";
 import { FortiOsFactory } from "./factory";
@@ -16,53 +14,34 @@ import { FortiOsNode, FortiOsTree } from "./tree";
 import type { Entry } from "./tree";
 import { FortiOsVdoms } from "./vdoms";
 
-/** How the plan treats the entries of one table. */
 type Table = {
-    /** Entries the factory holds. The plan neither reads nor removes them. */
     factory?: readonly string[];
-    /** The device keeps the entries in an order of their own, which `move` changes. */
     ordered?: true;
-    /** An entry is known by what it holds, or else by the first of `keys` that only it holds, such as its description. A new entry's name is `prefix` and a number the device does not use. */
     numbered?: { keys: readonly (readonly string[])[]; prefix?: string };
-    /** An entry is known by what it holds, not by its number. */
     byContent?: true;
-    /** Settings the device gives an entry it creates. They are unset when the render does not hold them. */
     created?: (entry: FortiOsNode) => readonly string[];
-    /** Settings an entry keeps for life. A change deletes the entry and creates it again. */
     fixed?: readonly string[];
-    /** Every entry that changes or goes is deleted before any is created. The device refuses a static route the same as another, `Duplicated entry`, even for a moment. */
     distinct?: true;
-    /** Every entry that goes is deleted before any is created or changed. A DHCP server whose range another server holds is refused: `object set operator error, -526 discard the setting`. */
     removedFirst?: true;
-    /** The device holds every entry itself, such as one for each NP6 chip, and none is created or deleted. An entry on one side only is compared with an empty one, which sets or unsets what it holds. */
     builtIn?: true;
-    /** The LAGs whose every port changes, each with the old port it keeps until the new ones are in. */
     swaps?: Swaps;
 };
 
-/** What a comparison needs to know beyond the blocks: the section it is in, and whether to send every secret. */
 type Context = { section: string; secrets: boolean };
 
-/** What one block's comparison sends and what a reviewer reads, then the entries it deletes and their lines for the reviewer. */
 type Diff = { send: string[]; show: string[]; removals: string[]; removed: string[] };
 
-/** What changes before anything else: interfaces freed, LAGs that let some ports go, and the ports of LAGs that go, changed after everything else. `swaps` holds the LAGs that change every port, in the order they do. */
 type Release = { freed: Set<string>; gone: Set<string>; trims: { id: string; members: string[] }[]; swaps: Swaps; deferred: Set<string> };
 
 export class FortiOsPlan {
-    /** An entry known by what it holds, or else by its description. */
     private static readonly BY_COMMENTS: Table["numbered"] = { keys: [["comments"]] };
 
     private static readonly ORDERED: Table = { ordered: true, numbered: FortiOsPlan.BY_COMMENTS };
 
-    /** A static route known by what it holds, or else by its description. Many routes share a destination, so that is no key. */
     private static readonly ROUTES: Table = { numbered: { keys: [["comment"]] }, distinct: true };
 
-    /** Tables whose entries need more than a plain comparison, by section. */
     private static readonly TABLES: Record<string, Table> = {
-        // A new aggregate comes with device identification and LLDP of its own, a new VLAN interface, which uses no type, with device identification and a role.
         "system interface": {
-            // In multi-VDOM mode the device shows the links between VDOMs each NP6 chip has, two per chip.
             factory: ["modem", "ssl.root", ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap((chip) => [`npu${chip}_vlink0`, `npu${chip}_vlink1`])],
             created: (entry) => {
                 if (entry.settings.get("type") === "aggregate") return ["device-identification", "lldp-transmission"];
@@ -85,44 +64,34 @@ export class FortiOsPlan {
         [FortiOsDos.SECTIONS.ipv4]: FortiOsPlan.ORDERED,
         [FortiOsDos.SECTIONS.ipv6]: FortiOsPlan.ORDERED,
         "firewall shaper traffic-shaper": { factory: FortiOsShaping.FACTORY_SHAPERS },
-        // A session takes the first shaping policy that matches it.
         "firewall shaping-policy": { ordered: true, numbered: { keys: [["name"]] } },
         "firewall local-in-policy": FortiOsPlan.ORDERED,
         "firewall local-in-policy6": FortiOsPlan.ORDERED,
         "firewall central-snat-map": FortiOsPlan.ORDERED,
         "firewall acl": { numbered: FortiOsPlan.BY_COMMENTS },
         "firewall acl6": { numbered: FortiOsPlan.BY_COMMENTS },
-        // A virtual IP that changes is also known by the address it answers on.
         "firewall vip": { numbered: { keys: [["comment"], ["extintf", "extip", "protocol", "extport"]], prefix: "dnat-" } },
         "router static": FortiOsPlan.ROUTES,
         "router static6": FortiOsPlan.ROUTES,
-        // An entry has no description: it is known by its interface and address.
         "system proxy-arp": { numbered: { keys: [["interface", "ip"]] } },
-        // A server serves one network, which it is known by.
         "system dhcp server": { numbered: { keys: [["interface", "default-gateway", "netmask"]] }, removedFirst: true },
         [FortiOsNp6.SECTION]: { builtIn: true },
     };
 
-    /** Settings the device keeps for itself: an object's UUID and an interface's SNMP index. */
     private static readonly IGNORED = new Set(["uuid", "snmp-index"]);
 
-    /** Settings of one section the device keeps for itself: how changes are saved, which `apply` sets while it works, and the alias it gives itself at every start. */
     private static readonly IGNORED_IN: Record<string, readonly string[]> = {
         "system global": ["cfg-save", "cfg-revert-timeout", "alias"],
     };
 
-    /** In a certificate's entry, the settings that matter: its text and its key. The device prints others it decides for itself. */
     private static readonly KEPT: Record<string, readonly string[]> = {
         "vpn certificate local": ["certificate", "private-key"],
         "vpn certificate ca": ["ca"],
-        // A list's entry also holds the list the device fetched, and where it keeps it.
         "vpn certificate crl": ["http-url"],
     };
 
-    /** A policy denies unless told otherwise. */
     private static readonly DENY = { action: "deny" };
 
-    /** An OSPF area's, a range's, and an interface's settings, as `show full-configuration` printed them on FortiOS 6.2.2. */
     private static readonly OSPF_DEFAULTS = {
         advertise: "enable",
         "default-cost": "10",
@@ -131,7 +100,6 @@ export class FortiOsPlan {
         "dead-interval": "40",
     };
 
-    /** Defaults the device does not print, by section. A config may state one, such as SSH on port 22. The render states some because other settings exist only while they hold: `dns-server1` needs `dns-service specify`, and `send-deny-packet` needs `action deny`. */
     private static readonly DEFAULTS: Record<string, Record<string, string>> = {
         "system global": {
             "admin-ssh-port": "22",
@@ -145,26 +113,22 @@ export class FortiOsPlan {
         "system snmp community": { "query-v2c-port": "161" },
         "system snmp user": { "query-port": "161" },
         "system dhcp server": { "dns-service": "specify" },
-        // A new tunnel takes any peer, and prints it. One with certificates takes this CA's peer, and doesn't print it.
         "vpn ipsec phase1-interface": { peertype: "peer" },
         "vpn ipsec phase1": { peertype: "peer" },
         "router ospf": FortiOsPlan.OSPF_DEFAULTS,
         "router ospf6": FortiOsPlan.OSPF_DEFAULTS,
         "router isis": { "is-type": "level-1-2" },
         "firewall ippool": { "block-size": "128", "num-blocks-per-user": "8" },
-        // RFC 6052's well-known prefix.
         "system nat64": { "nat64-prefix": "64:ff9b::/96" },
         "firewall policy": FortiOsPlan.DENY,
         "firewall policy6": FortiOsPlan.DENY,
         "firewall policy64": FortiOsPlan.DENY,
-        // A shaping entry's, as `show full-configuration` printed them on 6.2.2.
         "firewall shaping-profile": {
             priority: "high",
             "guaranteed-bandwidth-percentage": "0",
             "maximum-bandwidth-percentage": "1",
             limit: String(FortiOsQos.DEPTH.default),
         },
-        // The DSCP of best effort, `cs0`.
         "firewall shaping-policy": { tos: "0x00", "diffservcode-forward": "000000" },
         "firewall local-in-policy": FortiOsPlan.DENY,
         "firewall local-in-policy6": FortiOsPlan.DENY,
@@ -173,22 +137,16 @@ export class FortiOsPlan {
         [FortiOsDos.SECTIONS.ipv6]: FortiOsDos.DEFAULTS,
     };
 
-    /** Settings whose value is a secret wherever they appear: a certificate's key, which the device prints encrypted, and a key chain's key, which it prints in clear. */
     static readonly SECRET_KEYS = new Set(["private-key", "key-string"]);
 
-    /** Settings holding a certificate's text, compared without its line breaks. */
     private static readonly CERTIFICATES = new Set(["certificate", "ca"]);
 
-    /** Settings undone first. NTP refuses to delete its last server while `ntpsync` is on. IS-IS hides a level's key chain once its MD5 mode goes, and a shaping policy its `tos` once its mask goes. Any other goes after the nested lists. */
     private static readonly FIRST = new Set(["ntpsync", "auth-keychain-l1", "auth-keychain-l2", "tos"]);
 
-    /** A setting the entries of a table share out: a shaping profile's guaranteed percents, whose sum the device checks at each `next`, `Sum of 'guaranteed-bandwidth-percentage' of all shaping-entries > 100%`. */
     private static readonly SHARED = "guaranteed-bandwidth-percentage";
 
-    /** Settings the device sets again when another is set, each with the settings that do it, so the plan sends them again after those. `set quarantine attacker` turns a DoS anomaly's `quarantine-log` to `disable`. */
     private static readonly RESET_BY: Record<string, readonly string[]> = { "quarantine-log": ["quarantine"] };
 
-    /** Settings holding a list in no particular order. */
     private static readonly LISTS = new Set([
         "allowaccess",
         "ip6-allowaccess",
@@ -202,7 +160,6 @@ export class FortiOsPlan {
         "dhcp-relay-ip",
     ]);
 
-    /** Settings that name an interface: an entry's own, or a list a section holds, such as OSPF's passive interfaces or the interfaces NTP answers on. */
     private static readonly NAMES_INTERFACE = new Set([
         "device",
         "interface",
@@ -215,10 +172,8 @@ export class FortiOsPlan {
         "phase1name",
     ]);
 
-    /** Tables whose entries are named after an interface, so that releasing the interface deletes its entry: `The vxlan device is currently used` otherwise. */
     private static readonly KEYED_BY_INTERFACE = new Set(["system dns-server"]);
 
-    /** The tables whose entries are interfaces, so that releasing one frees what names it. */
     private static readonly INTERFACE_TABLES = new Set([
         "system interface",
         "system gre-tunnel",
@@ -227,17 +182,12 @@ export class FortiOsPlan {
         "vpn ipsec phase1-interface",
     ]);
 
-    /**
-     * Lists of interfaces that exist only while a setting is on, by the list. NTP serves only on interfaces it uses, so its list cannot be emptied while it serves, `There aren't any interfaces with NTP server enabled`; turning it off hides the list and lets go of them.
-     */
     private static readonly HELD_BY: Record<string, string> = { interface: "server-mode" };
 
-    /** A value that is a secret: a marker in the render, a cipher or a redaction in the read. */
     private static isSecret(value: string): boolean {
         return /<secret:|<redacted>/.test(value) || value.startsWith("ENC ");
     }
 
-    /** A value in the form both sides compare in: words without quotes, a secret as one word, a list sorted. */
     private static canonical(key: string, value: string): string {
         if (value === FortiOsTree.UNSET) return FortiOsTree.UNSET;
         if (FortiOsPlan.isSecret(value) || FortiOsPlan.SECRET_KEYS.has(key)) return "<secret>";
@@ -247,7 +197,6 @@ export class FortiOsPlan {
         return (FortiOsPlan.LISTS.has(key) ? words.sort() : words).join(" ");
     }
 
-    /** Whether an entry changes a setting it keeps for life, so it must be created again. */
     private static changesFixed(table: Table | undefined, before: FortiOsNode, after: FortiOsNode): boolean {
         const value = (block: FortiOsNode, key: string) => FortiOsPlan.canonical(key, block.settings.get(key) ?? "");
         return (table?.fixed ?? []).some((key) => value(before, key) !== value(after, key));
@@ -257,7 +206,6 @@ export class FortiOsPlan {
         return table?.factory?.includes(FortiOsTree.bare(entry.id)) ?? false;
     }
 
-    /** The configuration as the plan reads it: factory entries and the device's own settings left out. */
     static clean(text: string): string {
         const root = FortiOsTree.parse(text);
 
@@ -286,27 +234,21 @@ export class FortiOsPlan {
         for (const { block: entry } of block.entries.values()) FortiOsPlan.dropIgnored(entry);
     }
 
-    /** The words before a line a reviewer reads, naming the entry and block it sits in. */
     private static labelOf(path: string[]): string {
         return path.length ? `${path.join(" ")}: ` : "";
     }
 
-    /** A block's lines as reviewer lines, each with its place. An entry that holds nothing, such as an extra IPv6 address, is its own line. */
     private static shown(sign: "+" | "-", path: string[], block: FortiOsNode): string[] {
         const label = FortiOsPlan.labelOf(path);
         const lines = FortiOsTree.lines(block).map((line) => `${sign} ${label}${line.trim()}`);
         return lines.length ? lines : [`${sign} ${path.join(" ")}`];
     }
 
-    /** The lines that create an entry, with the settings the device adds unset when the render does not hold them. */
     private static creation(entry: Entry, table: Table | undefined, id = entry.id): string[] {
         const unset = (table?.created?.(entry.block) ?? []).filter((key) => !entry.block.settings.has(key)).map((key) => `unset ${key}`);
         return [`edit ${id}`, ...FortiOsTree.lines(entry.block).map((line) => line.trim()), ...unset, "next"];
     }
 
-    /**
-     * `table` applies to the block's entries, and `top` sends their removal to the end of the plan. What goes is undone before what comes is set, since a setting can hide another: `send-deny-packet` exists only while a policy denies. A nested list goes before the settings, since one such as `secondary-IP` can hide the list and keep its entries hidden.
-     */
     private static compare(
         path: string[],
         want: FortiOsNode,
@@ -337,10 +279,8 @@ export class FortiOsPlan {
         const gone = [...have.settings].filter(([key]) => !want.settings.has(key) && !FortiOsPlan.IGNORED.has(key));
         for (const [key, old] of gone) if (FortiOsPlan.FIRST.has(key)) unset(key, old);
 
-        // In reverse, so a list that uses another, such as OSPF's networks naming its areas, goes first.
         for (const [header, child] of [...have.blocks].reverse()) if (!want.blocks.has(header)) nested(header, new FortiOsNode(), child);
 
-        // In reverse, so a setting that shows others, such as port forwarding, goes after them.
         for (const [key, old] of gone.reverse()) if (!FortiOsPlan.FIRST.has(key)) unset(key, old);
 
         const sent = new Set<string>();
@@ -364,7 +304,6 @@ export class FortiOsPlan {
             : table?.numbered
               ? FortiOsPlan.numbered(path, want, have, table, table.numbered, context)
               : FortiOsPlan.byId(path, want, have, table, context);
-        // A deleted entry gives its share back before the others take more.
         const sharing = !top && [...have.entries.values()].some((entry) => entry.block.settings.has(FortiOsPlan.SHARED));
         if (sharing) {
             send.push(...entries.removals);
@@ -390,7 +329,6 @@ export class FortiOsPlan {
         const removals: string[] = [];
         const removed: string[] = [];
 
-        // Entries that lower their share go before those that raise it, so the sum never passes 100 on the way.
         const raised = ([key, entry]: [string, Entry]) => {
             const share = (block: FortiOsNode | undefined) => Number(block?.settings.get(FortiOsPlan.SHARED) ?? 0);
             return share(entry.block) - share(have.entries.get(key)?.block);
@@ -450,7 +388,6 @@ export class FortiOsPlan {
             return { send, show, removals, removed };
         }
 
-        // An interface on another goes before the one it sits on.
         const gone = [...have.entries].filter(([key, entry]) => !want.entries.has(key) && !FortiOsPlan.isFactory(table, entry));
         gone.sort(([, a], [, b]) => Number(b.block.settings.has("interface")) - Number(a.block.settings.has("interface")));
 
@@ -462,9 +399,6 @@ export class FortiOsPlan {
         return { send, show, removals, removed };
     }
 
-    /**
-     * The render numbers entries by their place, but on the device each keeps the number it was created with. So an entry that holds the same as one on the device keeps that one's number, one that changes is edited under its own number, and any other is new.
-     */
     private static numbered(
         path: string[],
         want: FortiOsNode,
@@ -476,7 +410,6 @@ export class FortiOsPlan {
         const send: string[] = [];
         const show: string[] = [];
 
-        // The number in a name the render gives, such as 7 in `dnat-7`. An entry named otherwise is never kept.
         const pattern = new RegExp(`^${numbered.prefix ?? ""}(\\d+)$`);
         const numberOf = (entry: Entry) => Number(pattern.exec(FortiOsTree.bare(entry.id))?.[1] ?? NaN);
 
@@ -489,7 +422,6 @@ export class FortiOsPlan {
             unmatched.delete(old);
         };
 
-        // Only entries with the same signature can hold the same, so an entry is compared with those alone.
         const alike = Map.groupBy(unmatched, (old) => FortiOsPlan.signature(old.block, context.section));
         const same = (entry: Entry, old: Entry) => !FortiOsPlan.compare([], entry.block, old.block, undefined, false, context).send.length;
 
@@ -499,7 +431,6 @@ export class FortiOsPlan {
             if (index !== -1) keep(key, candidates.splice(index, 1)[0]!);
         }
 
-        // An entry that changes is found by the first key that no other entry left to match shares.
         for (const settings of numbered.keys) {
             const valueOf = (entry: Entry) => {
                 const parts = settings.map((setting) => FortiOsPlan.canonical(setting, entry.block.settings.get(setting) ?? ""));
@@ -518,7 +449,6 @@ export class FortiOsPlan {
             }
         }
 
-        // A number no entry on the device holds, not even one deleted at the end.
         let next = Math.max(0, ...[...have.entries.values()].map(numberOf).filter(Number.isInteger)) + 1;
         const wanted: string[] = [];
         const replaced: string[] = [];
@@ -561,7 +491,6 @@ export class FortiOsPlan {
             show.push(...moved.map((line) => `+ ${FortiOsPlan.labelOf(path)}${line}`));
         }
 
-        // Deleted last, so every entry the render keeps stays on the device through the whole change.
         const gone = held.filter((entry) => !keptEntries.has(entry));
         const removals = gone.map((entry) => `delete ${entry.id}`);
         const removed = gone.flatMap((entry) => FortiOsPlan.shown("-", [...path, FortiOsTree.bare(entry.id)], entry.block));
@@ -571,7 +500,6 @@ export class FortiOsPlan {
         return { send, show, removals, removed };
     }
 
-    /** `wanted` is in the render's order, and `held` holds the kept entries in the device's. New entries start at the end. */
     private static moves(wanted: readonly string[], held: readonly string[]): string[] {
         const order = [...held, ...wanted.filter((id) => !held.includes(id))];
         const send: string[] = [];
@@ -588,7 +516,6 @@ export class FortiOsPlan {
         return send;
     }
 
-    /** An entry's settings in the form two entries compare in, whatever their numbers. A setting at its section's default is left out, as the device does not print it. */
     private static signature(block: FortiOsNode, section = ""): string {
         const defaults = FortiOsPlan.DEFAULTS[section] ?? {};
         const isDefault = (key: string, value: string) =>
@@ -601,7 +528,6 @@ export class FortiOsPlan {
             .join("\n");
     }
 
-    /** Entries matched by what they hold. One the device holds and the render does not is deleted; one the render adds takes a number the device does not use. */
     private static byContent(path: string[], want: FortiOsNode, have: FortiOsNode): Diff {
         const send: string[] = [];
         const show: string[] = [];
@@ -639,9 +565,6 @@ export class FortiOsPlan {
             .flatMap(([, value]) => FortiOsTree.words(value).map(FortiOsTree.bare));
     }
 
-    /**
-     * What goes before anything else changes. A port joins a LAG only while nothing names it, and its speed cannot change while it is in one. Whatever names a freed interface is deleted first, or unset when a list names it, and set again later if the render holds it.
-     */
     private static released(want: FortiOsNode, have: FortiOsNode): Release {
         const interfaces = have.blocks.get("system interface") ?? new FortiOsNode();
         const wanted = want.blocks.get("system interface") ?? new FortiOsNode();
@@ -652,13 +575,11 @@ export class FortiOsPlan {
         const trims: Release["trims"] = [];
         const deferred = new Set<string>();
 
-        // A port in a LAG keeps its speed until it leaves.
         const changesSpeed = (port: string) => {
             const speed = (block: FortiOsNode | undefined) => FortiOsPlan.canonical("speed", block?.settings.get("speed") ?? "");
             return speed(interfaces.entries.get(port)?.block) !== speed(wanted.entries.get(port)?.block);
         };
 
-        // A port that joins a LAG is freed, and so is an interface whose type or parent changes, which is created again.
         for (const [key, entry] of wanted.entries) {
             const before = interfaces.entries.get(key)?.block;
             for (const member of members(entry.block)) if (!members(before).includes(member)) freed.add(member);
@@ -681,31 +602,26 @@ export class FortiOsPlan {
         for (const { key, entry, before, kept } of lags) {
             if (kept.length === before.length) continue;
 
-            // The device keeps a LAG, and what uses it, while one port stays. So the last old port leaves once the new ones are in.
             const last = swaps.get(key);
             if (last) {
                 if (before.length > 1) trims.push({ id: entry.id, members: [last] });
                 continue;
             }
 
-            // A LAG that keeps some of its ports lets the others go first. A port whose speed changes leaves, and joins again later.
             if (kept.length && wanted.entries.has(key)) {
                 trims.push({ id: entry.id, members: kept });
                 continue;
             }
 
-            // A LAG that goes, and whose ports join no other, goes with the rest, after what names it. Its ports change after that.
             if (!wanted.entries.has(key) && !before.some((member) => freed.has(member))) {
                 for (const member of before) deferred.add(member);
                 continue;
             }
 
-            // A LAG whose ports join another goes first.
             freed.add(key);
             gone.add(key);
         }
 
-        // The device holds one VLAN interface per VLAN ID and parent. When another entry takes the pair under a new name, the old one goes first, with what names it.
         const pair = (block: FortiOsNode) => {
             const vlan = block.settings.get("vlanid");
             const parent = block.settings.get("interface");
@@ -720,7 +636,6 @@ export class FortiOsPlan {
             gone.add(key);
         }
 
-        // An interface or tunnel freed this way frees what names it in turn.
         let grew = true;
 
         while (grew) {
@@ -741,9 +656,6 @@ export class FortiOsPlan {
         return { freed, gone, trims, swaps, deferred };
     }
 
-    /**
-     * The lines, inside one block, that release what names a freed interface: an entry that uses one is deleted, and a list a block holds that uses one is unset. The device's tree loses them too, so the plan creates or sets them again. An interface the release deletes itself is in `gone`.
-     */
     private static release(
         block: FortiOsNode,
         path: string[],
@@ -760,7 +672,6 @@ export class FortiOsPlan {
                 if (!FortiOsPlan.NAMES_INTERFACE.has(key) || !FortiOsTree.words(value).some((word) => freed.has(FortiOsTree.bare(word))))
                     continue;
 
-                // A list that exists only while a setting is on goes with it, and lets go of what it uses.
                 const holder = FortiOsPlan.HELD_BY[key];
                 if (holder && block.settings.has(holder)) {
                     send.push(`unset ${holder}`);
@@ -782,7 +693,6 @@ export class FortiOsPlan {
             show.push(...inner.show);
         }
 
-        // An interface on another goes before the one it sits on.
         const entries = [...block.entries].sort(
             ([, a], [, b]) => Number(b.block.settings.has("interface")) - Number(a.block.settings.has("interface"))
         );
@@ -806,9 +716,6 @@ export class FortiOsPlan {
         return { send, show };
     }
 
-    /**
-     * Addresses that leave an interface, taken off before any is set: the device refuses an address in a subnet another interface still holds, `Subnets overlap`. A primary address that changes takes the secondary ones with it, since they hang on it.
-     */
     private static movedAddresses(want: FortiOsNode, have: FortiOsNode): Step | undefined {
         const wanted = want.blocks.get("system interface");
         const held = have.blocks.get("system interface");
@@ -880,15 +787,11 @@ export class FortiOsPlan {
             : undefined;
     }
 
-    /**
-     * What changes, by section, in the order the render lists them. Entries that go are deleted last, in the reverse order, so an address goes only after the policies that name it. A secret cannot be read back to compare, so it is sent when its entry is new, or with `secrets` set.
-     */
     static of(desired: string, current: string, options: Pick<ApplyOptions, "secrets">): Plan {
         const have = FortiOsVdoms.separateShaping(FortiOsVdoms.separateTunnels(FortiOsTree.parse(FortiOsPlan.clean(current))));
         const want = FortiOsVdoms.separateShaping(FortiOsVdoms.separateTunnels(FortiOsTree.parse(desired)), have);
         FortiOsPlan.keepUnfetched(want, have);
         FortiOsPlan.keepExternal(want, have);
-        // A section the config doesn't use is still planned when the device has it, so its entries are removed.
         for (const section of FortiOsRender.OPTIONAL_SECTIONS)
             if (have.blocks.has(section) && !want.blocks.has(section)) want.blocks.set(section, new FortiOsNode());
 
@@ -904,7 +807,7 @@ export class FortiOsPlan {
             const interfaces = have.blocks.get("system interface")!;
             const send = trims.flatMap(({ id, members }) => [`edit ${id}`, `set member ${FortiOsTree.quoteAll(members)}`, "next"]);
             const show = trims.map(({ id, members }) => `+ ${FortiOsTree.bare(id)}: set member ${FortiOsTree.quoteAll(members)}`);
-            first.push({ title: "system interface, ports leaving a LAG", show, send: ["config system interface", ...send, "end"] });
+            first.push({ title: "system interface, ports removed from a LAG", show, send: ["config system interface", ...send, "end"] });
 
             for (const { id, members } of trims)
                 interfaces.entries.get(FortiOsTree.bare(id))!.block.settings.set("member", FortiOsTree.quoteAll(members));
@@ -916,7 +819,6 @@ export class FortiOsPlan {
         if (moved) first.push(moved);
 
         for (const [section, block] of want.blocks) {
-            // A tunnel's interface goes with its tunnel, and an interface's scheduler settings are unset, never deleted.
             const part = section === FortiOsVdoms.TUNNELS || section === FortiOsVdoms.SHAPING;
             const header = part ? "system interface" : section;
             const context = { section: header, secrets: options.secrets };
@@ -934,13 +836,12 @@ export class FortiOsPlan {
             }
         }
 
-        // Leaving transparent mode needs an address and an interface for it, which the config of a device without a bridge does not say.
         const opmode = (root: FortiOsNode) => root.blocks.get("system settings")?.settings.get("opmode");
         const problems = [
             ...renamed,
             ...(opmode(have) === "transparent" && opmode(want) !== "transparent"
                 ? [
-                      "the device runs in transparent mode and the config has no bridge; leave transparent mode by hand, `set opmode nat` with an address and an interface under `config system settings`, then plan again",
+                      "The device is in transparent mode, and the config has no bridge. Change the mode manually: in `config system settings`, write `set opmode nat` with an address and an interface. Then make the plan again.",
                   ]
                 : []),
         ];
@@ -956,7 +857,6 @@ export class FortiOsPlan {
         return { steps: [...first, ...steps, ...removals, ...late, ...FortiOsSoftClear.steps(want, have, changed)], problems };
     }
 
-    /** Release what names a freed interface, section by section from the last. */
     private static releaseAll(have: FortiOsNode, freed: Set<string>, gone: Set<string>): Step[] {
         if (!freed.size) return [];
 
@@ -965,7 +865,6 @@ export class FortiOsPlan {
         for (const section of [...have.blocks.keys()].reverse()) {
             const block = have.blocks.get(section)!;
 
-            // A tunnel's interface goes with its tunnel, which the release deletes.
             if (section === FortiOsVdoms.TUNNELS) {
                 for (const key of [...block.entries.keys()]) if (freed.has(key)) block.entries.delete(key);
                 continue;
@@ -984,7 +883,6 @@ export class FortiOsPlan {
         return steps;
     }
 
-    /** A prefix list from a registry that the render did not fetch, as Studio renders it, stays as the device holds it. */
     private static keepUnfetched(want: FortiOsNode, have: FortiOsNode): void {
         for (const table of Object.values(FortiOsRouting.PREFIX_LIST)) {
             const wanted = want.blocks.get(table)?.entries;
@@ -998,13 +896,12 @@ export class FortiOsPlan {
         }
     }
 
-    /** A group whose members are written outside Circuit keeps the members the device holds, and the addresses they are. A new one holds the render's. */
     private static keepExternal(want: FortiOsNode, have: FortiOsNode): void {
         const tables = { "firewall addrgrp": "firewall address", "firewall addrgrp6": "firewall address6" };
 
         for (const [groups, addresses] of Object.entries(tables)) {
             for (const [key, entry] of want.blocks.get(groups)?.entries ?? []) {
-                if (FortiOsTree.bare(entry.block.settings.get("comment") ?? "") !== FortiOsFirewall.EXTERNAL) continue;
+                if (FortiOsTree.bare(entry.block.settings.get("comment") ?? "") !== FortiOsFirewall.EXTERNAL_COMMENT) continue;
 
                 const members = have.blocks.get(groups)?.entries.get(key)?.block.settings.get("member");
                 if (members === undefined) continue;
@@ -1019,7 +916,6 @@ export class FortiOsPlan {
         }
     }
 
-    /** The ports of a LAG that goes, taken out of the main comparison and changed in a step of their own once the LAG is deleted. */
     private static deferredPorts(want: FortiOsNode, have: FortiOsNode, ports: Set<string>, secrets: boolean): Step[] {
         const wanted = want.blocks.get("system interface");
         const held = have.blocks.get("system interface");
@@ -1046,7 +942,7 @@ export class FortiOsPlan {
 
         return [
             {
-                title: "system interface, ports of a LAG that went",
+                title: "system interface, ports of a deleted LAG",
                 show: diff.show,
                 send: ["config system interface", ...diff.send, "end"],
             },

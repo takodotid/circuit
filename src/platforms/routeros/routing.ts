@@ -22,36 +22,25 @@ import { RouterOsRsvpTe } from "./rsvp-te";
 import type { RouterOsRender } from "./render";
 import { RouterOsSyntax } from "./syntax";
 
-/** Routing tables and rules, static routes, RPKI, BGP with its policies' filter chains, OSPF, and BFD, added to one device's render. */
 export class RouterOsRouting {
-    /** `bgp-path-prepend` takes 16 at most, and counts the AS a session always sends (TRAPS.md). */
     private static readonly MOST_PREPENDS = 15;
 
-    /** The validator group every RPKI server joins. */
     private static readonly RPKI_GROUP = "rpki";
 
-    /** The chain a session without a policy uses, so that it learns or announces nothing. */
     private static readonly REJECT_ALL = "REJECT-ALL";
 
-    /** Names the output chain of a session with `send_default_route`, which accepts the default route and hands every other route to its export's chain. */
     private static readonly WITH_DEFAULT = "DEFAULT";
 
-    /** Names the chain of a policy for the routes a table hands to the BGP VPN table, from `routing.vrf_imports` or a VRF's `export_policy`. It hands each route to the policy's chain for its family. */
     private static readonly IMPORTED = "VRF";
 
-    /** Names the chain of a VRF's `import_policy`, for the VPN routes it takes. It hands each to the policy's chain for its family, which matches the route's prefix without its route distinguisher (TRAPS.md). */
     private static readonly FROM_VPN = "FROM-VPN";
 
-    /** What a table hands to the BGP VPN table for another to take: every route but those of the VPN table itself. */
     private static readonly EXPORTED = "connected,static,ospf,bgp";
 
-    /** The chain of a session that carries VPN routes only. It takes them, which their route targets pick, and rejects the rest (TRAPS.md). */
     private static readonly VPN = "VPN";
 
-    /** The VPN families, in the order a session's chain takes them. */
     private static readonly VPN_FAMILIES = ["vpnv4", "vpnv6", "l2vpn-vpls"] as const satisfies readonly BgpFamily[];
 
-    /** A connection's `afi` for each family, in the order the device prints them. `l2vpn-vpls` is one AFI and SAFI, which RouterOS splits by its NLRI: `l2vpn` for RFC 4761, and `l2vpn-cisco` for RFC 6074 (TRAPS.md). */
     private static readonly AFI = {
         ipv4: "ip",
         ipv6: "ipv6",
@@ -61,10 +50,8 @@ export class RouterOsRouting {
         "l2vpn-evpn": "evpn",
     } as const satisfies Record<BgpFamily, string>;
 
-    /** The TTL a session with GTSM sends with and requires on arrival, the highest there is (RFC 5082). */
     private static readonly GTSM_TTL = 255;
 
-    /** RouterOS takes our own role, and the config states the neighbor's, so each becomes its opposite. A neighbor that is our provider makes us its customer. */
     private static readonly ROLES = {
         provider: "ebgp-customer",
         customer: "ebgp-provider",
@@ -73,7 +60,6 @@ export class RouterOsRouting {
         "rs-client": "ebgp-rs",
     } as const;
 
-    /** An interface template's `auth` for each algorithm. */
     private static readonly OSPF_AUTH = {
         md5: "md5",
         "hmac-sha-1": "sha1",
@@ -82,7 +68,6 @@ export class RouterOsRouting {
         "hmac-sha-512": "sha512",
     } as const satisfies Record<OspfAuthentication["algorithm"], string>;
 
-    /** An interface template's `type` for each network type. A broadcast link is the template's own type on Ethernet, so it writes none. */
     private static readonly OSPF_NETWORK = {
         broadcast: undefined,
         "point-to-point": "ptp",
@@ -90,10 +75,8 @@ export class RouterOsRouting {
         "non-broadcast": "nbma",
     } as const satisfies Record<NonNullable<OspfInterface["network"]>, string | undefined>;
 
-    /** The one IS-IS instance. */
     private static readonly ISIS_INSTANCE = "isis";
 
-    /** An interface template's `levels` for each level capability. */
     private static readonly ISIS_LEVELS = { "level-1": ["l1"], "level-2": ["l2"], "level-1-2": ["l1", "l2"] } as const;
 
     private constructor(
@@ -124,7 +107,6 @@ export class RouterOsRouting {
         routing.bfd();
     }
 
-    /** A policy rule's `communities`, which `Project.read` writes out before a platform sees it, and a prepend above what `bgp-path-prepend` takes. */
     static policyGaps(device: Device): string[] {
         const found: string[] = [];
         for (const [name, rules] of Object.entries(device.routing?.policies ?? {})) {
@@ -133,19 +115,17 @@ export class RouterOsRouting {
                 const prepend = "set" in rule ? rule.set?.prepend : undefined;
                 if (prepend !== undefined && prepend > RouterOsRouting.MOST_PREPENDS)
                     found.push(
-                        `routing.policies.${name}[${index}].set.prepend ${prepend}, RouterOS sends its AS at most 16 times, the one it always sends included: write ${RouterOsRouting.MOST_PREPENDS} at most`
+                        `routing.policies.${name}[${index}].set.prepend ${prepend}: RouterOS sends its AS a maximum of 16 times, and it always sends the AS one time. Write a maximum of ${RouterOsRouting.MOST_PREPENDS}.`
                     );
             });
         }
         return found;
     }
 
-    /** What `validate` reports about the device's routing that it may not report on other platforms. */
     static findings(device: Device): Finding[] {
         return [...RouterOsRouting.passiveWithoutAddress(device), ...RouterOsRouting.isisLeaks(device)];
     }
 
-    /** A passive multihop neighbor without `local_address`: the router listens for it only on one address it picks itself, which may not be the one the neighbor connects to (TRAPS.md). */
     private static passiveWithoutAddress(device: Device): Finding[] {
         const bgp = device.routing?.bgp;
 
@@ -158,17 +138,15 @@ export class RouterOsRouting {
                 {
                     level: "error",
                     device: device.name,
-                    message: `routing.bgp.neighbors.${name} is passive and multihop without local_address: RouterOS then listens only on one address it picks, and refuses ${neighbor.address} if it connects to another. Write local_address, the address ${neighbor.address} connects to`,
+                    message: `routing.bgp.neighbors.${name} is passive and multihop, but it has no local_address. RouterOS then listens only on one address that it selects. If ${neighbor.address} connects to a different address, RouterOS rejects it. Write local_address, the address to which ${neighbor.address} connects.`,
                 },
             ];
         });
     }
 
-    /** A VRF with the name of an interface, which the router refuses, since a VRF is an interface too (TRAPS.md). Imports without the BGP they go through, or with the main table, which that way takes and gives nothing. */
     static vrfGaps(device: Device): string[] {
         const found: string[] = [];
         const vrfs = Object.keys(device.routing?.vrfs ?? {});
-        // Port names are spelled only when a VRF could clash with one.
         const interfaceNames = new Set(
             vrfs.length
                 ? [
@@ -179,8 +157,9 @@ export class RouterOsRouting {
         );
         for (const name of vrfs)
             if (interfaceNames.has(name))
-                found.push(`routing.vrfs.${name}, the name of an interface: RouterOS makes an interface named after each VRF`);
-        // `/ip vrf` refuses `interfaces=""`: "interfaces must be specified" (CHR, 7.24.6).
+                found.push(
+                    `routing.vrfs.${name}: An interface has this name, and RouterOS makes an interface with the name of each VRF. Give one of them a different name.`
+                );
         const members = new Set(
             [...Derive.ports(device), ...Derive.interfaces(device).map(({ name, settings }) => [name, settings] as const)].map(
                 ([, settings]) => settings.vrf
@@ -188,28 +167,26 @@ export class RouterOsRouting {
         );
         for (const name of vrfs.filter((vrf) => !members.has(vrf)))
             found.push(
-                `routing.vrfs.${name}, a VRF with no interface: RouterOS needs one in each. Give it its interfaces with vrf, or leave the VRF out`
+                `routing.vrfs.${name}: The VRF has no interface, and RouterOS needs an interface in each VRF. Write vrf on its interfaces, or remove the VRF.`
             );
 
         if (device.routing?.vrf_imports && !device.routing.bgp)
             found.push(
-                "routing.vrf_imports without routing.bgp: RouterOS takes routes between tables through BGP. Write bgp: {} in routing"
+                "routing.vrf_imports without routing.bgp: RouterOS sends routes between tables through BGP. Write bgp: {} in routing."
             );
-        // The imports' route targets are the router's AS and a number, which a VPN session would carry to the other PEs.
         if (device.routing?.vrf_imports && Derive.l3vpn(device).length)
             found.push(
-                "routing.vrf_imports beside an L3VPN: RouterOS takes routes between VRFs by route targets of its own, which its VPN sessions would carry to the other PEs. Not built yet"
+                "routing.vrf_imports with an L3VPN: RouterOS uses route targets to send routes between VRFs, and its VPN sessions also send those targets to the other PEs. Circuit does not build this. Remove vrf_imports."
             );
         (device.routing?.vrf_imports ?? []).forEach(({ from, to }, index) => {
             if (from === "main" || to === "main")
                 found.push(
-                    `routing.vrf_imports[${index}], with main: BGP's VPN table takes routes between VRFs only on RouterOS 7.24, and routes neither left main nor arrived there`
+                    `routing.vrf_imports[${index}] with main: On RouterOS 7.24, the VPN table of BGP sends routes only between VRFs. In a test, no route left or entered the main routing table. Use only VRFs in from and to.`
                 );
         });
         return found;
     }
 
-    /** A router on both IS-IS levels leaks every level 2 route into level 1, holds none back, and sends no default route into level 1 (TRAPS.md). With `level2_to_level1`, `isisGaps` refuses it instead. */
     private static isisLeaks(device: Device): Finding[] {
         const isis = device.routing?.isis;
         if (isis?.level_capability !== "level-1-2" || isis.level2_to_level1) return [];
@@ -219,48 +196,46 @@ export class RouterOsRouting {
                 level: "warning",
                 device: device.name,
                 message:
-                    "routing.isis.level_capability is level-1-2: on RouterOS 7.24, a router on both levels leaks every level 2 route into level 1, and nothing holds one back. The level 1 routers of its area learn every route of level 2, and no default route from it",
+                    "routing.isis.level_capability is level-1-2. On RouterOS 7.24, a router on the two levels leaks all level 2 routes into level 1, and no setting stops this. The level 1 routers of its area get all routes of level 2, but no default route.",
             },
         ];
     }
 
-    /** What RouterOS 7.24's IS-IS has no setting for (TRAPS.md), and a metric on a passive interface, which it refuses. */
     static isisGaps(device: Device): string[] {
         const isis = device.routing?.isis;
         if (!isis) return [];
 
         const found: string[] = [];
-        const noAuthentication = "RouterOS 7.24 has no IS-IS authentication";
-        if (isis.authentication) found.push(`routing.isis.authentication, ${noAuthentication}`);
+        const noAuthentication = "RouterOS 7.24 has no IS-IS authentication. Remove authentication.";
+        if (isis.authentication) found.push(`routing.isis.authentication: ${noAuthentication}`);
         for (const [level, settings] of Object.entries(isis.levels ?? {}))
-            if (settings?.authentication) found.push(`routing.isis.levels.${level}.authentication, ${noAuthentication}`);
-        if (isis.overload_bit) found.push("routing.isis.overload_bit, RouterOS 7.24 has no IS-IS overload bit");
-        if (isis.multi_topology) found.push("routing.isis.multi_topology, RouterOS 7.24 routes IPv6 in IPv4's topology only");
+            if (settings?.authentication) found.push(`routing.isis.levels.${level}.authentication: ${noAuthentication}`);
+        if (isis.overload_bit) found.push("routing.isis.overload_bit: RouterOS 7.24 has no IS-IS overload bit. Remove overload_bit.");
+        if (isis.multi_topology)
+            found.push("routing.isis.multi_topology: RouterOS 7.24 routes IPv6 only in the topology of IPv4. Remove multi_topology.");
         if (isis.level2_to_level1)
             found.push(
-                "routing.isis.level2_to_level1, RouterOS 7.24 leaks every level 2 route into level 1, and l1.out-filter-chain holds none back (TRAPS.md)"
+                "routing.isis.level2_to_level1: RouterOS 7.24 leaks all level 2 routes into level 1, and l1.out-filter-chain does not stop them. Remove level2_to_level1."
             );
 
         for (const [name, settings] of Object.entries(isis.interfaces)) {
             const where = `routing.isis.interfaces.${name}`;
-            if (settings?.bfd) found.push(`${where}.bfd, RouterOS 7.24 has no BFD for IS-IS`);
+            if (settings?.bfd) found.push(`${where}.bfd: RouterOS 7.24 has no BFD for IS-IS. Remove bfd.`);
             if (settings?.passive && settings.metric !== undefined)
-                found.push(`${where}.metric with passive, RouterOS refuses a metric on a passive interface`);
+                found.push(`${where}.metric with passive: RouterOS rejects a metric on a passive interface. Remove metric.`);
         }
         return found;
     }
 
-    /** Virtual links for both OSPF versions: RouterOS 7.24 takes the two to one router as duplicates, and runs neither (TRAPS.md). */
     static ospfGaps(device: Device): string[] {
         const ospf = device.routing?.ospf;
         const families = ospf?.address_families ?? ["ipv4"];
         if (!ospf?.areas["0.0.0.0"]?.virtual_links?.length || families.length < 2) return [];
         return [
-            "routing.ospf.areas.0.0.0.0.virtual_links with OSPF for IPv4 and IPv6, RouterOS 7.24 runs neither the OSPFv2 nor the OSPFv3 virtual link when it has both. Run OSPF for one family on this router",
+            "routing.ospf.areas.0.0.0.0.virtual_links with OSPF for IPv4 and IPv6: If RouterOS 7.24 has an OSPFv2 and an OSPFv3 virtual link, it does not run them. Run OSPF for one family on this router.",
         ];
     }
 
-    /** What a label filter can't match: a prefix but not those inside it, a length, or a prefix and a prefix set at once. A set from a registry, whose prefixes `validate` never fetches, would be a filter for each. */
     static ldpGaps(device: Device): string[] {
         const ldp = device.routing?.mpls?.ldp;
         const policies = device.routing?.policies ?? {};
@@ -269,14 +244,12 @@ export class RouterOsRouting {
         const families = RouterOsRouting.ldpFamilies(device);
         const found: string[] = [];
 
-        // Preferring IPv6, LDP waits for an IPv6 hello from an LSR ID it targets, which never comes (TRAPS.md).
         if (families.includes("ipv6") && !ldp?.prefer_ipv4_transport) {
-            const why = `with ipv6 in routing.mpls.ldp.address_families: RouterOS 7.24 then holds LDP sessions over IPv6, as RFC 7552 prefers, and kept a session to an LSR ID down. Write routing.mpls.ldp.prefer_ipv4_transport: true, here and on every LDP router this one holds a session with`;
-            if (ldp?.targets?.length) found.push(`routing.mpls.ldp.targets, ${why}`);
-            for (const name of Object.keys(device.interfaces?.pseudowire ?? {})) found.push(`interfaces.pseudowire.${name}, ${why}`);
+            const why = `with ipv6 in routing.mpls.ldp.address_families: RouterOS 7.24 then holds LDP sessions through IPv6, as RFC 7552 prefers. In a test, a session to an LSR ID stayed down. Write routing.mpls.ldp.prefer_ipv4_transport: true here and on each LDP router that has a session with this router.`;
+            if (ldp?.targets?.length) found.push(`routing.mpls.ldp.targets ${why}`);
+            for (const name of Object.keys(device.interfaces?.pseudowire ?? {})) found.push(`interfaces.pseudowire.${name} ${why}`);
         }
 
-        // A policy called on the way is looked at once, after those LDP names.
         for (const policy of pending) {
             (policies[policy] ?? []).forEach((rule, index) => {
                 if (rule.call !== undefined && !pending.includes(rule.call)) pending.push(rule.call);
@@ -284,26 +257,28 @@ export class RouterOsRouting {
                 const where = `routing.policies.${policy}[${index}].if`;
                 const prefix = match?.prefix;
                 const family = prefix && Address.family(Address.host(prefix));
-                // A label is for a host route of its family: a /32, or a /128.
                 if (prefix && family && families.includes(family) && !prefix.endsWith(`/${Address.bits(family)}`))
                     found.push(
-                        `${where}.prefix ${prefix} in an LDP policy: a RouterOS label filter matches the prefixes inside it too. Write a prefix set, which matches so`
+                        `${where}.prefix ${prefix} in an LDP policy: A RouterOS label filter also matches the longer prefixes in this prefix. Write a prefix set, because it also matches them.`
                     );
                 if (prefix && match.prefix_set)
-                    found.push(`${where}, prefix and prefix_set at once in an LDP policy: a RouterOS label filter matches one prefix`);
+                    found.push(
+                        `${where} with prefix and prefix_set in an LDP policy: A RouterOS label filter matches only one prefix. Remove one of the two keys.`
+                    );
                 if (match?.prefix_length)
-                    found.push(`${where}.prefix_length in an LDP policy: a RouterOS label filter matches a prefix only`);
+                    found.push(
+                        `${where}.prefix_length in an LDP policy: A RouterOS label filter matches only a prefix. Remove prefix_length.`
+                    );
                 const set = match?.prefix_set ? device.routing?.prefix_sets?.[match.prefix_set] : undefined;
                 if (set && "source" in set)
                     found.push(
-                        `${where}.prefix_set ${match!.prefix_set}, from a registry, in an LDP policy: RouterOS writes a label filter for each prefix. Write the prefixes`
+                        `${where}.prefix_set ${match!.prefix_set} in an LDP policy: The set comes from a registry, and each of its prefixes must have a label filter. Write the prefixes.`
                     );
             });
         }
         return found;
     }
 
-    /** A route policy rule on routes: not a call, and not a `{ communities }` rule, which `unsupported()` refuses. */
     static onRoutes(rule: PolicyRule): rule is RouteRule {
         return rule.call === undefined && rule.communities === undefined;
     }
@@ -312,24 +287,20 @@ export class RouterOsRouting {
         return family === "ipv4" ? "V4" : "V6";
     }
 
-    /** Community patterns with `*` as one regular expression the platform matches on: `64500:*:*` becomes `^64500:[0-9]+:[0-9]+$`, and several become `^(a|b)$`. */
     private static communityPattern(patterns: readonly string[]): string {
         const each = patterns.map((pattern) => pattern.replace(/\*/g, "[0-9]+"));
         return `^${each.length === 1 ? each[0] : `(${each.join("|")})`}$`;
     }
 
-    /** The chain a policy is rendered as for one family. A policy can test prefix lengths that mean different things per family, so each family gets its own. */
     private static chainName(policy: string, family: Family): string {
         return `${policy}-${RouterOsRouting.familySuffix(family)}`;
     }
 
-    /** A session's output chain. RouterOS sends its `default-originate` route through it (TRAPS.md), so a session with `send_default_route` gets a chain of its own that accepts the default route first. */
     private static exportChain(settings: NeighborSettings, family: Family): string {
         const policy = settings.export_policy ?? RouterOsRouting.REJECT_ALL;
         return RouterOsRouting.chainName(settings.send_default_route ? `${policy}-${RouterOsRouting.WITH_DEFAULT}` : policy, family);
     }
 
-    /** The conditions of a rule, as the platform's filter language writes them. */
     private static conditions(rule: RouteRule): string[] {
         const match = rule.if ?? {};
         const tests: string[] = [];
@@ -339,7 +310,6 @@ export class RouterOsRouting {
         if (match.prefix_length?.max !== undefined) tests.push(`dst-len<${match.prefix_length.max + 1}`);
         if (match.as_path_length?.min !== undefined) tests.push(`bgp-path-len>${match.as_path_length.min - 1}`);
         if (match.as_path_length?.max !== undefined) tests.push(`bgp-path-len<${match.as_path_length.max + 1}`);
-        // The platform's AS path regexp matches each AS as a whole number, so a bare number is that AS anywhere in the path.
         if (match.as_path_contains !== undefined) tests.push(RouterOsRouting.asPath(match.as_path_contains));
         if (match.first_as !== undefined) tests.push(RouterOsRouting.asPath(match.first_as, "^"));
         if (match.origin_as !== undefined) tests.push(RouterOsRouting.asPath(match.origin_as, "", "$"));
@@ -349,17 +319,14 @@ export class RouterOsRouting {
         return tests;
     }
 
-    /** An AS path test: one AS, `64501`, or a set, `[64501 64512-65534]`, between the anchors given, such as `^` for the first AS. */
     private static asPath(numbers: AsNumbers, before = "", after = ""): string {
         const ranges = Derive.asRanges(numbers);
         const single = ranges.length === 1 && ranges[0]!.min === ranges[0]!.max;
         const set = ranges.map(({ min, max }) => (min === max ? `${min}` : `${min}-${max}`)).join(" ");
         const regexp = `${before}${single ? set : `[${set}]`}${after}`;
-        // The device refuses a set with spaces unless it is quoted (TRAPS.md).
         return `bgp-as-path ${regexp.includes(" ") ? `"${regexp}"` : regexp}`;
     }
 
-    /** A test that the route has any of these communities. One with a `*` part is matched by regular expression. */
     private static communities(property: string, values: string | readonly string[]): string {
         const list = [values].flat();
         if (list.some((value) => value.includes("*"))) return `${property} any-regexp "${RouterOsRouting.communityPattern(list)}"`;
@@ -367,13 +334,11 @@ export class RouterOsRouting {
         return list.length === 1 ? `${property} includes ${list[0]}` : `${property} any ${list.join(",")}`;
     }
 
-    /** What a rule does to a matching route, then its decision. */
     private static actions(rule: RouteRule, family: Family): string[] {
         const set = rule.set ?? {};
         const steps: string[] = [];
         if (set.local_pref !== undefined) steps.push(`set bgp-local-pref ${set.local_pref}`);
         if (set.med !== undefined) steps.push(`set bgp-med ${set.med}`);
-        // `bgp-path-prepend` is how many times the AS goes out in all, the one it always sends included (TRAPS.md).
         if (set.prepend !== undefined) steps.push(`set bgp-path-prepend ${set.prepend + 1}`);
         for (const pattern of set.remove_standard_communities ?? []) {
             steps.push(`delete bgp-communities regexp "${RouterOsRouting.communityPattern([pattern])}"`);
@@ -387,7 +352,6 @@ export class RouterOsRouting {
 
         if (set.large_communities) steps.push(`set bgp-large-communities ${set.large_communities.join(",")}`);
         if (set.add_large_communities) steps.push(`append bgp-large-communities ${set.add_large_communities.join(",")}`);
-        // An address only means something to routes of its own family.
         if (set.next_hop && Address.family(set.next_hop) === family) steps.push(`set gw ${set.next_hop}`);
         const preferredSource = set.preferred_source && Address.host(set.preferred_source);
         if (preferredSource && Address.family(preferredSource) === family) steps.push(`set pref-src ${preferredSource}`);
@@ -396,13 +360,11 @@ export class RouterOsRouting {
         return steps;
     }
 
-    /** One rule as the platform writes it: hand off, ask the validator, test, change, decide. */
     private static ruleText(rule: PolicyRule, family: Family): string {
         if (rule.call) return `jump ${RouterOsRouting.chainName(rule.call, family)}`;
         if (!RouterOsRouting.onRoutes(rule)) return "";
 
         const parts: string[] = [];
-        // An RPKI state is only known once the validator has been asked, per route, so the question goes on the same rule.
         if (rule.if?.rpki) parts.push(`rpki-verify ${RouterOsRouting.RPKI_GROUP}`);
 
         const tests = RouterOsRouting.conditions(rule);
@@ -412,14 +374,12 @@ export class RouterOsRouting {
         return parts.join("; ");
     }
 
-    /** A table beside the main one. `fib` puts its routes in the forwarding table, so traffic can be routed by them. */
     private tables(): void {
         for (const [name, table] of RouterOsSyntax.entries(this.device.routing?.tables)) {
             this.render.add("/routing table", "add fib", { comment: table.description, name });
         }
     }
 
-    /** Rules in the order written. `lookup-only-in-table` drops what the table has no route for, and `lookup` falls back to the main table. */
     private rules(): void {
         for (const rule of this.device.routing?.policy_routing ?? []) {
             const onlyInTable = rule.routing_table !== "main" && (rule.fallback ?? "none") === "none";
@@ -440,9 +400,7 @@ export class RouterOsRouting {
             const verb = route.blackhole ? "add blackhole" : "add";
             const nextHop = route.next_hop && Address.host(route.next_hop);
             const out = route.interface && this.render.name(route.interface);
-            // A next hop with its interface is written `fe80::1%ether1`, the form a link-local next hop needs (TRAPS.md).
             const through = nextHop && out ? `${nextHop}%${out}` : (nextHop ?? out);
-            // RouterOS looks a gateway up in main unless the gateway ends in its VRF, so a route in a VRF without it stays inactive: `192.0.2.2@wan`, `ether1@wan` (TRAPS.md).
             const gateway = through && route.vrf ? `${through}@${route.vrf}` : through;
             this.render.add(menu, verb, {
                 comment: route.description,
@@ -465,7 +423,6 @@ export class RouterOsRouting {
         }
     }
 
-    /** The default instance exists on every device; it is stated in the form the export prints it. */
     private bgpInstance(): void {
         const bgp = this.device.routing!.bgp!;
         this.render.add("/routing bgp instance", "add", {
@@ -476,33 +433,26 @@ export class RouterOsRouting {
         });
     }
 
-    /** `local.role` holds both a route reflector's client and an RFC 9234 role. The device checks refuse a client with a role, or in another AS. */
     private static roleOf(settings: NeighborSettings, internal: boolean): string {
         if (settings.route_reflector_client) return "ibgp-rr";
         if (settings.role) return RouterOsRouting.ROLES[settings.role];
         return internal ? "ibgp" : "ebgp";
     }
 
-    /** A neighbor's settings with its group's beneath them. */
     private settingsOf(neighbor: Neighbor): NeighborSettings {
         const group = neighbor.neighbor_group ? this.device.routing?.bgp?.neighbor_groups?.[neighbor.neighbor_group] : undefined;
         return { ...group, ...neighbor };
     }
 
-    /** The `ipv4` and `ipv6` routes a neighbor exchanges: the families it states, or its address's. Its VPN routes are not among them. */
     private familiesOf(neighbor: Neighbor): readonly Family[] {
         return Derive.unicastFamilies(this.settingsOf(neighbor), neighbor.address);
     }
 
-    /**
-     * A session's input or output chain. One that carries VPN routes takes them first, since route targets pick them, and `afi ipv4` doesn't match them (TRAPS.md). Its other routes go on to its policy's chain for its family. One that carries VPN routes only uses `VPN`.
-     */
     private static sessionChain(chain: string | undefined, vpn: boolean): string | undefined {
         if (!vpn) return chain;
         return chain ? `${chain}-${RouterOsRouting.VPN}` : RouterOsRouting.VPN;
     }
 
-    /** Whether a rule belongs on a family's chain. A rule naming another family, or a prefix or prefix set of another family, does not. A set of both families belongs on both. */
     private appliesTo(rule: PolicyRule, family: Family): boolean {
         const match = RouterOsRouting.onRoutes(rule) ? rule.if : undefined;
         if (match?.family && match.family !== family) return false;
@@ -521,9 +471,6 @@ export class RouterOsRouting {
         return true;
     }
 
-    /**
-     * Policies become filter chains, one per family a session uses, plus every chain those call. A chain a session uses ends in a reject when its last rule does not decide, whatever the platform's default. A chain only called returns to its caller instead.
-     */
     private policies(): void {
         const bgp = this.device.routing!.bgp!;
         const policies = this.device.routing?.policies ?? {};
@@ -557,7 +504,6 @@ export class RouterOsRouting {
             }
         }
 
-        // A table hands routes of both families to the VPN table, and takes both from it.
         const vrfs = Object.values(this.device.routing?.vrfs ?? {});
         const unique = (names: (string | undefined)[]) => [...new Set(names.filter((name) => name !== undefined))].sort();
         const imported = unique([
@@ -608,7 +554,6 @@ export class RouterOsRouting {
 
         this.vpnChains();
 
-        // The VPN table takes both families through one chain. A VRF takes both from it through another, where each route is of a VPN family (TRAPS.md).
         const chains = [
             ...imported.map((policy) => ({ chain: `${policy}-${RouterOsRouting.IMPORTED}`, policy, afi: { ipv4: "ipv4", ipv6: "ipv6" } })),
             ...fromVpn.map((policy) => ({ chain: `${policy}-${RouterOsRouting.FROM_VPN}`, policy, afi: { ipv4: "vpnv4", ipv6: "vpnv6" } })),
@@ -623,7 +568,6 @@ export class RouterOsRouting {
         }
     }
 
-    /** The chains of sessions that carry VPN routes: each takes them, then hands the rest to the session's own chain, or rejects them. */
     private vpnChains(): void {
         const chains = new Map<string, { next: string | undefined; families: Set<BgpFamily> }>();
         for (const neighbor of Object.values(this.device.routing!.bgp!.neighbors ?? {})) {
@@ -645,7 +589,6 @@ export class RouterOsRouting {
         }
 
         for (const [chain, { next, families }] of [...chains].sort(([a], [b]) => a.localeCompare(b))) {
-            // A VPLS's routes are of two kinds, each with an `afi` of its own (TRAPS.md).
             for (const family of RouterOsRouting.VPN_FAMILIES.filter((carried) => families.has(carried)))
                 for (const afi of RouterOsRouting.AFI[family].split(","))
                     this.render.add("/routing filter rule", "add", { chain, rule: `if (afi ${afi}) { accept }` });
@@ -653,9 +596,6 @@ export class RouterOsRouting {
         }
     }
 
-    /**
-     * Routes a table takes from another go through the BGP VPN table, as MikroTik's VRF guide has it, with no session. The table they come from hands them over with a route target of the import's own, through the policy's chain, and the table they go to takes that target. The targets are the router's AS and the import's place in the list.
-     */
     private vrfImports(): void {
         const imports = this.device.routing?.vrf_imports ?? [];
         const asn = this.device.routing!.bgp!.asn;
@@ -674,7 +614,6 @@ export class RouterOsRouting {
             });
         });
 
-        // Each table that takes routes, after the entries that hand them over, with a route distinguisher of its own.
         const tables = [...new Set(imports.map(({ to }) => to))];
         tables.forEach((table, index) => {
             this.render.add("/routing bgp vpn", "add", {
@@ -688,7 +627,6 @@ export class RouterOsRouting {
         });
     }
 
-    /** One connection per neighbor. The platform carries one family of `ipv4` and `ipv6` per connection, and VPN routes beside it. */
     private bgpConnections(): void {
         const bgp = this.device.routing!.bgp!;
 
@@ -704,7 +642,6 @@ export class RouterOsRouting {
             const importChain = family && RouterOsRouting.chainName(settings.import_policy ?? RouterOsRouting.REJECT_ALL, family);
 
             this.render.add("/routing bgp connection", "add", {
-                // Only stated when the routes differ in family from the address they are carried over.
                 afi:
                     families.length === 1 && families[0] === addressFamily
                         ? undefined
@@ -717,9 +654,7 @@ export class RouterOsRouting {
                 connect: settings.passive ? "no" : undefined,
                 "hold-time": settings.hold_time ? RouterOsSyntax.duration(settings.hold_time) : undefined,
                 "input.filter": RouterOsRouting.sessionChain(importChain, vpn),
-                // The one instance bgpInstance adds. 7.23 refuses a new connection without it.
                 instance: "default",
-                // `unsupported()` refuses a limit on a session with VPN routes, which this would not count.
                 [`input.limit-process-routes-${family}`]: family && Derive.prefixLimit(settings)?.limit,
                 "keepalive-time": settings.keepalive ? RouterOsSyntax.duration(settings.keepalive) : undefined,
                 listen: settings.passive ? "yes" : undefined,
@@ -733,9 +668,7 @@ export class RouterOsRouting {
                 "output.network": family && originates ? RouterOsSyntax.NETWORKS[family] : undefined,
                 "remote.address": `${neighbor.address}/${addressFamily === "ipv4" ? 32 : 128}`,
                 "remote.as": settings.remote_as,
-                // The lowest TTL accepted on arrival.
                 "remote.ttl": settings.ttl_security ? RouterOsRouting.GTSM_TTL : undefined,
-                // A connection in a VRF names its table too: the VRF's table has the VRF's name.
                 "routing-table": settings.vrf ?? Utils.otherTable(settings.routing_table),
                 "tcp-md5-key": settings.password && Secrets.marker(settings.password),
                 "use-bfd": settings.bfd ? "yes" : undefined,
@@ -744,12 +677,10 @@ export class RouterOsRouting {
         }
     }
 
-    /** One instance per OSPF version, and an area per area and instance with its ranges of the version's family. Then a template per interface, the neighbors of a link without multicast, and an interface per virtual link. */
     private ospf(): void {
         const ospf = this.device.routing?.ospf;
         if (!ospf) return;
 
-        // RFC 3630's traffic engineering, in one area of OSPFv2, with the LSR ID as its router address, which a tunnel to this router ends at.
         const teArea = Object.entries(ospf.areas).find(([, area]) => area.traffic_engineering)?.[0];
         for (const family of ospf.address_families ?? ["ipv4"]) {
             const version = family === "ipv4" ? 2 : 3;
@@ -766,7 +697,6 @@ export class RouterOsRouting {
             });
 
             for (const [areaId, area] of Object.entries(ospf.areas)) {
-                // `no-summaries` is a flag, written without a value.
                 this.render.add("/routing ospf area", area.no_summaries ? "add no-summaries" : "add", {
                     "area-id": areaId,
                     "default-cost": area.stub_default_cost,
@@ -792,7 +722,6 @@ export class RouterOsRouting {
                 for (const [iface, settings] of Object.entries(area.interfaces))
                     this.ospfTemplate(`${instance}-${areaId}`, iface, settings ?? {});
 
-            // A virtual link is an OSPF interface of its own, not a template, which refuses `type=virtual-link` (TRAPS.md).
             for (const [areaId, area] of Object.entries(ospf.areas))
                 for (const link of area.virtual_links ?? [])
                     this.render.add("/routing ospf interface", "add", {
@@ -804,10 +733,8 @@ export class RouterOsRouting {
         }
     }
 
-    /** One interface's template, then a static neighbor for each neighbor it writes, at its address on the interface. */
     private ospfTemplate(areaName: string, iface: string, settings: OspfInterface): void {
         const name = this.render.name(iface);
-        // `passive` is a flag, written without a value.
         const verb = settings.passive ? "add passive" : "add";
         const authentication = settings.authentication;
         this.render.add("/routing ospf interface-template", verb, {
@@ -828,7 +755,6 @@ export class RouterOsRouting {
             this.render.add("/routing ospf static-neighbor", "add", { address: `${neighbor}%${name}`, area: areaName });
     }
 
-    /** One instance, whose areas and system ID come from the NET, and a template per interface. A template's metric is under `ptp` or `bcast`, by its link type. */
     private isis(): void {
         const isis = this.device.routing?.isis;
         if (!isis) return;
@@ -845,7 +771,6 @@ export class RouterOsRouting {
         const levels = RouterOsRouting.ISIS_LEVELS[isis.level_capability];
         for (const [iface, settings] of Object.entries(isis.interfaces)) {
             const ptp = settings?.network === "point-to-point";
-            // `passive` and `ptp` are flags, written without a value.
             const verb = ["add", settings?.passive && "passive", ptp && "ptp"].filter(Boolean).join(" ");
             const metrics = levels.map((level) => [`${ptp ? "ptp" : "bcast"}.${level}.metric`, settings?.metric]);
             this.render.add("/routing isis interface-template", verb, {
@@ -857,9 +782,6 @@ export class RouterOsRouting {
         }
     }
 
-    /**
-     * Each VRF in an L3VPN (RFC 4364) hands every route it holds to the BGP VPN table with its export targets, through its export policy's chain. It takes the VPN routes with an import target, through its import policy's chain, as MikroTik's VRF guide sets it up. Each prefix has a label of its own: one label for a VRF with IPv4 and IPv6 routes lost the traffic of both (TRAPS.md).
-     */
     private vpns(): void {
         for (const [vrf, settings] of RouterOsSyntax.entries(this.device.routing?.vrfs)) {
             const distinguisher = settings.route_distinguisher;
@@ -883,9 +805,6 @@ export class RouterOsRouting {
         }
     }
 
-    /**
-     * MPLS on each LDP interface, and one LDP instance in the main table, whose sessions start from the LSR ID, as MikroTik's LDP guide sets it up. With IPv6, its IPv6 sessions start from the IPv6 transport address.
-     */
     private mpls(): void {
         const ldp = this.device.routing?.mpls?.ldp;
         if (!ldp) return;
@@ -896,7 +815,6 @@ export class RouterOsRouting {
         this.render.add("/mpls ldp", "add", {
             afi: families.map((family) => RouterOsRouting.AFI[family]).join(","),
             "lsr-id": ldp.lsr_id,
-            // RFC 7552's transport preference, which RouterOS calls the preferred family.
             "preferred-afi": ldp.prefer_ipv4_transport && families.includes("ipv6") ? RouterOsRouting.AFI.ipv4 : undefined,
             "transport-addresses": [ldp.lsr_id, families.includes("ipv6") ? ldp.ipv6_transport_address : undefined]
                 .filter((address) => address !== undefined)
@@ -904,7 +822,6 @@ export class RouterOsRouting {
         });
         for (const iface of interfaces) this.render.add("/mpls ldp interface", "add", { interface: iface });
         for (const target of ldp.targets ?? []) this.render.add("/mpls ldp neighbor", "add", { "send-targeted": "yes", transport: target });
-        // The first filter that holds a label's prefix decides, so a neighbor's own come before the device's (TRAPS.md).
         const neighbors = Object.entries(ldp.neighbors ?? {});
         for (const [lsrId, neighbor] of neighbors) this.ldpFilters("/mpls ldp accept-filter", "accept", neighbor?.import_policy, lsrId);
         this.ldpFilters("/mpls ldp accept-filter", "accept", ldp.import_policy);
@@ -913,15 +830,11 @@ export class RouterOsRouting {
         this.ldpFilters("/mpls ldp advertise-filter", "advertise", ldp.export_policy);
     }
 
-    /** The families LDP labels, in the order the device prints them in `afi`. */
     private static ldpFamilies(device: Device): Family[] {
         const written = device.routing?.mpls?.ldp?.address_families ?? ["ipv4"];
         return (["ipv4", "ipv6"] as const).filter((family) => written.includes(family));
     }
 
-    /**
-     * An LDP policy as label filters, in its order: an entry for each prefix a rule matches, with its decision. A filter matches its prefix and every prefix of its family inside it, as `prefix_set` does (TRAPS.md). With none matching, RouterOS takes the label, so each family ends in a filter that rejects every prefix, unless its last decides for all. A neighbor's policy holds each entry to its LSR ID.
-     */
     private ldpFilters(menu: string, decision: "accept" | "advertise", policy: string | undefined, neighbor?: string): void {
         if (!policy) return;
 
@@ -936,7 +849,6 @@ export class RouterOsRouting {
             this.render.add(menu, "add", { [decision]: RouterOsSyntax.yesNo(then === "accept"), neighbor, prefix });
     }
 
-    /** The prefixes a policy's rules match, each with the rule's decision, and in place of a call, those of the policy it calls. A rule or a prefix of a family LDP doesn't label has none. */
     private ldpEntries(
         policy: string,
         calling: readonly string[],
@@ -960,9 +872,6 @@ export class RouterOsRouting {
         });
     }
 
-    /**
-     * BFD runs where a session or an OSPF interface asks for it, with the device's timers when it states them. One configuration covers every interface. A multihop session has no interface, and BFD for it is forbidden unless a configuration names its address, so each gets one of its own (TRAPS.md).
-     */
     private bfd(): void {
         const routing = this.device.routing;
         const bgpBfd = Object.values(routing?.bgp?.neighbors ?? {}).filter((neighbor) => this.settingsOf(neighbor).bfd);

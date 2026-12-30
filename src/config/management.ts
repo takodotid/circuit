@@ -1,62 +1,65 @@
-// SNMP polling is in `monitoring.snmp`, not here.
-
 import type { Prefix, Secret } from "./common";
 
-/** A way into the device. Leave it out to turn it off. `F` is the device's VRFs. */
+/** A service that gives access to the device. To disable the service, do not write it. `F` is the VRFs of the device. */
 export type Service<F extends string = string> = {
-    /** The sources allowed to use it. `management.allow` when absent. */
+    /** The sources that can use the service. The default is `management.allow`. */
     allow?: readonly Prefix[];
-    /** The TCP or UDP port. The protocol's standard port when absent. */
+    /** The TCP or UDP port. The default is the standard port of the protocol. */
     port?: number;
-    /** The VRF it answers in, from `routing.vrfs`. The main table when absent. */
+    /** The VRF of the service, from `routing.vrfs`. The default is the main routing table. */
     vrf?: F;
 };
 
-/** How the device is reached and managed. `I` is the device's ports and interfaces, `C` its certificates, `AS` its address sets, `F` its VRFs. */
+/**
+ * The access to the device, for persons and tools. For SNMP, use `monitoring.snmp`.
+ *
+ * - `I` is the ports and interfaces of the device.
+ * - `C` is the certificates of the device.
+ * - `AS` is the address sets of the device.
+ * - `F` is the VRFs of the device.
+ */
 export type Management<I extends string, C extends string, AS extends string = string, F extends string = string> = {
-    /**
-     * The sources allowed to every service that doesn't set its own `allow`. Write a list, or the name of one of `firewall.address_sets`, so a device that also filters on those sources writes them once.
-     */
+    /** The sources that can use each service that does not have its `allow` field. Write a list, or the name of one of `firewall.address_sets`. If a filter also uses these sources, the name lets you write them only one time. The set cannot be `"external"`. */
     allow?: readonly Prefix[] | AS;
-    /** The ports and interfaces the services answer on. Every other one answers only ping. Every port and interface with an address when absent. */
+    /** The ports and interfaces where the services reply. All other interfaces reply only to ping. The default is all ports and interfaces with an address. At this time, only FortiOS has this field. */
     interfaces?: readonly I[];
-    /** Secure shell (SSH). */
+    /** The SSH service. */
     ssh?: Service<F> & {
-        /** Also offer legacy ciphers, MACs, and key exchanges. Off when absent. */
+        /** Also accept previous ciphers, MACs, and key exchanges, which are weak. The default is off. */
         weak_crypto?: boolean;
-        /** Seconds a login may take. */
+        /** The maximum time for a login, in seconds. */
         auth_timeout?: number;
-        /** Failed attempts allowed per connection. */
+        /** The maximum number of incorrect logins in one connection. */
         auth_retries?: number;
     };
-    /** Unencrypted remote login. */
+    /** Remote login without encryption. */
     telnet?: Service<F>;
-    /** Web interface, unencrypted. */
+    /** The web interface, without encryption. */
     http?: Service<F>;
-    /** Web interface over TLS. */
+    /** The web interface with TLS. */
     https?: Service<F> & {
-        /** One of `system.certificates`. */
+        /** One of `system.certificates`, with its private key. */
         certificate?: C;
     };
-    /** The platform's own API, unencrypted. */
+    /** The API of the platform, without encryption. */
     api?: Service<F>;
-    /** The platform's own API over TLS. */
+    /** The API of the platform, with TLS. */
     api_tls?: Service<F> & {
-        /** One of `system.certificates`. */
+        /** One of `system.certificates`, with its private key. */
         certificate?: C;
     };
-    /** File transfer, unencrypted. */
+    /** The FTP service, without encryption. */
     ftp?: Service<F>;
-    /** The platform's own management protocol, such as Winbox. With `interfaces`, it also works at layer 2 on those interfaces. */
+    /** The management protocol of the platform, such as Winbox. With `interfaces`, the protocol also runs at layer 2 on those interfaces. */
     native_protocol?: Service<F> & {
-        /** The ports and interfaces where it also works at layer 2. */
+        /** The ports and interfaces where the protocol also runs at layer 2. */
         interfaces?: readonly I[];
     };
-    /** A password for console login. When absent, the device's users log in on the console. */
+    /** A password for the console. If you do not write it, the users of the device log in on the console. */
     console?: {
-        /** The console password. */
+        /** The password of the console. */
         password: Secret;
     };
-    /** Password for privileged mode, on platforms that have one. On EOS, Circuit answers `enable` with it at each login, so an apply can't change it: set a new one on the switch by hand first. */
+    /** The password for privileged mode, on platforms that have this mode. On EOS, Circuit enters this password after `enable` at each login. Thus `circuit apply` cannot change the password on EOS. Set the new password manually on the switch first. */
     privilege_password?: Secret;
 };

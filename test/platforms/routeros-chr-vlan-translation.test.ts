@@ -1,5 +1,3 @@
-// Three RouterOS CHRs, which the devices workflow boots, the first linked to the other two. r-02 tags a VLAN with its own ID, which r-01 translates into the VLAN r-03 and r-01 call core. Then a port listed untagged in a VLAN by hand is taken out. Skipped without the three CHRs.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -7,7 +5,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Ssh } from "../../src/transport/ssh";
 
-/** Each CHR's SSH, as `host:port`. Each has the user `operator`, with the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const firstChr = process.env.CIRCUIT_TEST_CHR;
 const secondChr = process.env.CIRCUIT_TEST_CHR_B;
 const thirdChr = process.env.CIRCUIT_TEST_CHR_C;
@@ -16,21 +13,15 @@ const password = process.env.CIRCUIT_TEST_CHR_PASSWORD ?? "";
 const repo = join(import.meta.dir, "..", "..");
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-chr-vlan-translation-")));
 
-/** A test applies to three routers. */
 const TEST_MS = 300_000;
 
-/** A first ping waits for ARP, so one that should answer is tried again. */
 const TRIES = 3;
 
-/** The VLAN core, in each router: r-01's and r-03's VLAN interface, and r-02's on the VLAN it tags with its own ID. */
 const CORE = { first: "203.0.113.1", second: "203.0.113.2", third: "203.0.113.3" };
-/** A VLAN the trunk carries tagged as it is, and its native VLAN. */
 const OFFICE = { first: "198.51.100.1", second: "198.51.100.2" };
 const NATIVE = { first: "192.0.2.1", second: "192.0.2.2" };
-/** r-02's VLAN with core's own ID, which r-01's trunk does not carry. */
 const OWN = { first: "192.0.2.129", second: "192.0.2.130" };
 
-/** Runs Circuit from the sources in the lab project, and prints what it printed, so the job's log shows each plan. */
 function circuit(...args: string[]): { status: number | null; output: string } {
     const run = spawnSync("bun", [join(repo, "src", "cli", "index.ts"), ...args], {
         cwd: folder,
@@ -42,13 +33,11 @@ function circuit(...args: string[]): { status: number | null; output: string } {
     return { status: run.status, output };
 }
 
-/** A file of the lab project. */
 function write(path: string, text: string): void {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
 }
 
-/** A device of the lab project on `chr`, with these groups. */
 function writeDevice(name: string, chr: string, groups: string): void {
     const [host, port] = chr.split(":");
     write(
@@ -68,7 +57,6 @@ export default lab.device({
     );
 }
 
-/** r-01, whose trunk to r-02 carries core as `from`, or no core at all without it. */
 function writeFirst(from?: number): void {
     const core = from === undefined ? "" : `"core", `;
     const translation = from === undefined ? "" : `vlan_translation: [{ from: ${from}, to: "core" }]`;
@@ -92,7 +80,6 @@ function writeFirst(from?: number): void {
     );
 }
 
-/** r-02, which tags core with `from`, and has a VLAN of its own with core's ID. */
 function writeSecond(from: number): void {
     writeDevice(
         "r-02",
@@ -114,7 +101,6 @@ function writeSecond(from: number): void {
     );
 }
 
-/** Runs a command on a CHR over SSH, for what `circuit exec` refuses: a change made by hand. */
 async function onChr(chr: string, command: string): Promise<string> {
     const [host, port] = chr.split(":");
     const client = await Ssh.connect({ host: host!, port: Number(port), user: "operator+ct", password: () => password });
@@ -127,20 +113,18 @@ async function onChr(chr: string, command: string): Promise<string> {
     }
 }
 
-/** What `exec` printed for `command` on `device`. */
 function exec(device: string, command: string): string {
     const { status, output } = circuit("exec", device, command);
     expect(status).toBe(0);
     return output;
 }
 
-/** Whether r-02 reaches `address`, trying `tries` times. */
 function reaches(address: string, tries = TRIES): boolean {
     for (let attempt = 0; attempt < tries; attempt++) if (/received=[1-9]/.test(exec("r-02", `/ping ${address} count=3`))) return true;
     return false;
 }
 
-describe.skipIf(!firstChr || !secondChr || !thirdChr)("a CHR translates a VLAN on a trunk with a VLAN interface on the port", () => {
+describe.skipIf(!firstChr || !secondChr || !thirdChr)("A CHR translates a VLAN on a trunk with a VLAN interface on the port", () => {
     beforeAll(() => {
         write("circuit.ts", `export const lab = circuit({ sites: { lab: { description: "Three CHRs, linked port to port." } } });\n`);
         writeFirst(20);
@@ -163,7 +147,7 @@ describe.skipIf(!firstChr || !secondChr || !thirdChr)("a CHR translates a VLAN o
     afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
     test(
-        "r-02's VLAN 20 reaches core on r-01 and r-03, beside a tagged VLAN and the native one, and no frame of VLAN 100 crosses as it is",
+        "VLAN 20 of r-02 connects to core on r-01 and r-03, together with a tagged VLAN and the native VLAN. No frame of VLAN 100 goes through without translation",
         () => {
             for (const device of ["r-02", "r-03", "r-01"]) {
                 circuit("diff", device);
@@ -182,7 +166,7 @@ describe.skipIf(!firstChr || !secondChr || !thirdChr)("a CHR translates a VLAN o
     );
 
     test(
-        "with another ID on the cable, apply moves the translation to it, and diff then finds nothing to change",
+        "With a different ID on the cable, the apply moves the translation to it, and then the diff has no changes",
         () => {
             writeFirst(21);
             writeSecond(21);
@@ -199,7 +183,7 @@ describe.skipIf(!firstChr || !secondChr || !thirdChr)("a CHR translates a VLAN o
     );
 
     test(
-        "without the translation, apply removes its VLAN interface, and r-02 reaches core no more",
+        "Without the translation, the apply removes its VLAN interface, and r-02 cannot ping core",
         () => {
             writeFirst();
             expect(circuit("apply", "r-01", "--confirm").status).toBe(0);
@@ -213,14 +197,14 @@ describe.skipIf(!firstChr || !secondChr || !thirdChr)("a CHR translates a VLAN o
     );
 
     test(
-        "a port listed untagged in a VLAN by hand is taken out, and the plan after is empty",
+        "If a person adds a port untagged to a VLAN manually, the apply removes it, and the subsequent plan is empty",
         async () => {
             await onChr(firstChr!, "/interface bridge vlan set [find vlan-ids=40 and !dynamic] untagged=ether3");
             expect(exec("r-01", "/interface bridge vlan export where vlan-ids=40")).toContain("untagged=ether3");
 
             const { output } = circuit("diff", "r-01");
             expect(output).toMatch(/untagged=$/m);
-            expect(output).not.toContain("default is unknown");
+            expect(output).not.toContain("Circuit does not know the default");
 
             expect(circuit("apply", "r-01", "--confirm").status).toBe(0);
             expect(circuit("diff", "r-01").status).toBe(0);

@@ -17,28 +17,19 @@ import { SecretsFile } from "./core/secrets-file";
 import { Utils } from "./core/utils";
 import type { Device } from "./model";
 
-// The model's JSON, walked without its types.
 type Json = any;
 
-/** One network of a project, as its devices run it. */
 export type ProjectNetwork = {
-    /** Its name in `circuit.ts`, such as `as64500`. */
     name: string;
     asn?: number;
-    /** What each community of the network's scheme means, for a looking glass or bgp.tools. */
     communities: Community[];
-    /** Each device, in the model the platforms read, by hostname. */
     devices: Record<string, Device>;
-    /** The file that writes each device, from the project's folder. */
     files: Record<string, string>;
-    /** The rest of `circuit()`: sites, checks, integrations. */
     settings: Json;
 };
 
-/** Each network, and what Circuit tells but doesn't stop on. What stops it is thrown as `ProjectError`. */
 export type ProjectRead = { networks: ProjectNetwork[]; warnings: { device: string; message: string }[] };
 
-/** A project that can't be read, with each reason. */
 export class ProjectError extends Error {
     constructor(readonly lines: string[]) {
         super(lines.join("\n"));
@@ -46,18 +37,13 @@ export class ProjectError extends Error {
 }
 
 export class Project {
-    /** A name in `checks` that holds a function is the project's own check. Any other name is one of these. */
     private static readonly BUILT_IN = Object.keys(CHECKS);
 
     private static root = "";
     private static findings: string[] = [];
     private static warnings: ProjectRead["warnings"] = [];
 
-    /**
-     * Imports `circuit.ts` and each device file, checks what the types can't, runs the project's own checks, and gives each network's devices in the model. It fills in only the network's AS on BGP. Throws `ProjectError` with every reason it can't.
-     */
     static async read(folder: string): Promise<ProjectRead> {
-        // Bun gives a file's real path in an error, so the root is a real path too. On macOS, /var is /private/var.
         Project.root = existsSync(folder) ? realpathSync(folder) : resolve(folder);
         Project.findings = [];
         Project.warnings = [];
@@ -66,18 +52,16 @@ export class Project {
         registry.rules.length = 0;
         Utils.root = Project.root;
         Secrets.useRoot(Project.root);
-        // Circuit's functions and `presets` are globals (circuit.d.ts): the project's files use them with no import.
         Object.assign(globalThis, globals);
-        // Where a key is written is found by reading the file that writes it.
         source.read = (file) => readFileSync(file, "utf8");
 
         if (!existsSync(resolve(Project.root, "circuit.ts")))
-            Project.stop([`${Project.root} has no circuit.ts. Start a project with circuit new, or give the project's folder.`]);
+            Project.stop([
+                `${Project.root} has no circuit.ts. Start a project with the command circuit new, or give the folder of the project.`,
+            ]);
 
-        // The networks circuit.ts exports come first.
         const circuit = await Project.load(resolve(Project.root, "circuit.ts"));
 
-        // Then each `.ts` under `sites/`, at any depth, except `site.ts`, which holds what a site's devices share. `lib/` and `tenants/` are imported only by the files that use them.
         const sites = resolve(Project.root, "sites");
         const files = existsSync(sites)
             ? (readdirSync(sites, { recursive: true }) as string[])
@@ -87,14 +71,13 @@ export class Project {
             : [];
         for (const file of files) await Project.load(file);
 
-        /** Each network, by its name in circuit.ts, or by its AS when it is the default export. */
         const networks: { name: string; registered: Registered; network: Json; devices: Record<string, AnyDevice> }[] = [];
         for (const registered of registry.networks) {
             const name = Object.keys(circuit).find((k) => circuit[k] === registered.network);
             const network = registered.network as Json;
             if (name === undefined)
                 Project.findings.push(
-                    `${registered.at}: this network is not exported from circuit.ts. Export each network under its own name, after its AS: export const as64500 = circuit({ ... }).`
+                    `${registered.at}: circuit.ts does not export this network. Export each network with its AS as the name: export const as64500 = circuit({ ... }).`
                 );
             else networks.push({ name: name === "default" ? `as${network.asn}` : name, registered, network, devices: {} });
         }
@@ -105,15 +88,14 @@ export class Project {
                 (typeof file !== "string" || !file.trim() || isAbsolute(file) || file.split(/[\\/]/).includes(".."))
             )
                 Project.findings.push(
-                    `${registered.at}: secrets.file must be a path inside the project, such as ".circuit/lab-secrets". Leave secrets out to use .circuit/secrets.`
+                    `${registered.at}: secrets.file must be a path in the project, such as ".circuit/lab-secrets". To use .circuit/secrets, remove secrets.`
                 );
         }
         if (!registry.networks.length)
             Project.stop([
-                "circuit.ts makes no network. Write it as export const as64500 = circuit({ asn, sites, checks, integrations }), named after its AS.",
+                "circuit.ts has no network. Write a network with its AS as the name: export const as64500 = circuit({ asn, sites, checks, integrations }).",
             ]);
 
-        // Each device file registers one device.
         const registeredBy = new Map<string, string[]>();
         for (const { devices } of registry.networks)
             for (const { device, file } of devices) registeredBy.set(file, [...(registeredBy.get(file) ?? []), device.name]);
@@ -121,10 +103,12 @@ export class Project {
             const names = registeredBy.get(file) ?? [];
             if (!names.length)
                 Project.findings.push(
-                    `${file}: registers no device. Each .ts file under sites/, except site.ts, is one device: export default as64500.device({ ... }), with your network's name. What a site's devices share goes in its site.ts.`
+                    `${file}: this file has no device. Each .ts file in sites/, other than site.ts, is one device: export default as64500.device({ ... }), with the name of your network. Put the values that the devices of a site share in its site.ts.`
                 );
             else if (names.length > 1)
-                Project.findings.push(`${file}: registers ${names.length} devices, ${names.join(", ")}. Write one file per device.`);
+                Project.findings.push(
+                    `${file}: this file has ${names.length} devices, ${names.join(", ")}. Write one file for each device.`
+                );
         }
 
         for (const n of networks)
@@ -132,13 +116,12 @@ export class Project {
                 const first = n.registered.devices.find((d) => d.device.name === device.name)!;
                 if (first.device !== device)
                     Project.findings.push(
-                        `${at}: ${device.name} is registered twice with network ${n.name}, here and in ${first.at}. A hostname is one device.`
+                        `${at}: ${device.name} is in network ${n.name} two times, here and in ${first.at}. Give each device a different hostname.`
                     );
                 else n.devices[device.name] = device;
             }
         const everyDevice = networks.flatMap((n) => Object.values(n.devices));
 
-        // Each address set written `bgpNeighbors()` gets every BGP neighbor address of its device.
         for (const d of everyDevice as Json[]) {
             const sets = d.firewall?.address_sets ?? {};
             for (const [name, set] of Object.entries<Json>(sets))
@@ -146,32 +129,29 @@ export class Project {
                     sets[name] = Object.values<Json>(d.routing?.bgp?.neighbors ?? {}).map((n) => n.address);
         }
 
-        // Each hostname a source gives a part to is a device of the network: a misspelt one would give its part to no one.
         const reported = new Set<string>();
         for (const { source, device, file, network } of registry.sources) {
             const devices = networks.find((n) => n.registered.network === network)?.devices ?? {};
             for (const host of Project.keys(source)) {
                 const written = writtenAt(source, host);
-                const where = written ? `${written}the source made here` : `${file}: a source given to ${device}`;
+                const where = written ? `${written}this source` : `${file}: a source of ${device}`;
                 if (devices[host] || reported.has(`${where} ${host}`)) continue;
                 reported.add(`${where} ${host}`);
                 Project.findings.push(
-                    `${where} has a part for ${host}, which is not a device of the network. The devices: ${Project.keys(devices).join(", ")}.`
+                    `${where} has a part for ${host}, which is not a device of the network. The devices are ${Project.keys(devices).join(", ")}.`
                 );
             }
         }
 
-        // Every rule a rule-list `part` made is in some device's ordered list: the file that writes the list has to place it, and may forget.
         const placed = new Set<object>(everyDevice.flatMap((d) => [...Project.orderedLists(d)].flat()));
         for (const { rules, file } of registry.rules) {
             const lost = rules.filter((rule) => !placed.has(rule)) as Json[];
             if (lost.length)
                 Project.findings.push(
-                    `${file}: ${lost.length} of the rules made here with part ${lost.length === 1 ? "is" : "are"} in no device: ${lost.map((r) => JSON.stringify(r.description ?? r.if ?? r.match ?? r)).join(", ")}. Place them in the ordered list where they go, with merge.`
+                    `${file}: no device has ${lost.length} of the rules that part makes here: ${lost.map((r) => JSON.stringify(r.description ?? r.if ?? r.match ?? r)).join(", ")}. Put them in the correct position of the ordered list with merge.`
                 );
         }
 
-        // Each network on its own. With several, each finding starts with the network's name.
         for (const { name: networkName, registered, network, devices } of networks) {
             const start = Project.findings.length;
             Project.checkPlaces(network, devices, (name) => `${registered.devices.find((d) => d.device.name === name)!.at}: `);
@@ -190,9 +170,8 @@ export class Project {
                 Project.checkLinks(name, device, devices);
                 if (device.routing?.bgp && device.routing.bgp.asn === undefined && network.asn === undefined)
                     Project.findings.push(
-                        `${registered.devices.find((d) => d.device === device)!.at}: ${name}: routing.bgp has no asn, and circuit.ts writes none. Write asn in circuit.ts, or in routing.bgp.`
+                        `${registered.devices.find((d) => d.device === device)!.at}: ${name}: routing.bgp has no asn, and circuit.ts has no asn. Write asn in one of the two files.`
                     );
-                // Each `{ communities }` rule is written out for the neighbors that use its policy, before the project's own checks read the policies.
                 Project.findings.push(
                     ...writeCommunities(network, device, (map, kind, key) => `${map ? writtenAt(map, key, [kind, key]) : ""}${name}: `)
                 );
@@ -201,7 +180,7 @@ export class Project {
                 if (typeof value !== "function" && !Project.BUILT_IN.includes(check)) {
                     const hint = closest(check, Project.BUILT_IN);
                     Project.findings.push(
-                        `checks.${check}: Circuit has no check of this name.${hint ? ` Did you mean ${hint}?` : ""} A check of your own is a function.`
+                        `checks.${check}: Circuit has no check with this name.${hint ? ` The nearest name is ${hint}.` : ""} A check that you write is a function.`
                     );
                 }
             const own = Object.entries<Json>(network.checks ?? {}).filter(([, check]) => typeof check === "function");
@@ -238,12 +217,10 @@ export class Project {
         };
     }
 
-    /** A network's secrets file, from the project's folder: the one `secrets.file` gives, or `.circuit/secrets`. */
     static secretsFile(network: Pick<ProjectNetwork, "settings">): string {
         return ((network.settings.secrets as Json)?.file as string | undefined) ?? SecretsFile.DEFAULT;
     }
 
-    /** Paths from the project's folder, with forward slashes. */
     private static relative(text: string): string {
         return text.replaceAll(Project.root + sep, "").replaceAll("\\", "/");
     }
@@ -264,7 +241,6 @@ export class Project {
         return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     }
 
-    /** Imports one file of the project. An error is given at the user's line it stopped on, unless its message starts with one. */
     private static async load(file: string): Promise<Record<string, unknown>> {
         registry.reading = file;
         try {
@@ -276,9 +252,6 @@ export class Project {
         }
     }
 
-    /**
-     * Where a finding is, as `file:line: `: the line that writes the deepest key of `path` the device has, such as a port a tenant's file gives. Without one, the line that made the device.
-     */
     private static foundAt(device: AnyDevice, path: string | undefined, registeredAt: string): string {
         const names: string[] = [];
         let value: Json = device;
@@ -301,7 +274,6 @@ export class Project {
             for (const [k, v] of Object.entries(value)) yield* Project.orderedLists(v, path ? `${path}.${k}` : k);
     }
 
-    /** The device and where its VLAN's ID is written, such as `switch (sites/home/switch.ts:39)`. */
     private static declaredAt(d: Json, vlan: Json, name: string): string {
         return `${d.name} (${writtenAt(vlan, "id", ["vlans", name]).replace(/: $/, "") || "?"})`;
     }
@@ -312,18 +284,17 @@ export class Project {
             if (!sites.includes(d.site)) {
                 const hint = closest(d.site, sites);
                 Project.findings.push(
-                    `${at(name)}${name}: site ${d.site} is not a site of the network${hint ? `. Did you mean ${hint}?` : `. The sites: ${sites.join(", ")}.`}`
+                    `${at(name)}${name}: site ${d.site} is not a site of the network. ${hint ? `The nearest name is ${hint}.` : `The sites are ${sites.join(", ")}.`}`
                 );
             }
         for (const site of sites)
             if (!Object.values(devices).some((d) => d.site === site))
-                Project.findings.push(`sites.${site}: no device is at this site. Remove it, or add a device.`);
-        // NetBox places each device by its role, and Circuit never makes one up.
+                Project.findings.push(`sites.${site}: no device is at this site. Remove the site, or add a device.`);
         if (network.integrations?.netbox)
             for (const [name, d] of Object.entries(devices))
                 if (!d.role)
                     Project.findings.push(
-                        `${at(name)}${name}: NetBox needs a role (integrations.netbox). Write role, such as role: "Edge router".`
+                        `${at(name)}${name}: NetBox must have a role for each device (integrations.netbox). Write role, such as role: "Edge router".`
                     );
         const trust = network.checks?.untrusted_vlans;
         for (const [field, named] of [
@@ -333,13 +304,12 @@ export class Project {
             for (const name of Project.list(named) as string[])
                 if (!devices[name])
                     Project.findings.push(
-                        `checks.untrusted_vlans.${field}: no device ${name}. The devices: ${Project.keys(devices).join(", ")}.`
+                        `checks.untrusted_vlans.${field}: the network has no device ${name}. The devices are ${Project.keys(devices).join(", ")}.`
                     );
     }
 
     private static checkUntrusted(network: Json, devices: Record<string, AnyDevice>): void {
         const flags = new Map<string, { on: string[]; off: string[] }>();
-        // Without the check: each place that writes the flag, once, with the devices that take the VLAN from there.
         const unread = new Map<string, string[]>();
         for (const d of Object.values(devices)) {
             for (const [name, vlan] of Object.entries<Json>(d.switching?.vlans ?? {})) {
@@ -354,12 +324,12 @@ export class Project {
         }
         for (const [where, names] of [...unread].sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true })))
             Project.findings.push(
-                `${where} has untrusted: true (${names.join(", ")}), but circuit.ts doesn't turn on the check untrusted_vlans, the only thing that reads it. Turn it on, or remove untrusted.`
+                `${where} has untrusted: true (${names.join(", ")}), but only the check untrusted_vlans reads it. Enable this check in circuit.ts, or remove untrusted.`
             );
         for (const [name, { on, off }] of flags)
             if (on.length && off.length)
                 Project.findings.push(
-                    `VLAN ${name} is untrusted on ${on.join(", ")} but not on ${off.join(", ")}: write untrusted: true on every device that declares it.`
+                    `VLAN ${name} is untrusted on ${on.join(", ")} but not on ${off.join(", ")}. Write untrusted: true on each device that has the VLAN.`
                 );
     }
 
@@ -375,25 +345,24 @@ export class Project {
         for (const [name, byId] of ids)
             if (byId.size > 1)
                 Project.findings.push(
-                    `VLAN ${name} has ${byId.size} IDs: ${[...byId].map(([id, on]) => `${id} on ${on.join(", ")}`).join("; ")}. One VLAN name has one ID in the network (check same_vlan_ids).`
+                    `VLAN ${name} has ${byId.size} IDs: ${[...byId].map(([id, on]) => `${id} on ${on.join(", ")}`).join(" and ")}. Give the VLAN one ID in the network (check same_vlan_ids).`
                 );
     }
 
-    /** The steps of a path that are keys, not list positions: `firewall.nat.source[0].if` is firewall, nat, source, if. */
     private static steps(path: string): string[] {
         return path.match(/[^.[\]]+/g)?.filter((s) => !/^\d+$/.test(s)) ?? [];
     }
 
-    /** What to say about a secret written as plain text. It never repeats the text. */
     private static plainSecret(path: string, secretsFile: string): string {
-        return `${path}: a secret can't be written as plain text. Write secret("NAME") instead, and set its value with ${SecretsFile.command(secretsFile, "set NAME")}.`;
+        return `${path}: the project must not contain the value of a secret. Write secret("NAME"), and set its value with ${SecretsFile.command(secretsFile, "set NAME")}.`;
     }
 
-    /** A route policy rule's `then` is checked by `checkNames`, as the rule's kind decides what it may hold. */
     private static checkKeys(name: string, device: AnyDevice, registeredAt: string, secretsFile: string): void {
         for (const u of unknownKeys(device, DEVICE)) {
             const path = u.path ? `${u.path}.${u.key}` : u.key;
-            Project.findings.push(`${Project.foundAt(device, path, registeredAt)}${name}: ${path}: no such field. ${unknownKeyHelp(u)}`);
+            Project.findings.push(
+                `${Project.foundAt(device, path, registeredAt)}${name}: ${path}: Circuit has no field with this name. ${unknownKeyHelp(u)}`
+            );
         }
         for (const path of plainSecrets(device, DEVICE))
             Project.findings.push(`${Project.foundAt(device, path, registeredAt)}${name}: ${Project.plainSecret(path, secretsFile)}`);
@@ -418,15 +387,17 @@ export class Project {
                 if (!rule || typeof rule !== "object" || takes.includes(rule.then)) return;
                 const path = `${at}[${i}].then`;
                 const hint = typeof rule.then === "string" ? closest(rule.then, takes) : undefined;
+                const article = kind === "acl" ? "an" : "a";
                 const what =
-                    rule.then === undefined ? `a ${kind} rule needs then` : `then can't be ${JSON.stringify(rule.then)} in a ${kind} rule`;
+                    rule.then === undefined
+                        ? `${article} ${kind} rule must have then`
+                        : `then cannot be ${JSON.stringify(rule.then)} in ${article} ${kind} rule`;
                 Project.findings.push(
-                    `${Project.foundAt(device, rule.then === undefined ? `${at}[${i}]` : path, registeredAt)}${name}: ${path}: ${what}. ${hint ? `Did you mean ${hint}?` : `It takes: ${takes.join(", ")}.`}`
+                    `${Project.foundAt(device, rule.then === undefined ? `${at}[${i}]` : path, registeredAt)}${name}: ${path}: ${what}. ${hint ? `The nearest value is ${hint}.` : `It can be ${takes.join(", ")}.`}`
                 );
             });
     }
 
-    /** Returns whether `communities` has a key it doesn't take, so the scheme is not read further. */
     private static checkSettings(network: Json, at: string): boolean {
         const { device: _, checks, ...settings } = network;
         const found = [
@@ -437,7 +408,7 @@ export class Project {
         ];
         for (const u of found) {
             const path = u.path ? `${u.path}.${u.key}` : u.key;
-            Project.findings.push(`${lineOf(at, Project.steps(path))}${path}: no such field. ${unknownKeyHelp(u)}`);
+            Project.findings.push(`${lineOf(at, Project.steps(path))}${path}: Circuit has no field with this name. ${unknownKeyHelp(u)}`);
         }
         for (const path of plainSecrets(settings, NETWORK))
             Project.findings.push(
@@ -446,7 +417,6 @@ export class Project {
         return found.some((u) => u.path.startsWith("communities"));
     }
 
-    /** Every name a device refers to is one it declares. The editor checks the same, and this catches what reaches the device as a plain `string`. */
     private static checkNames(name: string, d: Json): void {
         const kinds = [
             "ethernet",
@@ -463,13 +433,12 @@ export class Project {
             "pppoe_client",
         ];
 
-        // An interface's name is one interface: a rule or a route that uses it would otherwise not say which.
         const groupsOf = new Map<string, string[]>();
         for (const kind of kinds) for (const i of Project.keys(d.interfaces?.[kind])) groupsOf.set(i, [...(groupsOf.get(i) ?? []), kind]);
         for (const [i, groups] of groupsOf)
             if (groups.length > 1)
                 Project.findings.push(
-                    `${name}: interface ${i} is in ${groups.map((g) => `interfaces.${g}`).join(" and ")}. Give each interface its own name.`
+                    `${name}: interface ${i} is in ${groups.map((g) => `interfaces.${g}`).join(" and ")}. Give each interface a different name.`
                 );
 
         const has: Record<string, Set<string>> = {
@@ -498,7 +467,9 @@ export class Project {
             for (const v of Project.list(value)) {
                 if (typeof v !== "string" || has[kind]!.has(v)) continue;
                 const hint = closest(v, has[kind]!);
-                Project.findings.push(`${written}${name}: ${where}: no ${kind} ${v}${hint ? `. Did you mean ${hint}?` : ""}`);
+                Project.findings.push(
+                    `${written}${name}: ${where}: the device has no ${kind} ${v}.${hint ? ` The nearest name is ${hint}.` : ""}`
+                );
             }
         };
 
@@ -506,7 +477,7 @@ export class Project {
         if (typeof d.management?.allow === "string") need("address set", d.management.allow, "management.allow");
         if (typeof d.management?.allow === "string" && d.firewall?.address_sets?.[d.management.allow] === "external")
             Project.findings.push(
-                `${name}: management.allow: ${d.management.allow}'s members are written outside Circuit, so Circuit can't write who reaches the device. List the addresses, or a set of them.`
+                `${name}: management.allow: ${d.management.allow} has members that Circuit does not know, thus Circuit cannot find which hosts can connect to the device. Write the addresses, or a set of addresses.`
             );
         for (const [k, s] of Object.entries<Json>(d.management ?? {})) {
             if (k === "interfaces") need("interface", s, "management.interfaces");
@@ -619,7 +590,6 @@ export class Project {
         for (const [p, rules] of Object.entries<Json>(d.routing?.policies ?? {}))
             rules.forEach((rule: Json, i: number) => {
                 const written = writtenAt(d.routing.policies, p, ["policies", p]);
-                // A key no policy rule has is said once, by `checkKeys`.
                 const problem = unknownKeys(rule, POLICY_RULE).length ? undefined : policyRuleProblem(rule);
                 if (problem) return Project.findings.push(`${written}${name}: routing.policies.${p}[${i}]: ${problem}`);
                 need("policy", rule.call, `routing.policies.${p}[${i}].call`, written);
@@ -669,42 +639,42 @@ export class Project {
                     need("interface", m[`${way}_interface`], `${at}[${i}].if.${way}_interface`);
                     need("interface set", m[`${way}_interface_set`], `${at}[${i}].if.${way}_interface_set`);
                     if (m[`${way}_interface`] !== undefined && m[`${way}_interface_set`] !== undefined)
-                        Project.findings.push(`${name}: ${at}[${i}].if: ${way}_interface and ${way}_interface_set together. Use one.`);
+                        Project.findings.push(
+                            `${name}: ${at}[${i}].if: ${way}_interface and ${way}_interface_set are together. Remove one of them.`
+                        );
                 }
                 need("address set", m.src_address_set, `${at}[${i}].if.src_address_set`);
                 need("address set", m.dst_address_set, `${at}[${i}].if.dst_address_set`);
             });
     }
 
-    /** A linked port's description names the far end, `<far device> <far port as printed there>`. Circuit warns when it doesn't, and writes nothing. */
     private static checkLinks(name: string, device: AnyDevice, devices: Record<string, AnyDevice>): void {
         for (const [port, settings] of Object.entries(device.interfaces?.ethernet ?? {})) {
             const at = `${writtenAt(device.interfaces?.ethernet, port, ["ethernet", port])}${name}: interfaces.ethernet.${port}`;
-            if (!isPort(device.platform, device.model, port)) Project.findings.push(`${at}: ${device.model} has no port ${port}`);
+            if (!isPort(device.platform, device.model, port)) Project.findings.push(`${at}: ${device.model} has no port ${port}.`);
             const link = settings.link;
             if (!link) continue;
             const far = devices[link.device]?.interfaces?.ethernet?.[link.port];
-            if (!devices[link.device]) Project.findings.push(`${at}.link: no device ${link.device}`);
-            else if (!far) Project.findings.push(`${at}.link: ${link.device} has no port ${link.port}`);
+            if (!devices[link.device]) Project.findings.push(`${at}.link: the network has no device ${link.device}.`);
+            else if (!far) Project.findings.push(`${at}.link: ${link.device} has no port ${link.port}.`);
             else if (far.link?.device !== name || far.link.port !== port)
-                Project.findings.push(`${at}.link: ${link.device} ${link.port} does not link back to ${name} ${port}`);
-            else if (far.link.through !== link.through) Project.findings.push(`${at}.link: the two ends give different \`through\` values`);
+                Project.findings.push(
+                    `${at}.link: ${link.device} ${link.port} has no link to ${name} ${port}. Write a link there, or correct this link.`
+                );
+            else if (far.link.through !== link.through)
+                Project.findings.push(`${at}.link: the two ends have different values of through. Write the same value at the two ends.`);
             else {
                 const farPort = spell(devices[link.device]!.platform, devices[link.device]!.model, link.port);
-                // A name counts as a word of its own: `port6` is not named by `port60`.
                 const names = (text: string) => new RegExp(`(^|\\s)${Project.escape(text)}($|[\\s,.;:)])`).test(settings.description ?? "");
                 if (!names(link.device) || !names(farPort))
                     Project.warnings.push({
                         device: name,
-                        message: `${at}.description: ${settings.description === undefined ? "none" : JSON.stringify(settings.description)}. Write the far end in it: ${link.device} ${farPort}.`,
+                        message: `${at}.description ${settings.description === undefined ? "is not set" : `is ${JSON.stringify(settings.description)}`}. Write the far end in it: ${link.device} ${farPort}.`,
                     });
             }
         }
     }
 
-    /**
-     * The network as the project's own checks read it, still in the language's shape (`ResolvedDevice`). In a copy of each device, a neighbor takes its group's settings, and a `call` becomes the called policy's rules. An address set's name in `management.allow` becomes its addresses, and a rule's interface set its interfaces.
-     */
     private static resolved(network: Json, devices: Record<string, AnyDevice>): ResolvedNetwork {
         const resolved = Object.values(devices).map((device) => {
             const d = JSON.parse(JSON.stringify(device));
@@ -713,7 +683,6 @@ export class Project {
                 bgp.neighbors[name] = { ...(n.neighbor_group ? bgp.neighbor_groups?.[n.neighbor_group] : {}), ...n };
 
             const policies = d.routing?.policies ?? {};
-            // A policy that calls itself, at any depth, is not followed again.
             const inline = (rules: Json[], seen: string[]): Json[] =>
                 rules.flatMap((r) =>
                     r.call === undefined ? [r] : seen.includes(r.call) ? [] : inline(policies[r.call] ?? [], [...seen, r.call])
@@ -745,9 +714,6 @@ export class Project {
         return { asn: network.asn, prefixes: network.prefixes ?? {}, devices: resolved };
     }
 
-    /**
-     * One rule per combination of the lists in its `if`, in the order of `fields`: the first outermost. A `src` and a `dst` of different families match no packet, so that combination is left out. When every combination is like that, they all stay, and the checks report the rule.
-     */
     private static combinations(rule: Json, fields: [string, unknown[]][], drop: string[]): Json[] {
         const rest = Object.fromEntries(Object.entries<Json>(rule.if).filter(([k]) => !drop.includes(k)));
         let matches: Json[] = [rest];
@@ -758,7 +724,6 @@ export class Project {
         return (sameFamily.length ? sameFamily : matches).map((match) => ({ ...rule, if: match }));
     }
 
-    /** An ACL rule: the VLAN outermost, then `src`, then `dst`. */
     private static acl(rule: Json): Json[] {
         return rule.if
             ? Project.combinations(
@@ -773,7 +738,6 @@ export class Project {
             : [rule];
     }
 
-    /** A filter or NAT rule: the interfaces outermost (an interface set in `sets` is its interfaces), then `src`, then `dst`. A set not in `sets` stays a set. */
     private static filter(rule: Json, sets: Record<string, string[]>): Json[] {
         const m = rule.if;
         if (!m) return [rule];
@@ -790,13 +754,11 @@ export class Project {
         return Project.combinations(rule, fields, drop);
     }
 
-    /** The interface sets a PPPoE server's sessions join. Each stays a set: the device names a session's interface only when it comes up. */
     private static sessionSets(d: Json): Set<string> {
         const servers = Object.values<Json>(d.services?.pppoe_server ?? {});
         return new Set(servers.map((server) => server?.interface_set).filter((set) => typeof set === "string"));
     }
 
-    /** Keeps in `firewall.interface_sets` only the sets that sessions join. */
     private static keepSessionSets(d: Json, joined: Set<string>): void {
         if (!d.firewall) return;
         const kept = Object.entries<Json>(d.firewall.interface_sets ?? {}).filter(([set]) => joined.has(set));
@@ -804,29 +766,22 @@ export class Project {
         else delete d.firewall.interface_sets;
     }
 
-    /** A marking rule: as a filter rule, then one rule for each DSCP it matches. */
     private static marking(rule: Json, sets: Record<string, string[]>): Json[] {
         return Project.filter(rule, sets).flatMap((r) =>
             Array.isArray(r.if?.dscp) && r.if.dscp.length ? r.if.dscp.map((dscp: string) => ({ ...r, if: { ...r.if, dscp } })) : [r]
         );
     }
 
-    /** An address set's members, none for a set written outside Circuit. */
     private static members(d: Json, set: string): string[] {
         const members = d.firewall?.address_sets?.[set];
         return Array.isArray(members) ? members : [];
     }
 
-    /** `192.0.2.1/32` as `192.0.2.1`. Anything else as it is. */
     private static alone(v: unknown): unknown {
         return typeof v === "string" ? v.replace(/\/\d+$/, "") : v;
     }
 
-    /**
-     * Where the model differs from what a device writes. On a platform where a VLAN has no description (`VLANS_WITHOUT_DESCRIPTION`), Circuit drops it, so a VLAN written whole once serves every platform. A field that takes one host (`HostAddress`) holds the address without its length. No default is written.
-     */
     private static rewrite(d: Json, network: Json): void {
-        // `management.allow` written as an address set's name is that set's addresses.
         if (typeof d.management?.allow === "string") d.management.allow = Project.members(d, d.management.allow);
         if (VLANS_WITHOUT_DESCRIPTION.includes(d.platform))
             for (const vlan of Object.values<Json>(d.switching?.vlans ?? {})) delete vlan.description;
@@ -853,11 +808,9 @@ export class Project {
         if (!bgp) return;
         for (const x of [...Object.values<Json>(bgp.neighbor_groups ?? {}), ...Object.values<Json>(bgp.neighbors ?? {})])
             if (x.local_address) x.local_address = Project.alone(x.local_address);
-        // The model needs an AS on BGP: the network's own, not a guess.
         if (bgp.asn === undefined) d.routing.bgp = { asn: network.asn, ...bgp };
     }
 
-    /** A copy of the device in the model, with `rewrite`'s changes. A list in a match becomes one rule per value, an interface set its interfaces unless sessions join it, and a map of named prefixes a list. */
     private static primitive(device: AnyDevice, network: Json): Device {
         const d = JSON.parse(JSON.stringify(device));
         Project.rewrite(d, network);

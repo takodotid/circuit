@@ -11,7 +11,7 @@ import type { Release } from "../../src/cli/releases";
 import { Signing } from "../../src/cli/signing";
 import { VERSION } from "../../src/cli/version";
 
-test("versions compare as semver orders them, a release candidate before its release", () => {
+test("Circuit obeys Semantic Versioning, with a release candidate before its release", () => {
     const ordered = ["0.43.1", "1.0.0-rc.0", "1.0.0-rc.2", "1.0.0-rc.10", "1.0.0", "1.0.1", "1.1.0", "2.0.0"];
 
     for (let i = 0; i < ordered.length - 1; i++) {
@@ -23,23 +23,22 @@ test("versions compare as semver orders them, a release candidate before its rel
     expect(Releases.compare("v1.2.3", "1.2.3")).toBe(0);
 });
 
-test("an update stays within the major version: the newest stable one, or the newest release candidate while on one", () => {
+test("an update stays on the same `x` of `x.y.z`, and a release candidate can get the newest candidate", () => {
     const tags = { latest: "1.0.0", rc: "1.1.0-rc.1" };
 
     expect(Releases.target({ tags }, "1.0.0")).toBe("1.0.0");
     expect(Releases.target({ tags }, "1.1.0-rc.0")).toBe("1.1.0-rc.1");
     expect(Releases.target({ tags: { latest: "1.0.0" } }, "1.0.0-rc.3")).toBe("1.0.0");
 
-    // While 0.x is still the stable release, a release candidate of 1 updates to the newest candidate.
     expect(Releases.target({ tags: { latest: "0.43.1", rc: "1.0.0-rc.1" } }, "1.0.0-rc.0")).toBe("1.0.0-rc.1");
 
-    // A new major version is only told about.
     expect(Releases.target({ tags: { latest: "2.0.0" } }, "1.4.0")).toBeUndefined();
     expect(Releases.newerMajor({ tags: { latest: "2.0.0" } }, "1.4.0")).toBe("2.0.0");
     expect(Releases.newerMajor({ tags: { latest: "0.43.1" } }, "1.0.0-rc.1")).toBeUndefined();
 });
 
-// Two release lines with one problem: 1.15.1 and 1.9.4 are affected, fixed in 1.16.0 and, backported, 1.9.5.
+const DISCARD_PORT = "http://127.0.0.1:9";
+
 const advisory: Advisory = {
     id: "GHSA-test-test-test",
     summary: "A password sent in plain text",
@@ -54,7 +53,7 @@ const releases = ["0.43.1", "1.9.3", "1.9.4", "1.9.5", "1.10.0", "1.15.0", "1.15
 const offered = (current: string, count?: number) =>
     Releases.choices(releases, current, [advisory], count).map((release) => release.version);
 
-test("an advisory affects the versions in its ranges, as GitHub writes them", () => {
+test("an advisory is about the versions in its ranges, in the format of GitHub", () => {
     expect(Releases.affecting([advisory], "1.15.1")).toEqual([advisory]);
     expect(Releases.affecting([advisory], "1.9.4")).toEqual([advisory]);
     expect(Releases.affecting([advisory], "1.9.5")).toEqual([]);
@@ -65,17 +64,15 @@ test("an advisory affects the versions in its ranges, as GitHub writes them", ()
     expect(Advisories.inRange("> 1.0.0, <= 1.1.0", "1.0.0", Releases.compare)).toBe(false);
 });
 
-test("update offers the newest few of the major version, newest first, never one an advisory affects, and always the closest fix", () => {
-    // From the old line: the newest, and its own line's fix, the least that changes.
+test("update shows the newest versions without a security problem, and always the smallest update", () => {
     expect(offered("1.9.4")).toEqual(["1.17.0", "1.16.0", "1.9.5"]);
     expect(offered("1.9.4", 2)).toEqual(["1.17.0", "1.9.5"]);
     expect(offered("1.15.1")).toEqual(["1.17.0", "1.16.0"]);
-    // On a release candidate, candidates too; never across a major version.
     expect(offered("1.17.0")).toEqual([]);
     expect(Releases.choices(releases, "1.17.0-rc.1", [advisory]).map((release) => release.version)).toEqual(["1.18.0-rc.1", "1.17.0"]);
 });
 
-test("GitHub's advisories are read for this package only", () => {
+test("Circuit reads only the advisories of its package from GitHub", () => {
     const answer = [
         {
             ghsa_id: "GHSA-aaaa-bbbb-cccc",
@@ -107,22 +104,23 @@ test("GitHub's advisories are read for this package only", () => {
     expect(Advisories.parse({ message: "API rate limit exceeded" })).toEqual([]);
 });
 
-test("a download is trusted only with SHA256SUMS signed by a release key", () => {
+test("Circuit accepts a download only if a release key signed SHA256SUMS", () => {
     const pair = generateKeyPairSync("ed25519");
     const keys = [pair.publicKey.export({ type: "spki", format: "pem" }).toString()];
     const sums = Buffer.from("abc123  circuit-linux-x64\ndef456  circuit-windows-x64.exe\n");
     const signature = sign(null, sums, pair.privateKey).toString("base64");
 
     expect(Releases.expectedHash(sums, signature, "circuit-windows-x64.exe", keys)).toBe("def456");
+    expect(Releases.expectedHash(sums, signature, "circuit-linux-x64", ["not a key", ...keys])).toBe("abc123");
     expect(() => Releases.expectedHash(Buffer.from(`${sums}evil  circuit-linux-x64\n`), signature, "circuit-linux-x64", keys)).toThrow(
-        "not signed"
+        "does not have the signature of Circuit"
     );
-    expect(() => Releases.expectedHash(sums, signature, "circuit-linux-x64")).toThrow("not signed");
+    expect(() => Releases.expectedHash(sums, signature, "circuit-linux-x64")).toThrow("does not have the signature of Circuit");
     expect(() => Releases.expectedHash(sums, signature, "circuit-darwin-arm64", keys)).toThrow("has no line for circuit-darwin-arm64");
     expect(Signing.KEYS.length).toBeGreaterThan(0);
 });
 
-test("each system has its release file", () => {
+test("each operating system has its release file", () => {
     expect(Releases.asset("linux", "x64")).toBe("circuit-linux-x64");
     expect(Releases.asset("linux", "arm64")).toBe("circuit-linux-arm64");
     expect(Releases.asset("darwin", "arm64")).toBe("circuit-darwin-arm64");
@@ -131,13 +129,12 @@ test("each system has its release file", () => {
     expect(Releases.asset("freebsd", "x64")).toBeUndefined();
 });
 
-test("circuit --version prints the version and nothing else: no registry asked, no update, as the installers read it", () => {
+test("`circuit --version` prints only the version, and does not connect to the registry", () => {
     const home = mkdtempSync(join(tmpdir(), "circuit-home-"));
     const { CIRCUIT_LOCAL: _, ...env } = process.env;
     const run = spawnSync("bun", [join(import.meta.dir, "..", "..", "src", "cli", "index.ts"), "--version"], {
         encoding: "utf8",
-        // A registry that can't be reached: asking it would warn.
-        env: { ...env, CIRCUIT_HOME: home, HTTPS_PROXY: "http://127.0.0.1:9", HTTP_PROXY: "http://127.0.0.1:9" },
+        env: { ...env, CIRCUIT_HOME: home, HTTPS_PROXY: DISCARD_PORT, HTTP_PROXY: DISCARD_PORT },
     });
 
     expect(run.stdout).toBe(`${VERSION}\n`);

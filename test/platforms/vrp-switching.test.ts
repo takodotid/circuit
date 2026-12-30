@@ -1,5 +1,3 @@
-// VRP's layer 2 security and tagging, as a CE6855 on V200R005C00SPC800 printed them after `commit trial`. It ran on spare port 10GE1/0/48, a LAG of it, and new VLANs no other port carries. The plan after each was empty, and a change and the removal went into a candidate. No packet crossed the port, so each is experimental.
-
 import { expect, test } from "bun:test";
 import type { Device, Lag, Port } from "../../src/model";
 import { Vrp } from "../../src/platforms/vrp/index";
@@ -9,7 +7,6 @@ const options = { secrets: false, rollback: 10 };
 const plan = (desired: string, current: string) => vrp.plan(desired, current, options).steps;
 const sent = (desired: string, current: string) => plan(desired, current).flatMap((step) => step.send);
 
-/** A switch with VLANs 3981 to 3986, spare port 10g-48, and the ports and LAGs given. */
 function device(ethernet: Record<string, Port>, lag: Record<string, Lag> = {}, switching: Device["switching"] = {}): Device {
     return {
         name: "sw-01",
@@ -33,7 +30,7 @@ function device(ethernet: Record<string, Port>, lag: Record<string, Lag> = {}, s
     } as Device;
 }
 
-test("VRP binds a port to its hosts with a static MAC address, IP source guard for IPv4, and an ACL6 for IPv6, as a CE6855 printed them", () => {
+test("VRP binds a port to its hosts with a static MAC address, IP source guard for IPv4, and an ACL6 for IPv6", () => {
     const host = { mac: "02:00:00:00:00:0A", addresses: ["192.0.2.10", "198.51.100.0/30", "2001:db8:3981::10"] } as const;
     const bound = device({ "10g-48": { access_vlan: "ctest-a", ethertypes: ["ipv4", "ipv6", "arp"], bound_to: [host] } });
     const desired = vrp.render(bound);
@@ -51,11 +48,9 @@ test("VRP binds a port to its hosts with a static MAC address, IP source guard f
     expect(vrp.experimental(bound)).toEqual(["interfaces.ethernet.10g-48.bound_to"]);
     expect(sent(desired, desired)).toEqual([]);
 
-    // The switch takes a static MAC address only for a port already in its VLAN, and a binding only to a LAG that exists.
     const added = plan(desired, vrp.render(device({}))).map((step) => step.title);
     expect(added.slice(-2)).toEqual(["interface 10GE1/0/48", "Hosts of bound ports"]);
 
-    // The hosts go first, and learning is turned on by its keyword: with `action discard`, `Too many parameters`.
     const removed = plan(vrp.render(device({})), desired);
     expect(removed[0]!.title).toBe("Hosts of bound ports, removed");
     expect(removed[0]!.send).toContain("undo mac-address static 0200-0000-000a 10GE1/0/48 vlan 3981");
@@ -82,7 +77,7 @@ test("VRP binds a LAG to its hosts by its Eth-Trunk", () => {
     expect(sent(desired, desired)).toEqual([]);
 });
 
-test("VRP inspects ARP in the view of each VLAN, as a CE6855 printed it", () => {
+test("VRP checks ARP in the view of each VLAN, as a CE6855 printed it", () => {
     const inspected = device(
         { "10g-48": { access_vlan: "ctest-a", dhcp_trusted: true } },
         {},
@@ -101,7 +96,7 @@ test("VRP inspects ARP in the view of each VLAN, as a CE6855 printed it", () => 
     expect(sent(desired, desired)).toEqual([]);
 });
 
-test("VRP builds a private VLAN as a MUX VLAN on access ports, as a CE6855 printed it", () => {
+test("VRP writes a private VLAN as a MUX VLAN on access ports, as a CE6855 printed it", () => {
     const vlans = {
         "ctest-a": { id: 3981 },
         "ctest-p": { id: 3983 },
@@ -123,7 +118,6 @@ test("VRP builds a private VLAN as a MUX VLAN on access ports, as a CE6855 print
     ]);
     expect(sent(desired, desired)).toEqual([]);
 
-    // The switch refuses `port mux-vlan enable` until the VLAN is a MUX VLAN, and a MUX VLAN lists its secondary VLANs.
     const titles = plan(desired, vrp.render(device({}))).map((step) => step.title);
     expect(titles.indexOf("vlan 3983")).toBeGreaterThan(titles.indexOf("vlan 3986"));
     expect(titles.indexOf("interface 10GE1/0/48")).toBeGreaterThan(titles.indexOf("vlan 3983"));
@@ -134,17 +128,17 @@ test("VRP builds a private VLAN as a MUX VLAN on access ports, as a CE6855 print
         { vlans }
     );
     expect(vrp.unsupported(trunked)).toEqual([
-        "interfaces.ethernet.10g-48.trunk_vlans ctest-p, a private VLAN on a trunk: VRP builds it as a MUX VLAN on access ports only, as how a trunk carries one is not known",
-        "interfaces.ethernet.10g-47.mac_limit in a private VLAN, which a MAC limit breaks on VRP",
+        "interfaces.ethernet.10g-48.trunk_vlans ctest-p, a private VLAN on a trunk: Circuit writes it as a MUX VLAN on access ports only. It is not known how a trunk transmits a MUX VLAN. Remove the VLAN from the trunk.",
+        "interfaces.ethernet.10g-47.mac_limit in a private VLAN: On VRP, a private VLAN is a MUX VLAN, which does not work with a MAC limit. Remove mac_limit.",
     ]);
 
     const inspected = device({ "10g-48": { access_vlan: "ctest-i" } }, {}, { vlans, dhcp_snooping: true, arp_inspection: true });
     expect(vrp.unsupported(inspected)).toContain(
-        "switching.vlans.ctest-i.private_vlan beside switching.arp_inspection, as the switch takes no VLAN that inspects ARP into a MUX VLAN"
+        "switching.vlans.ctest-i.private_vlan with switching.arp_inspection: On VRP, a private VLAN is a MUX VLAN, and the switch does not accept a VLAN with ARP inspection in it. Remove one of the two."
     );
 });
 
-test("VRP changes and removes a MUX VLAN in the order a CE6855 took", () => {
+test("VRP changes and removes a MUX VLAN in the sequence that a CE6855 accepted", () => {
     const isolated = { primary: "ctest-p", type: "isolated" } as const;
     const community = { primary: "ctest-p", type: "community" } as const;
     const vlans = {
@@ -155,7 +149,6 @@ test("VRP changes and removes a MUX VLAN in the order a CE6855 took", () => {
     };
     const muxed = vrp.render(device({ "10g-48": { access_vlan: "ctest-i" } }, {}, { vlans }));
 
-    // A port leaves its VLAN of the MUX VLAN before it joins another, and a new community joins the list.
     const moved = device(
         { "10g-48": { access_vlan: "ctest-c1" } },
         {},
@@ -178,13 +171,11 @@ test("VRP changes and removes a MUX VLAN in the order a CE6855 took", () => {
         "quit",
     ]);
 
-    // A community that goes takes its place in the list with it.
     const { "ctest-c2": _gone, ...fewer } = vlans;
     expect(sent(vrp.render(device({ "10g-48": { access_vlan: "ctest-i" } }, {}, { vlans: fewer })), muxed)).toEqual([
         "undo vlan batch 3986",
     ]);
 
-    // The port leaves first, then the subordinate VLANs go, then the MUX VLAN.
     expect(sent(vrp.render(device({}, {}, { vlans: { "ctest-a": { id: 3981 } } })), muxed).slice(0, 5)).toEqual([
         "interface 10GE1/0/48",
         "undo port mux-vlan enable vlan 3984",
@@ -193,7 +184,6 @@ test("VRP changes and removes a MUX VLAN in the order a CE6855 took", () => {
         "undo vlan batch 3983",
     ]);
 
-    // A LAG that goes leaves first too.
     const lag = vrp.render(device({ "10g-48": { in_lag: "ctest-lag" } }, { "ctest-lag": { id: 39, access_vlan: "ctest-p" } }, { vlans }));
     expect(plan(vrp.render(device({}, {}, { vlans: { "ctest-a": { id: 3981 } } })), lag)[0]).toEqual({
         title: "interface Eth-Trunk39, out of its MUX VLAN",
@@ -202,7 +192,7 @@ test("VRP changes and removes a MUX VLAN in the order a CE6855 took", () => {
     });
 });
 
-test("VRP translates a trunk's VLAN with a VLAN mapping, as a CE6855 printed it", () => {
+test("VRP translates the VLAN of a trunk with a VLAN mapping, as a CE6855 printed it", () => {
     const mapped = device({ "10g-48": { trunk_vlans: ["ctest-b"], vlan_translation: [{ from: 100, to: "ctest-b" }] } });
     const desired = vrp.render(mapped);
 
@@ -211,7 +201,6 @@ test("VRP translates a trunk's VLAN with a VLAN mapping, as a CE6855 printed it"
     expect(vrp.experimental(mapped)).toEqual(["interfaces.ethernet.10g-48.vlan_translation"]);
     expect(sent(desired, desired)).toEqual([]);
 
-    // A mapping that changes is undone before the new one is sent.
     const changed = device({ "10g-48": { trunk_vlans: ["ctest-b"], vlan_translation: [{ from: 101, to: "ctest-b" }] } });
     expect(sent(vrp.render(changed), desired)).toEqual([
         "interface 10GE1/0/48",
@@ -221,7 +210,7 @@ test("VRP translates a trunk's VLAN with a VLAN mapping, as a CE6855 printed it"
     ]);
 });
 
-test("VRP sets 802.1ad's TPID on a port or LAG, but not on a QinQ port, as a CE6855 printed it", () => {
+test("VRP sets the TPID of 802.1ad on a port or a LAG, but not on a QinQ port, as a CE6855 printed it", () => {
     const tagged = device(
         { "10g-47": { qinq_vlan: "ctest-a", tpid: "0x88a8" }, "10g-48": { in_lag: "ctest-lag" } },
         { "ctest-lag": { id: 39, trunk_vlans: ["ctest-a", "ctest-b"], tpid: "0x88a8" } }
@@ -231,12 +220,11 @@ test("VRP sets 802.1ad's TPID on a port or LAG, but not on a QinQ port, as a CE6
     expect(desired).toContain("interface Eth-Trunk39\n mode lacp-static\n port link-type trunk\n");
     expect(desired).toContain(" port trunk allow-pass vlan 3981 to 3982\n qinq protocol 88a8\n");
     expect(vrp.unsupported(tagged)).toEqual([
-        'interfaces.ethernet.10g-47.tpid on a QinQ port, which takes no TPID on the switch: "the type of the port is dot1q-tunnel"',
+        'interfaces.ethernet.10g-47.tpid on a QinQ port: The switch rejects a TPID there with "the type of the port is dot1q-tunnel". Remove tpid.',
     ]);
     expect(vrp.experimental(tagged)).toEqual(["interfaces.ethernet.10g-47.qinq_vlan", "interfaces.lag.ctest-lag.tpid"]);
     expect(sent(desired, desired)).toEqual([]);
 
-    // 802.1Q's TPID is the switch's own, which it doesn't print. The TPID is undone without its value.
     const plain = device(
         { "10g-48": { in_lag: "ctest-lag" } },
         { "ctest-lag": { id: 39, trunk_vlans: ["ctest-a", "ctest-b"], tpid: "0x8100" } }
@@ -244,7 +232,7 @@ test("VRP sets 802.1ad's TPID on a port or LAG, but not on a QinQ port, as a CE6
     expect(sent(vrp.render(plain), desired)).toContain("undo qinq protocol");
 });
 
-test("VRP refuses what a bound port can't hold, and says why", () => {
+test("VRP rejects the settings that a port with permitted hosts cannot have, and gives the cause", () => {
     const hosts = [
         { mac: "02:00:00:00:00:01", addresses: ["192.0.2.11", "2001:db8:3981::11", "10.0.0.0/23"] },
         { mac: "02:00:00:00:00:02", addresses: ["192.0.2.12"] },
@@ -256,9 +244,9 @@ test("VRP refuses what a bound port can't hold, and says why", () => {
     );
 
     expect(vrp.unsupported(bound)).toEqual([
-        "interfaces.ethernet.10g-48.bound_to, IPv6 addresses on a port of more than one host: V200R005 ties no IPv6 address to a MAC address, so bind one host",
-        "interfaces.ethernet.10g-48.bound_to[0].addresses 10.0.0.0/23, over 256 addresses: the switch binds each address on a line of its own",
-        "interfaces.ethernet.10g-48.mac_limit beside bound_to, as a bound port learns no MAC address",
-        "interfaces.ethernet.10g-48.ingress_acl with IPv6 rules beside bound_to, as the port takes one ACL6, its hosts'",
+        "interfaces.ethernet.10g-48.bound_to, IPv6 addresses on a port of more than one host: V200R005 cannot bind an IPv6 address to a MAC address. Bind one host.",
+        "interfaces.ethernet.10g-48.bound_to[0].addresses 10.0.0.0/23: The prefix has more than 256 addresses, and the switch has a line for each address. Write a smaller prefix.",
+        "interfaces.ethernet.10g-48.mac_limit with bound_to: A port with bound_to does not learn MAC addresses. Remove mac_limit.",
+        "interfaces.ethernet.10g-48.ingress_acl with IPv6 rules and bound_to: The port accepts only one IPv6 ACL, and bound_to uses it. Remove the IPv6 rules, or remove bound_to.",
     ]);
 });

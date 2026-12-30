@@ -1,5 +1,3 @@
-// BGP in a VRF, tested on a CCR2216 with RouterOS 7.24.6 and a QFX5100 with Junos 21.4R3 (TRAPS.md). On each, a session was added in a VRF, read back, and taken away. The lines each device printed are fed to the adapters, with names and addresses replaced.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, Neighbor } from "../../src/model";
@@ -8,7 +6,6 @@ import { Fixtures } from "../fixtures";
 
 const options = { secrets: false, rollback: 10 };
 
-/** A fixture's device with VRF `terramix`, a loopback in it, and neighbor `terramix-private` in it. */
 function withVrf(fixture: string, settings: Partial<Neighbor> = {}): Device {
     const device = Fixtures.device(fixture);
     const neighbor: Neighbor = { address: "192.0.2.2", remote_as: 274016, vrf: "terramix", ...settings };
@@ -31,7 +28,7 @@ const sent = (platform: string, desired: string, current: string) =>
         .plan(desired, current, options)
         .steps.flatMap((step) => step.send);
 
-test("RouterOS puts a session in its VRF and the VRF's table, and plans nothing against how the router prints it", () => {
+test("RouterOS puts a session in its VRF and in the table of the VRF, and the plan against the printed config is empty", () => {
     const routeros = Platforms.get("routeros");
     const desired = routeros.render(withVrf("edge-router--edge-01"));
 
@@ -39,7 +36,6 @@ test("RouterOS puts a session in its VRF and the VRF's table, and plans nothing 
         "add as=64500 input.filter=REJECT-ALL-V4 instance=default local.role=ebgp name=terramix-private output.filter-chain=REJECT-ALL-V4 output.network=bgp-networks-v4 remote.address=192.0.2.2/32 remote.as=274016 routing-table=terramix vrf=terramix"
     );
 
-    // The router prints `remote.as` as `.as` and `output.network` as `.network`, after a property of the same group.
     const printed = desired.replace(
         "output.filter-chain=REJECT-ALL-V4 output.network=bgp-networks-v4 remote.address=192.0.2.2/32 remote.as=274016",
         "output.filter-chain=REJECT-ALL-V4 .network=bgp-networks-v4 remote.address=192.0.2.2/32 .as=274016"
@@ -47,7 +43,7 @@ test("RouterOS puts a session in its VRF and the VRF's table, and plans nothing 
     expect(routeros.plan(desired, printed, options).steps).toEqual([]);
 });
 
-test("RouterOS waits for a new VRF's table before a session names it, since the router makes the table a moment later", () => {
+test("RouterOS waits for the table of a new VRF before it adds a session, because the router makes the table after the VRF", () => {
     const routeros = Platforms.get("routeros");
     const without = routeros.render(Fixtures.device("edge-router--edge-01"));
     const lines = sent("routeros", routeros.render(withVrf("edge-router--edge-01")), without);
@@ -60,7 +56,7 @@ test("RouterOS waits for a new VRF's table before a session names it, since the 
     expect(session).toBeGreaterThan(wait);
 });
 
-test("RouterOS knows two sessions to one address in two VRFs apart", () => {
+test("RouterOS identifies two sessions to one address in two VRFs as different sessions", () => {
     const routeros = Platforms.get("routeros");
     const device = withVrf("edge-router--edge-01", { address: "203.0.113.1" });
     const before = routeros.render(Fixtures.device("edge-router--edge-01"));
@@ -73,20 +69,19 @@ test("RouterOS knows two sessions to one address in two VRFs apart", () => {
     );
 });
 
-test("RouterOS refuses a VRF with the name of an interface, since a VRF is an interface of its own", () => {
+test("RouterOS rejects a VRF with the name of an interface, because a VRF is also an interface", () => {
     const device = withVrf("edge-router--edge-01");
     const named = { ...device, routing: { ...device.routing, vrfs: { "terramix-loopback": {} } } };
     expect(Platforms.get("routeros").unsupported(named)).toContain(
-        "routing.vrfs.terramix-loopback, the name of an interface: RouterOS makes an interface named after each VRF"
+        "routing.vrfs.terramix-loopback: An interface has this name, and RouterOS makes an interface with the name of each VRF. Give one of them a different name."
     );
 });
 
-test("Junos puts a session in the VRF's routing instance, with the router's ID, as the switch printed it", () => {
+test("Junos puts a session in the routing instance of the VRF, with the router ID, as the switch printed it", () => {
     const junos = Platforms.get("junos");
     const device = withVrf("platforms--example-aggregation-switch", { send_default_route: true });
     const desired = junos.render(device);
 
-    // As `show configuration | display set` printed them, the router ID aside.
     for (const line of [
         "set routing-instances terramix instance-type virtual-router",
         "set routing-instances terramix routing-options aggregate route 0.0.0.0/0 preference 4294967295",
@@ -104,7 +99,7 @@ test("Junos puts a session in the VRF's routing instance, with the router's ID, 
     expect(desired).not.toContain("set protocols bgp group terramix-private");
 });
 
-test("Junos refuses a session in a VRF whose policy matches RPKI, since Circuit asks the validators in the main instance only", () => {
+test("Junos rejects a VRF session with an RPKI match, because Circuit queries the validators only in the primary instance", () => {
     const device = withVrf("platforms--example-aggregation-switch", { import_policy: "checked" });
     const checked = {
         ...device,
@@ -114,20 +109,21 @@ test("Junos refuses a session in a VRF whose policy matches RPKI, since Circuit 
         },
     };
     expect(Platforms.get("junos").unsupported(checked)).toContain(
-        "routing.bgp.neighbors.terramix-private.vrf with policy checked, which matches rpki: Circuit sets up route validation in the main routing instance only"
+        "routing.bgp.neighbors.terramix-private.vrf: The policy checked matches rpki. Circuit configures route validation only in the main routing instance."
     );
 });
 
-// On tako-fwl-01 (FG-3700D, 6.2.2), a session through an interface in VRF 1 came up, but `get router info routing-table details` showed its routes in VRF 0, `inactive`.
-test("FortiOS refuses a session in a VRF, since 6.2 runs BGP in the default VRF only", () => {
+test("FortiOS rejects a session in a VRF, because version 6.2 runs BGP only in the default VRF", () => {
     expect(Platforms.get("fortios").unsupported(withVrf("platforms--example-firewall"))).toContain(
-        "routing.bgp.neighbors.terramix-private.vrf, FortiOS 6.2 runs BGP in the default VRF only: BGP in a VRF needs 6.4"
+        "routing.bgp.neighbors.terramix-private.vrf: FortiOS 6.2 has BGP only in the default VRF. FortiOS 6.4 adds BGP in a VRF."
     );
 });
 
-test("a session in a VRF and a table is refused, since it is in one of them", () => {
+test("a session with a VRF and a table is an error, because the session is in only one of them", () => {
     const device = withVrf("edge-router--edge-01", { routing_table: "block-b" });
     const tabled = { ...device, routing: { ...device.routing, tables: { "block-b": {} } } };
     const messages = Checks.run([tabled], undefined).map((finding) => finding.message);
-    expect(messages).toContain("routing.bgp.neighbors.terramix-private has both vrf and routing_table; a session is in one of them");
+    expect(messages).toContain(
+        "routing.bgp.neighbors.terramix-private has vrf and routing_table. A session is in only one of them. Remove one."
+    );
 });

@@ -1,5 +1,3 @@
-// The router of a sales office of our own, on the OLT like any home. It logs in to bng-01 with PPPoE and takes its IPv4 address from the session. It asks for a /56 of IPv6 too, by its prefix, and gives the office a /64 of it, and makes its own IPv6 address on the session by SLAAC.
-
 import { as64500 } from "../../circuit";
 
 export default as64500.device({
@@ -18,7 +16,6 @@ export default as64500.device({
     },
     management: { allow: ["192.168.10.0/24"], ssh: {} },
 
-    // The ONT is a bridge, so the session runs on the port itself. The router asks bng-01 for the /56 written here, a prefix hint, and bng-01 gives it while no one else holds it. The office's /64 is that prefix with ::1 for the router, and the router announces it, so each host makes its own address.
     interfaces: {
         ethernet: {
             "2.5g-1": { description: "ONT" },
@@ -33,7 +30,6 @@ export default as64500.device({
                 service_name: "as64500",
                 mtu: 1492,
                 prefix_delegation: { prefix: "2001:db8:100:4100::/56", interfaces: { "1g-1": "::1" } },
-                // Its own address on the session, from the /64 bng-01 announces there.
                 slaac: true,
             },
         },
@@ -64,9 +60,7 @@ export default as64500.device({
                 default_action: "drop",
                 rules: [
                     { description: "Replies", if: { connection_state: ["established", "related"] }, then: "accept" },
-                    // ICMPv6 too, which IPv6 needs to find neighbors.
                     { description: "Ping", if: { protocol: "icmp" }, then: "accept" },
-                    // The delegated prefix arrives from bng-01's link-local address, to the DHCPv6 client's port (RFC 8415).
                     {
                         description: "DHCPv6 from bng-01",
                         if: { in_interface: "internet", src: "fe80::/10", protocol: "udp", dst_port: 546 },
@@ -80,7 +74,6 @@ export default as64500.device({
                     },
                 ],
             },
-            // The office reaches the internet, and nothing from the internet reaches the office's hosts, by either family.
             forward: {
                 default_action: "drop",
                 rules: [

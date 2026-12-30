@@ -1,5 +1,3 @@
-// L3VPN: VRFs with route distinguishers and route targets, and the iBGP sessions that carry their routes over MPLS. RouterOS 7.24.6 ran it on three CHRs (test/platforms/routeros-chr-l3vpn.test.ts), and the lines it printed there are fed to the adapter here. Every other platform refuses it.
-
 import { beforeAll, expect, test } from "bun:test";
 import { DeviceChecks } from "../../src/checks/device";
 import type { VrfRouteTargets } from "../../src/config/routing";
@@ -10,14 +8,12 @@ import { Fixtures } from "../fixtures";
 const options = { secrets: false, rollback: 10 };
 const routeros = Platforms.get("routeros");
 
-/** pe-01 of the MPLS core example, with its VRF bank and its VPN session to pe-02. */
 let pe01: Device;
 
 beforeAll(async () => {
     pe01 = (await Fixtures.example("mpls-core"))["pe-01"]!;
 });
 
-/** pe-01 with its session to pe-02 changed. */
 function withSession(settings: Partial<Neighbor>): Device {
     const bgp = pe01.routing!.bgp!;
     const neighbor = { ...bgp.neighbors!["pe-02"]!, ...settings };
@@ -29,7 +25,7 @@ const errors = (device: Device) =>
         .filter((finding) => finding.level === "error")
         .map((finding) => finding.message);
 
-test("the example validates, and RouterOS renders the VRF's VPN entry and a VPN session that takes VPN routes only", () => {
+test("the example has no errors, and RouterOS renders the VPN entry of the VRF and a session that accepts only VPN routes", () => {
     expect(errors(pe01)).toEqual([]);
     expect(routeros.unsupported(pe01)).toEqual([]);
 
@@ -37,7 +33,6 @@ test("the example validates, and RouterOS renders the VRF's VPN entry and a VPN 
     expect(desired).toContain(
         '/routing bgp vpn\nadd export.filter-chain=bank-offices-VRF export.redistribute="connected,static,ospf,bgp" export.route-targets=64500:101 import.filter-chain=bank-offices-FROM-VPN import.route-targets=64500:101 instance=default label-allocation-policy=per-prefix name=bank route-distinguisher=64500:101 vrf=bank\n'
     );
-    // A VRF hands its routes over as ipv4, and takes VPN routes as vpnv4, each with its prefix alone (TRAPS.md).
     expect(desired).toContain(
         'add chain=bank-offices-VRF rule="if (afi ipv4) { jump bank-offices-V4 }"\nadd chain=bank-offices-VRF rule="if (afi ipv6) { jump bank-offices-V6 }"\nadd chain=bank-offices-VRF rule=reject\n'
     );
@@ -50,17 +45,14 @@ test("the example validates, and RouterOS renders the VRF's VPN entry and a VPN 
     expect(desired).toContain(
         'add afi="l2vpn,l2vpn-cisco,vpnv4" as=64500 comment="pe-02, VPN routes" input.filter=VPN instance=default local.address=10.255.0.1 local.role=ibgp name=pe-02 output.filter-chain=VPN remote.address=10.255.0.2/32 remote.as=64500'
     );
-    // Its IPv6 routes go between the IPv6 loopbacks, on a session of their own, which takes them through the same chain.
     expect(desired).toContain(
         'add afi=vpnv6 as=64500 comment="pe-02, IPv6 VPN routes" input.filter=VPN instance=default local.address=2001:db8:100:ffff::1 local.role=ibgp name=pe-02-v6 output.filter-chain=VPN remote.address=2001:db8:100:ffff::2/128 remote.as=64500'
     );
-    // The sessions carry the VPLS routes of the museum and the library too, which their own afi matches.
     expect(desired).toContain(
         'add chain=VPN rule="if (afi vpnv4) { accept }"\nadd chain=VPN rule="if (afi vpnv6) { accept }"\nadd chain=VPN rule="if (afi l2vpn) { accept }"\nadd chain=VPN rule="if (afi l2vpn-cisco) { accept }"\nadd chain=VPN rule=reject\n'
     );
     expect(desired).not.toContain("REJECT-ALL");
 
-    // As the CHRs printed a connection and a VPN entry: `.role` and `.as` after a property of their group, and the VPN entry's properties in its own order.
     const printed = desired
         .replace(
             "local.role=ibgp name=pe-02 output.filter-chain=VPN remote.address=10.255.0.2/32 remote.as=64500",
@@ -73,7 +65,7 @@ test("the example validates, and RouterOS renders the VRF's VPN entry and a VPN 
     expect(routeros.plan(desired, printed, options).steps).toEqual([]);
 });
 
-test("RouterOS takes a VRF's policy out of its VPN entry with unset, since it prints an empty chain as written", () => {
+test("RouterOS removes the policy of a VRF from its VPN entry with unset, because the router prints an empty chain as a value", () => {
     const desired = routeros.render(pe01);
     const bank = pe01.routing!.vrfs!.bank!;
     const without: Device = {
@@ -89,7 +81,7 @@ test("RouterOS takes a VRF's policy out of its VPN entry with unset, since it pr
     );
 });
 
-test("RouterOS hands a session's ipv4 routes on to its policy's chain once it has taken its VPN routes", () => {
+test("RouterOS sends the ipv4 routes of a session to the chain of its policy after the session accepts its VPN routes", () => {
     const device = withSession({ address_families: ["ipv4", "vpnv4"], import_policy: undefined, export_policy: undefined });
     const desired = routeros.render(device);
 
@@ -102,7 +94,7 @@ test("RouterOS hands a session's ipv4 routes on to its policy's chain once it ha
     expect(desired).toContain("add chain=REJECT-ALL-V4 rule=reject");
 });
 
-test("RouterOS takes a route target out of a VPN entry with unset, since it prints an empty list as nothing", () => {
+test("RouterOS removes a route target from a VPN entry with unset, because the router does not print an empty list", () => {
     const desired = routeros.render(pe01);
     const vrfs = pe01.routing!.vrfs!;
     const importOnly: Device = {
@@ -117,7 +109,7 @@ test("RouterOS takes a route target out of a VPN entry with unset, since it prin
     ]);
 });
 
-test("a VRF's policies pick among its VPN routes, so each needs the route targets of its way", () => {
+test("the policies of a VRF select from its VPN routes, thus each policy needs the route targets of its direction", () => {
     const bank = pe01.routing!.vrfs!.bank!;
     const withTargets = (route_targets: VrfRouteTargets): Device => ({
         ...pe01,
@@ -125,26 +117,26 @@ test("a VRF's policies pick among its VPN routes, so each needs the route target
     });
 
     expect(errors(withTargets({ export: ["64500:101"] }))).toEqual([
-        "routing.vrfs.bank.import_policy bank-offices picks the VPN routes the VRF takes, and it takes none without import targets. Write route_targets.import, or remove import_policy",
+        "routing.vrfs.bank.import_policy bank-offices selects the VPN routes that the VRF imports, but the VRF has no import targets. Write route_targets.import, or remove import_policy.",
     ]);
     expect(errors(withTargets({ import: ["64500:101"] }))).toEqual([
-        "routing.vrfs.bank.export_policy bank-offices picks the routes the VRF sends as VPN routes, and it sends none without export targets. Write route_targets.export, or remove export_policy",
+        "routing.vrfs.bank.export_policy bank-offices selects the routes that the VRF exports, but the VRF has no export targets. Write route_targets.export, or remove export_policy.",
     ]);
 });
 
-test("RouterOS refuses vpnv6 over a session to an IPv4 address, vpnv4 to an IPv6 one, a limit beside VPN routes, and VRF imports beside an L3VPN", () => {
+test("RouterOS rejects a VPN family on a session with the incorrect address family, a limit on VPN routes, and VRF imports next to an L3VPN", () => {
     expect(
         routeros.unsupported(
             withSession({ address: "2001:db8:100:ffff::2", local_address: "2001:db8:100:ffff::1", address_families: ["vpnv4", "vpnv6"] })
         )
     ).toEqual([
-        "routing.bgp.neighbors.pe-02.address_families vpnv4, over a session to an IPv6 address, which Circuit's tests don't run on RouterOS. Carry vpnv4 on a session between the PEs' LSR IDs",
+        "routing.bgp.neighbors.pe-02.address_families vpnv4: The session goes to an IPv6 address, and this was not tested on RouterOS. Use a session between the LSR IDs of the PEs for vpnv4.",
     ]);
     expect(routeros.unsupported(withSession({ address_families: ["vpnv4", "vpnv6"] }))).toEqual([
-        "routing.bgp.neighbors.pe-02.address_families vpnv6, over a session to an IPv4 address: RouterOS 7.24 keeps the IPv6 VPN routes it learns there unreachable, since it does not resolve their IPv4-mapped next hop (RFC 4659). Carry vpnv6 on a session between the PEs' IPv6 transport addresses",
+        "routing.bgp.neighbors.pe-02.address_families vpnv6: The session goes to an IPv4 address. RouterOS 7.24 cannot use the IPv6 VPN routes from it, because it does not resolve their IPv4-mapped next hop (RFC 4659). Use a session between the IPv6 transport addresses of the PEs for vpnv6.",
     ]);
     expect(routeros.unsupported(withSession({ max_prefixes: 1000 }))).toEqual([
-        "routing.bgp.neighbors.pe-02.max_prefixes, with VPN routes: RouterOS limits only ipv4 and ipv6 routes",
+        "routing.bgp.neighbors.pe-02.max_prefixes with VPN routes: The limit of RouterOS counts only ipv4 and ipv6 routes. Remove max_prefixes.",
     ]);
 
     const leaking: Device = {
@@ -157,16 +149,16 @@ test("RouterOS refuses vpnv6 over a session to an IPv4 address, vpnv4 to an IPv6
         },
     };
     expect(routeros.unsupported(leaking)).toContain(
-        "routing.vrf_imports beside an L3VPN: RouterOS takes routes between VRFs by route targets of its own, which its VPN sessions would carry to the other PEs. Not built yet"
+        "routing.vrf_imports with an L3VPN: RouterOS uses route targets to send routes between VRFs, and its VPN sessions also send those targets to the other PEs. Circuit does not build this. Remove vrf_imports."
     );
 });
 
-test("Junos, FortiOS, VRP, and Raisecom ROS refuse an L3VPN, each saying why", () => {
+test("Junos, FortiOS, VRP, and Raisecom ROS reject an L3VPN, and each error gives the cause", () => {
     const reasons: Record<string, string> = {
-        junos: "L3VPN, not built for Junos yet: its MPLS is experimental, untested on a router that runs it",
-        fortios: "L3VPN: FortiOS has no MPLS",
-        vrp: "L3VPN: Huawei's guide says a CloudEngine switch can't be a PE on an MPLS network, and V200R005 asks to reset each session that starts to carry vpnv4, so it was not tried",
-        "raisecom-ros": "L3VPN, not built yet",
+        junos: ": Circuit does not build L3VPN on Junos at this time. MPLS was not tested on a Junos router.",
+        fortios: ", L3VPN: FortiOS has no MPLS. Remove it.",
+        vrp: ", L3VPN: In the guide of Huawei, a CloudEngine switch cannot be a PE on an MPLS network. V200R005 resets each session that starts to transmit vpnv4. Thus L3VPN is not tested on a switch. Remove it.",
+        "raisecom-ros": ": Circuit does not build L3VPN on Raisecom ROS at this time. Remove it.",
     };
     const vpn: NeighborSettings = { address_families: ["vpnv4"] };
 
@@ -187,6 +179,6 @@ test("Junos, FortiOS, VRP, and Raisecom ROS refuse an L3VPN, each saying why", (
             "routing.vrfs.bank.route_targets",
             "routing.bgp.neighbor_groups.pe.address_families vpnv4",
         ])
-            expect(refused).toContain(`${where}, ${reason}`);
+            expect(refused).toContain(`${where}${reason}`);
     }
 });

@@ -1,5 +1,3 @@
-// The router: the internet connection, a gateway and DHCP for each VLAN, and the firewall.
-
 import { as64500 } from "../../circuit";
 import { home } from "./site";
 
@@ -33,7 +31,6 @@ export default as64500.device({
             },
             // #endregion trunk
         },
-        // The gateway of each VLAN.
         vlan_interface: {
             mgmt: { vlan: "mgmt", addresses: [home.addresses.router] },
             home: { vlan: "home", addresses: ["192.168.20.1/24"] },
@@ -73,7 +70,6 @@ export default as64500.device({
     firewall: {
         // #region filter
         filter: {
-            // Traffic to the router itself.
             input: {
                 default_action: "drop",
                 rules: [
@@ -84,7 +80,6 @@ export default as64500.device({
                     { description: "DNS from guests", if: { in_interface: "guests", protocol: "udp", dst_port: 53 }, then: "accept" },
                 ],
             },
-            // Traffic through the router: home and guests reach the internet, and nothing else gets through.
             forward: {
                 default_action: "drop",
                 rules: [

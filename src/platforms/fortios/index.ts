@@ -1,5 +1,3 @@
-// A change applies as it is sent. Configuration transactions are not used: on 6.2 one keeps references its own deletions dropped, and one whose session is cut off keeps what it touched locked.
-
 import type { Client, ClientChannel } from "ssh2";
 import type { Neighbor } from "../../core/cabling";
 import { Secrets } from "../../core/secrets";
@@ -40,11 +38,9 @@ import type { FortiOsNode } from "./tree";
 import { FortiOsUnsupported } from "./unsupported";
 import { FortiOsVdoms } from "./vdoms";
 
-/** A failure after which the device reloads its saved configuration, which still says to revert. */
 class Reloaded extends Error {}
 
 export class FortiOs extends Platform {
-    /** The console's login prompts, and what moves it on from where the last session left it. */
     static readonly CONSOLE: ConsoleDialect = {
         login: /login: $/,
         password: /Password: $/,
@@ -59,37 +55,28 @@ export class FortiOs extends Platform {
 
     private static readonly SUPPORTED = "6.2";
 
-    /** What the device prints when it refuses a line. */
     private static readonly REFUSED =
         /Command fail\. Return code|Unknown action|parse error|discard the setting|MUST be set|Can not config|isn't supported|(?:^|\n)Invalid /;
 
-    /** Commands that only read. `diagnose sys session filter` sets only this session's filter. `diagnose sys session clear` ends sessions, so it is not here. */
     private static readonly READS =
         /^(?:(?:show|get)\s|diagnose (?:sys session (?:filter|list|stat|full-stat)|sys top|hardware deviceinfo nic|npu np6 (?:dce|anomaly-drop|synproxy-stats|port-list|sse-stats)|netlink aggregate|debug crashlog read|lldprx (?:neighbor|port) (?:summary|details))\b|execute (?:ping|ping6|traceroute|sensor list)\b)/;
 
-    /** Commands whose effect holds only in the shell that ran them: a session filter, and entering a VDOM. */
     private static readonly HELD_IN_SHELL = /^(?:diagnose sys session filter\b|config vdom$)/;
 
-    /** The table of SNMP communities, whose names are their passwords. */
     private static readonly COMMUNITIES = "system snmp community";
 
-    /** What a VDOM's name may hold, so a name given to `circuit exec` can't carry a second command. */
     private static readonly VDOM_NAME = /^[\w-]+$/;
 
-    /** A reload of the configuration takes about two minutes. */
     private static readonly RELOAD_ATTEMPTS = 20;
     private static readonly RELOAD_INTERVAL_MS = 15_000;
 
     private static readonly SHELL_TIMEOUT_MS = 4000;
     private static readonly LOGOUT_TIMEOUT_MS = 10_000;
 
-    /** For `show` of a large section, and for a save. */
     private static readonly SLOW_COMMAND_TIMEOUT_MS = 120_000;
 
-    /** The most levels `leave` ends, so a prompt it does not expect cannot keep it looping. */
     private static readonly MAX_LEVELS = 10;
 
-    /** How much of the device's answer an error quotes. */
     private static readonly ANSWER_CHARS = 300;
     private static readonly STATUS_CHARS = 200;
 
@@ -108,7 +95,6 @@ export class FortiOs extends Platform {
 
     override readonly console = FortiOs.CONSOLE;
 
-    /** Read on a FG-3700D without BGP, where the summaries print nothing. A session's line comes from Fortinet's documentation. */
     override readonly experimentalTools: readonly Tool[] = ["bgp", "health"];
 
     override checks(device: Device): Finding[] {
@@ -125,9 +111,6 @@ export class FortiOs extends Platform {
         return FortiOsUnsupported.of(device);
     }
 
-    /**
-     * Not sent to a device yet: strict source checks, which change every interface of the VDOM, and NetFlow's timeouts, whose ranges only were tried. Syslog over TLS was sent, but no collector proved that the device checks its certificate. Delegated prefixes go only inside the server's subnet on 6.2, which the render widens; no host has shown what that does (TRAPS.md).
-     */
     override experimental(device: Device): string[] {
         const check = FortiOsRender.sourceCheck(device);
         const found = check.strict ? [...check.setting] : [];
@@ -142,23 +125,16 @@ export class FortiOs extends Platform {
             if (device.monitoring?.flow_export?.[key] !== undefined) found.push(`monitoring.flow_export.${key}`);
         for (const [name, server] of Object.entries(device.services?.dhcpv6_server ?? {}))
             if (server.prefix_delegation) found.push(`services.dhcpv6_server.${name}.prefix_delegation`);
-        // A server answers on its interface, but none has been tried on an interface in a VRF.
         for (const group of ["dhcp_server", "dhcpv6_server"] as const)
             for (const [name, server] of Object.entries(device.services?.[group] ?? {}))
                 if (FortiOsNames.settingsOf(device, server.interface)?.vrf) found.push(`services.${group}.${name}.interface`);
-        // Option 82 on a relay was applied, read back, changed, and removed on a FortiGate, but no request was relayed to see what it adds.
         for (const [name, relay] of Object.entries(device.services?.dhcp_relay ?? {}))
             if (relay.relay_agent_information) found.push(`services.dhcp_relay.${name}.relay_agent_information`);
-        // A shaping policy took several trusted interfaces as its srcintf in a test VDOM, but no session was seen to take a class by them.
         for (const { where } of Derive.trusting(device)) found.push(`${where}.qos_trust`);
-        // SNMP answers on the interfaces of its VRF, as SSH did in a VRF of a test VDOM, but no SNMP manager was in reach of the test.
         if (device.monitoring?.snmp?.vrf) found.push("monitoring.snmp.vrf");
-        // Applied, read back, changed, and removed, but no route was seen to leak: IS-IS takes neither a link between VDOMs nor a GRE tunnel, so no neighbor sent one.
         if (device.routing?.isis?.level2_to_level1) found.push("routing.isis.level2_to_level1");
-        // Applied, read back, changed, and removed, but no client used EAP: no RADIUS server was in reach of the test.
         for (const [name, access] of Object.entries(device.services?.ipsec_remote_access ?? {}))
             if (access?.radius) found.push(`services.ipsec_remote_access.${name}.radius`);
-        // Applied, read back, changed, and removed, but no session came up: 6.2 has no PPPoE server to dial, and no other was in reach.
         for (const [name] of FortiOsPppoe.clients(device)) found.push(`interfaces.pppoe_client.${name}`);
 
         return found;
@@ -172,7 +148,6 @@ export class FortiOs extends Platform {
         return FortiOs.withCli(device, (cli) => FortiOs.readConfig(cli, device), options);
     }
 
-    /** A port hears LLDP only while it, or the aggregate it is in, has `lldp-reception` on. */
     override neighbors(device: Device, _network: readonly Device[] = [], options: ReadOptions = {}): Promise<Neighbor[]> {
         return FortiOs.withCli(
             device,
@@ -185,7 +160,6 @@ export class FortiOs extends Platform {
         );
     }
 
-    /** `diagnose lldprx neighbor details` prints one `lldprx.neighbor.<n>.<field>: <value>` line per field. `port.txt` is our port, `port.id.data` the far port, and `system.name.data` the far device. */
     static neighborsOf(text: string, device: Device): Neighbor[] {
         const fields = new Map<string, Map<string, string>>();
 
@@ -220,14 +194,13 @@ export class FortiOs extends Platform {
     override async apply(device: Device, network: readonly Device[], changes: Plan, options: ApplyOptions): Promise<void> {
         await FortiOs.applyOnce(device, changes, options);
 
-        // Switching the operation mode adds a static route in each family and turns memory logging on. The plan could not see that, so one more pass takes them back.
         const switched = changes.steps.some((step) => step.send.some((line) => line.startsWith("set opmode ")));
         if (!switched) return;
 
         const again = this.plan(FortiOsRender.of(device), await this.read(device, network, options), options);
         if (!again.steps.length) return;
 
-        console.log("  the operation mode changed; applying what it added on its own");
+        console.log("  The operation mode changed, and the device added settings. Circuit applies the config again to correct them.");
         await FortiOs.applyOnce(device, again, options);
     }
 
@@ -235,18 +208,14 @@ export class FortiOs extends Platform {
         return FortiOs.READS.test(command);
     }
 
-    /** `--vdom` and `--global` need multi-VDOM mode. Whether the VDOM exists is checked once connected. */
     override contextProblem(device: Device, context: ExecContext): string | undefined {
         if (!device.system?.vdoms)
-            return `${device.name}'s config has no system.vdoms, so the device runs one VDOM and every command already runs in it: leave out --vdom and --global`;
+            return `The config of ${device.name} has no system.vdoms. Thus the device has one VDOM, and each command runs in it. Remove --vdom and --global.`;
         if ("vdom" in context && !FortiOs.VDOM_NAME.test(context.vdom))
-            return `--vdom ${JSON.stringify(context.vdom)} is not a VDOM's name: give one such as root, made of letters, digits, - and _`;
+            return `--vdom ${JSON.stringify(context.vdom)}: This is not the name of a VDOM. Write a name such as root, with only letters, digits, - and _.`;
         return undefined;
     }
 
-    /**
-     * Over SSH, each command runs on its own until a session filter is set or a VDOM entered. Either holds only in the shell that ran it, so it and every command after it run in one shell. A session in a VDOM or in the global settings runs every command in a shell that entered it first.
-     */
     override async session(device: Device, options: SessionOptions = {}): Promise<ReadSession> {
         const { context } = options;
 
@@ -301,14 +270,13 @@ export class FortiOs extends Platform {
         };
     }
 
-    /** Enter a VDOM, or the global settings. `edit` would create a VDOM that does not exist, so the name must be one the device lists first. */
     private static async enter(cli: FortiOsCli, device: Device, context: ExecContext): Promise<void> {
         const where = "vdom" in context ? context.vdom : "global";
 
         if ("vdom" in context) {
             const listed = await FortiOs.inGlobal(cli, true, async () => FortiOsVdoms.listed(await cli.run("diagnose sys vd list")));
             if (!listed.includes(context.vdom))
-                throw new Error(`${device.name} has no VDOM ${context.vdom}. It has ${listed.join(", ") || "none it lists"}.`);
+                throw new Error(`${device.name} has no VDOM ${context.vdom}. The device lists ${listed.join(", ") || "no VDOM"}.`);
 
             await cli.run("config vdom");
             await cli.run(`edit ${context.vdom}`);
@@ -319,7 +287,7 @@ export class FortiOs extends Platform {
         if (!cli.prompt.includes(`(${where})`)) {
             const prompt = cli.prompt.trim();
             await FortiOs.leave(cli);
-            throw new Error(`${device.name} did not enter ${where}: its prompt is ${prompt}`);
+            throw new Error(`${device.name} did not go into ${where}. Its prompt is ${prompt}`);
         }
     }
 
@@ -327,14 +295,10 @@ export class FortiOs extends Platform {
         return FortiOsBgpSessions.read(device, session);
     }
 
-    /** Each BGP session established before the apply must be established again. */
     override health(device: Device, _plan: Plan, options: HealthOptions = {}): Promise<HealthCheck> {
         return BgpHealth.check(this, device, options);
     }
 
-    /**
-     * A certificate's key from a variable is one line of base64, and is sent as the PEM it holds. Windows line endings become plain ones: the CLI takes each carriage return as a line, and refuses the key. A `?` would call for help, so Ctrl-V before it types it literally.
-     */
     static withSecrets(line: string): string {
         const key = line.startsWith("set private-key ");
 
@@ -359,7 +323,6 @@ export class FortiOs extends Platform {
         });
     }
 
-    /** A console session left open stays logged in, and inside whatever level it was in. */
     private static async logOut(cli: FortiOsCli): Promise<void> {
         await FortiOs.leave(cli).catch(() => undefined);
         await cli.run("exit", FortiOs.LOGOUT_TIMEOUT_MS).catch(() => undefined);
@@ -410,15 +373,14 @@ export class FortiOs extends Platform {
         }
     }
 
-    /** Returns what `get system status` printed. */
     private static async checkVersion(cli: FortiOsCli, device: Device): Promise<string> {
         const status = await cli.run("get system status");
         const version = /^Version: \S+ v(\d+)\.(\d+)\.(\d+)/m.exec(status);
 
-        if (!version) throw new Error(`${device.name} did not say which FortiOS it runs: ${status.slice(0, FortiOs.STATUS_CHARS)}`);
+        if (!version) throw new Error(`${device.name} did not tell its FortiOS version: ${status.slice(0, FortiOs.STATUS_CHARS)}`);
         if (`${version[1]}.${version[2]}` !== FortiOs.SUPPORTED) {
             throw new Error(
-                `${device.name} runs FortiOS ${version[1]}.${version[2]}.${version[3]}; this adapter renders for FortiOS ${FortiOs.SUPPORTED}`
+                `${device.name} has FortiOS ${version[1]}.${version[2]}.${version[3]}, but this adapter needs FortiOS ${FortiOs.SUPPORTED}`
             );
         }
 
@@ -437,7 +399,6 @@ export class FortiOs extends Platform {
         }
     }
 
-    /** Any command prints a password or a key as an `ENC` cipher, and a key chain's key, a certificate's key, or an SNMP community in clear. */
     override scrubOutput(text: string, command = ""): string {
         const hidden = text
             .replace(/\bENC \S+/g, "ENC <redacted>")
@@ -445,7 +406,6 @@ export class FortiOs extends Platform {
         return FortiOs.hideCommunities(hidden, command);
     }
 
-    /** An SNMP community's name is its password. `show` prints it as `set name` under `config system snmp community`, and a `get` of that table as `name: `, which only the command tells apart from any other name. */
     private static hideCommunities(text: string, command: string): string {
         const lines = text.split("\n");
         const inside: string[] = [];
@@ -463,7 +423,6 @@ export class FortiOs extends Platform {
         return shown.replace(/^(\s*name\s*: ?).*/gm, "$1<redacted>").replace(/(\bname: )\S+/g, "$1<redacted>");
     }
 
-    /** The device prints a password or an SNMPv3 key as an `ENC` cipher, a certificate's key encrypted, and the SNMP community and a key chain's key in clear. None leave the read. */
     private static scrub(text: string): string {
         const root = FortiOsTree.parse(text);
 
@@ -501,14 +460,15 @@ export class FortiOs extends Platform {
         }
 
         const text = parts.join("\n");
-        if (!/^config system global$/m.test(text)) throw new Error(`${device.name} returned no configuration`);
+        if (!/^config system global$/m.test(text)) throw new Error(`${device.name} gave no configuration`);
 
         return FortiOs.scrub(FortiOsPlan.clean(text));
     }
 
     private static async readVdoms(cli: FortiOsCli, device: Device, show: (section: string) => Promise<string>): Promise<string[]> {
         const management = FortiOsVdoms.managementOf(device);
-        if (!management) throw new Error(`${device.name} runs several VDOMs and its config has no vdoms; write system.vdoms.management`);
+        if (!management)
+            throw new Error(`${device.name} has more than one VDOM, but its config has no system.vdoms. Write system.vdoms.management.`);
 
         const parts: string[] = [];
         const inVdom = async (vdom: string, sections: readonly string[]) => {
@@ -534,13 +494,11 @@ export class FortiOs extends Platform {
             ...FortiOsRender.OPTIONAL_SECTIONS,
         ]);
 
-        // `edit` would create a VDOM that does not exist yet.
         if (listed.includes(management)) await inVdom(management, FortiOsVdoms.MANAGEMENT_SECTIONS);
 
         return parts;
     }
 
-    /** Leave every `config` and `edit` level, back to the top prompt. */
     private static async leave(cli: FortiOsCli): Promise<void> {
         for (let level = 0; level < FortiOs.MAX_LEVELS && /\(.*\) [#$] $/.test(cli.prompt); level++) await cli.run("end");
     }
@@ -551,23 +509,19 @@ export class FortiOs extends Platform {
         for (const line of multi ? FortiOsVdoms.wrap({ kind: "global" }, lines) : lines) {
             const answer = await cli.run(line);
             if (FortiOs.REFUSED.test(answer))
-                throw new Error(`the device refused ${line}: ${answer.trim().slice(0, FortiOs.ANSWER_CHARS)}`);
+                throw new Error(`The device rejected ${line}: ${answer.trim().slice(0, FortiOs.ANSWER_CHARS)}`);
         }
     }
 
-    /**
-     * The device is first set to revert what is not saved, so a refused line or a failed fresh login reloads its saved configuration. Once access is tested, the change is saved, and saving goes back to automatic.
-     */
     private static async configure(cli: FortiOsCli, plan: Plan, guard: Guard, multi: boolean): Promise<void> {
         const minutes = guard.seconds / FortiOs.SECONDS_PER_MINUTE;
         await FortiOs.setSaveMode(cli, "revert", multi, guard.seconds);
 
-        // The session still open reloads the saved configuration at once; if it cannot, the device does when the time runs out.
         const restore = async (reason: string) => {
             await FortiOs.leave(cli).catch(() => undefined);
             await FortiOs.inGlobal(cli, multi, () => cli.run("execute cfg reload")).catch(() => undefined);
             return new Reloaded(
-                `${reason}\n    the device reloads its saved configuration, which undoes what was sent, at the latest in ${minutes} minutes`
+                `${reason}\n    The device loads its saved configuration again in a maximum of ${minutes} minutes. This removes the changes that Circuit sent.`
             );
         };
 
@@ -577,43 +531,42 @@ export class FortiOs extends Platform {
                 if (answer instanceof Error) throw await restore(`${step.title}: ${line}\n    ${answer.message}`);
                 if (/System will reload/.test(answer)) {
                     throw new Reloaded(
-                        `${step.title}: ${line}\n    the rollback time ran out while the plan was sent, and the device is reloading its saved configuration`
+                        `${step.title}: ${line}\n    The rollback time was too short to send the full plan. The device loads its saved configuration again.`
                     );
                 }
 
                 if (FortiOs.REFUSED.test(answer))
-                    throw await restore(`${step.title}: ${line}\n    device said: ${answer.trim().slice(0, FortiOs.ANSWER_CHARS)}`);
+                    throw await restore(`${step.title}: ${line}\n    The device replied: ${answer.trim().slice(0, FortiOs.ANSWER_CHARS)}`);
 
-                // No line of a plan should ask; one that does is answered no and treated as refused.
                 if (FortiOsCli.QUESTION.test(cli.prompt)) {
+                    const question = cli.prompt.trim();
                     await cli.answer("n").catch(() => undefined);
-                    throw await restore(`${step.title}: ${line}\n    device asked: ${cli.prompt.trim()}`);
+                    throw await restore(`${step.title}: ${line}\n    The device showed a question: ${question}`);
                 }
             }
         }
 
-        console.log(`  sent; the device reloads its saved configuration in ${minutes} minutes unless Circuit logs in again`);
+        console.log(
+            `  Circuit sent the changes. If Circuit cannot log in again in ${minutes} minutes, the device loads its saved configuration again.`
+        );
 
         try {
             await guard.prove();
         } catch (error) {
-            throw await restore(`a fresh login failed: ${(error as Error).message}`);
+            throw await restore(`Circuit could not log in again: ${(error as Error).message}`);
         }
 
         const saved = await FortiOs.inGlobal(cli, multi, () => cli.run("execute cfg save", FortiOs.SLOW_COMMAND_TIMEOUT_MS));
         if (!/config saved|no config to be saved/.test(saved)) {
             throw new Error(
-                `Circuit logged in again, but the save failed; the device reverts in ${minutes} minutes:\n    ${saved.trim().slice(0, FortiOs.ANSWER_CHARS)}`
+                `Circuit logged in again, but the device did not save the changes. The device removes them in ${minutes} minutes:\n    ${saved.trim().slice(0, FortiOs.ANSWER_CHARS)}`
             );
         }
 
         await FortiOs.setSaveMode(cli, "automatic", multi);
-        console.log("  logged in again, saved");
+        console.log("  Circuit logged in again, and the device saved the changes.");
     }
 
-    /**
-     * After a reload the saved configuration still says to revert. Setting `cfg-save automatic` saves what runs, so Circuit sets it only once the device says nothing is left to reload.
-     */
     private static async settle(device: Device, options: ReadOptions): Promise<string> {
         for (let attempt = 0; attempt < FortiOs.RELOAD_ATTEMPTS; attempt++) {
             await new Promise((done) => setTimeout(done, FortiOs.RELOAD_INTERVAL_MS));
@@ -628,17 +581,16 @@ export class FortiOs extends Platform {
                 },
                 options
             ).catch(() => false);
-            if (settled) return "the device is back and saves changes on its own again";
+            if (settled) return "The device is available again, and saves changes automatically.";
         }
 
-        return "the device did not come back in time and still reverts every change; set `cfg-save automatic` under `config system global` (in `config global` on a device with VDOMs)";
+        return "The device was not available again in time, and it continues to remove each change. Set `cfg-save automatic` in `config system global`. On a device with VDOMs, that is in `config global`.";
     }
 
     private static async applyOnce(device: Device, plan: Plan, options: ApplyOptions): Promise<void> {
         const seconds = options.rollback * FortiOs.SECONDS_PER_MINUTE;
 
         try {
-            // A fresh login on the console tests the device's logins. A fresh SSH session tests the management path too.
             if (options.console) {
                 await FortiOs.withConsole(device, async (cli, relogin) => {
                     await FortiOs.checkVersion(cli, device);

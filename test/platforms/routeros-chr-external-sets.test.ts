@@ -1,5 +1,3 @@
-// A RouterOS CHR, which the devices workflow boots. Its forward chain drops what goes to an address set whose entries are written outside Circuit, as a DDoS detector would write them. Diff and apply leave them alone, until the config writes the set's addresses itself. Skipped without the CHR.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -7,7 +5,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Ssh } from "../../src/transport/ssh";
 
-/** The CHR's SSH, as `host:port`, with the user `operator` and the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const chr = process.env.CIRCUIT_TEST_CHR;
 const password = process.env.CIRCUIT_TEST_CHR_PASSWORD ?? "";
 
@@ -16,10 +13,8 @@ const folder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-chr-external-set
 
 const TEST_MS = 300_000;
 
-/** What the detector puts in the set, in each family. */
 const TARGETS = { ipv4: "192.0.2.7", ipv6: "2001:db8::7" };
 
-/** Runs Circuit from the sources in the lab project, and prints what it printed, so the job's log shows each plan. */
 function circuit(...args: string[]): { status: number | null; output: string } {
     const run = spawnSync("bun", [join(repo, "src", "cli", "index.ts"), ...args], {
         cwd: folder,
@@ -31,7 +26,6 @@ function circuit(...args: string[]): { status: number | null; output: string } {
     return { status: run.status, output };
 }
 
-/** Runs a command on the CHR over SSH, for what `circuit exec` refuses: adding an entry, as the detector does. */
 async function onChr(command: string): Promise<string> {
     const [host, port] = chr!.split(":");
     const client = await Ssh.connect({ host: host!, port: Number(port), user: "operator+ct", password: () => password });
@@ -44,13 +38,11 @@ async function onChr(command: string): Promise<string> {
     }
 }
 
-/** A file of the lab project. */
 function write(path: string, text: string): void {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
 }
 
-/** r-01, whose forward chain drops what goes to `ddos-targets`, written as `targets`. */
 function writeRouter(targets: string): void {
     const [host, port] = chr!.split(":");
     write(
@@ -75,7 +67,6 @@ export default lab.device({
     );
 }
 
-/** The addresses the list holds in a family, as the CHR prints them. */
 async function entries(family: "ipv4" | "ipv6"): Promise<string> {
     const menu = family === "ipv4" ? "/ip" : "/ipv6";
     return onChr(
@@ -83,7 +74,7 @@ async function entries(family: "ipv4" | "ipv6"): Promise<string> {
     );
 }
 
-describe.skipIf(!chr)("a CHR's address list written outside Circuit", () => {
+describe.skipIf(!chr)("An address list on a CHR that Circuit does not write", () => {
     beforeAll(() => {
         write("circuit.ts", `export const lab = circuit({ sites: { lab: { description: "A CHR." } } });\n`);
         writeRouter(`"external"`);
@@ -92,12 +83,12 @@ describe.skipIf(!chr)("a CHR's address list written outside Circuit", () => {
     afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
     test(
-        "apply writes the rule, says the set's entries are left alone, and adds none",
+        "The apply writes the rule, tells that it does not change the entries of the set, and adds no entries",
         async () => {
             const applied = circuit("apply", "r-01", "--confirm");
             expect(applied.status).toBe(0);
             expect(applied.output).toContain(
-                "firewall.address_sets.ddos-targets: its members are written outside Circuit, so diff and apply leave them alone"
+                "firewall.address_sets.ddos-targets: Circuit does not know the members of this set, thus diff and apply do not change them"
             );
             expect(circuit("diff", "r-01").status).toBe(0);
             expect((await entries("ipv4")).trim()).toBe("");
@@ -106,7 +97,7 @@ describe.skipIf(!chr)("a CHR's address list written outside Circuit", () => {
     );
 
     test(
-        "entries added by hand, in both families, leave diff with nothing to change",
+        "After a person adds IPv4 and IPv6 entries manually, the diff has no changes",
         async () => {
             await onChr(`/ip firewall address-list add list=ddos-targets address=${TARGETS.ipv4}`);
             await onChr(`/ipv6 firewall address-list add list=ddos-targets address=${TARGETS.ipv6}`);
@@ -119,7 +110,7 @@ describe.skipIf(!chr)("a CHR's address list written outside Circuit", () => {
     );
 
     test(
-        "once the config writes the set's addresses, apply replaces what was added by hand",
+        "When the config has the addresses of the set, the apply replaces the manual entries",
         async () => {
             writeRouter(`["192.0.2.9"]`);
             expect(circuit("apply", "r-01", "--confirm").status).toBe(0);

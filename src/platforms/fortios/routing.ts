@@ -1,5 +1,3 @@
-// BGP's policies become route maps, prefix lists, and community lists.
-
 import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
 import { Secrets } from "../../core/secrets";
@@ -21,10 +19,8 @@ import { FortiOsNames } from "./names";
 import type { FortiOsNode } from "./tree";
 import { FortiOsTree } from "./tree";
 
-/** The lengths a prefix list's rule takes within its prefix. */
 type Lengths = { ge?: number; le?: number };
 
-/** Each policy as a route map for each family, built once, with the lists its rules match. */
 class RouteMaps {
     private readonly built = new Set<string>();
 
@@ -33,17 +29,14 @@ class RouteMaps {
         private readonly device: Device
     ) {}
 
-    /** A name made of a value's words, for a list named after what it matches: `64500:*` becomes `64500-any`. */
     private static slug(value: string): string {
         return value.replace(/\*/g, "any").replace(/[^A-Za-z0-9]+/g, "-");
     }
 
-    /** A community pattern as a regular expression, `*` standing for any value of its field. */
     private static patternOf(pattern: string): string {
         return `^${pattern.replace(/\*/g, "[0-9]+")}$`;
     }
 
-    /** The route map for a policy in one family; one that rejects everything when there is no policy. */
     of(policy: string | undefined, family: Family): string {
         if (!policy) {
             if (!this.built.has(FortiOsRouting.REJECT_ALL)) {
@@ -106,7 +99,6 @@ class RouteMaps {
         if (asPath.length) entry.set("match-as-path", FortiOsTree.quote(this.asPathList(label, asPath)));
 
         if (match.standard_community) {
-            // A list takes the rule's name: one named after its values would pass the 35 characters a name may have.
             const values = [match.standard_community].flat();
             const name = values.length === 1 ? `circuit-match-${RouteMaps.slug(values[0]!)}` : label;
             const patterns = values.some((value) => value.includes("*"));
@@ -118,7 +110,6 @@ class RouteMaps {
         if (set.prepend !== undefined)
             entry.set("set-aspath", FortiOsTree.quote(Array(set.prepend).fill(this.device.routing?.bgp?.asn).join(" ")));
 
-        // Replacing the communities makes removing some needless; added ones join the new ones.
         if (set.standard_communities) {
             entry.set("set-community", FortiOsTree.quoteAll([...set.standard_communities, ...(set.add_standard_communities ?? [])]));
         } else {
@@ -134,7 +125,6 @@ class RouteMaps {
         if (set.next_hop && Address.family(set.next_hop) === family)
             entry.set(family === "ipv4" ? "set-ip-nexthop" : "set-ip6-nexthop", set.next_hop);
 
-        // Permit is the default and is not printed.
         if (rule.then === "reject") entry.set("action", "deny");
     }
 
@@ -142,7 +132,6 @@ class RouteMaps {
         return FortiOsRouting.listed(this.device.routing?.prefix_sets?.[set]) ?? [];
     }
 
-    /** A prefix list of its own, rule by rule; a prefix no length fits is left out. */
     private list(name: string, family: Family, rules: [string, Lengths | undefined][]): void {
         const rulesBlock = this.root.block(FortiOsRouting.PREFIX_LIST[family]).entry(name).block("rule");
         let number = 0;
@@ -150,7 +139,6 @@ class RouteMaps {
         for (const [prefix, lengths] of rules) if (lengths) FortiOsRouting.listRule(rulesBlock.entry(++number), family, prefix, lengths);
     }
 
-    /** An AS path list that permits a route any of these regular expressions matches. */
     private asPathList(name: string, regexes: readonly string[]): string {
         const rules = this.root.block("router aspath-list").entry(name).block("rule");
         regexes.forEach((regexp, index) =>
@@ -162,7 +150,6 @@ class RouteMaps {
         return name;
     }
 
-    /** A community list matching any of these communities, one rule each, or, expanded, any of these patterns. */
     private communities(name: string, values: readonly string[], patterns: boolean): string {
         const list = this.root.block("router community-list").entry(name);
         if (patterns) list.set("type", "expanded");
@@ -181,66 +168,52 @@ class RouteMaps {
 }
 
 export class FortiOsRouting {
-    /** The route map a session takes when its config states none, so it learns or announces nothing. */
     static readonly REJECT_ALL = "circuit-reject-all";
 
-    /** The start of the comment on a prefix list from a registry that the render did not fetch, as Studio renders it. The plan keeps the entry the device holds. */
     static readonly UNFETCHED = "Fetched by circuit diff and apply";
 
     static readonly PREFIX_LIST = { ipv4: "router prefix-list", ipv6: "router prefix-list6" } as const;
 
     static readonly ACCESS_LIST = { ipv4: "router access-list", ipv6: "router access-list6" } as const;
 
-    /** Why RPKI is refused: BGP has none on 6.2 (TRAPS.md). */
-    private static readonly NO_RPKI = "FortiOS 6.2 has no route origin validation: RPKI needs 8.0";
+    private static readonly NO_RPKI = "FortiOS 6.2 has no route origin validation. FortiOS 8.0 adds RPKI.";
 
-    /** The longest prefix of each family. */
     static readonly BITS = { ipv4: 32, ipv6: 128 } as const;
 
-    /** The route match fields that hold AS numbers. */
     private static readonly AS_FIELDS = ["as_path_contains", "first_as", "origin_as"] as const;
 
-    /** Where in the path each AS field looks: anywhere, at the start, at the end. */
     private static readonly AS_ANCHORS = {
         as_path_contains: { before: "_", after: "_" },
         first_as: { before: "^", after: "_" },
         origin_as: { before: "_", after: "$" },
     } as const;
 
-    /** The conditions a route map rule matches with its one AS path list. */
     private static readonly AS_PATH_FIELDS = ["as_path_length", ...FortiOsRouting.AS_FIELDS] as const;
 
-    /** IS-IS's `is-type` and the levels its interfaces' metrics are set at, for each level capability. */
     private static readonly ISIS_LEVELS = {
         "level-1": { type: "level-1", levels: [1] },
         "level-2": { type: "level-2-only", levels: [2] },
         "level-1-2": { type: "level-1-2", levels: [1, 2] },
     } as const;
 
-    /** The key chain that holds an IS-IS level's key, before the level's number. */
     private static readonly ISIS_KEY_CHAIN = "circuit-isis-l";
 
-    /** A key chain's key is valid from 2001, before any date the device's clock shows, with no end. The device needs both lifetimes, and prints them this way. */
     private static readonly KEY_LIFETIME = "00:00:00 01 01 2001 infinite";
 
-    /** A neighbor's settings with its group's beneath them. */
     static neighborSettings(device: Device, neighbor: Neighbor): NeighborSettings {
         const group = neighbor.neighbor_group ? device.routing?.bgp?.neighbor_groups?.[neighbor.neighbor_group] : undefined;
         return { ...group, ...neighbor };
     }
 
-    /** The families a session carries: its own, or the family of its address. */
     static familiesOfNeighbor(device: Device, neighbor: Neighbor): Family[] {
         return Derive.unicastFamilies(FortiOsRouting.neighborSettings(device, neighbor), neighbor.address);
     }
 
-    /** The prefixes a set lists, from a list or a map of named prefixes; undefined for a set a registry fills. */
     static listed(set: PrefixSet | undefined): string[] | undefined {
         if (!set || !("prefixes" in set)) return undefined;
         return Array.isArray(set.prefixes) ? [...set.prefixes] : Object.values(set.prefixes);
     }
 
-    /** Whether a static route, OSPF or BGP detects a dead neighbor with BFD, which the device then runs. */
     static usesBfd(device: Device): boolean {
         const routes = (device.routing?.static_routes ?? []).some((route) => route.bfd);
         const areas = Object.values(device.routing?.ospf?.areas ?? {});
@@ -263,14 +236,12 @@ export class FortiOsRouting {
         return family === "ipv4" ? FortiOsNames.subnet(FortiOsNames.network(prefix)) : FortiOsNames.network(prefix);
     }
 
-    /** The device prints a bound the rule does not hold as `unset`. */
     static listRule(rule: FortiOsNode, family: Family, prefix: string, lengths: Lengths = {}): void {
         rule.set(family === "ipv4" ? "prefix" : "prefix6", FortiOsRouting.listPrefix(prefix, family));
         rule.set("ge", lengths.ge ?? FortiOsTree.UNSET);
         rule.set("le", lengths.le ?? FortiOsTree.UNSET);
     }
 
-    /** The lengths a rule takes within a prefix to match lengths from `min` to `max`, or none when no length fits. A bound equal to the prefix's own length is left out. */
     static bounds(prefix: string, family: Family, min = 0, max: number = FortiOsRouting.BITS[family]): Lengths | undefined {
         const own = Address.split(FortiOsNames.network(prefix)).len;
         const low = Math.max(min, own);
@@ -280,7 +251,6 @@ export class FortiOsRouting {
         return { ...(low > own ? { ge: low } : {}), le: max };
     }
 
-    /** Each prefix set matches its prefixes and any more specific. */
     private static prefixLists(root: FortiOsNode, device: Device): void {
         for (const [name, set] of Object.entries(device.routing?.prefix_sets ?? {})) {
             if (!set) continue;
@@ -291,7 +261,6 @@ export class FortiOsRouting {
                     .block(FortiOsRouting.PREFIX_LIST[family])
                     .entry(name)
                     .set("comments", FortiOsTree.quote(`${FortiOsRouting.UNFETCHED} from ${registry} ${query}`));
-                // Without its prefixes, the list refuses every prefix, so a rule matching it matches nothing.
                 const rule = entry.block("rule").entry(1);
                 FortiOsRouting.listRule(rule, family, family === "ipv4" ? "0.0.0.0/0" : "::/0", { le: FortiOsRouting.BITS[family] });
                 rule.set("action", "deny");
@@ -313,9 +282,6 @@ export class FortiOsRouting {
             .map(FortiOsNames.network);
     }
 
-    /**
-     * An area runs on the networks of its interfaces, in the VRF they route in, which the device runs an OSPF process for. An interface with a cost, a link type, a priority, or BFD has an entry of its own. The neighbors a link sends its hellos to are the router's, each found on the link whose network holds it.
-     */
     private static ospf(root: FortiOsNode, device: Device): void {
         const ospf = device.routing?.ospf;
         if (!ospf || !(ospf.address_families ?? ["ipv4"]).includes("ipv4")) return;
@@ -344,7 +310,6 @@ export class FortiOsRouting {
                     if (type) entry.set("network-type", type);
                     if (own.hello_interval !== undefined) entry.set("hello-interval", own.hello_interval);
                     if (own.dead_interval !== undefined) entry.set("dead-interval", own.dead_interval);
-                    // `unsupported()` refuses HMAC-SHA.
                     if (own.authentication) {
                         entry.set("authentication", "md5");
                         entry.block("md5-keys").entry(own.authentication.key_id).set("key-string", Secrets.marker(own.authentication.key));
@@ -354,14 +319,12 @@ export class FortiOsRouting {
 
                 for (const address of settings?.neighbors ?? []) {
                     const neighbor = block.block("neighbor").entry(++neighbors).set("ip", address);
-                    // The device needs each neighbor's cost on a point-to-multipoint link (TRAPS.md); `unsupported()` refuses one without the link's.
                     if (settings?.network === "point-to-multipoint" && settings.cost !== undefined) neighbor.set("cost", settings.cost);
                 }
 
                 for (const prefix of FortiOsRouting.networksOf(device, name, "ipv4")) {
                     const entry = block.block("network").entry(++networks);
                     entry.set("prefix", FortiOsNames.subnet(prefix));
-                    // The backbone is the platform's default area and is not printed.
                     if (areaId !== "0.0.0.0") entry.set("area", areaId);
                 }
             }
@@ -372,23 +335,19 @@ export class FortiOsRouting {
         for (const source of ospf.redistribute ?? []) block.block(`redistribute "${source}"`).set("status", "enable");
     }
 
-    /** A point-to-multipoint link with neighbors sends its hellos to them alone, as an NBMA link does. Broadcast is the default and is not printed. */
     private static networkType(settings: OspfInterface): string | undefined {
         if (settings.network === "point-to-multipoint")
             return settings.neighbors?.length ? "point-to-multipoint-non-broadcast" : "point-to-multipoint";
         return settings.network === "broadcast" ? undefined : settings.network;
     }
 
-    /** The backbone's virtual links, each under the area it crosses, named after the far router's ID (RFC 2328, section 15). */
     private static virtualLinks(block: FortiOsNode, areas: Ospf["areas"]): void {
         for (const link of areas["0.0.0.0"]?.virtual_links ?? [])
             block.block("area").entry(link.transit_area_id, true).block("virtual-link").entry(link.router_id).set("peer", link.router_id);
     }
 
-    /** A stub area or an NSSA, the same in OSPF and OSPFv3, and the area's ranges of `family`. A border router announces a default route into an NSSA with summaries only when told to (TRAPS.md). */
     private static ospfArea(entry: FortiOsNode, area: OspfArea, family: Family): void {
         const ranges = (area.ranges ?? []).filter((range) => FortiOsNames.familyOfPrefix(range.prefix) === family);
-        // `unsupported()` refuses a range's cost, which the device has no setting for.
         ranges.forEach((range, index) => {
             const each = entry.block("range").entry(index + 1);
             each.set(family === "ipv4" ? "prefix" : "prefix6", FortiOsRouting.listPrefix(range.prefix, family));
@@ -410,7 +369,6 @@ export class FortiOsRouting {
         entry.set("nssa-default-information-originate-metric", cost);
     }
 
-    /** Every interface of an area has an entry of its own. */
     private static ospf6(root: FortiOsNode, device: Device): void {
         const ospf = device.routing?.ospf;
         if (!ospf?.address_families?.includes("ipv6")) return;
@@ -444,7 +402,6 @@ export class FortiOsRouting {
         for (const source of ospf.redistribute ?? []) block.block(`redistribute "${source}"`).set("status", "enable");
     }
 
-    /** IS-IS with wide metrics and one NET. Every interface has an entry, turned on for each family; a loopback's link type is `loopback`, which forms no adjacency. */
     private static isis(root: FortiOsNode, device: Device): void {
         const isis = device.routing?.isis;
         if (!isis) return;
@@ -453,10 +410,8 @@ export class FortiOsRouting {
         const block = root.block("router isis");
         block.set("is-type", type);
         block.set("metric-style", "wide");
-        // MD5 takes its key from a key chain only, one per level. It signs the level's LSPs and sequence number packets here, and its hellos on each interface.
         const chains = new Map<number, string>();
         for (const level of levels) {
-            // `unsupported()` refuses HMAC-SHA.
             const key = Derive.isisAuthentication(isis, level)?.key;
             if (!key) continue;
 
@@ -482,7 +437,6 @@ export class FortiOsRouting {
             sign(entry);
             if (isis.address_families.includes("ipv4")) entry.set("status", "enable");
             if (isis.address_families.includes("ipv6")) entry.set("status6", "enable");
-            // `unsupported()` refuses another link type on a loopback.
             if (device.interfaces?.loopback?.[name]) entry.set("network-type", "loopback");
             else if (settings?.network === "point-to-point") entry.set("network-type", "point-to-point");
             const metric = settings?.metric;
@@ -491,7 +445,6 @@ export class FortiOsRouting {
 
         if (isis.overload_bit) block.set("overload-bit", "enable");
 
-        // Each family leaks through an access list: `redistribute-l2-list` takes no prefix list or route map (TRAPS.md).
         const leak = isis.level2_to_level1?.import_policy;
         if (!leak) return;
         for (const family of isis.address_families) {
@@ -501,9 +454,6 @@ export class FortiOsRouting {
         }
     }
 
-    /**
-     * A policy that picks prefixes, as an access list of one family, named after it. Each rule matches its prefix alone, with `exact-match`, or each prefix of its set and what lies inside it. A rule without either matches `any`. The list permits unless told to deny, and denies what no rule matches.
-     */
     private static accessList(root: FortiOsNode, device: Device, policy: string, family: Family): string {
         const rules = root.block(FortiOsRouting.ACCESS_LIST[family]).entry(policy).block("rule");
         const key = family === "ipv4" ? "prefix" : "prefix6";
@@ -539,7 +489,6 @@ export class FortiOsRouting {
         if (bgp.confederation?.member_as.length)
             block.set("confederation-peers", FortiOsTree.quoteAll(bgp.confederation.member_as.map(String)));
 
-        // Each neighbor asks for it, and the device as a whole keeps forwarding while BGP restarts.
         const graceful = Object.values(bgp.neighbors ?? {}).some(
             (neighbor) => neighbor && FortiOsRouting.neighborSettings(device, neighbor).graceful_restart
         );
@@ -554,7 +503,6 @@ export class FortiOsRouting {
             const families = FortiOsRouting.familiesOfNeighbor(device, neighbor);
             const entry = block.block("neighbor").entry(neighbor.address);
 
-            // Both families are active unless told otherwise.
             if (!families.includes("ipv4")) entry.set("activate", "disable");
             if (!families.includes("ipv6")) entry.set("activate6", "disable");
             if (settings.bfd) entry.set("bfd", "enable");
@@ -603,9 +551,6 @@ export class FortiOsRouting {
         }
     }
 
-    /**
-     * The regular expressions an AS path list permits for a rule's one AS path condition, or none. In the AS path the device matches, ASes have spaces between them, and `_` stands for a space, the start, or the end. A range of ASes is several expressions, since a regular expression has no number ranges.
-     */
     static asPathRegexes(match: RouteMatch): string[] {
         const length = match.as_path_length;
         if (length) return FortiOsRouting.lengthRegexes(length.min ?? 0, length.max);
@@ -618,7 +563,6 @@ export class FortiOsRouting {
         return numbers.map((number) => `${before}${number}${after}`);
     }
 
-    /** A path of `min` ASes or more, and `max` or fewer when given: one AS, then one more after each space. `^[0-9]+( [0-9]+){50}` is 51 or more, and `^$` the empty path. */
     private static lengthRegexes(min: number, max: number | undefined): string[] {
         if (max === 0) return ["^$"];
 
@@ -627,7 +571,6 @@ export class FortiOsRouting {
         return min === 0 ? ["^$", ases] : [ases];
     }
 
-    /** The family a rule is limited to, by its match: a family, a prefix, or a prefix set of one family. */
     static familyOfRule(device: Device, rule: RouteRule): Family | undefined {
         const match = rule.if;
         if (match?.family) return match.family;
@@ -642,7 +585,6 @@ export class FortiOsRouting {
         return undefined;
     }
 
-    /** A policy's rules with each call replaced by the rules it calls, in order. A called policy that decides nothing hands back to the caller. A `{ communities }` rule, which Circuit writes out before the platform reads it, is left out; `unsupported()` refuses one. */
     static flatten(device: Device, policy: string, seen: string[] = [policy]): RouteRule[] {
         const flat: RouteRule[] = [];
 
@@ -658,7 +600,6 @@ export class FortiOsRouting {
         return flat;
     }
 
-    /** A policy and each one it calls, at any depth. */
     private static called(device: Device, policy: string, seen: string[] = []): string[] {
         if (seen.includes(policy)) return seen;
         seen.push(policy);
@@ -668,85 +609,93 @@ export class FortiOsRouting {
         return seen;
     }
 
-    /** Whether a policy rule is a rule on routes, not a call or a `{ communities }` rule. */
     static isRouteRule(rule: PolicyRule): rule is RouteRule {
         return !("call" in rule && rule.call !== undefined) && !("communities" in rule && rule.communities !== undefined);
     }
 
-    /** Routing the platform cannot express, or that this adapter does not yet write. */
     static gaps(device: Device): string[] {
         const found: string[] = [];
         const routing = device.routing;
 
-        if (routing?.rpki) found.push(`routing.rpki, ${FortiOsRouting.NO_RPKI}`);
-        // `router bgp` has no `config vrf-leak` (TRAPS.md).
+        if (routing?.rpki) found.push(`routing.rpki: ${FortiOsRouting.NO_RPKI}`);
         if (routing?.vrf_imports)
-            found.push("routing.vrf_imports, FortiOS 6.2 takes no routes from one VRF into another: route leaking between VRFs needs 6.4");
-        if (routing?.router_id && !routing.ospf && !routing.bgp) found.push("routing.router_id without OSPF or BGP, which each hold it");
+            found.push(
+                "routing.vrf_imports: FortiOS 6.2 cannot import routes from one VRF into a different VRF. FortiOS 6.4 adds this. Remove vrf_imports."
+            );
+        if (routing?.router_id && !routing.ospf && !routing.bgp)
+            found.push("routing.router_id without OSPF or BGP: On FortiOS, only OSPF and BGP have a router ID. Remove router_id.");
         found.push(...FortiOsRouting.tableGaps(device));
-        if (routing?.bgp && routing.bgp.asn === undefined) found.push("routing.bgp without asn, which the platform's BGP needs");
+        if (routing?.bgp && routing.bgp.asn === undefined)
+            found.push("routing.bgp without asn: BGP on FortiOS must have an AS number. Write asn.");
 
         const ospf = routing?.ospf;
-        if (ospf?.address_families?.includes("ipv6") && !routing?.router_id) found.push("routing.ospf for IPv6 without routing.router_id");
-        // OSPF runs in the VRF its interfaces route in, and OSPFv3 in the default VRF only (TRAPS.md).
+        if (ospf?.address_families?.includes("ipv6") && !routing?.router_id)
+            found.push(
+                "routing.ospf for IPv6 without routing.router_id: OSPFv3 on FortiOS must have a router ID. Write routing.router_id."
+            );
         if (ospf?.vrf && ospf.address_families?.includes("ipv6"))
-            found.push("routing.ospf.vrf with ipv6 in address_families, FortiOS 6.2 runs OSPFv3 in the default VRF only");
+            found.push(
+                "routing.ospf.vrf with ipv6 in address_families: FortiOS 6.2 has OSPFv3 only in the default VRF. Remove vrf, or remove ipv6."
+            );
 
         for (const [areaId, area] of Object.entries(ospf?.areas ?? {})) {
-            // `config range` holds a prefix, `advertise`, and a prefix to announce in its place, but no cost.
             (area.ranges ?? []).forEach((range, index) => {
                 if (range.cost !== undefined)
                     found.push(
-                        `routing.ospf.areas.${areaId}.ranges[${index}].cost, FortiOS 6.2 has no cost for a range, which takes the largest cost inside it`
+                        `routing.ospf.areas.${areaId}.ranges[${index}].cost: FortiOS 6.2 has no cost setting for a range, and uses the largest cost in the range. Remove cost.`
                     );
             });
 
             for (const [name, settings] of Object.entries(area.interfaces)) {
                 if (settings?.network === "point-to-multipoint" && settings.neighbors?.length && settings.cost === undefined)
                     found.push(
-                        `routing.ospf.areas.${areaId}.interfaces.${name}.neighbors on a point-to-multipoint link without cost, FortiOS 6.2 needs a cost for each neighbor there. Write cost on ${name}`
+                        `routing.ospf.areas.${areaId}.interfaces.${name}.neighbors on a point-to-multipoint link without cost: On such a link, FortiOS 6.2 must have a cost for each neighbor. Write cost on ${name}.`
                     );
 
                 const authentication = settings?.authentication;
                 const where = `routing.ospf.areas.${areaId}.interfaces.${name}.authentication`;
                 if (authentication && authentication.algorithm !== "md5")
-                    found.push(`${where}.algorithm ${authentication.algorithm}, FortiOS 6.2 signs OSPF with md5 only`);
-                if (authentication?.key_id === 0) found.push(`${where}.key_id 0, FortiOS numbers keys from 1`);
+                    found.push(`${where}.algorithm ${authentication.algorithm}: FortiOS 6.2 has only md5 for OSPF. Write md5.`);
+                if (authentication?.key_id === 0)
+                    found.push(`${where}.key_id 0: The first key ID on FortiOS is 1. Write a different key ID.`);
 
                 const ipv4 = FortiOsNames.addressesOf(FortiOsNames.settingsOf(device, name)).some(
                     (address) => Address.family(Address.host(address)) === "ipv4"
                 );
                 if ((ospf?.address_families ?? ["ipv4"]).includes("ipv4") && !ipv4)
-                    found.push(`routing.ospf on ${name}, which has no IPv4 address for OSPF to run on`);
+                    found.push(
+                        `routing.ospf on ${name}: This interface has no IPv4 address, and OSPF must have one. Write an IPv4 address.`
+                    );
             }
         }
 
-        // BGP has one table, the default VRF's, whatever interface reaches a neighbor (TRAPS.md).
-        const noVrf = "FortiOS 6.2 runs BGP in the default VRF only: BGP in a VRF needs 6.4";
+        const noVrf = "FortiOS 6.2 has BGP only in the default VRF. FortiOS 6.4 adds BGP in a VRF.";
         for (const [name, group] of Object.entries(routing?.bgp?.neighbor_groups ?? {}))
-            if (group?.vrf) found.push(`routing.bgp.neighbor_groups.${name}.vrf, ${noVrf}`);
-        // Neither `router isis` nor its interfaces have a setting for a topology, RFC 5120's multi-topology (TRAPS.md).
-        if (routing?.isis?.multi_topology) found.push("routing.isis.multi_topology, FortiOS routes IPv6 in IPv4's topology only");
-        // The FortiOS 6.2 CLI reference lists `password` and `md5` for `auth-mode-l1` and `auth-mode-l2`, and a key chain's key has no algorithm.
+            if (group?.vrf) found.push(`routing.bgp.neighbor_groups.${name}.vrf: ${noVrf}`);
+        if (routing?.isis?.multi_topology)
+            found.push("routing.isis.multi_topology: FortiOS has only one IS-IS topology for IPv4 and IPv6. Remove it.");
         for (const { where, authentication } of Derive.isisAuthentications(device))
             if (authentication.algorithm !== "hmac-md5")
-                found.push(`${where}, FortiOS 6.2 signs IS-IS with hmac-md5 only, not ${authentication.algorithm}`);
-        // An access list matches a prefix, or what lies inside it, with no range of lengths.
+                found.push(
+                    `${where} with algorithm ${authentication.algorithm}: FortiOS 6.2 has only hmac-md5 for IS-IS. Write algorithm: "hmac-md5", and remove key_id.`
+                );
         const leak = routing?.isis?.level2_to_level1?.import_policy;
         for (const name of leak ? FortiOsRouting.called(device, leak) : [])
             (routing?.policies?.[name] ?? []).forEach((rule, index) => {
                 if (FortiOsRouting.isRouteRule(rule) && rule.if?.prefix_length)
                     found.push(
-                        `routing.policies.${name}[${index}].if.prefix_length, in routing.isis.level2_to_level1: FortiOS leaks through an access list, which matches no prefix length. Match prefix or prefix_set`
+                        `routing.policies.${name}[${index}].if.prefix_length, in routing.isis.level2_to_level1: FortiOS uses an access list here, and an access list cannot match a prefix length. Match prefix or prefix_set.`
                     );
             });
         for (const [name, settings] of Object.entries(routing?.isis?.interfaces ?? {})) {
             const where = `routing.isis.interfaces.${name}`;
-            if (settings?.passive) found.push(`${where}.passive, FortiOS has none: only a loopback forms no adjacency`);
+            if (settings?.passive)
+                found.push(
+                    `${where}.passive: FortiOS has no passive interface for IS-IS. Only a loopback makes no adjacency. Remove passive.`
+                );
             if (settings?.network && device.interfaces?.loopback?.[name])
-                found.push(`${where}.network, a loopback's link type is loopback on FortiOS`);
-            // Neither `router isis` nor an `isis-interface` entry takes `bfd` (TRAPS.md).
-            if (settings?.bfd) found.push(`${where}.bfd, FortiOS 6.2 has no BFD for IS-IS`);
+                found.push(`${where}.network: On FortiOS, the network type of a loopback is always loopback. Remove network.`);
+            if (settings?.bfd) found.push(`${where}.bfd: FortiOS 6.2 has no BFD for IS-IS. Remove bfd.`);
         }
 
         for (const [name, neighbor] of Object.entries(routing?.bgp?.neighbors ?? {})) {
@@ -755,28 +704,31 @@ export class FortiOsRouting {
             const where = `routing.bgp.neighbors.${name}`;
             const settings = FortiOsRouting.neighborSettings(device, neighbor);
 
-            if (neighbor.vrf) found.push(`${where}.vrf, ${noVrf}`);
+            if (neighbor.vrf) found.push(`${where}.vrf: ${noVrf}`);
 
-            // A neighbor has no `role` (TRAPS.md).
-            if (settings.role) found.push(`${where}.role, FortiOS 6.2 has no BGP roles (RFC 9234)`);
-            // A neighbor has no `ttl-security-hops` (TRAPS.md).
+            if (settings.role) found.push(`${where}.role: FortiOS 6.2 has no BGP roles (RFC 9234). Remove role.`);
             if (settings.ttl_security)
                 found.push(
-                    `${where}.ttl_security, FortiOS BGP sets only the TTL it sends, and has no setting that drops packets arriving with less than 255`
+                    `${where}.ttl_security: BGP on FortiOS sets only the TTL of the packets that it sends. It has no setting to drop received packets with a TTL less than 255. Remove ttl_security.`
                 );
             if (settings.bfd && settings.multihop)
                 found.push(
-                    `${where}.bfd, FortiOS 6.2 runs single-hop BFD on a multihop session, which a peer running multihop BFD never answers`
+                    `${where}.bfd: FortiOS 6.2 uses single-hop BFD on a multihop session, and a peer with multihop BFD does not reply to it. Remove bfd.`
                 );
-            // A neighbor has no `maximum-prefix-restart` (TRAPS.md).
             if (Derive.prefixLimit(settings)?.restart_after !== undefined)
-                found.push(`${where}.max_prefixes.restart_after, FortiOS 6.2 keeps the session closed until it is cleared by hand`);
+                found.push(
+                    `${where}.max_prefixes.restart_after: FortiOS 6.2 keeps the session closed until you clear it manually. Remove restart_after.`
+                );
             if (settings.local_address && !FortiOsNames.holderOf(device, settings.local_address)) {
-                found.push(`${where}.local_address, no interface holds ${settings.local_address}`);
+                found.push(
+                    `${where}.local_address: No interface has the address ${settings.local_address}. Write the address of an interface.`
+                );
             }
 
             if (Address.family(neighbor.address) === "ipv6" && FortiOsRouting.familiesOfNeighbor(device, neighbor).includes("ipv4")) {
-                found.push(`${where}.address_families ipv4 over an IPv6 session`);
+                found.push(
+                    `${where}.address_families ipv4 on an IPv6 session: Circuit does not build this on FortiOS at this time. Add a neighbor with an IPv4 address.`
+                );
             }
         }
 
@@ -789,21 +741,22 @@ export class FortiOsRouting {
         return found;
     }
 
-    /** A table beside the main one, and policy routing to it. A static route takes the VRF of the interface it leaves through, and a policy route sends traffic to a next hop, not to a table (TRAPS.md). */
     private static tableGaps(device: Device): string[] {
         const routing = device.routing;
-        const noTables = "FortiOS 6.2 has no routing table beside its VRFs";
+        const noTables = "FortiOS 6.2 has no routing tables other than its VRFs. Use a VRF.";
         const found: string[] = [];
 
-        if (routing?.tables) found.push(`routing.tables, ${noTables}`);
+        if (routing?.tables) found.push(`routing.tables: ${noTables}`);
         if (routing?.policy_routing)
-            found.push("routing.policy_routing, FortiOS 6.2 policy routes send traffic to a next hop, not to a table");
+            found.push(
+                "routing.policy_routing: A policy route on FortiOS 6.2 sends traffic to a next hop, and not to a routing table. Remove policy_routing."
+            );
         for (const route of routing?.static_routes ?? [])
-            if (Utils.otherTable(route.routing_table)) found.push(`routing.static_routes ${route.prefix} routing_table, ${noTables}`);
+            if (Utils.otherTable(route.routing_table)) found.push(`routing.static_routes ${route.prefix} routing_table: ${noTables}`);
         for (const [name, group] of Object.entries(routing?.bgp?.neighbor_groups ?? {}))
-            if (Utils.otherTable(group?.routing_table)) found.push(`routing.bgp.neighbor_groups.${name}.routing_table, ${noTables}`);
+            if (Utils.otherTable(group?.routing_table)) found.push(`routing.bgp.neighbor_groups.${name}.routing_table: ${noTables}`);
         for (const [name, neighbor] of Object.entries(routing?.bgp?.neighbors ?? {}))
-            if (Utils.otherTable(neighbor?.routing_table)) found.push(`routing.bgp.neighbors.${name}.routing_table, ${noTables}`);
+            if (Utils.otherTable(neighbor?.routing_table)) found.push(`routing.bgp.neighbors.${name}.routing_table: ${noTables}`);
 
         return found;
     }
@@ -811,7 +764,7 @@ export class FortiOsRouting {
     private static ruleGaps(device: Device, where: string, rule: PolicyRule): string[] {
         if (!FortiOsRouting.isRouteRule(rule)) {
             return "communities" in rule && rule.communities !== undefined
-                ? [`${where}.communities, a rule Circuit writes out as route rules before the platform reads it`]
+                ? [`${where}.communities: Circuit must change this rule into route rules before the FortiOS adapter reads it.`]
                 : [];
         }
 
@@ -820,15 +773,16 @@ export class FortiOsRouting {
         const set = rule.set ?? {};
 
         if ((rule.if || rule.set) && !rule.then)
-            found.push(`${where}, a rule without then: the platform stops at the first rule that matches`);
+            found.push(`${where}: This rule has no then, but FortiOS stops at the first rule that matches. Write then.`);
 
-        if (match.rpki !== undefined) found.push(`${where}.if.rpki, ${FortiOsRouting.NO_RPKI}`);
-        if (match.large_community !== undefined) found.push(`${where}.if.large_community`);
+        if (match.rpki !== undefined) found.push(`${where}.if.rpki: ${FortiOsRouting.NO_RPKI}`);
+        if (match.large_community !== undefined)
+            found.push(`${where}.if.large_community: FortiOS 6.2 has no large communities. Remove it.`);
 
         const asPath = FortiOsRouting.AS_PATH_FIELDS.filter((field) => match[field] !== undefined);
         if (asPath.length > 1)
             found.push(
-                `${where}.if.${asPath[1]} with ${asPath[0]}: a route map rule matches one AS path list. Match each in a rule of its own`
+                `${where}.if.${asPath[1]} with ${asPath[0]}: A route map rule can match only one AS path list. Write a rule for each.`
             );
 
         for (const field of [
@@ -838,15 +792,24 @@ export class FortiOsRouting {
             "preferred_source",
             "blackhole",
         ] as const) {
-            if (set[field] !== undefined) found.push(`${where}.set.${field}`);
+            if (set[field] !== undefined)
+                found.push(`${where}.set.${field}: Circuit does not write this in a route map of FortiOS. Remove it.`);
         }
 
-        if (match.prefix && match.prefix_length) found.push(`${where}.if.prefix with prefix_length`);
-        if (match.prefix && match.prefix_set) found.push(`${where}.if.prefix with prefix_set`);
+        if (match.prefix && match.prefix_length)
+            found.push(
+                `${where}.if.prefix with prefix_length: Circuit writes only one of the two in a route map rule of FortiOS. Remove one.`
+            );
+        if (match.prefix && match.prefix_set)
+            found.push(
+                `${where}.if.prefix with prefix_set: Circuit writes only one of the two in a route map rule of FortiOS. Remove one.`
+            );
 
         const prefixSet = match.prefix_set ? device.routing?.prefix_sets?.[match.prefix_set] : undefined;
         if (prefixSet && "source" in prefixSet && match.prefix_length) {
-            found.push(`${where}.if.prefix_length with a prefix set a registry fills`);
+            found.push(
+                `${where}.if.prefix_length with a prefix set from a registry: Circuit does not build this on FortiOS at this time. Remove prefix_length.`
+            );
         }
 
         return found;

@@ -1,5 +1,3 @@
-// An address set whose members are written outside Circuit, such as by a DDoS detector. FortiOS's answers copy tako-fwl-01 (FG-3700D, 6.2.2), in a test VDOM.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device } from "../../src/model";
@@ -24,24 +22,22 @@ const firewall: Device = {
     },
 };
 
-/** A section of the render, from its `config` line to its `end`. */
 function section(text: string, name: string): string {
     const start = text.indexOf(`config ${name}\n`);
     return text.slice(start, text.indexOf("\nend\n", start) + 5);
 }
 
-test("on FortiOS the set is a group of each family holding the factory's none, which 6.2.2 needs, with the comment that marks it", () => {
+test("on FortiOS, the set is a group for each family with the member none, which 6.2.2 needs, and a comment that identifies it", () => {
     const rendered = fortiOs.render(firewall);
 
     for (const table of ["firewall addrgrp", "firewall addrgrp6"])
         expect(section(rendered, table)).toBe(
             `config ${table}\n    edit "ddos-targets"\n        set member "none"\n        set comment "Members written outside Circuit"\n    next\nend\n`
         );
-    // A rule that uses it applies to both families.
     expect(section(rendered, "firewall policy6")).toContain('set dstaddr "ddos-targets"');
 });
 
-test("on FortiOS the plan keeps the members the device holds, and the addresses they are", () => {
+test("on FortiOS, the plan keeps the members on the device and their addresses", () => {
     const rendered = fortiOs.render(firewall);
     const held = rendered
         .replace(
@@ -53,7 +49,7 @@ test("on FortiOS the plan keeps the members the device holds, and the addresses 
     expect(fortiOs.plan(rendered, held, options).steps).toEqual([]);
 });
 
-test("on FortiOS a new group is created holding none", () => {
+test("on FortiOS, a new group contains the member none", () => {
     const rendered = fortiOs.render(firewall);
     const without = rendered.replace(section(rendered, "firewall addrgrp"), "config firewall addrgrp\nend\n");
 
@@ -67,27 +63,31 @@ test("on FortiOS a new group is created holding none", () => {
     ]);
 });
 
-test("on RouterOS the list's entries stay as the router holds them", () => {
+test("on RouterOS, the entries of the list stay as the router has them", () => {
     const router = { ...Fixtures.device("platforms--example-router"), firewall: firewall.firewall };
     const routerOs = Platforms.get("routeros");
     const rendered = routerOs.render(router);
-    // Entries the detector added, printed after the rest.
     const held = `${rendered}/ip firewall address-list\nadd address=192.0.2.7 list=ddos-targets\n/ipv6 firewall address-list\nadd address=2001:db8::7/128 list=ddos-targets\n`;
 
     expect(rendered).toContain("# generated ddos-targets");
     expect(routerOs.plan(rendered, held, options).steps).toEqual([]);
 });
 
-test("validate says the set's members are left alone, and other platforms refuse it", () => {
+test("validate shows that Circuit does not change the members of the set, and the other platforms reject it", () => {
     expect(Checks.run([firewall], undefined, {}).map((finding) => `${finding.level} ${finding.message}`)).toContain(
-        "warning firewall.address_sets.ddos-targets: its members are written outside Circuit, so diff and apply leave them alone"
+        "warning firewall.address_sets.ddos-targets: Circuit does not know the members of this set, thus diff and apply do not change them."
     );
 
-    for (const platform of ["junos", "vrp", "raisecom-ros"])
+    const reasons = {
+        junos: ": At this time, Circuit builds this only on RouterOS and FortiOS. Write the prefixes.",
+        vrp: ": Only RouterOS and FortiOS have this function in Circuit at this time. Write the prefixes.",
+        "raisecom-ros": ": Circuit builds this only on RouterOS and FortiOS at this time. Write the addresses of the set.",
+    };
+    for (const [platform, reason] of Object.entries(reasons))
         expect(
             Platforms.get(platform).unsupported({
                 ...Fixtures.device(Fixtures.ofPlatform(platform)[0]!),
                 firewall: { address_sets: { "ddos-targets": "external" } },
             })
-        ).toContain('firewall.address_sets.ddos-targets "external", which only RouterOS and FortiOS build for now');
+        ).toContain(`firewall.address_sets.ddos-targets "external"${reason}`);
 });

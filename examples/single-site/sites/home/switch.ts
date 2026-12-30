@@ -1,5 +1,3 @@
-// The switch: a port for each device on the site, in the VLAN it belongs to.
-
 import { as64500 } from "../../circuit";
 import { home } from "./site";
 

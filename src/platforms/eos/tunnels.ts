@@ -3,25 +3,18 @@ import { Derive } from "../../core/derive";
 import type { Device, EvpnVxlan, Gre } from "../../model";
 import { EosNames } from "./names";
 
-/** One VXLAN segment in EVPN, with the ID of its VLAN. */
 type Segment = { id: number; vxlan: EvpnVxlan };
 
-/** The route targets of a segment or a VRF. */
 type Targets = { import?: readonly string[]; export?: readonly string[] };
 
-/** VXLAN segments in EVPN and GRE tunnels, under EOS's multi-agent routing model. A VRF's distinguisher and targets mean an L3VPN over vpnv4 and vpnv6, which is not built. */
 export class EosTunnels {
-    /** EOS has one VXLAN interface, which holds every segment. */
     private static readonly VXLAN = "Vxlan1";
 
-    /** EOS prints a UDP port for VXLAN whatever it is, and its own is IANA's (RFC 7348). */
     private static readonly VXLAN_PORT = 4789;
 
-    /** What EOS takes across all GRE interfaces: their number, and their different source addresses (Arista's IPv4 manual). */
     private static readonly GRE_MOST = 256;
     private static readonly GRE_SOURCES = 16;
 
-    /** Key patterns this file renders, as `EosUnsupported.RENDERED` takes them. A segment's description and MAC address are not: Vxlan1 holds every segment. */
     static readonly RENDERED: readonly string[] = [
         ...["description", "local_address", "remote_address", "addresses", "vrf", "mtu", "exchange"].map(
             (key) => `interfaces.gre.*.${key}`
@@ -30,7 +23,6 @@ export class EosTunnels {
         ...["route_distinguisher", "route_targets.import", "route_targets.export"].map((key) => `interfaces.vxlan.*.evpn.${key}`),
     ];
 
-    /** The VXLAN interface, then the GRE interfaces: each a block at the top level. */
     static lines(device: Device): string[] {
         const gre = Object.keys(device.interfaces?.gre ?? {}).flatMap((name) => [
             `interface ${EosNames.gre(device, name)}`,
@@ -40,7 +32,6 @@ export class EosTunnels {
         return [...gre, ...EosTunnels.vxlan(device)];
     }
 
-    /** The lines inside the block of the GRE interface `name`. A VXLAN segment has none of its own: `Vxlan1` holds every segment. */
     static interfaceLines(device: Device, name: string): string[] {
         const gre = device.interfaces?.gre?.[name];
         if (!gre) return [];
@@ -51,7 +42,6 @@ export class EosTunnels {
         return [
             ...(gre.description === undefined ? [] : [`description ${gre.description}`]),
             ...(gre.mtu === undefined ? [] : [`mtu ${gre.mtu}`]),
-            // An interface prints its VRF before its addresses.
             ...(gre.vrf === undefined ? [] : [`vrf ${gre.vrf}`]),
             ...ipv4.map((address, index) => `ip address ${address}${index ? " secondary" : ""}`),
             "tunnel mode gre",
@@ -60,7 +50,6 @@ export class EosTunnels {
         ];
     }
 
-    /** The `vlan` block of each EVPN segment, in the order of the VLAN IDs, for `router bgp`: its distinguisher, its targets, and the MAC addresses it learns. */
     static bgpLines(device: Device): string[] {
         return EosTunnels.segments(device).flatMap(({ id, vxlan: { evpn } }) => [
             `vlan ${id}`,
@@ -72,7 +61,6 @@ export class EosTunnels {
         ]);
     }
 
-    /** Values of keys in `RENDERED` that EOS can't take, and the tunnels that are not built. */
     static refused(device: Device): string[] {
         return [...EosTunnels.vxlanGaps(device), ...EosTunnels.greGaps(device)];
     }
@@ -81,14 +69,12 @@ export class EosTunnels {
         return lines.map((line) => `${EosNames.INDENT}${line}`);
     }
 
-    /** Each segment in EVPN, by the ID of its VLAN. */
     private static segments(device: Device): Segment[] {
         return Derive.evpnVxlans(device)
             .map(([, vxlan]) => ({ id: device.switching!.vlans![vxlan.access_vlan]!.id, vxlan }))
             .sort((a, b) => a.id - b.id);
     }
 
-    /** The targets of a segment: one `both` for a target in both lists, then the others as they go. */
     private static vlanTargets(targets: Targets): string[] {
         const imported = [...new Set(targets.import ?? [])];
         const exported = [...new Set(targets.export ?? [])];
@@ -101,7 +87,6 @@ export class EosTunnels {
         ];
     }
 
-    /** `interface Vxlan1`: the loopback the VTEP takes its address from, the UDP port, and each segment's VLAN and VNI. Nothing without a segment. */
     private static vxlan(device: Device): string[] {
         const found = Derive.evpnVxlans(device);
         if (!found.length) return [];
@@ -118,7 +103,6 @@ export class EosTunnels {
         ];
     }
 
-    /** The loopback that holds an address, and whether it is the first IPv4 address of the loopback, which EOS takes as its own. */
     private static loopback(device: Device, local: string): { name: string; primary: boolean } | undefined {
         const wanted = Address.canonical(Address.host(local));
 
@@ -134,14 +118,13 @@ export class EosTunnels {
         return undefined;
     }
 
-    /** What one `Vxlan1` can't hold, and the VXLANs that are not segments: a point-to-point VXLAN routes, and EOS's VXLAN bridges a VLAN. */
     private static vxlanGaps(device: Device): string[] {
         const found: string[] = [];
 
         for (const [name, vxlan] of Object.entries(device.interfaces?.vxlan ?? {})) {
             if (vxlan && !vxlan.evpn)
                 found.push(
-                    `interfaces.vxlan.${name}, a point-to-point VXLAN tunnel: EOS's VXLAN bridges the frames of a VLAN and takes no address. Write a segment in EVPN with an access_vlan, or remove it`
+                    `interfaces.vxlan.${name}: This is a point-to-point VXLAN tunnel. VXLAN on EOS bridges the frames of a VLAN and has no address. Write a segment in EVPN with an access_vlan, or remove it.`
                 );
         }
 
@@ -155,34 +138,33 @@ export class EosTunnels {
 
             if (Address.family(local) === "ipv6")
                 found.push(
-                    `${where}.local_address ${local}, IPv6: EOS carries VXLAN over an IPv6 underlay only with its own TCAM profile and \`vxlan encapsulation ipv6\`, which Circuit doesn't build yet. Write an IPv4 address of a loopback`
+                    `${where}.local_address ${local}: The address is IPv6. For IPv6, EOS needs a special TCAM profile and \`vxlan encapsulation ipv6\`, and Circuit does not build them at this time. Write an IPv4 address of a loopback.`
                 );
             else {
                 const loopback = EosTunnels.loopback(device, local);
                 if (!loopback)
                     found.push(
-                        `${where}.local_address ${local}, no loopback holds it: EOS takes the loopback as the source of the VTEP's address, so write an address of one`
+                        `${where}.local_address ${local}: No loopback has this address. EOS uses a loopback as the source of the VTEP address. Write the address of a loopback.`
                     );
                 else if (!loopback.primary)
                     found.push(
-                        `${where}.local_address ${local}, not the first IPv4 address of loopback ${loopback.name}: EOS uses the loopback's primary address as the VTEP. Write it first`
+                        `${where}.local_address ${local}: This is not the first IPv4 address of loopback ${loopback.name}. EOS uses the primary address of the loopback as the VTEP. Write this address first.`
                     );
             }
         }
 
         if (locals.size > 1)
             found.push(
-                `interfaces.vxlan, segments from ${[...locals].join(" and ")}: EOS has one Vxlan1, which has one source interface. Write the same local_address on every segment`
+                `interfaces.vxlan: The segments have the local addresses ${[...locals].join(" and ")}. EOS has one Vxlan1, with one source interface. Write the same local_address on each segment.`
             );
         if (ports.size > 1)
             found.push(
-                `interfaces.vxlan, segments on UDP ports ${[...ports].join(" and ")}: EOS has one Vxlan1, which has one UDP port. Write the same port on every segment`
+                `interfaces.vxlan: The segments have the UDP ports ${[...ports].join(" and ")}. EOS has one Vxlan1, with one UDP port. Write the same port on each segment.`
             );
 
         return found;
     }
 
-    /** What a GRE interface can't be on EOS: IPv6, an address no port holds, and beside VXLAN or past the hardware's limits. */
     private static greGaps(device: Device): string[] {
         const found: string[] = [];
         const tunnels = Object.entries(device.interfaces?.gre ?? {}).flatMap(([name, gre]) => (gre ? [[name, gre] as [string, Gre]] : []));
@@ -205,29 +187,33 @@ export class EosTunnels {
                 ["remote_address", gre.remote_address],
             ] as const)
                 if (Address.family(address) === "ipv6")
-                    found.push(`${where}.${key} ${address}, IPv6: Arista's manual says EOS has no IPv6 GRE tunnels. Write an IPv4 address`);
+                    found.push(
+                        `${where}.${key} ${address}: The address is IPv6, and the Arista manual shows no IPv6 GRE tunnels on EOS. Write an IPv4 address.`
+                    );
 
             if (Address.family(local) === "ipv4" && !held.has(Address.canonical(local)))
                 found.push(
-                    `${where}.local_address ${local}, no port or interface holds it: EOS takes a local address of the switch as the source`
+                    `${where}.local_address ${local}: No port or interface has this address. EOS uses a local address of the switch as the source.`
                 );
 
             if ((gre.addresses ?? []).some((entry) => typeof entry === "string" && Address.family(entry) === "ipv6"))
                 found.push(
-                    `${where}.addresses, IPv6: Arista's manual describes IPv4 over IPv4 GRE tunnels, and Circuit doesn't build IPv6 over them yet`
+                    `${where}.addresses: The address is IPv6. The Arista manual shows GRE tunnels with IPv4 in IPv4, and Circuit does not build IPv6 in them at this time.`
                 );
         }
 
         if (tunnels.length > EosTunnels.GRE_MOST)
-            found.push(`interfaces.gre, ${tunnels.length} tunnels: EOS takes ${EosTunnels.GRE_MOST} at most`);
+            found.push(`interfaces.gre: The config has ${tunnels.length} tunnels. EOS accepts a maximum of ${EosTunnels.GRE_MOST}.`);
 
         const sources = new Set(tunnels.map(([, gre]) => Address.canonical(Address.host(gre.local_address))));
         if (sources.size > EosTunnels.GRE_SOURCES)
-            found.push(`interfaces.gre, ${sources.size} local addresses: EOS takes ${EosTunnels.GRE_SOURCES} different ones at most`);
+            found.push(
+                `interfaces.gre: The tunnels have ${sources.size} different local addresses. EOS accepts a maximum of ${EosTunnels.GRE_SOURCES}.`
+            );
 
         if (tunnels.length && Derive.evpnVxlans(device).length)
             found.push(
-                "interfaces.gre, beside a VXLAN segment: Arista's manual says GRE tunnel interfaces and VXLAN can't coexist. Remove one of them"
+                "interfaces.gre together with a VXLAN segment: The Arista manual does not permit GRE tunnel interfaces together with VXLAN. Remove one of them."
             );
 
         return found;

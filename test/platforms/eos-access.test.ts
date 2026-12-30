@@ -9,7 +9,6 @@ const KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9o
 const SECOND_KEY =
     "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg= lab@terramix";
 
-/** A core switch of Terramix: a loopback, and a management port in its own VRF. */
 const core = {
     name: "core-01",
     site: "lab",
@@ -27,7 +26,7 @@ const core = {
 const withSystem = (system: Device["system"]): Device => ({ ...core, system: { users: { admin: ADMIN }, ...system } }) as Device;
 const withManagement = (management: Device["management"]): Device => ({ ...core, management }) as Device;
 
-test("a user is written as EOS prints it, and the account EOS comes with is removed when the config has no admin", () => {
+test("the render writes a user as EOS prints it, and removes the factory user when the config has no admin", () => {
     expect(EosAccess.lines(core)).toEqual([
         "username admin privilege 15 role network-admin secret sha512 <secret:TERRAMIX_ADMIN_PASSWORD>",
         "management ssh",
@@ -40,7 +39,7 @@ test("a user is written as EOS prints it, and the account EOS comes with is remo
     expect(EosAccess.refused(core)).toEqual([]);
 });
 
-test("a user's keys follow its line, the second as the secondary key", () => {
+test("the keys of a user come after its line, and the second key is the secondary key", () => {
     const keyed = withSystem({ users: { admin: { ...ADMIN, ssh_keys: [KEY, SECOND_KEY] } } });
     expect(EosAccess.lines(keyed).slice(0, 3)).toEqual([
         "username admin privilege 15 role network-admin secret sha512 <secret:TERRAMIX_ADMIN_PASSWORD>",
@@ -50,29 +49,29 @@ test("a user's keys follow its line, the second as the secondary key", () => {
     expect(EosAccess.refused(keyed)).toEqual([]);
 });
 
-test("EOS refuses a third key, a description, and a name its CLI can't take", () => {
+test("Circuit rejects a third key, a description, and a name that the EOS CLI cannot accept", () => {
     const third = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7 noc@terramix";
     const device = withSystem({
         users: { admin: { ...ADMIN, ssh_keys: [KEY, SECOND_KEY, third], description: "NOC" }, "a b": ADMIN, "x|y": ADMIN, "ops?": ADMIN },
     });
 
     expect(EosAccess.refused(device)).toEqual([
-        "system.users.admin.description, EOS keeps no description for a user: leave it out",
-        "system.users.admin.ssh_keys, EOS takes 2 keys for a user, ssh-key and ssh-key secondary: write 2 at most",
-        expect.stringMatching(/^system\.users\.a b, EOS takes a name that starts with a letter or a digit/),
-        expect.stringMatching(/^system\.users\.x\|y, EOS takes a name/),
-        expect.stringMatching(/^system\.users\.ops\?, EOS takes a name/),
+        "system.users.admin.description: EOS does not keep a description for a user. Remove it.",
+        "system.users.admin.ssh_keys: EOS accepts 2 keys for a user, ssh-key and ssh-key secondary. Write a maximum of 2.",
+        expect.stringMatching(/^system\.users\.a b: EOS does not accept this name\. A name starts with a letter or a digit/),
+        expect.stringMatching(/^system\.users\.x\|y: EOS does not accept this name/),
+        expect.stringMatching(/^system\.users\.ops\?: EOS does not accept this name/),
     ]);
 });
 
-test("Circuit reads the whole configuration as its connection user, which only an admin sees", () => {
+test("the connection user must be an admin, because only an admin sees the full configuration", () => {
     const device = {
         ...withSystem({ users: { admin: ADMIN, read: { role: "read-only", password: { secret: "NOVARAM_NOC_PASSWORD" } } } }),
         connection: { user: "read", console: { port: "/dev/cu.usbserial-1110", baud: 9600 } },
     } as Device;
 
     expect(EosAccess.refused(device)).toEqual([
-        "system.users.read.role read-only, Circuit logs in as this user and reads the whole configuration, which only an admin sees on EOS: connect as an admin",
+        "system.users.read.role read-only: Circuit logs in as this user and reads the full configuration. On EOS, only an admin can read it. Connect as an admin.",
     ]);
 });
 
@@ -81,7 +80,7 @@ const noc = {
     ops: { role: "operator", password: { secret: "NOVARAM_OPS_PASSWORD" } },
 } as const;
 
-test("read-only and operator are roles of Circuit's own, and EOS enforces roles only with command authorization on the console too", () => {
+test("read-only and operator are roles that Circuit writes, and command authorization applies them on the console too", () => {
     const lines = EosAccess.lines(withSystem({ users: { admin: ADMIN, ...noc } }));
 
     expect(lines.filter((line) => line.startsWith("username "))).toEqual([
@@ -95,7 +94,7 @@ test("read-only and operator are roles of Circuit's own, and EOS enforces roles 
     expect(lines).toContain("aaa authorization serial-console");
 });
 
-test("a config of admins alone writes no role and no authorization, and a role nobody takes is not written", () => {
+test("a config with only admins has no role and no authorization, and the render does not write a role that no user has", () => {
     const lines = EosAccess.lines(withSystem({ users: { admin: ADMIN, ops: noc.ops } }));
     expect(lines).toContain("role circuit-operator");
     expect(lines).not.toContain("role circuit-read-only");
@@ -105,7 +104,6 @@ test("a config of admins alone writes no role and no authorization, and a role n
     expect(admins).not.toContain("aaa authorization");
 });
 
-/** The rules of a role, as the lines under its header. */
 function rulesOf(lines: readonly string[], role: string): string[] {
     const start = lines.indexOf(`role ${role}`);
     const rules: string[] = [];
@@ -116,7 +114,7 @@ function rulesOf(lines: readonly string[], role: string): string[] {
     return rules;
 }
 
-test("read-only runs what reads, reads the configuration only as sanitized, and is refused every command no rule permits", () => {
+test("read-only can only read, sees only the `sanitized` configuration, and cannot run a command that no rule lets through", () => {
     const rules = rulesOf(EosAccess.lines(withSystem({ users: { admin: ADMIN, read: noc.read } })), "circuit-read-only");
 
     expect(rules.map((rule) => rule.split(" ").slice(0, 5).join(" "))).toEqual([
@@ -128,13 +126,11 @@ test("read-only runs what reads, reads the configuration only as sanitized, and 
         "60 permit mode exec command",
     ]);
     expect(rules[3]).toMatch(/command \^show running-config sanitized/);
-    // The deny comes before the permit that would let `show running-config` through.
     expect(rules[4]).toMatch(/command \^show \(running-config\|startup-config\|session-config\|.*tech-support/);
-    // Nothing writes, changes, or reloads: no rule names configure, reload, copy, or bash.
     expect(rules.join("\n")).not.toMatch(/configure|reload|copy|bash|redirect|tee|append|email/);
 });
 
-test("operator also configures and reloads, and in a configuration mode may not read, do, or change who logs in", () => {
+test("operator can also configure and reload, but in a configuration mode it cannot read, use do, or change the logins", () => {
     const lines = EosAccess.lines(withSystem({ users: { admin: ADMIN, ops: noc.ops } }));
     const rules = rulesOf(lines, "circuit-operator");
     const readOnly = rulesOf(EosAccess.lines(withSystem({ users: { admin: ADMIN, read: noc.read } })), "circuit-read-only");
@@ -159,7 +155,7 @@ test("operator also configures and reloads, and in a configuration mode may not 
     expect(rules[11]).toBe("120 permit mode config-all command .*");
 });
 
-test("no line holds a ?, which opens the CLI's help and changes the line without an error", () => {
+test("no line contains a ?, which opens the help of the CLI and changes the line without an error", () => {
     const everything = {
         ...core,
         system: {
@@ -172,7 +168,7 @@ test("no line holds a ?, which opens the CLI's help and changes the line without
     expect(EosAccess.lines(everything).filter((line) => line.includes("?"))).toEqual([]);
 });
 
-test("TACACS+ servers are asked after the device's own users, with their keys as text, and take the role of remote_role", () => {
+test("TACACS+ servers come after the users of the device, have their keys as text, and give the role of remote_role", () => {
     const device = withSystem({
         aaa: {
             tacacs: [
@@ -202,7 +198,7 @@ test("TACACS+ servers are asked after the device's own users, with their keys as
     expect(EosAccess.refused(device)).toEqual([]);
 });
 
-test("RADIUS servers in a VRF are sent to from the interface of that VRF, and ports at RADIUS's own default don't print", () => {
+test("RADIUS servers in a VRF use the interface of that VRF, and the default RADIUS ports do not print", () => {
     const device = withSystem({
         aaa: {
             radius: [
@@ -245,7 +241,7 @@ test("RADIUS servers in a VRF are sent to from the interface of that VRF, and po
     expect(EosAccess.refused(device)).toEqual([]);
 });
 
-test("EOS sends to the servers of a VRF from one interface, and from an interface that holds the address first", () => {
+test("EOS sends to the servers of a VRF from one interface, and the address must be the first of that interface", () => {
     const device = withSystem({
         aaa: {
             radius: [
@@ -256,7 +252,7 @@ test("EOS sends to the servers of a VRF from one interface, and from an interfac
         },
     });
     expect(EosAccess.refused(device)).toEqual([
-        "system.aaa.radius source_address, EOS sends to every server from one interface: write the same on each",
+        "system.aaa.radius source_address: EOS sends to all servers from one interface. Write the same address on each server.",
     ]);
 
     const stray = withSystem({
@@ -267,11 +263,10 @@ test("EOS sends to the servers of a VRF from one interface, and from an interfac
     });
     expect(EosAccess.refused(stray)).toEqual([
         expect.stringMatching(
-            /^system\.aaa\.tacacs\[0\]\.source_address 192\.0\.2\.77, EOS sends from an interface, and none has this as its first IPv4 address/
+            /^system\.aaa\.tacacs\[0\]\.source_address 192\.0\.2\.77: EOS sends from an interface\. No interface has this as its first IPv4 address/
         ),
     ]);
 
-    // The loopback has two IPv6 addresses, so EOS has no way to pick one.
     const twice = {
         ...core,
         interfaces: { loopback: { lo0: { addresses: ["192.0.2.1/32", "2001:db8::1/128", "2001:db8::2/128"] } } },
@@ -288,7 +283,6 @@ test("EOS sends to the servers of a VRF from one interface, and from an interfac
     } as Device;
     expect(EosAccess.refused(v6)).toHaveLength(1);
 
-    // With one IPv6 address on the interface, EOS sends from it.
     const once = { ...v6, interfaces: core.interfaces } as Device;
     expect(EosAccess.refused(once)).toEqual([]);
     expect(EosAccess.lines(once)).toContain("ip tacacs source-interface Loopback0");
@@ -317,7 +311,7 @@ test("SSH answers the sources of its ACLs, on its port, with the strong algorith
     expect(EosAccess.refused(device)).toEqual([]);
 });
 
-test("SSH's own sources replace management.allow, and an address set named in management.allow is its prefixes", () => {
+test("the sources of SSH replace `management.allow`, and an address set there becomes its prefixes", () => {
     const own = withManagement({ allow: ["198.51.100.0/24"], ssh: { allow: ["203.0.113.0/24"] } });
     expect(EosAccess.lines(own)).toContain("   10 permit 203.0.113.0/24");
     expect(EosAccess.lines(own)).not.toContain("   10 permit 198.51.100.0/24");
@@ -330,12 +324,12 @@ test("SSH's own sources replace management.allow, and an address set named in ma
     expect(EosAccess.lines(named)).toContain("   10 permit 198.51.100.0/24");
 });
 
-test("weak_crypto leaves the algorithms to EOS, and a port of 22 is the default and doesn't print", () => {
+test("`weak_crypto` keeps the algorithms of EOS, and port 22 is the default and does not print", () => {
     const lines = EosAccess.lines(withManagement({ ssh: { weak_crypto: true, port: 22 } }));
     expect(lines.slice(1)).toEqual(["management ssh"]);
 });
 
-test("SSH in a VRF answers there only, with its ACL bound to that VRF", () => {
+test("SSH in a VRF answers only there, and its ACL applies to that VRF", () => {
     const lines = EosAccess.lines(withManagement({ allow: ["198.51.100.0/24"], ssh: { vrf: "oob", weak_crypto: true } }));
     expect(lines.slice(lines.indexOf("management ssh"))).toEqual([
         "management ssh",
@@ -348,7 +342,7 @@ test("SSH in a VRF answers there only, with its ACL bound to that VRF", () => {
     ]);
 });
 
-test("Telnet is off until it is written, and then takes its sources and VRF like SSH", () => {
+test("the Telnet server is off without its key, and with the key it has sources and a VRF as SSH does", () => {
     expect(EosAccess.lines(withManagement({ ssh: {} })).join("\n")).not.toContain("management telnet");
 
     const lines = EosAccess.lines(withManagement({ ssh: {}, telnet: { allow: ["198.51.100.0/24"], vrf: "oob" } }));
@@ -367,7 +361,7 @@ test("Telnet is off until it is written, and then takes its sources and VRF like
     ]);
 });
 
-test("the API is one server: HTTP on a port, HTTPS turned off when only HTTP is written, and both in one VRF", () => {
+test("the API is one server with HTTP on a port, HTTPS off when only HTTP is in the config, and one VRF", () => {
     const tail = (device: Device) => {
         const lines = EosAccess.lines(device);
         return lines.slice(lines.indexOf("management api http-commands"));
@@ -389,7 +383,6 @@ test("the API is one server: HTTP on a port, HTTPS turned off when only HTTP is 
         "      no shutdown",
     ]);
 
-    // HTTPS is on from the factory default, so it needs no line: a port of 443 is the default, and HTTP's 80 too.
     expect(tail(withManagement({ ssh: {}, api_tls: { port: 443 } }))).toEqual(["management api http-commands", "   no shutdown"]);
     expect(tail(withManagement({ ssh: {}, api: { port: 80 }, api_tls: {} }))).toEqual([
         "management api http-commands",
@@ -398,17 +391,17 @@ test("the API is one server: HTTP on a port, HTTPS turned off when only HTTP is 
     ]);
 });
 
-test("the password for privileged mode is written as a SHA-512 hash, like a user's", () => {
+test("the password for privileged mode is a SHA-512 hash, as the password of a user is", () => {
     const lines = EosAccess.lines(withManagement({ ssh: {}, privilege_password: { secret: "TERRAMIX_ENABLE_PASSWORD" } }));
     expect(lines).toContain("enable password sha512 <secret:TERRAMIX_ENABLE_PASSWORD>");
     expect(EosAccess.lines(withManagement({ ssh: {} })).join("\n")).not.toContain("enable password");
 });
 
-test("EOS has no source list for its API, so an API beside a list of sources is refused", () => {
+test("EOS has no source list for its API, thus Circuit rejects an API together with a list of sources", () => {
     const shared = withManagement({ allow: ["198.51.100.0/24"], ssh: {}, api: {}, api_tls: {} });
     expect(EosAccess.refused(shared)).toEqual([
-        "management.api, EOS 4.29 takes no sources for its API: leave out management.api.allow and management.allow, or turn the API off",
-        "management.api_tls, EOS 4.29 takes no sources for its API: leave out management.api_tls.allow and management.allow, or turn the API off",
+        "management.api: EOS 4.29 cannot limit the sources of its API. Remove management.api.allow and management.allow, or remove the API.",
+        "management.api_tls: EOS 4.29 cannot limit the sources of its API. Remove management.api_tls.allow and management.allow, or remove the API.",
     ]);
 
     const own = withManagement({ ssh: {}, api_tls: { allow: ["198.51.100.0/24"] } });
@@ -416,15 +409,15 @@ test("EOS has no source list for its API, so an API beside a list of sources is 
     expect(EosAccess.refused(withManagement({ ssh: {}, api: {}, api_tls: {} }))).toEqual([]);
 });
 
-test("the API serves HTTP and HTTPS in the same VRF, and takes a certificate from files on the switch", () => {
+test("the API has HTTP and HTTPS in the same VRF, and reads its certificate from files on the switch", () => {
     const device = withManagement({ ssh: {}, api: {}, api_tls: { vrf: "oob", certificate: "api" } });
     expect(EosAccess.refused(device)).toEqual([
-        "management.api_tls.vrf, EOS serves the API over HTTP and HTTPS in the same VRF: write the same vrf on both",
-        "management.api_tls.certificate api, EOS takes its API certificate from files on the switch, which Circuit doesn't load: leave it out for the switch's own certificate",
+        "management.api_tls.vrf: EOS supplies the API through HTTP and HTTPS in the same VRF. Write the same vrf in management.api and management.api_tls.",
+        "management.api_tls.certificate api: EOS reads its API certificate from files on the switch, and Circuit does not load them. If you remove this key, EOS uses the certificate of the switch.",
     ]);
 });
 
-test("EOS has no web interface, FTP server, native protocol, or console password, and sets no limit of failed attempts", () => {
+test("EOS has no web interface, FTP server, native protocol, console password, or limit on incorrect logins", () => {
     const device = withManagement({
         ssh: { auth_retries: 3 },
         telnet: { port: 2323 },
@@ -437,18 +430,18 @@ test("EOS has no web interface, FTP server, native protocol, or console password
     });
 
     expect(EosAccess.refused(device)).toEqual([
-        "management.interfaces, which Circuit doesn't build on EOS yet: limit the sources with allow",
-        "management.ssh.auth_retries 3, EOS sets no limit for one connection: leave it out",
-        "management.telnet.port 2323, EOS's Telnet server listens on 23: leave it out",
-        "management.http, EOS has no web interface, only the API: write management.api or leave it out",
-        "management.https, EOS has no web interface, only the API: write management.api_tls or leave it out",
-        "management.ftp, EOS has no FTP server to turn on: leave it out",
-        "management.native_protocol, EOS has no management protocol of its own besides its API: write management.api",
-        "management.console.password, EOS logs in on the console with its users and has no console password: leave it out",
+        "management.interfaces: Circuit does not build this on EOS at this time. Use allow to limit the sources.",
+        "management.ssh.auth_retries 3: EOS has no limit for one connection. Remove it.",
+        "management.telnet.port 2323: The Telnet server of EOS uses port 23 only. Remove it.",
+        "management.http: EOS has no web interface, only the API. Write management.api, or remove it.",
+        "management.https: EOS has no web interface, only the API. Write management.api_tls, or remove it.",
+        "management.ftp: EOS has no FTP server. Remove it.",
+        "management.native_protocol: EOS has no management protocol other than its API. Write management.api.",
+        "management.console.password: EOS has no console password. Its users log in on the console. Remove it.",
     ]);
 });
 
-test("an address set kept outside Circuit can't be a list of sources, and a Telnet port of 23 is EOS's own", () => {
+test("an address set that Circuit does not fill cannot be a list of sources, and Telnet uses only port 23", () => {
     const device = {
         ...core,
         firewall: { address_sets: { noc: "external" } },
@@ -456,11 +449,10 @@ test("an address set kept outside Circuit can't be a list of sources, and a Teln
     } as Device;
 
     expect(EosAccess.refused(device)).toEqual([
-        "management.allow noc, an address set kept outside Circuit, which EOS takes only as prefixes: write the prefixes",
+        "management.allow noc: Circuit does not have the addresses of this set, and EOS accepts only prefixes. Write the prefixes.",
     ]);
 });
 
-/** Follows a key pattern through the shape of a device's keys: a name is `*`, and a list's item is `[]`. */
 function shapeAt(pattern: string): Shape | undefined {
     let shape: Shape | undefined = DEVICE;
     for (const step of pattern.replaceAll("[]", ".[]").split(".")) {
@@ -472,8 +464,7 @@ function shapeAt(pattern: string): Shape | undefined {
     return shape;
 }
 
-// A pattern with a typo would leave its key refused as not built, and nothing renders it.
-test("every key EosAccess renders is a key of the language", () => {
+test("each key that EosAccess renders is a key of the language", () => {
     const unknown = EosAccess.RENDERED.filter((pattern) => shapeAt(pattern) === undefined);
     expect(unknown).toEqual([]);
 });

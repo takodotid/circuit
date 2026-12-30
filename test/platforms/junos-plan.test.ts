@@ -4,8 +4,7 @@ import { Fixtures } from "../fixtures";
 
 const aggregationSwitch = Fixtures.device("platforms--example-aggregation-switch");
 
-// Seen on a QFX5100 running 21.4: secrets hashed or encrypted, values quoted that the render leaves bare, the release, and each user's number.
-test("example-aggregation-switch plans nothing against how the device prints it", () => {
+test("the plan of example-aggregation-switch is empty after the device prints its config", () => {
     const adapter = Platforms.get("junos");
     const rendered = adapter.render(aggregationSwitch);
     const printed = [
@@ -30,8 +29,7 @@ test("example-aggregation-switch plans nothing against how the device prints it"
     expect(plan.steps.flatMap((step) => step.show)).toEqual([]);
 });
 
-// A service allowed only from IPv4 must not open to every IPv6 source.
-test("a Junos service allowed from one family is discarded in the other", () => {
+test("if one family has the sources of a Junos service, the filter of the other family discards the service", () => {
     const adapter = Platforms.get("junos");
     const rendered = adapter.render({ ...aggregationSwitch, management: { allow: ["192.0.2.0/24"], ssh: {} } });
     const v6 = rendered.split("\n").filter((line) => line.includes("circuit-services-v6 term ssh"));
@@ -40,8 +38,7 @@ test("a Junos service allowed from one family is discarded in the other", () => 
     expect(v6.every((line) => line.includes("term ssh-others"))).toBe(true);
 });
 
-// The device refuses `delete interfaces xe-0/0/1 unit`: a named list goes entry by entry, while a block the render does not hold goes whole.
-test("a Junos removal stops at an entry of a named list, never at the list", () => {
+test("a delete on Junos stops at an entry of a list, and not at the list", () => {
     const adapter = Platforms.get("junos");
     const desired = "set interfaces xe-0/0/1 description Host\n";
     const current = [
@@ -55,8 +52,7 @@ test("a Junos removal stops at an entry of a named list, never at the list", () 
     expect(sent).toEqual(["delete interfaces xe-0/0/1 unit 0", "delete vlans", "delete protocols"]);
 });
 
-// A community is named by its value, which the read redacts. So a new one is sent after the device's are deleted, each by its name in the session.
-test("a rotated Junos community clears the device's communities first", () => {
+test("if the secret of a Junos community changes, Circuit deletes the communities of the device first", () => {
     const adapter = Platforms.get("junos");
     const desired = "set snmp community <secret:COMMUNITY> authorization read-only\n";
     const current = "set snmp community <redacted> authorization read-only\n";
@@ -67,7 +63,7 @@ test("a rotated Junos community clears the device's communities first", () => {
     expect(sent).toEqual(["delete snmp community <redacted>", "set snmp community <secret:COMMUNITY> authorization read-only"]);
 });
 
-test("a Junos community the config no longer has is deleted through its redacted name", () => {
+test("Circuit deletes a Junos community that is not in the config by its redacted name", () => {
     const adapter = Platforms.get("junos");
     const desired = "set snmp location Amsterdam\n";
     const current = `${desired}set snmp community <redacted> authorization read-only\n`;
@@ -80,7 +76,7 @@ test("a Junos community the config no longer has is deleted through its redacted
     });
 });
 
-test("a deactivated Junos statement the render wants is activated", () => {
+test("if a statement of the config is deactivated on the device, Circuit activates it", () => {
     const adapter = Platforms.get("junos");
     const desired = "set protocols lldp interface all\n";
     const current = "set protocols lldp interface all\ndeactivate protocols lldp\n";
@@ -89,8 +85,7 @@ test("a deactivated Junos statement the render wants is activated", () => {
     expect(sent).toEqual(["activate protocols lldp"]);
 });
 
-// Junos keeps a policy's terms in order and adds a new one at the end, so a rule inserted in the middle rewrites the policy whole.
-test("a Junos policy that changes is deleted and set again in order", () => {
+test("if a Junos policy changes, Circuit deletes it and sets it again in the correct sequence", () => {
     const adapter = Platforms.get("junos");
     const term = (name: string, action: string) => `set policy-options policy-statement in term ${name} then ${action}`;
     const current = [term("1", "reject"), term("2", "accept")].join("\n");
@@ -100,8 +95,7 @@ test("a Junos policy that changes is deleted and set again in order", () => {
     expect(sent).toEqual(["delete policy-options policy-statement in", ...desired.split("\n")]);
 });
 
-// The device prints an empty prefix list only while it has no entries.
-test("a Junos prefix list a registry fills keeps its entries", () => {
+test("a Junos prefix list from a registry keeps its entries", () => {
     const adapter = Platforms.get("junos");
     const desired = "set policy-options prefix-list customer\n# generated policy-options prefix-list customer\n";
     const current = "set policy-options prefix-list customer 198.18.0.0/16\nset policy-options prefix-list customer 198.19.0.0/16\n";
@@ -109,8 +103,7 @@ test("a Junos prefix list a registry fills keeps its entries", () => {
     expect(adapter.plan(desired, current, { secrets: false, rollback: 10 }).steps).toEqual([]);
 });
 
-// A QFX5100 on 21.4 refused one term with both: `invalid prefix 2001:db8:217::/56 for family inet`.
-test("the originated prefixes of each family get a term of their own", () => {
+test("the prefixes that the device originates get one term for each family", () => {
     const bgp = aggregationSwitch.routing!.bgp!;
     const originated = ["203.0.113.64/26", "2001:db8:100::/48"] as const;
     const device = { ...aggregationSwitch, routing: { ...aggregationSwitch.routing, bgp: { ...bgp, originated_prefixes: originated } } };

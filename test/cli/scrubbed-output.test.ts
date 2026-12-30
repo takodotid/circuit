@@ -1,5 +1,3 @@
-// A device can quote a secret in what it answers. Here a fake RouterOS quotes the router's password, which the plan sends with --secrets, and Circuit prints each answer with the password hidden.
-
 import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,7 +18,6 @@ const STUDIO_PORT = 47000 + Math.floor(Math.random() * 1000);
 
 const example = join(import.meta.dir, "..", "..", "examples", "single-site");
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-scrubbed-")));
-/** Studio reads its own copy: a project is read once in a process. */
 const studioFolder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-scrubbed-studio-")));
 const before = process.cwd();
 const printed: string[] = [];
@@ -28,9 +25,7 @@ const platform = Platforms.get("routeros");
 
 let running = "";
 let certificates = "";
-/** What the device answers to a command that changes something. */
 let onChange: (command: string) => string = () => "";
-/** What it answers when asked to parse a command without running it. */
 let onParse: (command: string) => string = () => "(evaluate)\n";
 
 const fake = new FakeSshDevice(["operator", "operator+ct300w"], (command) => {
@@ -40,7 +35,6 @@ const fake = new FakeSshDevice(["operator", "operator+ct300w"], (command) => {
     if (command === "/user export" || command.startsWith(":foreach ")) return "";
     if (command.startsWith(":put [:parse ")) return onParse(command);
     if (/^\/system (backup|scheduler)|^\/file remove/.test(command)) return "";
-    // After a refused command, the device runs the restored backup.
     if (command.startsWith(':put (([:len [/system scheduler find name="apply-rollback"]] = 0)')) return "true\n";
     if (command === "/ip address print") return `0 192.168.10.1/24 bridge comment="password ${SECRET}"\n`;
 
@@ -60,7 +54,6 @@ beforeAll(async () => {
     port = await fake.listen();
 
     spyOn(PathCheck, "measure").mockResolvedValue(undefined);
-    // Spied before the project opens, so they get what Circuit prints after it filtered it.
     for (const name of ["log", "error"] as const)
         spyOn(console, name).mockImplementation((...line: unknown[]) => void printed.push(line.join(" ")));
     spyOn(process.stdout, "write").mockImplementation((text: string | Uint8Array) => printed.push(String(text)) > 0);
@@ -81,53 +74,51 @@ afterAll(() => {
     for (const copy of [folder, studioFolder]) rmSync(copy, { recursive: true, force: true });
 });
 
-/** What Circuit printed while `work` ran, and the error it stopped with, printed as the command line prints one. */
 async function output(work: () => Promise<unknown>): Promise<string> {
     printed.length = 0;
     await work().catch((error: Error) => console.error(error.message));
     return printed.join("\n");
 }
 
-test("apply hides a secret the device quotes in a command it will not parse", async () => {
+test("apply does not show a secret in a command that the device cannot parse", async () => {
     onParse = (command) => (command.includes(SECRET) ? `syntax error (line 1 column 40) in ${command}\n` : "(evaluate)\n");
 
     const text = await output(() => commands.apply("router", true, true));
-    expect(text).toContain("the device will not parse");
+    expect(text).toContain("The device cannot parse");
     expect(text).toContain(Secrets.REDACTED);
     expect(text).not.toContain(SECRET);
 
     onParse = () => "(evaluate)\n";
 });
 
-test("apply hides a secret the device quotes in a command it refused", async () => {
+test("apply does not show a secret in a command that the device rejected", async () => {
     onChange = (command) => `failure: ${command}\n`;
 
     const text = await output(() => commands.apply("router", true, true));
     expect(fake.commands.some((command) => command.includes(SECRET))).toBe(true);
-    expect(text).toContain(`device said: failure: /user set [ find name=operator ] password="${Secrets.REDACTED}"`);
+    expect(text).toContain(`The device answered: failure: /user set [ find name=operator ] password="${Secrets.REDACTED}"`);
     expect(text).not.toContain(SECRET);
 
     onChange = () => "";
 });
 
-test("diff hides a secret the device quotes in a read it could not finish", async () => {
+test("diff does not show a secret in an error of the device", async () => {
     certificates = `failure: no such certificate ${SECRET}\n`;
 
-    // `diff` ends the process with its result, which a test can't, so only its read fails here.
     const text = await output(() => commands.diff("router"));
-    expect(text).toContain("certificates could not be listed");
+    expect(text).toContain("Circuit could not read the certificate list");
     expect(text).not.toContain(SECRET);
 
     certificates = "";
 });
 
-test("exec hides a secret the device prints", async () => {
+test("exec does not show a secret in the output of the device", async () => {
     const text = await output(() => commands.exec("router", ["/ip address print"], undefined, 10));
     expect(text).toContain(`comment="password ${Secrets.REDACTED}"`);
     expect(text).not.toContain(SECRET);
 });
 
-test("Studio hides a secret in what it read from the device", async () => {
+test("Studio does not show a secret in the config of the device", async () => {
     running = `${running}/ip address set [ find address=192.168.10.1/24 ] comment="password ${SECRET}"\n`;
 
     await StudioServer.start({

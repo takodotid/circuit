@@ -1,5 +1,3 @@
-// A relay that adds Option 82 (RFC 3046), and a DHCP server for a relay's clients. RouterOS's is proven in test/platforms/routeros-chr-dhcp-relay.test.ts.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, DhcpServer, IPv4 } from "../../src/model";
@@ -8,7 +6,6 @@ import { Fixtures } from "../fixtures";
 
 const options = { secrets: false, rollback: 10 };
 
-/** A server on `servers` for the clients behind a relay whose address is 198.51.100.129. */
 const RELAYED: DhcpServer = {
     interface: "servers",
     relay: "198.51.100.129",
@@ -17,7 +14,6 @@ const RELAYED: DhcpServer = {
     pool: ["198.51.100.140", "198.51.100.160"],
 };
 
-/** A fixture whose `guests` relay adds Option 82, with a server for a relay's clients on `serverOn`, if given. */
 function relaying(name: string, serverOn?: string): Device {
     const device = structuredClone(Fixtures.device(name));
     const relays = device.services?.dhcp_relay ?? {};
@@ -29,7 +25,6 @@ function relaying(name: string, serverOn?: string): Device {
     return device;
 }
 
-/** What a platform refuses about DHCP. */
 const refusedDhcp = (platform: string, device: Device) =>
     Platforms.get(platform)
         .unsupported(device)
@@ -40,7 +35,7 @@ const errors = (device: Device) =>
         .filter((finding) => finding.level === "error" && finding.message.startsWith("services.dhcp_"))
         .map((finding) => finding.message);
 
-test("RouterOS writes the server's relay and the relay's Option 82, and sets both back once they are gone", () => {
+test("RouterOS writes the relay of the server and Option 82 of the relay, and resets the two after their removal", () => {
     const routeros = Platforms.get("routeros");
     const device = relaying("platforms--example-router", "servers");
     const desired = routeros.render(device);
@@ -57,8 +52,7 @@ test("RouterOS writes the server's relay and the relay's Option 82, and sets bot
     expect(sent).toContain("/ip dhcp-server set [ find name=relayed ] relay=0.0.0.0");
 });
 
-// A QFX5100 on 21.4R3-S8.5 took a pool for a relay's clients beside one for the interface's own in `commit check`, in one group on the interface. A second group there failed it with `Interface irb.3541 already configured.` Nothing was committed.
-test("Junos adds Option 82 to the relay's group, and serves a relay's clients in the interface's one group, experimentally", () => {
+test("Junos adds Option 82 to the group of the relay, and gives leases to relay clients from the one group of the interface, with `--experimental`", () => {
     const junos = Platforms.get("junos");
     const device = relaying("platforms--example-aggregation-switch", "management");
     const own = Fixtures.device("platforms--example-aggregation-switch").services!.dhcp_server!.management!;
@@ -75,17 +69,16 @@ test("Junos adds Option 82 to the relay's group, and serves a relay's clients in
     expect(refusedDhcp("junos", device)).toEqual([]);
 });
 
-test("Junos refuses a relay outside the network it serves, as the switch picks the pool by the relay's address", () => {
+test("Junos rejects a relay out of the network of the server, because the switch selects the pool from the address of the relay", () => {
     const device = relaying("platforms--example-aggregation-switch", "management");
     device.services!.dhcp_server!.relayed = { ...RELAYED, interface: "management", relay: "192.0.2.1" };
 
     expect(refusedDhcp("junos", device)).toEqual([
-        "services.dhcp_server.relayed.relay 192.0.2.1, outside network 198.51.100.128/26: Junos picks the pool whose network holds the relay's address, so write the network the relay is in",
+        "services.dhcp_server.relayed.relay 192.0.2.1: The relay is not in the network 198.51.100.128/26. Junos selects the pool with a network that contains the address of the relay. Write the network of the relay.",
     ]);
 });
 
-// On a FG-3700D with 6.2.2, a client in one test VDOM got a lease through a relay in a second, from a server in a third. A server for another network didn't answer it. A client asking on the server's interface itself got nothing from it.
-test("FortiOS leaves Option 82 on only when asked, as experimental, and serves a relay's clients in the relay's network", () => {
+test("FortiOS keeps Option 82 on only when the config has it, with `--experimental`, and gives leases to relay clients in the network of the relay", () => {
     const fortios = Platforms.get("fortios");
     const device = relaying("platforms--example-firewall", "servers");
 
@@ -99,12 +92,11 @@ test("FortiOS leaves Option 82 on only when asked, as experimental, and serves a
 
     device.services!.dhcp_server!.relayed = { ...RELAYED, interface: "servers", relay: "192.0.2.1" };
     expect(refusedDhcp("fortios", device)).toEqual([
-        "services.dhcp_server.relayed.relay 192.0.2.1, outside network 198.51.100.128/26: FortiOS answers a relay from the server whose network holds its address, so write the network the relay is in",
+        "services.dhcp_server.relayed.relay 192.0.2.1: This address is not in the network 198.51.100.128/26. FortiOS uses the DHCP server whose network contains the address of the relay. Write the network of the relay.",
     ]);
 });
 
-// On a FG-3700D with 6.2.2, a server whose range another server held was refused at `next`: `object set operator error, -526 discard the setting`.
-test("FortiOS knows a DHCP server by its network, and deletes one that goes before it creates or changes any", () => {
+test("FortiOS identifies a DHCP server by its network, and deletes a removed server before it adds or changes a server", () => {
     const fortios = Platforms.get("fortios");
     const relayed = relaying("platforms--example-firewall", "servers");
     const both = structuredClone(relayed);
@@ -112,14 +104,12 @@ test("FortiOS knows a DHCP server by its network, and deletes one that goes befo
         ...Fixtures.device("platforms--example-firewall").services!.dhcp_server,
         ...relayed.services!.dhcp_server,
     };
-    // What the plan sends first in the servers' table.
     const opening = (device: Device, current: string) => {
         const sent = fortios.plan(fortios.render(device), current, options).steps.flatMap((step) => step.send);
         const table = sent.indexOf("config system dhcp server");
         return sent.slice(table + 1, table + 3);
     };
 
-    // The relay's server, first on the device, keeps its number when another comes before it.
     expect(opening(both, fortios.render(relayed))).toEqual(["edit 2", "set lease-time 3600"]);
 
     const moved = structuredClone(relayed);
@@ -127,7 +117,7 @@ test("FortiOS knows a DHCP server by its network, and deletes one that goes befo
     expect(opening(moved, fortios.render(relayed))).toEqual(["delete 1", "edit 2"]);
 });
 
-test("FortiOS converges a relay with and without Option 82, and unsets the option and the servers before the relay", () => {
+test("FortiOS has no more changes after it adds or removes Option 82, and unsets the option and the servers before the relay", () => {
     const fortios = Platforms.get("fortios");
     const plain = Fixtures.device("platforms--example-firewall");
     const none = structuredClone(plain);
@@ -135,14 +125,12 @@ test("FortiOS converges a relay with and without Option 82, and unsets the optio
     const sent = (device: Device, current: string) =>
         fortios.plan(fortios.render(device), current, options).steps.flatMap((step) => step.send);
 
-    // A FG-3700D on FortiOS 6.2.2 prints the option only once it is `disable`.
     const withoutOption = fortios.render(plain);
     const withOption = withoutOption.replace(/^ *set dhcp-relay-agent-option disable\n/m, "");
 
     expect(sent(relaying("platforms--example-firewall"), withOption)).toEqual([]);
     expect(sent(relaying("platforms--example-firewall"), withoutOption)).toContain("unset dhcp-relay-agent-option");
     expect(sent(plain, withOption)).toContain("set dhcp-relay-agent-option disable");
-    // With the relay off, the device hides its servers and the option but keeps them, and unsetting either is a parse error.
     expect(sent(none, withoutOption).filter((line) => line.startsWith("unset dhcp-relay"))).toEqual([
         "unset dhcp-relay-agent-option",
         "unset dhcp-relay-ip",
@@ -150,53 +138,52 @@ test("FortiOS converges a relay with and without Option 82, and unsets the optio
     ]);
 });
 
-test("FortiOS refuses two relays on one interface when only one adds Option 82", () => {
+test("FortiOS rejects two relays on one interface when only one has Option 82", () => {
     const fortios = Platforms.get("fortios");
     const device = relaying("platforms--example-firewall");
     device.services!.dhcp_relay!.more = { interface: "guests", servers: ["198.51.100.67"] };
 
     expect(fortios.unsupported(device)).toContain(
-        "services.dhcp_relay.guests.relay_agent_information, FortiOS has one relay on guests, and services.dhcp_relay.more adds no Option 82: write it on both or neither"
+        "services.dhcp_relay.guests.relay_agent_information: FortiOS has only one relay on guests, and services.dhcp_relay.more adds no Option 82. Write the same value in the two."
     );
 });
 
-test("FortiOS refuses a relay on a loopback, which takes none", () => {
+test("FortiOS rejects a relay on a loopback, because the firewall does not accept it", () => {
     const fortios = Platforms.get("fortios");
     const device = relaying("platforms--example-firewall");
     device.interfaces = { ...device.interfaces, loopback: { ...device.interfaces?.loopback, "relay-lo": { addresses: ["192.0.2.1/32"] } } };
     device.services!.dhcp_relay!.more = { interface: "relay-lo", servers: ["198.51.100.67"] };
 
     expect(fortios.unsupported(device)).toContain(
-        "services.dhcp_relay.more.interface relay-lo, a loopback, which takes no DHCP relay on FortiOS: write the interface the clients are on"
+        "services.dhcp_relay.more.interface relay-lo, a loopback: A loopback on FortiOS has no DHCP relay. Write the interface of the clients."
     );
 });
 
-test("VRP serves a relay's clients from a pool for their network, as experimental, and refuses Option 82", () => {
+test("VRP gives leases to relay clients from a pool for their network, with `--experimental`, and rejects Option 82", () => {
     const vrp = Platforms.get("vrp");
     const device = relaying("platforms--example-switch", "guests");
 
     expect(refusedDhcp("vrp", device)).toEqual([
-        "services.dhcp_relay.guests.relay_agent_information, V200R005 adds no Option 82 where it relays",
+        "services.dhcp_relay.guests.relay_agent_information: V200R005 adds no Option 82 where it relays. Remove relay_agent_information.",
     ]);
     expect(vrp.experimental!(device)).toContain("services.dhcp_server.relayed");
-    // The switch picks a pool by the relay's address, as it picks one for its own clients by the interface's: nothing names the relay.
     expect(vrp.render(device)).toContain(
         "ip pool relayed\n vpn-instance guests\n gateway-list 198.51.100.129\n network 198.51.100.128 mask 255.255.255.192\n"
     );
 
     device.services!.dhcp_server!.relayed!.relay = "198.51.100.1";
     expect(refusedDhcp("vrp", device)).toContain(
-        "services.dhcp_server.relayed.relay, outside 198.51.100.128/26: the switch picks a pool by the relay's address"
+        "services.dhcp_server.relayed.relay: This address is not in 198.51.100.128/26. The switch uses the address of the relay to select a pool. Write the network of the relay."
     );
 });
 
-test("validate wants an IPv4 relay address, and an IPv4 server for Option 82", () => {
+test("validate accepts only an IPv4 relay address, and only an IPv4 server with Option 82", () => {
     const device = relaying("platforms--example-router", "servers");
     device.services!.dhcp_server!.relayed!.relay = "2001:db8::1" as unknown as IPv4;
     device.services!.dhcp_relay!.guests!.servers = ["2001:db8::67"];
 
     expect(errors(device)).toEqual([
-        "services.dhcp_server.relayed.relay 2001:db8::1 is IPv6, and a relay's address in a DHCP request (giaddr) is IPv4: write the relay's IPv4 address",
-        "services.dhcp_relay.guests.relay_agent_information: Option 82 goes only to IPv4 servers, and servers lists none. Remove it, or add an IPv4 server",
+        "services.dhcp_server.relayed.relay 2001:db8::1 is IPv6, but a DHCP request contains the IPv4 address of the relay (giaddr). Write the IPv4 address of the relay.",
+        "services.dhcp_relay.guests.relay_agent_information sends Option 82 only to IPv4 servers, but servers has no IPv4 server. Add one, or remove relay_agent_information.",
     ]);
 });

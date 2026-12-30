@@ -1,5 +1,3 @@
-// OSPF in a VRF, tested on a QFX5100 with Junos 21.4R3, a FG-3700D with FortiOS 6.2.2, and the CI CHRs (test/platforms/routeros-chr-vrf.test.ts). The QFX5100 ran OSPF in a new routing instance on a loopback in it. The FG-3700D ran it in a VRF toward another VDOM, across a link between VDOMs. The lines each printed are fed to the adapters, with names and addresses replaced.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, Ospf } from "../../src/model";
@@ -8,7 +6,6 @@ import { Fixtures } from "../fixtures";
 
 const options = { secrets: false, rollback: 10 };
 
-/** A fixture's device with VRF `terramix`, a loopback in it, and only this OSPF, in the VRF unless it says otherwise. */
 function inVrf(fixture: string, ospf: Partial<Ospf> = {}): Device {
     const device = Fixtures.device(fixture);
     return {
@@ -32,7 +29,7 @@ function inVrf(fixture: string, ospf: Partial<Ospf> = {}): Device {
 
 const messages = (device: Device) => Checks.run([device], undefined).map((finding) => finding.message);
 
-test("RouterOS runs the OSPF instance in the VRF, and plans nothing against the same instance", () => {
+test("RouterOS puts the OSPF instance in the VRF, and the plan against the same instance is empty", () => {
     const routeros = Platforms.get("routeros");
     const desired = routeros.render(inVrf("platforms--example-router"));
 
@@ -40,7 +37,7 @@ test("RouterOS runs the OSPF instance in the VRF, and plans nothing against the 
     expect(routeros.plan(desired, desired, options).steps).toEqual([]);
 });
 
-test("RouterOS moves OSPF back to the main table with vrf=main", () => {
+test("RouterOS moves OSPF back to the main routing table with `vrf=main`", () => {
     const routeros = Platforms.get("routeros");
     const device = inVrf("platforms--example-router");
     const main = { ...device, routing: { ...device.routing, ospf: { ...device.routing!.ospf!, vrf: undefined, areas: {} } } };
@@ -49,10 +46,9 @@ test("RouterOS moves OSPF back to the main table with vrf=main", () => {
     expect(sent).toContainEqual(expect.stringMatching(/^\/routing ospf instance set \[ find name=ospf-v2 \] .*vrf=main/));
 });
 
-test("Junos runs OSPF in the VRF's routing instance, with the router's ID, as the switch printed it", () => {
+test("Junos puts OSPF in the routing instance of the VRF, with the router ID, as the switch printed it", () => {
     const desired = Platforms.get("junos").render(inVrf("platforms--example-aggregation-switch"));
 
-    // As `show configuration | display set` printed them, the router ID aside.
     for (const line of [
         "set routing-instances terramix instance-type virtual-router",
         "set routing-instances terramix interface lo0.1",
@@ -66,7 +62,6 @@ test("Junos runs OSPF in the VRF's routing instance, with the router's ID, as th
     expect(desired).not.toContain("set protocols ospf");
 });
 
-/** The firewall with OSPF in VRF `guests`: the VRF's VLAN interface with BFD, and a passive loopback in the VRF. */
 function fortiosInVrf(ospf: Partial<Ospf> = {}): Device {
     const device = Fixtures.device("platforms--example-firewall");
     return {
@@ -87,7 +82,7 @@ function fortiosInVrf(ospf: Partial<Ospf> = {}): Device {
     };
 }
 
-test("FortiOS runs OSPFv2 in the VRF its interfaces route in, and plans nothing against how the firewall printed it", () => {
+test("FortiOS puts OSPFv2 in the VRF of its interfaces, and the plan against the printed config is empty", () => {
     const fortios = Platforms.get("fortios");
     const device = fortiosInVrf();
     const rendered = fortios.render(device);
@@ -96,7 +91,6 @@ test("FortiOS runs OSPFv2 in the VRF its interfaces route in, and plans nothing 
     expect(fortios.unsupported(device).filter((gap) => gap.includes("ospf"))).toEqual([]);
     expect(rendered.match(/^ +edit "guest-lo"\n[\s\S]*?^ +next\n/m)![0]).toContain("set vrf 1");
 
-    // As the firewall printed it, with OSPF up in VRF 1 and BFD up on the link.
     const printed = `config router ospf
     set router-id 198.51.100.255
     set passive-interface "guest-lo"
@@ -135,21 +129,21 @@ end
     expect(fortios.plan(desired, printed, options).steps).toEqual([]);
 });
 
-test("FortiOS refuses OSPFv3 in a VRF", () => {
+test("FortiOS rejects OSPFv3 in a VRF", () => {
     expect(Platforms.get("fortios").unsupported(fortiosInVrf({ address_families: ["ipv4", "ipv6"] }))).toContain(
-        "routing.ospf.vrf with ipv6 in address_families, FortiOS 6.2 runs OSPFv3 in the default VRF only"
+        "routing.ospf.vrf with ipv6 in address_families: FortiOS 6.2 has OSPFv3 only in the default VRF. Remove vrf, or remove ipv6."
     );
 });
 
-test("an OSPF interface that routes in another table than OSPF is refused, with what to write", () => {
+test("an OSPF interface in a different routing table from OSPF is an error, and the error gives the fix", () => {
     expect(messages(inVrf("platforms--example-router", { vrf: undefined }))).toContain(
-        'routing.ospf.areas.0.0.0.0.interfaces.terramix-loopback: terramix-loopback routes in VRF terramix, and OSPF in the main table. Write vrf: "terramix" in routing.ospf'
+        'routing.ospf.areas.0.0.0.0.interfaces.terramix-loopback: terramix-loopback is in VRF terramix, but OSPF is in the main routing table. Write vrf: "terramix" in routing.ospf.'
     );
 
     const both = inVrf("platforms--example-router", {
         areas: { "0.0.0.0": { interfaces: { "terramix-loopback": {}, loopback: { passive: true } } } },
     });
     expect(messages(both)).toContain(
-        'routing.ospf.areas.0.0.0.0.interfaces.loopback: loopback routes in the main table, and OSPF in VRF terramix. Write vrf: "terramix" on loopback, or remove it from the area'
+        'routing.ospf.areas.0.0.0.0.interfaces.loopback: loopback is in the main routing table, but OSPF is in VRF terramix. Write vrf: "terramix" on loopback, or remove loopback from the area.'
     );
 });

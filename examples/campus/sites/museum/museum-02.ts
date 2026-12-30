@@ -1,5 +1,3 @@
-// The galleries' router, a MikroTik RB5009. The galleries ran their own OSPF area, 0.0.0.3, before the museum joined the campus, and kept it. Its only link is the fiber to museum-01, in area 0.0.0.2. A virtual link to museum-01 across that area joins it to the backbone, until the galleries move into area 0.0.0.2.
-
 import { campus } from "../../circuit";
 
 export default campus.device({
@@ -29,7 +27,6 @@ export default campus.device({
             areas: {
                 "0.0.0.0": { virtual_links: [{ transit_area_id: "0.0.0.2", router_id: "10.255.0.4" }], interfaces: {} },
                 "0.0.0.2": { interfaces: { "1g-1": { network: "point-to-point" } } },
-                // The other areas see the galleries as one route, at cost 50 whatever the links inside cost.
                 "0.0.0.3": {
                     ranges: [{ prefix: "10.4.0.0/16", advertise: true, cost: 50 }],
                     interfaces: { "1g-2": { passive: true }, loopback: { passive: true } },

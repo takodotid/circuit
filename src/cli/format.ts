@@ -1,5 +1,3 @@
-// `circuit fmt` is Prettier, carried inside Circuit. It reads `.editorconfig` as VS Code's Prettier extension does, so saving in the editor and `circuit fmt` agree.
-
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import * as estree from "prettier/plugins/estree";
@@ -13,10 +11,8 @@ export class Format {
     static readonly EDITORCONFIG =
         "root = true\n\n[*]\ncharset = utf-8\nend_of_line = lf\ninsert_final_newline = true\nindent_style = space\nindent_size = 4\nmax_line_length = 140\n";
 
-    /** Folders that hold nothing of the project's own to format. */
-    private static readonly SKIPPED = new Set(["node_modules", ".git", ".circuit", "dist"]);
+    private static readonly FOLDERS_WITHOUT_SOURCES = new Set(["node_modules", ".git", ".circuit", "dist"]);
 
-    /** The settings of `.editorconfig` that apply to a TypeScript file: those under `[*]`, then under a section that uses `.ts`. */
     static editorconfig(text: string): Record<string, string> {
         const settings: Record<string, string> = {};
         let applies = false;
@@ -36,7 +32,6 @@ export class Format {
         return settings;
     }
 
-    /** Whether an `.editorconfig` says `root = true` before its first section, so none above it counts. */
     static isRoot(text: string): boolean {
         for (const raw of text.split(/\r?\n/)) {
             const line = raw.replace(/[#;].*$/, "").trim();
@@ -46,9 +41,6 @@ export class Format {
         return false;
     }
 
-    /**
-     * Prettier's own style, then what `.editorconfig` sets, mapped as Prettier's `editorConfigToPrettier` maps it, then a `.prettierrc.json`. As in the editor, every `.editorconfig` from `folder` up counts, the nearest winning, up to one that says `root = true`. Only the nearest `.prettierrc.json` counts.
-     */
     static style(folder: string): Options {
         const style: Options = {};
         const found: string[] = [];
@@ -75,7 +67,6 @@ export class Format {
             const settings: Record<string, string> = Object.assign({}, ...found.map((text) => Format.editorconfig(text)));
             const whole = (value: string | undefined) => (value && /^[1-9]\d*$/.test(value) ? Number(value) : undefined);
 
-            // What the EditorConfig library fills in before Prettier reads the settings.
             if (settings.indent_style === "tab" && !settings.indent_size) settings.indent_size = "tab";
             if (settings.indent_size && !settings.tab_width && settings.indent_size !== "tab") settings.tab_width = settings.indent_size;
             if (settings.indent_size === "tab" && settings.tab_width) settings.indent_size = settings.tab_width;
@@ -99,10 +90,10 @@ export class Format {
         return own === undefined ? style : { ...style, ...(JSON.parse(readFileSync(own, "utf8")) as Options) };
     }
 
-    /** Every TypeScript file of the project, relative to it. A JSON file is formatted only when named. */
     static files(root: string, directory = root): string[] {
         return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-            if (entry.isDirectory()) return Format.SKIPPED.has(entry.name) ? [] : Format.files(root, join(directory, entry.name));
+            if (entry.isDirectory())
+                return Format.FOLDERS_WITHOUT_SOURCES.has(entry.name) ? [] : Format.files(root, join(directory, entry.name));
             return entry.name.endsWith(".ts") && !entry.name.endsWith(".d.ts") ? [relative(root, join(directory, entry.name))] : [];
         });
     }
@@ -112,7 +103,6 @@ export class Format {
         return format(text, { ...style, parser, plugins: [estree, typescript, babel] });
     }
 
-    /** With `check`, changes nothing and exits 1 when a file is not in the style. */
     static async run(root: string, named: readonly string[], check: boolean): Promise<void> {
         const styles = new Map<string, Options>();
         const styleOf = (path: string) => {
@@ -125,9 +115,9 @@ export class Format {
             return style;
         };
         const files = named.length ? named.map((file) => relative(root, resolve(process.cwd(), file))) : Format.files(root);
-        const off: string[] = [];
+        const incorrect: string[] = [];
 
-        await Ui.wait(`${check ? "Checking" : "Tidying"} ${files.length} file(s)`, async () => {
+        await Ui.wait(`${check ? "Read" : "Format"} ${files.length} file(s)`, async () => {
             for (const file of files) {
                 const path = join(root, file);
                 const before = readFileSync(path, "utf8");
@@ -139,18 +129,22 @@ export class Format {
                 }
 
                 if (after === before) continue;
-                off.push(file);
+                incorrect.push(file);
                 if (!check) writeFileSync(path, after);
             }
         });
 
         if (check) {
-            for (const file of off) Ui.warn(`${file} needs tidying`);
-            if (off.length) Ui.fail(`\n${off.length} file(s) need tidying. Run circuit fmt.`);
-            Ui.done(`${files.length} file(s), all tidy.`);
+            for (const file of incorrect) Ui.warn(`${file} has an incorrect format`);
+            if (incorrect.length) Ui.fail(`\nThe format of ${incorrect.length} file(s) is incorrect. Run \`circuit fmt\`.`);
+            Ui.done(`${files.length} file(s), all with the correct format.`);
             return;
         }
 
-        Ui.done(off.length ? `Tidied ${off.length} of ${files.length} file(s).` : `${files.length} file(s), all tidy already.`);
+        Ui.done(
+            incorrect.length
+                ? `Circuit formatted ${incorrect.length} of ${files.length} file(s).`
+                : `${files.length} file(s), all with the correct format.`
+        );
     }
 }

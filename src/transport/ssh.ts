@@ -1,5 +1,3 @@
-// Circuit logs in with a key first, and reveals the password only when no key logged in. It offers only the keys the connection user takes (`ssh_keys`), since some devices lock an account after a few refused tries. It tries those an SSH agent holds, then `~/.ssh/id_*` whose `.pub` is one of them.
-
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -22,27 +20,17 @@ export type Login = {
     host: string;
     port?: number;
     user: string;
-    /** Reveals the user's password, called only when no key logged in. */
     password: () => string;
-    /** The OpenSSH public keys the user takes. A key of the agent or of `~/.ssh/` whose public half is one of these is tried first. */
     keys?: readonly string[];
-    /** Host key algorithms to accept, for a device that negotiates one it then signs wrongly. */
     hostKeys?: string[];
 };
 
-/** One way to log in, how to say it, and whether it is the agent's. `fail` ends the login with an error that says why. */
 type Way = { how: string; method: (fail: (error: Error) => void) => AnyAuthMethod; agent?: true };
 
-/** The device closed the connection while the agent was still to sign, or had refused. */
 class AgentTimeout extends Error {}
 
-/**
- * An SSH agent that offers only some of the keys another agent holds. An agent such as 1Password's may ask the person to approve the key first: past `SIGN_TIMEOUT_MS` the key counts as refused, and the password is tried.
- */
+/** Each signature request has its connection to the agent, thus a timeout can close it. */
 class OnlyKeys extends BaseAgent<ParsedKey> {
-    static readonly SIGN_TIMEOUT_MS = 15_000;
-    private static readonly SLOW_SIGN_MS = 1000;
-
     constructor(
         private readonly agent: BaseAgent,
         private readonly keys: ParsedKey[]
@@ -68,24 +56,22 @@ class OnlyKeys extends BaseAgent<ParsedKey> {
             done?.(error, signature);
         };
 
-        // Said only when the agent takes a moment, as it does while it asks the person.
         const waiting = setTimeout(
-            () => (cleared = Ssh.waiting?.(`Waiting for the SSH agent to sign with ${key.comment || key.type}`)),
-            OnlyKeys.SLOW_SIGN_MS
+            () => (cleared = Ssh.waiting?.(`Circuit waits for the SSH agent to sign with ${key.comment || key.type}`)),
+            Ssh.SLOW_SIGN_MS
         );
-        // The request runs on a connection of its own, closed when it ends or times out, so a question nobody answers keeps nothing open.
         let stream: Duplex | undefined;
         const timer = setTimeout(() => {
             stream?.destroy();
             answer(new Error("the SSH agent did not sign in time"));
-        }, OnlyKeys.SIGN_TIMEOUT_MS);
+        }, Ssh.SIGN_TIMEOUT_MS);
 
         const signOptions = typeof options === "function" ? {} : options;
         if (!this.agent.getStream)
             return this.agent.sign(key, data, signOptions, (error, signature) => answer(error ?? undefined, signature));
 
         this.agent.getStream((error, opened) => {
-            if (error || !opened) return answer(error ?? new Error("the SSH agent did not answer"));
+            if (error || !opened) return answer(error ?? new Error("the SSH agent did not reply"));
             stream = opened;
 
             const protocol = new AgentProtocol(true);
@@ -103,56 +89,44 @@ export class Ssh {
     static readonly PORT = 22;
     static readonly READY_TIMEOUT_MS = 60_000;
     private static readonly AGENT_TIMEOUT_MS = 5000;
+    static readonly SIGN_TIMEOUT_MS = 15_000;
+    static readonly SLOW_SIGN_MS = 1000;
 
-    /** How many times a login the device resets or closes is tried. A device can reset logins for some seconds after a commit (junos/TRAPS.md). */
     static readonly LOGIN_TRIES = 4;
 
-    /** The pause between those tries, which spreads them over 30 seconds. */
     private static readonly LOGIN_PAUSE_MS = 10_000;
 
-    /** `LOGIN_PAUSE_MS`, which a test shortens. */
     static loginPauseMs = Ssh.LOGIN_PAUSE_MS;
 
-    /** The devices Circuit logged in to in this run, by host and port. The first login to each is `retrying`, since it can come seconds after another command's commit. */
+    /** Circuit tries a login again only on a device that is not in this list. */
     static readonly loggedIn = new Set<string>();
 
-    /** What ssh2 calls a login the device refused. */
     private static readonly REFUSED_LEVEL = "client-authentication";
 
-    /** How the password is called in what Circuit says, whichever method carries it. */
     private static readonly PASSWORD = "the password";
 
-    /** The question a device asks for the user's password, such as `Password: ` or `Password for netops@core-01:`. Not `New password:` or `One-time password:`. */
     private static readonly PASSWORD_PROMPT = /^\s*password(?: for \S+)?\s*:?\s*$/i;
 
-    /** A login the device refused, one it never answered, and a host key Circuit refused. None is tried again. */
     private static readonly FINAL_LEVELS = new Set([Ssh.REFUSED_LEVEL, "client-timeout", KnownHosts.LEVEL]);
 
-    /** Where Circuit says how it logged in to a device, once per device and way, and a first login's host key. Set by the command line; silent when absent. */
     static report: ((message: string, warning: boolean) => void) | undefined;
 
-    /** Where Circuit says it waits for the SSH agent, such as while 1Password asks the person. Gives back what takes the line away. */
     static waiting: ((message: string) => () => void) | undefined;
 
     private static readonly reported = new Set<string>();
 
-    /** The agent declined to sign once in this run, so later logins skip it rather than wait for it again. */
     private static agentDeclined = false;
 
-    /** Where the SSH agent listens: `SSH_AUTH_SOCK`, or on Windows the pipe the system's agent and 1Password's share. */
     static agentPath(): string | undefined {
         return process.env.SSH_AUTH_SOCK || (process.platform === "win32" ? "\\\\.\\pipe\\openssh-ssh-agent" : undefined);
     }
 
-    /** A test swaps it, so it never reads the machine's own keys. */
     static keyFolder = (): string => join(homedir(), ".ssh");
 
-    /** The key itself, the second word of an OpenSSH public key line. */
     static blob(line: string): string {
         return line.trim().split(/\s+/)[1] ?? "";
     }
 
-    /** The agent's keys that are among `wanted`, or none when there is no agent or it doesn't answer in time. */
     private static agentKeys(agent: BaseAgent, wanted: ReadonlySet<string>): Promise<ParsedKey[]> {
         return new Promise((resolve) => {
             const timer = setTimeout(() => resolve([]), Ssh.AGENT_TIMEOUT_MS);
@@ -161,14 +135,12 @@ export class Ssh {
                 clearTimeout(timer);
                 if (error || !keys) return resolve([]);
 
-                // An OpenSSH agent, 1Password's too, gives each key parsed.
                 const parsed = keys.filter((key): key is ParsedKey => typeof key === "object" && "getPublicSSH" in key);
                 resolve(parsed.filter((key) => wanted.has(key.getPublicSSH().toString("base64"))));
             });
         });
     }
 
-    /** The ways to log in, in the order to try them. */
     private static async ways(login: Login): Promise<Way[]> {
         const username = login.user;
         const wanted = new Set((login.keys ?? []).map((line) => Ssh.blob(line)).filter(Boolean));
@@ -193,7 +165,6 @@ export class Ssh {
             if (!wanted.size || !existsSync(file) || !existsSync(`${file}.pub`)) continue;
             if (!wanted.has(Ssh.blob(readFileSync(`${file}.pub`, "utf8")))) continue;
 
-            // A key with a passphrase is left to the agent: Circuit has no way to ask for it here.
             const key = utils.parseKey(readFileSync(file));
             if (key instanceof Error) continue;
 
@@ -204,7 +175,6 @@ export class Ssh {
         return ways;
     }
 
-    /** The password over `keyboard-interactive` (RFC 4256), where the device asks and Circuit answers. The device writes the question, so only one hidden question for a password gets the secret, and only once. */
     private static prompted(login: Login): Way {
         let answered = false;
 
@@ -215,15 +185,15 @@ export class Ssh {
                 if (answered)
                     return fail(
                         Ssh.refused(
-                            `${login.host} took the password of ${login.user} and then asked ${asked}. Either the password is wrong, or the device wants a second factor, which Circuit can't answer`
+                            `${login.host} got the password of ${login.user}, and then showed ${asked}. The password is incorrect, or the device wants a second authentication factor, which Circuit cannot give`
                         )
                     );
 
                 const [only] = prompts;
-                if (prompts.length !== 1 || !only || only.echo !== false || !Ssh.PASSWORD_PROMPT.test(only.prompt))
+                if (prompts.length !== 1 || only?.echo !== false || !Ssh.PASSWORD_PROMPT.test(only.prompt))
                     return fail(
                         Ssh.refused(
-                            `${login.host} asked ${asked} at the login of ${login.user}. Circuit answers only one hidden question for the password, so this got no answer: let the device ask for the password alone, or give the user ssh_keys`
+                            `${login.host} showed ${asked} at the login of ${login.user}. Circuit replies only to one password question without echo. Configure the device to show only that question, or give the user ssh_keys`
                         )
                     );
 
@@ -237,21 +207,18 @@ export class Ssh {
         };
     }
 
-    /** What Circuit tried and what the device offers, when no way logged in. */
     private static noWayLeft(login: Login, tried: ReadonlySet<string>, offered: ReadonlySet<string>): Error {
         const list = (names: ReadonlySet<string>) => [...names].join(" and ");
-        const takes = offered.size ? `The device offers ${list(offered)}` : "The device named no method it offers";
+        const takes = offered.size ? `The device accepts ${list(offered)}` : "The device gave no login method";
         return Ssh.refused(
-            `${login.host} refused the login of ${login.user} with ${list(tried)}. ${takes}: check the user's password and ssh_keys, and the methods the device's SSH server allows`
+            `${login.host} rejected the login of ${login.user} with ${list(tried)}. ${takes}. Check the password and the ssh_keys of the user, and the login methods of the SSH server on the device`
         );
     }
 
-    /** An error for a login the device refused, which is not tried again. */
     private static refused(message: string): Error {
         return Object.assign(new Error(message), { level: Ssh.REFUSED_LEVEL });
     }
 
-    /** Say how Circuit logged in, when the user takes keys: by which key, or by the password after the keys were refused. */
     private static tell(login: Login, used: Way | undefined, ways: readonly Way[], agentRefused: string): void {
         if (!used || !Ssh.report || !login.keys?.length) return;
 
@@ -260,29 +227,24 @@ export class Ssh {
         Ssh.reported.add(key);
 
         const offered = ways.filter((way) => way !== used && way.how !== Ssh.PASSWORD).map((way) => way.how);
-        if (used.how !== Ssh.PASSWORD) Ssh.report(`Logged in to ${login.host} with ${used.how}.`, false);
+        if (used.how !== Ssh.PASSWORD) Ssh.report(`Circuit logged in to ${login.host} with ${used.how}.`, false);
         else if (agentRefused)
             Ssh.report(
-                `Logged in to ${login.host} with the password: the SSH agent would not sign with ${offered.join(" and ")} (${agentRefused}). In 1Password, approve the key when it asks.`,
+                `Circuit logged in to ${login.host} with the password, because the SSH agent did not sign with ${offered.join(" and ")} (${agentRefused}). In 1Password, accept the request for the key.`,
                 true
             );
         else if (offered.length)
             Ssh.report(
-                `Logged in to ${login.host} with the password: it refused ${offered.join(" and ")}. It may not have the key yet.`,
+                `Circuit logged in to ${login.host} with the password, because the device rejected ${offered.join(" and ")}. It is possible that the device does not have the key.`,
                 true
             );
         else
             Ssh.report(
-                `Logged in to ${login.host} with the password: none of the user's ssh_keys is in an SSH agent or ~/.ssh here.`,
+                `Circuit logged in to ${login.host} with the password. The SSH agent and ~/.ssh on this computer have none of the ssh_keys of the user.`,
                 false
             );
     }
 
-    /**
-     * What makes ssh2 check the host key of `host` against known_hosts, as OpenSSH's `StrictHostKeyChecking accept-new` does. Every login, a console's jump host's too, takes these options. `explain` turns ssh2's error for a refused key into one that says what to fix.
-     *
-     * `allowed` are the host key algorithms the platform takes.
-     */
     static hostKey(host: string, port: number, allowed?: readonly string[]) {
         const check = KnownHosts.files().check(host, port, allowed, (message) => Ssh.report?.(message, true));
         const options: Pick<ConnectConfig, "hostVerifier" | "algorithms"> = {
@@ -293,9 +255,8 @@ export class Ssh {
         return { options, explain: check.explain };
     }
 
-    /** A device without a management address is reached only through its console. */
     static hostOf(device: Device): string {
-        if (!device.connection.host) throw new Error(`${device.name} has no management address; it is reached through its console`);
+        if (!device.connection.host) throw new Error(`${device.name} has no management address. Connect to it through its console`);
         return device.connection.host;
     }
 
@@ -314,14 +275,12 @@ export class Ssh {
         try {
             return await Ssh.attempt(login, ways);
         } catch (error) {
-            // A device ends a login that waits too long, as while an agent asks the person: once more, without the agent.
             const rest = ways.filter((way) => !way.agent);
             if (!(error instanceof AgentTimeout) || rest.length === ways.length) throw error;
             return Ssh.attempt(login, rest, error.message);
         }
     }
 
-    /** A login that the device resets or closes is tried again, up to `LOGIN_TRIES` times. A refused one is not, since some devices lock an account after a few. */
     static async retrying<T>(login: () => Promise<T>): Promise<T> {
         for (let tried = 1; ; tried++) {
             try {
@@ -331,22 +290,21 @@ export class Ssh {
                 if (level && Ssh.FINAL_LEVELS.has(level)) throw error;
                 if (tried >= Ssh.LOGIN_TRIES) throw new Error(`${(error as Error).message}, on all ${tried} tries`, { cause: error });
 
-                const cleared = Ssh.waiting?.(`The login failed (${(error as Error).message}); trying again`);
+                const cleared = Ssh.waiting?.(`The login stopped (${(error as Error).message}). Circuit tries again`);
                 await new Promise((done) => setTimeout(done, Ssh.loginPauseMs));
                 cleared?.();
             }
         }
     }
 
-    /** One connection, trying `ways` in order once the device's host key is checked. */
-    private static attempt(login: Login, ways: readonly Way[], agentRefused = ""): Promise<Client> {
+    private static attempt(login: Login, ways: readonly Way[], refusedBefore = ""): Promise<Client> {
+        let agentRefused = refusedBefore;
         return new Promise((resolve, reject) => {
             const port = login.port ?? Ssh.PORT;
             const hostKey = Ssh.hostKey(login.host, port, login.hostKeys);
             const client = new Client();
             const left = [...ways];
             const tried = new Set<string>();
-            /** The methods the device named in this login, which it does each time it refuses one. */
             const offered = new Set<string>();
             let used: Way | undefined;
             let prompted = false;
@@ -357,7 +315,6 @@ export class Ssh {
                 client.end();
             };
 
-            // A device that takes both methods checks the same password in each, and may lock the account after a few refusals. So `keyboard-interactive` only stands in for a `password` the device doesn't take.
             const next = (partial: boolean): Way | undefined => {
                 const promptsOnly = offered.has("keyboard-interactive") && !offered.has("password");
                 const way = left.shift();
@@ -375,7 +332,6 @@ export class Ssh {
                     Ssh.tell(login, used, ways, agentRefused);
                     resolve(client);
                 })
-                // An agent that won't sign, such as 1Password when the person declines, refuses that key only: ssh2 goes on to the next way.
                 .on("error", (error: Error & { level?: string }) => {
                     if (error.level !== "agent") return reject(hostKey.explain(error));
                     agentRefused = error.message;
@@ -392,7 +348,6 @@ export class Ssh {
                     username: login.user,
                     readyTimeout: Ssh.READY_TIMEOUT_MS,
                     ...hostKey.options,
-                    // ssh2 passes null for both before the first try, though its types leave it out.
                     authHandler: (methods: string[] | null, partial: boolean | null, done) => {
                         for (const method of methods ?? []) offered.add(method);
 
@@ -405,7 +360,6 @@ export class Ssh {
         });
     }
 
-    /** Returns what the command printed, stderr included. */
     static exec(client: Client, command: string, timeout = 120_000): Promise<string> {
         return new Promise((resolve, reject) => {
             client.exec(command, (error, stream) => {
@@ -426,20 +380,17 @@ export class Ssh {
         });
     }
 
-    /** An interactive shell, for platforms that take configuration only there. */
     static shell(client: Client, columns = 200, rows = 1000): Promise<ClientChannel> {
         return new Promise((resolve, reject) => {
             client.shell({ cols: columns, rows }, (error, channel) => (error ? reject(error) : resolve(channel)));
         });
     }
 
-    /** Collect output until `done` holds, then wait `settle` for stragglers, or give up at `timeout`. */
     static readUntil(channel: ClientChannel, done: (output: string) => boolean, timeout: number, settle = 400): Promise<string> {
         return new Promise((resolve) => {
             let output = "";
             let finished = false;
 
-            // The give-up timer is cleared once done, or a long one, such as a commit's, keeps Circuit from ending for its whole length.
             const finish = () => {
                 if (finished) return;
 
@@ -459,7 +410,6 @@ export class Ssh {
         });
     }
 
-    /** Send one line into an interactive shell and collect output until it goes quiet for `settle`. */
     static send(channel: ClientChannel, line: string, timeout = 20_000, settle = 1500): Promise<string> {
         channel.write(`${line}\n`);
 
@@ -483,7 +433,6 @@ export class Ssh {
         });
     }
 
-    /** Read a file from the device over SFTP. */
     static download(client: Client, path: string): Promise<Buffer> {
         return new Promise((resolve, reject) => {
             client.sftp((error, sftp) => {
@@ -499,7 +448,6 @@ export class Ssh {
         });
     }
 
-    /** Write a file to the device over SFTP. */
     static upload(client: Client, path: string, content: string | Buffer): Promise<void> {
         return new Promise((resolve, reject) => {
             client.sftp((error, sftp) => {

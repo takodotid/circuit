@@ -1,9 +1,7 @@
-// The site's facts that both devices write. Change them to your own.
-
+// Change these values to agree with your site.
 export const home = literal({
     timezone: "Asia/Jakarta",
     addresses: {
-        /** The management network. Only addresses in it may log in to the devices. */
         management: "192.168.10.0/24",
         router: "192.168.10.1/24",
         switch: "192.168.10.2/24",

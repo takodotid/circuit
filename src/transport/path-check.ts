@@ -1,34 +1,23 @@
-// How good the path to a device is, measured before an apply sends anything. A path that drops packets is how a change loses the device halfway.
-
 import { spawn } from "node:child_process";
 import { isIPv6 } from "node:net";
 
-/** What the pings found: how many were sent, and the round trip of each that came back, in milliseconds. */
 export type PathMeasure = { sent: number; times: number[] };
 
-/** Whether an apply may go ahead over the path, and a line that says why. */
 export type PathVerdict = { refuse: boolean; summary: string };
 
 export class PathCheck {
-    /** Pings sent in all. With 20, one lost is 5%. */
     static readonly PINGS = 20;
 
-    /** Ping programs run side by side, so the check takes about five seconds on every system: each sends one ping a second. */
     private static readonly RUNS = 4;
 
-    /** The most loss allowed, in percent: one of 20 pings may be lost, two may not. */
     static readonly MAX_LOSS_PERCENT = 5;
 
     static readonly MAX_AVERAGE_MS = 300;
 
-    /** How long one ping program may run before it is stopped and what it printed is counted. */
     private static readonly LIMIT_MS = 15_000;
 
     private static readonly PERCENT = 100;
 
-    /**
-     * The round trip of every reply in what `ping` printed, in milliseconds. A reply is a line with one time between `=` or `<` and `ms`, as in `time=12 ms` or `time<1ms`, in every language `ping` prints in. A summary line has several times, or none right before `ms`.
-     */
     static parse(output: string): number[] {
         const times: number[] = [];
 
@@ -40,33 +29,29 @@ export class PathCheck {
         return times;
     }
 
-    /** Whether the path is good enough to apply over. A device that answers no ping at all may only block it, so that alone is not refused. */
     static verdict(host: string, measure: PathMeasure): PathVerdict {
         const received = Math.min(measure.times.length, measure.sent);
 
-        if (!received) return { refuse: false, summary: `${host} answers no ping, so the path to it was not measured` };
+        if (!received) return { refuse: false, summary: `${host} does not reply to a ping, thus Circuit did not measure the path to it` };
 
         const lost = measure.sent - received;
         const lossPercent = Math.round((lost / measure.sent) * PathCheck.PERCENT);
         const average = Math.round(measure.times.reduce((sum, time) => sum + time, 0) / measure.times.length);
-        const summary = `${host}: ${lost} of ${measure.sent} pings lost (${lossPercent}%), ${average} ms on average`;
+        const summary = `${host}: ${lost} of ${measure.sent} pings had no reply (${lossPercent}%), and the average time is ${average} ms`;
 
         const refuse = lossPercent > PathCheck.MAX_LOSS_PERCENT || average > PathCheck.MAX_AVERAGE_MS;
         return { refuse, summary };
     }
 
-    /** Ping a host with the system's `ping`. Undefined when there is no `ping` to run. */
     static async measure(host: string): Promise<PathMeasure | undefined> {
         const count = PathCheck.PINGS / PathCheck.RUNS;
         const outputs = await Promise.all(Array.from({ length: PathCheck.RUNS }, () => PathCheck.ping(host, count)));
         if (outputs.some((output) => output === undefined)) return undefined;
 
-        // A duplicate reply is printed as a reply too, so no run counts more replies than it sent.
         const times = outputs.flatMap((output) => PathCheck.parse(output!).slice(0, count));
         return { sent: PathCheck.PINGS, times };
     }
 
-    /** What one run of `ping` printed. Windows takes `-n` and a wait per ping in milliseconds; Linux and macOS take `-c`, and macOS pings IPv6 with `ping6`. */
     private static ping(host: string, count: number): Promise<string | undefined> {
         const windows = process.platform === "win32";
         const program = !windows && process.platform === "darwin" && isIPv6(host) ? "ping6" : "ping";

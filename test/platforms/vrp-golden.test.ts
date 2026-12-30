@@ -1,5 +1,3 @@
-// Each VRP device of 0.x renders byte for byte as 0.x rendered it, and is refused what 0.x refused, by its v1 path.
-
 import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Derive } from "../../src/core/derive";
@@ -8,15 +6,12 @@ import { Fixtures } from "../fixtures";
 
 const vrp = new Vrp();
 
-/** Fixtures whose render differs from 0.x only in order, inside a section the platform treats as unordered, with why. None so far. */
 const ORDER_ONLY: Record<string, string> = {};
 
-/** What v1 writes that 0.x didn't, left out of the comparison: a VRF's IPv6 family, which an IPv6 address, route, or server in the VRF needs (TRAPS.md). */
 function withoutNewInV1(text: string): string {
     return text.replace(/^ ipv6-family\n/gm, "");
 }
 
-/** A path 0.x wrote, and how v1 writes it. The first that matches is used. An interface's path also takes its group, from the device. */
 const PATHS: [RegExp, string][] = [
     [/^ports\.([^.\s,]+)\.acl\b/, "interfaces.ethernet.$1.ingress_acl"],
     [/^ports\./, "interfaces.ethernet."],
@@ -41,14 +36,12 @@ const PATHS: [RegExp, string][] = [
     [/^flow_export\./, "monitoring.flow_export."],
 ];
 
-/** Field names 0.x wrote inside a message, and v1's. */
 const FIELDS: [RegExp, string][] = [
     [/ needs an IPv4 via$/, " needs an IPv4 next_hop"],
     [/ (\S+) table, /, " $1 routing_table, "],
     [/\.table, /, ".routing_table, "],
 ];
 
-/** A message of 0.x, with each old path and field name written as v1 writes it. */
 function inV1(message: string, device: Device): string {
     const kinds = new Map(Derive.interfaces(device).map(({ name, kind }) => [name, kind]));
     const iface = /^interfaces\.([^.\s,]+)/.exec(message);
@@ -63,7 +56,7 @@ function inV1(message: string, device: Device): string {
 
 const names = Fixtures.ofPlatform("vrp");
 
-test("every 0.x VRP device is a fixture", () => {
+test("each VRP device of 0.x is a fixture", () => {
     expect(names.length).toBeGreaterThan(0);
 });
 
@@ -82,13 +75,13 @@ for (const name of names) {
         expect(vrp.plan(rendered, old, { secrets: false, rollback: 10 })).toEqual({ steps: [], problems: [] });
     });
 
-    test(`${name} refuses what 0.x refused, by its v1 path`, () => {
+    test(`${name} rejects the same settings as 0.x, by their v1 path`, () => {
         const device = Fixtures.device(name);
         expect(vrp.unsupported(device)).toEqual(Fixtures.unsupported(name).map((message) => inV1(message, device)));
     });
 }
 
-test("a 0.x message is written with v1's paths and field names", () => {
+test("a 0.x message has the paths and field names of v1", () => {
     const device = {
         name: "x",
         site: "x",
@@ -112,7 +105,7 @@ test("a 0.x message is written with v1's paths and field names", () => {
     expect(inV1("dhcp", device)).toBe("services.dhcp_server");
 });
 
-test("fields a VRP switch can't take are refused, not skipped", () => {
+test("VRP rejects the fields that the switch cannot accept, and does not ignore them", () => {
     const tor = Fixtures.device("colocation--tor-01");
     const [port] = Object.keys(tor.interfaces?.ethernet ?? {});
     const device = {
@@ -125,6 +118,10 @@ test("fields a VRP switch can't take are refused, not skipped", () => {
     } as Device;
 
     const found = vrp.unsupported(device);
-    expect(found).toContain(`interfaces.ethernet.${port}.ipv6_ra, on a port without addresses: a port routes once it has them`);
-    expect(found).toContain("routing.router_id without routing.ospf or routing.bgp, only they use it here");
+    expect(found).toContain(
+        `interfaces.ethernet.${port}.ipv6_ra on a port without addresses: A port routes only when it has addresses. Write addresses, or remove ipv6_ra.`
+    );
+    expect(found).toContain(
+        "routing.router_id without routing.ospf or routing.bgp: On VRP, Circuit writes the router ID only for OSPF and BGP. Remove router_id."
+    );
 });
