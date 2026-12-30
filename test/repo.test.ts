@@ -186,8 +186,8 @@ describe("code", () => {
     };
 
     test("a file holds classes and types, and one class is named after the file", () => {
-        // A data file is the exception: a platform's hardware models, and the version the release sets.
-        const data = ["models.ts", "version.ts"];
+        // A data file is the exception: a platform's hardware models and their panels, the logos, and the version the release sets.
+        const data = ["logos.ts", "models.ts", "panels.ts", "version.ts"];
 
         const wrong: string[] = [];
         for (const file of code) {

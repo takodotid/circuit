@@ -1,6 +1,6 @@
 ---
 name: Circuit
-description: Cobalt fields, white planes, and a highlighter yellow, set in one variable sans-serif, for the docs site and Circuit Studio.
+description: Cobalt fields, white planes, and yellow highlights, in one variable typeface, for the website and Circuit Studio.
 colors:
     cobalt: "#0a47b8"
     cobalt-deep: "#08337f"
@@ -159,128 +159,144 @@ components:
         padding: "2px 8px"
 ---
 
-# Circuit's design
+# The design of Circuit
 
-The look of the docs site and Circuit Studio. The tokens are in the front matter. Both look like a service manual's numbered parts plate: a cobalt field, flat drawings, and white numbered callouts with a legend. The docs are calm, and Studio is denser. In the dark theme, only paper, ink, lines, and the link color change.
+This file gives the design of the website and of Circuit Studio. The YAML header of this file holds the tokens. The look of the two comes from the numbered parts plate of a service manual. It has a cobalt field, flat drawings, and white callouts with a legend. The website shows less data on each page than Studio. In the dark theme, only the paper, the ink, the lines, and the link color change.
 
 ## Rules
 
-1. **Yellow is a highlighter.** It marks the one action in a view, the current item, and the selection. It never fills a decorative panel, except the docs home's close chapter. Text on yellow is navy or ink.
-2. **Red means gone.** Red is only for something removed or broken, and for DANGER notes. Studio's warnings are orange.
-3. **Color never works alone.** Every color state also has a word, a filled or hollow dot, or a dash pattern.
-4. **Code sits on navy** in both themes, with light text and a yellow `$` prompt.
-5. **One typeface.** Every word that isn't code is Special Gothic. Change its width and weight, never the typeface.
-6. **Uppercase only for short labels**, at width 112% or more and tracking 0.06em or more. Headings and reading text stay in sentence case.
-7. **No shadows on cards or panels.** A container gets a 2px ink frame or a change of plane.
-8. **Square shapes.** Controls have a 2px radius, and frames have none.
-9. **Each numbered callout has a legend entry** with the same number, and the two light up together.
-10. **The dotted underline** marks a heading you can read further under. Links are dotted at rest and solid on hover.
-11. **Devices are drawn** flat, with the chassis mark or their row of ports, never shown as a photograph.
-12. **A marketing page opens on a cobalt field** with white type. Paper and mist planes alternate below it.
+1. **Yellow highlights.** Yellow marks the one action in a view, the current item, and the selection. Do not use yellow as decoration, or to fill a panel. The only exception is the last chapter of the home page, which is a full yellow field. Text on yellow is navy or ink.
+2. **Red shows an item that is removed or broken.** Use red only for these items and for DANGER notes. The warnings of Studio are orange.
+3. **Color is not the only signal.** Each color state also has a word, a filled or hollow dot, or a dash pattern.
+4. **Code is on navy** in the two themes, with light text and a yellow `$` prompt.
+5. **There is one typeface.** All words that are not code are in Special Gothic. Change the width and the weight, but do not change the typeface.
+6. **Uppercase is only for short labels.** Their width is 112% or more, and their tracking is 0.06em or more. Do not write headings or body text in uppercase.
+7. **Cards and panels have no shadow.** A container has a 2px ink frame, or it is on a different plane.
+8. **Shapes are square.** Controls have a 2px radius, and frames have no radius.
+9. **Each numbered callout has an entry in the legend** with the same number. The page highlights the callout and its entry together.
+10. **The dotted underline** marks a heading that has more text below it. A link has a dotted line, and the line becomes solid on hover.
+11. **Drawings of devices** are flat and to scale. Do not use a photograph of a device. Each socket has its real position, dimensions, row, and number. The chassis has the color of the real device, and the logo of the vendor is where the device has it. The data is in `src/platforms/<os>/panels.ts`. If no source shows a part, a color, or a logo, do not show it in the drawing.
+12. **A marketing page starts with a cobalt field** and white type. Below this field, the planes change between paper and mist.
 
 ## Colors
 
-- `cobalt`: the field (the docs home opening and nav, Studio's rail), pressed buttons, active-tab bars in Studio's tables, step dots, and the chassis mark. In light themes, links and the dotted underline.
-- `cobalt-deep`: inline code text in light docs, and hover on brand links.
-- `yellow`: the action and the selection (rule 1). `yellow-deep` is its hover, and the outline of VLAN segments.
-- `signal-red`: DANGER notes. `removed`: removed diff lines, errors, and error frames and badges.
-- `warning`, `warning-strong`: Studio's warnings, dashed one-sided cables, and WARNING notes.
-- `added`: added diff lines and cables, the live indicator, and linked ports.
-- `paper`: reading planes and Studio's surfaces. `mist`: the alternate docs chapter, Studio's drawing board, and inputs.
-- `navy`: code blocks (#060c1a in dark docs) and the docs footer.
-- `ink`: text, and every frame and rule that carries structure. `soft-ink`: secondary text, file chips, and captions.
-- `line`: hairline dividers and quiet borders. `edge`: Studio's cables and default control borders.
-- `head`: a table's head band. Studio's heads are a step stronger: #e1e7f3 light and #26325a dark.
-- `on-cobalt-soft`: inactive tabs, placeholder text, and thin rules on cobalt.
-- `selected`: a selected graph node, and a row that just flashed into view.
+- `cobalt`: the field, pressed buttons, and step dots. The field is the opening and the nav of the home page, and the rail of Studio. The bar of the active tab in the tables of Studio is also cobalt. In light themes, links and the dotted underline are cobalt.
+- `cobalt-deep`: the text of inline code in the light docs, and brand links on hover.
+- `yellow`: the action and the selection (rule 1).
+- `yellow-deep`: the hover color of `yellow`, and the outline of VLAN segments.
+- `signal-red`: DANGER notes.
+- `removed`: removed lines in a diff, errors, and the frames and badges of errors.
+- `warning` and `warning-strong`: the warnings of Studio, the dashed cables that only one end declares, and WARNING notes.
+- `added`: added lines in a diff, added cables, the live indicator, and linked ports.
+- `paper`: the planes for body text, and the surfaces of Studio.
+- `mist`: each second plane of the website, the drawing board of Studio, and inputs.
+- `navy`: code blocks and the footer of the docs. In the dark docs, code blocks are #060c1a.
+- `ink`: text, and each frame and line that shows structure.
+- `soft-ink`: secondary text, file chips, and captions.
+- `line`: thin dividers and light borders.
+- `edge`: the cables of Studio, and the default borders of controls.
+- `head`: the head band of a table. The heads in Studio have a stronger color: #e1e7f3 in the light theme, and #26325a in the dark theme.
+- `on-cobalt-soft`: tabs that are not active, placeholder text, and thin lines on cobalt.
+- `selected`: a selected node in the graph, and a row that Studio highlights after it scrolls to that row.
 
-Each `night-` token is the dark theme's value. A hovered Studio row takes 4.5% cobalt, or 5% night link, on the innermost row only.
+Each token that starts with `night-` is the value for the dark theme. On hover, a row in Studio gets 4.5% cobalt, or 5% `night-link` in the dark theme. If one row is in a different row, only the inner row gets this color.
 
 ## Typography
 
-Special Gothic is a variable font: weight 400 to 700, width 75% to 125%. Width does the work of a second typeface: wide for the wordmark and caps labels, normal for reading, and slightly condensed for the hero line. Both surfaces carry the font, in `docs/public/fonts` and `src/studio/app/public`.
+Special Gothic is a variable font. Its weight is from 400 to 700, and its width is from 75% to 125%. The width does the work of a second typeface. The wordmark and the uppercase labels are wide, and body text has a width of 100%. The title of the home page has a width of 94%. The website has the font in `docs/public/fonts`, and Studio has it in `src/studio/app/public`.
 
-| Style    | Weight | Size                                                                                                   | Line height                           | Tracking and width                  | Used for                                                                                               |
-| -------- | ------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Display  | 700    | About 146px at 1536px wide, scaled with the window. `clamp(60px, 18.5vw, 132px)` under 1000px.         | 0.88                                  | -0.04em, width 94%                  | The docs home title only                                                                               |
-| Headline | 700    | About 96px at 1536px wide, 48px narrow                                                                 | 1.2                                   | -0.04em                             | Docs home chapter headings, each with the dotted underline                                             |
-| Title    | 700    | 46px docs h1, 30px docs h2, `clamp(30px, 3.2vw, 44px)` Studio table heading, 26px Studio panel heading | -                                     | -0.015em to -0.03em                 | Page and panel titles                                                                                  |
-| Body     | 400    | 16.5px on docs pages, 17px to 19px on the docs home, 15px in Studio                                    | 1.75 docs pages, 1.6 home, 1.5 Studio | -                                   | All reading text, about 60ch to 720px wide                                                             |
-| Label    | 700    | 11px to 13px, uppercase                                                                                | -                                     | 0.06em to 0.1em, width 112% to 120% | Nav links, Studio view tabs, sidebar group names, table heads, note chips, badges, panel section heads |
-| Wordmark | 700    | Uppercase                                                                                              | -                                     | 0.02em to 0.05em, width 125%        | CIRCUIT in the docs nav and the Studio rail                                                            |
-| Mono     | 400    | 12px to 22px                                                                                           | -                                     | -                                   | Code, commands, file names, VLAN segment labels, model numbers                                         |
+| Style    | Weight | Size                                                                                                       | Line height                                   | Tracking and width                  | Use                                                                                                                           |
+| -------- | ------ | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Display  | 700    | 146px in a window of 1536px, in proportion to the window. Below 1000px: `clamp(60px, 18.5vw, 132px)`.      | 0.88                                          | -0.04em, width 94%                  | Only the title of the home page                                                                                               |
+| Headline | 700    | 96px in a window of 1536px, and 48px below 900px                                                           | 1.2                                           | -0.04em                             | The headings of the home page chapters, each with the dotted underline                                                        |
+| Title    | 700    | Docs h1: 46px. Docs h2: 30px. Studio table heading: `clamp(30px, 3.2vw, 44px)`. Studio panel heading: 26px | -                                             | -0.015em to -0.03em                 | The titles of pages and panels                                                                                                |
+| Body     | 400    | Docs pages: 16.5px. Home page: 17px to 19px. Studio: 15px                                                  | Docs pages: 1.75. Home page: 1.6. Studio: 1.5 | -                                   | All body text, with a line length from approximately 60ch to 720px                                                            |
+| Label    | 700    | 11px to 13px, uppercase                                                                                    | -                                             | 0.06em to 0.1em, width 112% to 120% | Nav links, the view tabs of Studio, group names in the sidebar, table heads, note chips, badges, and section heads in a panel |
+| Wordmark | 700    | Uppercase                                                                                                  | -                                             | 0.02em to 0.05em, width 125%        | CIRCUIT in the docs nav and in the Studio rail                                                                                |
+| Mono     | 400    | 12px to 22px                                                                                               | -                                             | -                                   | Code, commands, file names, labels of VLAN segments, and model numbers                                                        |
 
 ## Layout
 
-Docs home, drawn at 1536px wide:
+The layout of the home page is for a window that is 1536px wide:
 
-- 1px of the drawing is 0.0651vw.
-- The side gutter is 3.65vw, or 16px under 760px.
-- The opening has the title and the two ways to start on the left, and the exploded view (840 of 1536) on the right. Its legend and the vendors' logos run under both.
-- Each chapter has a layout of its own, built around one drawing across the full width: a file beside its router, a terminal with notes, the Studio screenshot, four maps in one frame, a staircase, and a rack. Its heading is on top, with the first words beside it.
-- Chapters go paper, mist, cobalt, paper, mist, paper, and the page ends on a full yellow field.
-- Under 900px to 1000px a chapter has one column, and sizes no longer follow the window.
+- 1px of the layout is 0.0651vw.
+- The side gutter is 3.65vw. Below 760px, it is 16px.
+- The opening has the title and the two methods to start on the left. The exploded view is on the right, and its width is 840px of the 1536px. The legend and the logos of the vendors are below them.
+- Each chapter has a different layout, with one main drawing. In sequence, the drawings are these:
+    - A file next to its router.
+    - A terminal with notes.
+    - A screenshot of Studio.
+    - Four maps in one frame.
+    - A staircase.
+    - A rack.
+- The heading of a chapter is at the top, and the first text is next to it.
+- The sequence of the chapter colors is paper, mist, cobalt, paper, mist, and paper. The page ends with a full yellow field.
+- Below a limit from 900px to 1000px, a chapter has one column, and its sizes do not change with the window.
 
-Docs pages use VitePress's layout, with a 72px nav. On the home page the nav is 64px to 84px tall, on cobalt.
+The docs pages use the layout of VitePress, with a nav that is 72px high. On the home page, the nav is on cobalt, and its height is from 64px to 84px.
 
-Studio fills the window: the cobalt rail with 52px tabs, a 38px status rail, a 52px toolbar, then the drawing board with a 390px panel on the right.
+Studio fills the window. From top to bottom, it has the cobalt rail with 52px tabs, a 38px status rail, a 52px toolbar, and the drawing board. A 390px panel is on the right of the drawing board.
 
-- Under 1180px, the search moves under the tabs. Under 760px, the tabs scroll sideways and the panel moves under the graph, at 42% of the height.
-- Tables sit in a column padded `clamp(16px, 4vw, 56px)` at the sides.
-- Spacing steps are 6px, 8px, 12px, 18px, and 22px.
-- The drawing board has a 24px dot grid.
-- Graph nodes keep at least 24px between tags side by side, and 96px between the centers of stacked tags.
+- Below 1180px, the search moves below the tabs.
+- Below 760px, the tabs scroll from side to side. The panel moves below the graph, and its height is 42%.
+- Tables are in a column with a side padding of `clamp(16px, 4vw, 56px)`.
+- The spacing steps are 6px, 8px, 12px, 18px, and 22px.
+- The drawing board has a grid of dots at 24px intervals.
+- The minimum space between tags is 24px from side to side, and 34px from top to bottom.
 
 ## Depth
 
-Depth comes from planes and ink frames: 2px around note blocks, tool forms, faceplates, the drawings of the docs home, and screenshots, and 1px hairlines between rows. A table's head is a tinted band, not a rule. The only shadow is under Studio's dropdown menus: `box-shadow: 0 8px 20px rgba(10, 26, 54, 0.18)`.
+Planes and ink frames show depth. Note blocks, tool forms, faceplates, the drawings of the home page, and screenshots have a 2px frame. Rows have a 1px line between them. The head of a table is a band with a light color, not a line. Only the dropdown menus of Studio have a shadow: `box-shadow: 0 8px 20px rgba(10, 26, 54, 0.18)`.
 
 ## Motion
 
-Motion shows a change as it travels. Arrivals ease out on `cubic-bezier(0.16, 1, 0.3, 1)`. Routine state changes take 0.2 to 0.3 seconds. Every animation has a reduced-motion path, in which state changes happen at once. A looping part pauses while it is out of view, and nothing in Studio's rails loops.
+Motion shows a change while the change moves through the page. A part that comes into view uses the curve `cubic-bezier(0.16, 1, 0.3, 1)`. The time for a usual change of state is from 0.2 to 0.3 seconds. If the system of the reader has the reduced-motion setting, each change of state occurs immediately. An animation in a loop stops while it is out of view. No animation in the rails of Studio is a loop.
 
-- A docs page reached from another page fades in and rises 8px. A new Studio view or panel selection fades in and rises 6px.
-- A part of the docs home arrives once, as it scrolls into view. A part already in view when the page opens doesn't move.
-- The bar under a chosen tab grows from its middle.
-- In Studio's graph, devices glide to a new layout over 0.7 seconds, and lighting a part dims the rest over 0.25 seconds. Dots travel along each cable that both ends declare, and turn yellow on a lit cable.
-- The live mark beats once in yellow when a changed config arrives.
+- When the reader goes from one docs page to a different page, the new page fades in and moves up 8px.
+- A new view or a new panel selection in Studio fades in and moves up 6px.
+- When a part of the home page scrolls into view, it moves in one time. If a part is in view when the page opens, it does not move.
+- The bar below a selected tab becomes wider from its center.
+- When the layout of the Studio graph changes, the devices move to their new positions in 0.7 seconds.
+- When Studio highlights a part of the graph, the other parts become dim in 0.25 seconds.
+- Dots move along each cable that the two ends declare. On a highlighted cable, the dots become yellow.
+- When a changed config comes in, the live mark flashes yellow one time.
 
 ## Shapes
 
 - **2px radius:** controls, such as buttons, inputs, menus, segmented controls, chips, badges, and inline code.
 - **No radius:** note blocks, code blocks, screenshots, table frames, and pager links.
 - **Circles:** only numbered dots and status dots.
-- **Studio's drawing board:** device tags have an 8px radius and VLAN segments 14px, so they look like tags, not controls.
-- **Chassis mark:** a cobalt block 34 by 30, with two rows of three white sockets that turn yellow when the device is selected.
+- **Drawing board of Studio:** device tags have an 8px radius, and VLAN segments have a 14px radius. This shape shows that they are tags, not controls.
+- **Device front:** the real front of the model. It has the colors and the logo of the model. Each socket is a dark hole with a gray edge, thus it is clear on light and dark metal. When the reader selects the device, the sockets become yellow with a dark edge. All fronts in one drawing have the same scale. A virtual machine has no front.
 
 ## Components
 
 ### Buttons
 
-- **Primary:** yellow with navy text, weight 700, and a drawn arrow. On the docs home it is 50px to 67px tall. In Studio it is 36px tall, with an ink border. On hover it turns yellow-deep on paper and white on the cobalt opening, and the arrow moves 3px to the right.
-- **Default (Studio):** paper with a 1.5px edge border, weight 600. On hover, the border and text turn the link color.
-- **Pressed or selected:** cobalt with white text. A segmented control has one 1.5px ink frame around the group, and 1.5px line dividers.
-- **Focus:** a 3px outline, offset 2px to 3px. It is the link color on paper and mist, yellow on the cobalt nav and Studio rail, and white inside the cobalt opening and Studio chapter.
+- **Primary:** yellow with navy text, weight 700, and an arrow. Its height is from 50px to 67px on the home page, and 36px in Studio, where it has an ink border. On hover, it becomes `yellow-deep` on paper, and white on the cobalt opening. The arrow then moves 3px to the right.
+- **Default (Studio):** paper with a 1.5px `edge` border, and weight 600. On hover, the border and the text get the link color.
+- **Pressed or selected:** cobalt with white text. A segmented control has one 1.5px ink frame around the group, and 1.5px dividers.
+- **Focus:** a 3px outline with an offset from 2px to 3px. The outline has the link color on paper and mist. It is yellow on the cobalt nav and on the Studio rail. It is white in the cobalt opening and in the Studio chapter.
 
 ### Command copy
 
-A mono command on navy, or on translucent navy over cobalt, with a 2px border, a 2px radius, and a drawn copy icon on the right. A click copies it and shows "Copied" in yellow. The close chapter adds a package-manager switch: a 2px navy frame whose selected segment is navy with yellow text.
+The control shows a mono command on navy, or on translucent navy when the field is cobalt. It has a 2px border, a 2px radius, and a copy icon on the right. When the reader clicks the control, it copies the command and shows "Copied" in yellow. The last chapter also has a switch for the package manager. The switch has a 2px navy frame, and its selected segment is navy with yellow text.
 
 ### Chips
 
-- **File chips:** mono, soft ink, a 1px line border, and 2px 8px padding. They list files, not actions.
-- **Studio chips:** small default buttons, 28px tall, that pick a VLAN or a layer item.
-- **Badges:** caps label chips. ERROR is red with white text, and WARNING is orange with ink text.
+- **File chips:** mono, `soft-ink`, a 1px `line` border, and a padding of 2px and 8px. They show files, not actions.
+- **Studio chips:** small default buttons that select a VLAN or an item of a layer. Their height is 28px.
+- **Badges:** label chips in uppercase. ERROR is red with white text, and WARNING is orange with ink text.
 
 ### Containers
 
-Paper with a 2px ink border and 16px to 22px of padding. Note blocks and plates have square corners. Studio's tool forms and faceplates have a 2px radius.
+A container is paper with a 2px ink border and a padding from 16px to 22px. Note blocks and plates have square corners. The tool forms and the faceplates of Studio have a 2px radius.
 
 ### Notes
 
-A square 2px ink frame, with the note's kind on a caps label chip at the top:
+A note has a square 2px frame. A label chip at the top shows the type of the note in uppercase:
 
-| Kind         | Chip                        | Frame      |
+| Type         | Chip                        | Frame      |
 | ------------ | --------------------------- | ---------- |
 | NOTE         | Ink, with paper text        | Ink        |
 | TIP and INFO | Cobalt                      | Ink        |
@@ -289,61 +305,72 @@ A square 2px ink frame, with the note's kind on a caps label chip at the top:
 
 ### Academy lessons
 
-- **Try it:** a 2px ink frame around a widget, with a cobalt TRY IT chip and the task in bold. Widgets draw devices with `SvgDevice` on paper. Cables are edge gray and turn the link color when lit. Packets are yellow dots with a navy outline.
-- **Check:** a quiz in a 2px ink frame with an ink CHECK chip. Each choice is a 44px row with a lettered dot. A right choice turns green with a tick. A wrong one turns red and dashed, with a cross. A line under the choices says why.
-- **Looked-up word:** a dotted underline in the link color. Hovering, focusing, or tapping it opens its meaning in a small paper note with a 2px navy frame.
-- **Lesson end:** a 2px ink frame with the lesson's outcome and the one yellow action, "Mark as done". Once it is done, the frame and its chip turn green, and the lesson gets a green tick in the sidebar and on the Academy page.
-- **Entry check and gate:** the check's questions sit in 2px ink frames with 40px answer rows. A wrong answer's frame turns red and dashed, and names the lesson to read again. A closed lesson shows a mist panel with an ink LOCKED chip, and the check as the one yellow action.
-- **Feedback line:** a small caps chip, then what the widget just did. The chip is green DELIVERED, red DROPPED, orange CAREFUL, or a word of the widget's own.
+- **Try it:** a 2px ink frame around a widget, with a cobalt TRY IT chip and the task in bold. A widget shows devices with `SvgDevice` on paper. Cables are gray (`edge`), and a highlighted cable has the link color. Packets are yellow dots with a navy outline.
+- **Check:** a quiz in a 2px ink frame, with an ink CHECK chip. Each answer is a 44px row with a letter in a dot. A correct answer becomes green with a tick. An incorrect answer becomes red and dashed, with an X mark. A line below the answers tells why the answer is correct or incorrect.
+- **Word with a meaning:** a dotted underline in the link color. On hover, focus, or tap, a small paper note with a 2px navy frame shows the meaning.
+- **End of a lesson:** a 2px ink frame with the result of the lesson and the one yellow action, "Mark as done". After this action, the frame and its chip become green. The lesson also gets a green tick in the sidebar and on the Academy page.
+- **Entry check:** the questions are in 2px ink frames, with 40px answer rows. If an answer is incorrect, its frame becomes red and dashed, and shows the name of the lesson to read again.
+- **Locked lesson:** a mist panel with an ink LOCKED chip. The entry check is the one yellow action.
+- **Feedback line:** a small uppercase chip, and then the result in the widget. The chip is green DELIVERED, red DROPPED, orange CAREFUL, or a word that is only for that widget.
 
 ### Inputs
 
-36px tall, with a 1.5px edge border, a 2px radius, and a mist ground. The label is on top, in 13px soft ink, weight 600. On focus, the border turns cobalt.
+An input is 36px high. It has a 1.5px `edge` border, a 2px radius, and a mist background. The label is above the input, in 13px `soft-ink` with weight 600. On focus, the border becomes cobalt.
 
-The Studio search sits on cobalt. It has a translucent navy fill and a soft blue border. On focus, the border turns white, with a 3px yellow outline.
+The search of Studio is on cobalt. It has a translucent navy background and a soft blue border. On focus, the border becomes white, and the search gets a 3px yellow outline.
 
 ### Navigation
 
-- **Docs nav:** the wide caps wordmark, then links in 13px caps, width 112%, tracking 0.06em. The active link is in the link color, with a 2px dotted underline. On the home page, the bar sits on cobalt, with white links that turn yellow on hover.
-- **Docs sidebar:** group names in 12px wide caps. The current page has a yellow band behind its text.
-- **Studio rail:** the CIRCUIT wordmark and the yellow STUDIO tag on cobalt, linking to the graph. The view tabs follow, in soft blue caps that turn white, with a 4px yellow bar under the active tab.
-- **Studio table tabs:** muted text, with a 4px cobalt bar under the active tab.
+- **Docs nav:** the wide uppercase wordmark, and then links in 13px uppercase, with width 112% and tracking 0.06em. The active link has the link color and a 2px dotted underline. On the home page, the bar is on cobalt, and its white links become yellow on hover.
+- **Docs sidebar:** group names in 12px wide uppercase. The current page has a yellow band behind its text.
+- **Studio rail:** the CIRCUIT wordmark and the yellow STUDIO tag on cobalt. They are a link to the graph. The view tabs come next, in soft blue uppercase that becomes white. The active tab has a 4px yellow bar below it.
+- **Studio table tabs:** `soft-ink` text, with a 4px cobalt bar below the active tab.
 
 ### Dotted underline
 
-A row of round dots in the link color under a heading, drawn as a repeating radial gradient, 14px to 19px apart. It follows each line of the heading. It marks docs home chapter headings, Studio table titles, and the Studio panel title. Links are dotted 1.5px to 2px at rest. Docs reading pages mark each h2 with a 3px ink rule over it instead.
+The dotted underline is a row of round dots below a heading, in the link color. The dots come from a radial gradient, and the interval between them is from 14px to 19px. It follows each line of the heading. The headings of the home page chapters, the table titles of Studio, and the title of the Studio panel have this underline.
+
+The dotted line of a link is from 1.5px to 2px thick. On docs pages, each h2 has a 3px ink line above it, not a dotted underline.
 
 ### Numbered callouts and legend
 
-White dots with cobalt numbers sit beside the exploded view, each joined to its layer by a thin white leader line, and over the Studio screenshot with a navy outline. A legend below repeats the numbers. Hovering or focusing either side lights both: the dot turns yellow and grows to 1.12 times its size. A list of steps uses the same dot, as a cobalt circle with a white number.
+A callout is a white dot with a cobalt number. In the exploded view, the callouts are next to the drawing, and a thin white line connects each callout to its layer. On the screenshot of Studio, the callouts are on the image, and they have a navy outline.
+
+A legend below the drawing has the same numbers. On hover or focus of a callout or of its entry, the page highlights the two. The dot becomes yellow, and its size becomes 1.12 times larger. The steps of a list use the same dot, as a cobalt circle with a white number.
 
 ### Status rail (Studio)
 
-A white bar of counts, each with a dot: hollow for quiet counts, and filled for errors and warnings. The live indicator on the right is green when connected, and orange otherwise.
+The status rail is a white bar of counts, and each count has a dot. The dot is filled for errors and warnings, and hollow for other counts. The live indicator is on the right. It is green while Studio is connected, and orange if there is no connection.
+
+### Panels
+
+A panel shows each side of a device that has ports, with its real proportions. The device page of Studio and the platform pages of the docs (`DevicePanel`) use it. Each socket shows the number from the name of its port. The names of the ports are below the chassis. The color of the metal selects ink or white for the text on the chassis. If the panel shows a logo, a sentence tells the reader that the logo is a trademark of its vendor.
+
+On a small screen, the panel scrolls from side to side and keeps its shape. If no source shows which port each socket is, the sockets have no numbers, and a sentence tells the reader. If a port has no known socket, it is in a row that is not part of the drawing.
 
 ### Graph nodes (Studio)
 
-Flat paper tags with a 2px ink frame, the chassis mark, and the device name over its platform and model.
+A node is a flat paper tag with a 2px ink frame. From top to bottom, it shows the name of the device, its platform and model, and its front.
 
-| Node or cable | Look                                                 |
-| ------------- | ---------------------------------------------------- |
-| Error         | 4px red frame                                        |
-| Warning       | 4px orange frame, dashed                             |
-| Selected      | Selected wash, with a 4px cobalt frame               |
-| VLAN segment  | Yellow tint, a yellow-deep outline, and a mono label |
-| Outside node  | Dotted frame                                         |
-| Cable         | 2px edge stroke                                      |
-| Lit cable     | 4px, in the link color                               |
-| Added cable   | Green                                                |
-| Removed cable | Red, dashed                                          |
+| Node or cable     | Look                                                    |
+| ----------------- | ------------------------------------------------------- |
+| Error             | 4px red frame                                           |
+| Warning           | 4px orange frame, dashed                                |
+| Selected          | `selected` background, with a 4px cobalt frame          |
+| VLAN segment      | Light yellow, a `yellow-deep` outline, and a mono label |
+| External node     | Dotted frame                                            |
+| Cable             | 2px `edge` line                                         |
+| Highlighted cable | 4px line in the link color                              |
+| Added cable       | Green                                                   |
+| Removed cable     | Red, dashed                                             |
 
-### Drawings of the docs home
+### Drawings of the home page
 
-Drawn in SVG and CSS with live type, never as an image, so they stay sharp and their words can change.
+The drawings are SVG and CSS with real text, not images. Thus they stay sharp, and it is possible to change their words.
 
-- **Exploded view:** the file, the check, the plan, and the device as slabs on one pair of leaning axes, held apart by dashed white lines. The file is navy. The check and the plan are white, and the device shows its ports. A visitor picks a change, and it goes through the layers from the top. It keeps its colors in the dark theme.
-- **Terminal with notes:** one navy screen, with a numbered cobalt dot and a leader line for each step.
-- **Maps:** each example project, here and on the page of examples, in the look of Studio's graph: device tags, dotted outside nodes, and yellow-tinted VLANs.
-- **Rack:** a navy frame with rail holes, and one cobalt unit per platform.
+- **Exploded view:** the file, the check, the plan, and the device are four slabs. The four slabs use the same two axes, which are not horizontal or vertical. Dashed white lines connect the slabs. The file is navy. The check and the plan are white. The device shows its real front. The top and the side of the device have a lighter color and a darker color than its front. If a source shows the color of the lid, the top has that color. When the reader selects a change, the change goes through the layers from the top. The colors are the same in the dark theme.
+- **Terminal with notes:** one navy screen. Each step has a numbered cobalt dot and a line that connects the dot to the screen.
+- **Maps:** one map for each example project. The home page and the page of examples show the maps. A map has the look of the graph of Studio. It shows device tags with their real fronts, dotted external nodes, and light yellow VLANs.
+- **Rack:** a navy frame with rail holes, and one cobalt unit for each platform. Each unit shows the real fronts of its models, and all fronts have the same scale.
 
-The Academy's illustrations are flat, with bold outlines in two or three inks, as transparent WebP.
+The illustrations of the Academy are flat. They have thick outlines, and they use two or three inks. Their format is transparent WebP.

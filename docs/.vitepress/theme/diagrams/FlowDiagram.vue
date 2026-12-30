@@ -1,12 +1,10 @@
 <script setup lang="ts">
-// How a change travels: the file, the checks, the plan against what the device runs now, your yes, and the device. Numbered like the parts plate on the home page.
-
 const steps = [
-    { title: "Device file", detail: "edge-01.ts", note: "your editor checks names" },
-    { title: "validate", detail: "circuit validate", note: "the whole project" },
-    { title: "Plan", detail: "circuit apply edge-01", note: "read the device now" },
-    { title: "Your yes", detail: "Send? Yes / No", note: "No by default", action: true },
-    { title: "Device", detail: "edge-01", note: "kept once Circuit logs in again" },
+    { title: "Device file", detail: "edge-01.ts", note: "the editor finds bad names" },
+    { title: "validate", detail: "circuit validate", note: "the full project" },
+    { title: "Plan", detail: "circuit apply edge-01", note: "Circuit reads the device" },
+    { title: "Your approval", detail: "Send? Yes / No", note: "the default is No", action: true },
+    { title: "Device", detail: "edge-01", note: "kept after a second login" },
 ];
 </script>
 
@@ -14,8 +12,8 @@ const steps = [
     <figure class="circuit-diagram">
         <svg viewBox="0 0 1000 190" role="img" aria-labelledby="flow-title">
             <title id="flow-title">
-                A change goes from the device file, through circuit validate, to a plan made against what the device runs now, then your
-                yes, then the device.
+                A change starts in the device file. The circuit validate command checks the project. Circuit reads the device and makes a
+                plan. When you approve the plan, Circuit sends the change to the device.
             </title>
             <defs>
                 <marker id="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">

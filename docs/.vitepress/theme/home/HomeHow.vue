@@ -1,13 +1,11 @@
 <script setup lang="ts">
-// How: one change as a terminal shows it, with a numbered note beside each step.
-
 import { withBase } from "vitepress";
 import { HomeContent } from "./home-content";
 </script>
 
 <template>
     <section class="chapter how" aria-labelledby="how">
-        <h2 id="how" data-reveal><span>Read it before it runs</span></h2>
+        <h2 id="how" data-reveal><span>Read each command first</span></h2>
         <ol class="session" data-reveal>
             <li v-for="(step, index) in HomeContent.STEPS" :key="step.title" :style="{ '--i': index }">
                 <pre
@@ -20,7 +18,7 @@ import { HomeContent } from "./home-content";
                 </div>
             </li>
         </ol>
-        <a class="onward" :href="withBase('/guide/apply')">How a change is made</a>
+        <a class="onward" :href="withBase('/guide/apply')">Read the full procedure</a>
     </section>
 </template>
 
@@ -35,7 +33,6 @@ import { HomeContent } from "./home-content";
     list-style: none;
 }
 
-/* Each step is a row: its part of the terminal, and its note. The terminal's parts touch, so they read as one screen. */
 .session li {
     display: grid;
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
@@ -87,7 +84,6 @@ import { HomeContent } from "./home-content";
     font-weight: 600;
 }
 
-/* The note's leader line runs from its dot to the screen. */
 .note {
     position: relative;
     padding: calc(20 * var(--px)) 0 calc(28 * var(--px)) calc(116 * var(--px));

@@ -1,29 +1,38 @@
 <script setup lang="ts">
-// What it runs on: the tested platforms as units in a rack, beside the networks that run Circuit.
-
 import { withBase } from "vitepress";
+import { PANELS } from "../../../../src/platforms/panels";
+import PanelFace from "../diagrams/PanelFace.vue";
 import { HomeContent } from "./home-content";
 
-const SOCKETS = 12;
+const RACK_WIDTH = 443;
+
+const units = HomeContent.PLATFORMS.map((entry) => ({
+    ...entry,
+    fronts: Object.entries(PANELS[entry.platform] ?? {}).map(([model, { front }]) => ({ model, front })),
+}));
 </script>
 
 <template>
     <section class="chapter runs" aria-labelledby="runs">
         <div class="rack" data-reveal>
-            <p id="rack-title" class="plate">Tested on production devices before release</p>
+            <p id="rack-title" class="plate">We tested Circuit on these models</p>
             <ul aria-labelledby="rack-title">
-                <li v-for="(entry, index) in HomeContent.PLATFORMS" :key="entry.platform" :style="{ '--i': index }">
+                <li v-for="(entry, index) in units" :key="entry.platform" :style="{ '--i': index }">
                     <a :href="withBase('/reference/platforms')">{{ entry.name }}</a>
                     <span class="models">
                         <code v-for="model in entry.models" :key="model">{{ model }}</code>
                     </span>
-                    <span class="sockets" aria-hidden="true"><i v-for="socket in SOCKETS" :key="socket" /></span>
+                    <span class="fronts" aria-hidden="true">
+                        <svg v-for="{ model, front } in entry.fronts" :key="model" :viewBox="`-1 -1 ${RACK_WIDTH + 2} ${front.height + 2}`">
+                            <PanelFace :face="front" />
+                        </svg>
+                    </span>
                 </li>
             </ul>
         </div>
 
         <div class="beside">
-            <h2 id="runs" data-reveal><span>What it runs on</span></h2>
+            <h2 id="runs" data-reveal><span>Tested devices</span></h2>
             <div class="users">
                 <p class="label">In production at</p>
                 <a
@@ -38,9 +47,12 @@ const SOCKETS = 12;
                         aspectRatio: `${user.width} / ${user.height}`,
                     }"
                 />
-                <p>Running Circuit in production? <a :href="`mailto:${HomeContent.EMAIL}`">Tell us</a>, and your logo goes here too.</p>
+                <p>
+                    Do you use Circuit in production? <a :href="`mailto:${HomeContent.EMAIL}`">Send an email</a>, and we will add your logo
+                    here.
+                </p>
             </div>
-            <p class="marks">Each vendor's name and logo is its own trademark. No vendor sponsors or endorses Circuit.</p>
+            <p class="marks">Each name and logo is a trademark of its vendor. The vendors do not sponsor or endorse Circuit.</p>
         </div>
     </section>
 </template>
@@ -52,7 +64,6 @@ const SOCKETS = 12;
     gap: calc(80 * var(--px));
 }
 
-/* The rack: a frame with its rails, and one unit per platform. */
 .rack {
     border: 2px solid #0a1a36;
     background: #0a1a36;
@@ -78,7 +89,6 @@ const SOCKETS = 12;
     gap: 5px;
     margin: 0;
     padding: 0 calc(36 * var(--px)) calc(36 * var(--px));
-    /* The holes of the two rails. */
     background:
         radial-gradient(circle, #c9d7f5 2.6px, transparent 3px) left top / calc(36 * var(--px)) 22px repeat-y,
         radial-gradient(circle, #c9d7f5 2.6px, transparent 3px) right top / calc(36 * var(--px)) 22px repeat-y;
@@ -87,8 +97,8 @@ const SOCKETS = 12;
 
 .rack li {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-content: center;
     gap: calc(10 * var(--px)) calc(24 * var(--px));
     min-height: calc(92 * var(--px));
     padding: calc(14 * var(--px)) calc(26 * var(--px));
@@ -97,6 +107,7 @@ const SOCKETS = 12;
 }
 
 .home .rack a {
+    align-self: end;
     justify-self: start;
     color: #ffffff;
     font-size: max(18px, calc(23 * var(--px)));
@@ -120,21 +131,23 @@ const SOCKETS = 12;
     font-size: max(13px, calc(15 * var(--px)));
 }
 
-.sockets {
+.fronts {
+    --frame: #c9d7f5;
+
     grid-area: 1 / 2 / span 2;
+    align-self: center;
     display: grid;
-    grid-template-columns: repeat(6, calc(18 * var(--px)));
-    gap: calc(5 * var(--px));
+    gap: calc(8 * var(--px));
 }
 
-.sockets i {
-    height: calc(16 * var(--px));
-    background: #ffffff;
-    transition: background-color 0.2s;
+.fronts svg {
+    display: block;
+    width: 100%;
+    height: auto;
 }
 
-.rack li:hover .sockets i {
-    background: var(--circuit-yellow);
+.rack li:hover :deep(.socket) {
+    fill: var(--circuit-yellow);
 }
 
 .beside {
@@ -180,7 +193,6 @@ const SOCKETS = 12;
     line-height: 1.6;
 }
 
-/* The units slide into the rack from the top. */
 @media (prefers-reduced-motion: no-preference) {
     .rack.shown li {
         animation: home-rise 0.6s var(--ease) backwards;
@@ -216,13 +228,15 @@ const SOCKETS = 12;
         padding: 14px;
     }
 
-    .sockets {
-        grid-template-columns: repeat(3, 12px);
-        gap: 3px;
+    .home .rack a,
+    .models {
+        grid-column: 1 / -1;
     }
 
-    .sockets i {
-        height: 10px;
+    .fronts {
+        grid-area: 3 / 1 / auto / span 2;
+        gap: 6px;
+        margin-top: 6px;
     }
 
     .users {

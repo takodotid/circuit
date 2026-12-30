@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// New to networking: the Academy's levels as a staircase, each step taller than the one before by the lessons it names.
-
 import { withBase } from "vitepress";
 import { HomeContent } from "./home-content";
 </script>
@@ -8,12 +6,12 @@ import { HomeContent } from "./home-content";
 <template>
     <section class="chapter learn" aria-labelledby="learn">
         <div class="intro">
-            <h2 id="learn" data-reveal><span>New to networking?</span></h2>
+            <h2 id="learn" data-reveal><span>Learn about networks</span></h2>
             <p>
-                Circuit Academy starts from nothing and gets you to running a provider network, with something to try in your browser in
-                every lesson.
+                Circuit Academy is for persons who do not know networks. The first lessons are about cables and packets, and the last
+                lessons are about a provider network. Each lesson has a task that you do in your browser.
             </p>
-            <a class="onward" :href="withBase(HomeContent.FIRST_LESSON)">Take the first lesson</a>
+            <a class="onward" :href="withBase(HomeContent.FIRST_LESSON)">Start the first lesson</a>
         </div>
         <ol class="stairs" data-reveal>
             <li v-for="(level, index) in HomeContent.LEVELS" :key="level.slug" :style="{ '--i': index }">
@@ -25,15 +23,16 @@ import { HomeContent } from "./home-content";
                     </h3>
                     <ul>
                         <li v-for="title in level.first" :key="title">{{ title }}</li>
-                        <li v-if="level.more" class="more">and {{ level.more }} more</li>
+                        <li v-if="level.more" class="more">and {{ level.more }} more lessons</li>
                     </ul>
                 </div>
             </li>
         </ol>
         <p class="certify">
-            <strong>Certification is coming.</strong> You will be given a network to build in Circuit, and once it passes review, you are
-            listed among the <a :href="withBase('/academy/graduates')">graduates</a>.
-            <a :href="withBase('/academy/certification')">How it will work</a>
+            <strong>The Academy certification is not available at this time.</strong> When it becomes available, you will build a network in
+            Circuit. If the reviewers accept your network, your name can go on the list of
+            <a :href="withBase('/academy/graduates')">graduates</a>.
+            <a :href="withBase('/academy/certification')">Read about the certification</a>
         </p>
     </section>
 </template>
@@ -53,7 +52,6 @@ import { HomeContent } from "./home-content";
     line-height: 1.6;
 }
 
-/* The stairs climb into the space beside the words above them. */
 .stairs {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

@@ -1,10 +1,8 @@
-// The graph saved as an SVG, drawn from where each box and line is.
-
 import { describe, expect, test } from "bun:test";
 import { GraphSvg } from "../../src/studio/app/src/lib/graph-svg";
 
 describe("the graph as an SVG", () => {
-    test("lines under boxes, each with its label, framed with a margin", () => {
+    test("the file has the lines below the nodes, with the styles from the screen", () => {
         const svg = GraphSvg.of({
             box: { x: 0, y: 0, width: 200, height: 100 },
             background: "#eff2f9",
@@ -25,7 +23,12 @@ describe("the graph as an SVG", () => {
                     fontFamily: "Special Gothic",
                     fontWeight: "700",
                     opacity: 1,
-                    device: { chassis: "#0a47b8", socket: "#ffffff", sub: "routeros CCR2216", subColor: "#49536a", mono: "monospace" },
+                    device: {
+                        frame: "#7b86a0",
+                        sub: "routeros CCR2216-1G-12XS-2XQ",
+                        subColor: "#49536a",
+                        mono: "monospace",
+                    },
                 },
                 {
                     x: 180,
@@ -66,15 +69,38 @@ describe("the graph as an SVG", () => {
         expect(svg).toContain("AS6939 &lt;HE&gt;");
         expect(svg.indexOf("<path")).toBeLessThan(svg.indexOf("edge-01"));
 
-        // Each stroke is dashed as on screen: the outside AS dotted, the line in its own pattern, the device solid.
         expect(svg).toContain('stroke="#7b86a0" stroke-width="2" stroke-dasharray="1 1"/>');
         expect(svg).toContain('stroke="#7b86a0" stroke-width="2" stroke-dasharray="10 5"/>');
         expect(svg).toContain('stroke="#11141b" stroke-width="2"/>');
         expect(svg).toContain('font-family="monospace" font-weight="400" text-anchor="middle" dominant-baseline="central">AS6939');
 
-        // A device's tag carries its chassis mark, six sockets, and its platform and model under its name.
-        expect(svg).toContain('<rect x="6" y="35" width="34" height="30" rx="4" fill="#0a47b8"/>');
-        expect(svg.match(/width="6" height="6"/g)).toHaveLength(6);
-        expect(svg).toContain(">routeros CCR2216</text>");
+        const front = /<rect width="443" height="44" fill="none" stroke="#7b86a0" stroke-width="2"\/><path d="([^"]+)"/.exec(svg)?.[1];
+        expect(front?.match(/M/g)).toHaveLength(15);
+        expect(svg).toContain(">routeros CCR2216-1G-12XS-2XQ</text>");
+    });
+
+    test("a line without a bend is straight, and a line without a label has no text", () => {
+        const svg = GraphSvg.of({
+            box: { x: 0, y: 0, width: 200, height: 100 },
+            background: "#eff2f9",
+            font: "sans-serif",
+            nodes: [],
+            edges: [
+                {
+                    from: { x: 50, y: 50 },
+                    to: { x: 145, y: 50.26 },
+                    middle: { x: 100, y: 50 },
+                    label: "",
+                    color: "#7b86a0",
+                    width: 2,
+                    dash: [],
+                    labelColor: "#49536a",
+                    fontSize: 11,
+                    opacity: 0.5,
+                },
+            ],
+        });
+        expect(svg).toContain('<g opacity="0.5"><path d="M50 50 L145 50.3" fill="none" stroke="#7b86a0" stroke-width="2"/></g>');
+        expect(svg).not.toContain("<text");
     });
 });

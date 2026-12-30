@@ -1,4 +1,3 @@
-<!-- One device: what validate finds on it, each group of its settings, what it would run, what it runs now when asked, and the commits that changed its file. -->
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -6,6 +5,7 @@ import type { Device } from "../../../../model";
 import type { Commit, LiveRead, StudioData } from "../../../types";
 import { FieldDocs } from "../lib/field-docs";
 import { Format } from "../lib/format";
+import { PortRow } from "../lib/port-row";
 import { Saved, api, showInGraph } from "../lib/store";
 import DataTable from "./DataTable.vue";
 import type { Row } from "./DataTable.vue";
@@ -13,7 +13,6 @@ import Faceplate from "./Faceplate.vue";
 import LineDiff from "./LineDiff.vue";
 import SettingsTable from "./SettingsTable.vue";
 
-/** `section` is the tab the path names, such as `ports` in `/devices/edge-01/ports`. */
 const props = defineProps<{ data: StudioData; name: string; section: string }>();
 const router = useRouter();
 
@@ -21,7 +20,6 @@ const device = computed<Device | undefined>(() => props.data.devices.find((candi
 const findings = computed(() => props.data.findings.filter((finding) => finding.device === props.name));
 const errors = computed(() => findings.value.filter((finding) => finding.level === "error").length);
 
-/** A section shows when the device has anything in it. */
 const SECTIONS = [
     { id: "overview", title: "Overview", has: () => true },
     { id: "ports", title: "Ports", has: () => true },
@@ -34,33 +32,30 @@ const SECTIONS = [
     { id: "monitoring", title: "Monitoring", has: (d: Device) => Boolean(d.monitoring) },
     { id: "services", title: "Services", has: (d: Device) => Boolean(d.services) },
     { id: "config", title: "Config", has: () => true },
-    { id: "now", title: "On the device now", has: () => true },
+    { id: "now", title: "On the device", has: () => true },
     { id: "history", title: "History", has: () => true },
 ] as const;
 
 const sections = computed(() => (device.value ? SECTIONS.filter((section) => section.has(device.value!)) : []));
 const section = computed(() => props.section);
 
-/** A tab's address: the overview is the device's own path. */
 const tabLink = (id: string) => ({ name: "device", params: { name: props.name, ...(id === "overview" ? {} : { section: id }) } });
 
-// Another tab starts at the top of the page.
 const page = ref<HTMLElement>();
 watch(section, () => page.value?.scrollTo(0, 0));
 
 const ports = computed<Row[]>(() => {
-    const own = device.value;
-    if (!own) return [];
+    const shownDevice = device.value;
+    if (!shownDevice) return [];
 
-    const declared = Object.entries(own.interfaces?.ethernet ?? {});
-    const all = props.data.ports[own.name]?.length ? props.data.ports[own.name]! : declared.map(([name]) => name);
+    const declared = Object.entries(shownDevice.interfaces?.ethernet ?? {});
+    const all = props.data.ports[shownDevice.name]?.length ? props.data.ports[shownDevice.name]! : declared.map(([name]) => name);
 
     return all.map((name) => {
-        const port = own.interfaces?.ethernet?.[name];
-        // A port the project leaves out is shut down.
-        if (!port) return { id: `port-${name}`, muted: true, cells: [name, "shut down", "", "", "", "", ""] };
+        const port = shownDevice.interfaces?.ethernet?.[name];
+        if (!port) return { id: PortRow.id(name), muted: true, cells: [name, "shut down", "", "", "", "", ""] };
 
-        const lag = port.in_lag ? own.interfaces?.lag?.[port.in_lag] : undefined;
+        const lag = port.in_lag ? shownDevice.interfaces?.lag?.[port.in_lag] : undefined;
         const carrier = lag ?? port;
         const switching = carrier.access_vlan
             ? `access ${carrier.access_vlan}`
@@ -70,7 +65,7 @@ const ports = computed<Row[]>(() => {
         const { description, addresses, link, in_lag, access_vlan, trunk_vlans, native_vlan, ...rest } = port;
 
         return {
-            id: `port-${name}`,
+            id: PortRow.id(name),
             cells: [
                 name,
                 "",
@@ -84,7 +79,6 @@ const ports = computed<Row[]>(() => {
     });
 });
 
-/** How many of the model's ports the project declares. */
 const declaredPorts = computed(() => Object.keys(device.value?.interfaces?.ethernet ?? {}).length);
 
 const portColumns = [
@@ -102,12 +96,11 @@ const interfaces = computed(() => {
     return rest;
 });
 
-// Reading the device reaches it, so it happens only when asked, and nothing is kept.
 const live = ref<LiveRead>();
 const reading = ref(false);
 const readError = ref("");
 
-async function readNow(): Promise<void> {
+async function readDevice(): Promise<void> {
     reading.value = true;
     readError.value = "";
     try {
@@ -119,7 +112,6 @@ async function readNow(): Promise<void> {
     }
 }
 
-/** Select the device on the graph, on the layer shown last. */
 function showOnGraph(): void {
     showInGraph(router, Saved.get<string>("layer") ?? "l1", { device: props.name });
 }
@@ -145,7 +137,7 @@ watch(
 <template>
     <div ref="page" class="tables">
         <p class="crumbs"><RouterLink to="/devices">Devices</RouterLink> /</p>
-        <p v-if="!device" class="muted">No device {{ name }}.</p>
+        <p v-if="!device" class="muted">The project has no device {{ name }}.</p>
         <template v-else>
             <h2>
                 {{ device.name }}
@@ -182,7 +174,7 @@ watch(
             </template>
 
             <template v-else-if="section === 'ports'">
-                <p class="muted">{{ declaredPorts }} of {{ Format.count(ports.length, "port") }} declared.</p>
+                <p class="muted">The project declares {{ declaredPorts }} of {{ Format.count(ports.length, "port") }}.</p>
                 <Faceplate :device="device" :ports="data.ports[device.name] ?? []" />
                 <DataTable :head="portColumns" :rows="ports" :csv="`${device.name}-ports`" />
             </template>
@@ -199,17 +191,17 @@ watch(
             <pre v-else-if="section === 'config'" class="code">{{ data.rendered[device.name] }}</pre>
 
             <template v-else-if="section === 'now'">
-                <p class="muted">Reads the device like <code>circuit diff</code>, and changes nothing.</p>
+                <p class="muted">Studio reads the device, the same as <code>circuit diff</code>. It does not change the device.</p>
                 <p>
-                    <button class="primary" :disabled="reading" @click="readNow">
-                        {{ reading ? "Reading the device…" : "Read from the device now" }}
+                    <button class="primary" :disabled="reading" @click="readDevice">
+                        {{ reading ? "Studio reads the device…" : "Read the device" }}
                     </button>
                 </p>
                 <p v-if="readError" class="verdict reject">{{ readError }}</p>
                 <template v-if="live">
                     <p class="muted">Read at {{ new Date(live.readAt).toLocaleString() }}.</p>
-                    <h3>What apply would send</h3>
-                    <p v-if="!commands && !live.problems.length" class="verdict accept">Nothing to change.</p>
+                    <h3>Commands that apply will send</h3>
+                    <p v-if="!commands && !live.problems.length" class="verdict accept">No changes.</p>
                     <template v-for="step in live.steps" :key="step.title">
                         <h4>{{ step.title }}</h4>
                         <pre class="code">{{ step.show.join("\n") }}</pre>
@@ -217,18 +209,18 @@ watch(
                     <ul v-if="live.problems.length" class="findings">
                         <li v-for="problem in live.problems" :key="problem"><span class="badge error">problem</span>{{ problem }}</li>
                     </ul>
-                    <h3>What it runs, against the project</h3>
+                    <h3>The config of the device compared with the project</h3>
                     <LineDiff :before="live.running" :after="live.rendered" />
                 </template>
             </template>
 
             <template v-else-if="section === 'history'">
                 <p v-if="historyError" class="muted">{{ historyError }}</p>
-                <p v-else-if="!history" class="muted">Reading the history…</p>
+                <p v-else-if="!history" class="muted">Studio reads the history…</p>
                 <p v-else-if="!history.length" class="muted">None.</p>
                 <DataTable
                     v-else
-                    :head="['Commit', 'When', 'Who', 'What', '']"
+                    :head="['Commit', 'Date', 'Author', 'Subject', '']"
                     :csv="`${device.name}-history`"
                     :rows="
                         history.map((commit) => ({
@@ -237,7 +229,7 @@ watch(
                                 new Date(commit.date).toLocaleString(),
                                 commit.author,
                                 commit.subject,
-                                { link: { name: 'compare', params: { ref: commit.commit } }, label: 'compare with now' },
+                                { link: { name: 'compare', params: { ref: commit.commit } }, label: 'compare with the files' },
                             ],
                         }))
                     "

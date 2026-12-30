@@ -1,7 +1,6 @@
 <script setup lang="ts">
-// The map of an example project, in the look of Studio's graph: its devices, the networks outside it, and its VLANs.
-
 import { computed } from "vue";
+import PanelFace from "./PanelFace.vue";
 import { ProjectMaps } from "./project-maps";
 import type { Example } from "./project-maps";
 
@@ -22,21 +21,12 @@ const label = computed(() => `Map: ${map.value.cables.map((cable) => cable.id.re
             :transform="`translate(${node.x - node.w / 2} ${node.y - node.h / 2})`"
         >
             <rect class="tag" :width="node.w" :height="node.h" :rx="node.kind === 'vlan' ? 14 : 8" />
-            <template v-if="node.kind === 'device'">
-                <rect class="mark" x="10" y="10" width="30" height="26" rx="3" />
-                <rect
-                    v-for="socket in 6"
-                    :key="socket"
-                    class="socket"
-                    :x="14.5 + ((socket - 1) % 3) * 7.5"
-                    :y="socket > 3 ? 25 : 15"
-                    width="6"
-                    height="6"
-                />
-            </template>
+            <g v-if="'front' in node" :transform="node.front.transform">
+                <PanelFace :face="node.front.face" />
+            </g>
             <text
-                :x="node.kind === 'device' ? 49 : node.w / 2"
-                :y="node.h / 2 + 5.5"
+                :x="node.kind === 'device' ? 10 : node.w / 2"
+                :y="node.kind === 'device' ? 20 : node.h / 2 + 5.5"
                 :text-anchor="node.kind === 'device' ? 'start' : 'middle'"
             >
                 {{ node.id }}
@@ -47,6 +37,8 @@ const label = computed(() => `Map: ${map.value.cables.map((cable) => cable.id.re
 
 <style scoped>
 .map {
+    --frame: var(--circuit-ink);
+
     display: block;
     width: 100%;
     height: auto;
@@ -73,14 +65,6 @@ const label = computed(() => `Map: ${map.value.cables.map((cable) => cable.id.re
 .vlan .tag {
     fill: color-mix(in srgb, var(--circuit-yellow) 28%, var(--circuit-paper));
     stroke: var(--circuit-yellow-deep);
-}
-
-.mark {
-    fill: var(--circuit-cobalt);
-}
-
-.socket {
-    fill: #ffffff;
 }
 
 .map text {

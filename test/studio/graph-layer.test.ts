@@ -1,5 +1,3 @@
-// What one layer of the graph shows: its nodes and lines, with ids that stay. Many lines between two nodes are drawn as one. A comparison shows lines added and gone, with the nodes gone at their ends.
-
 import { describe, expect, test } from "bun:test";
 import type { GraphEdge, GraphNode } from "../../src/core/graph";
 import { GraphLayer } from "../../src/studio/app/src/lib/graph-layer";
@@ -21,8 +19,10 @@ function data(edges: GraphEdge[], nodes: GraphNode[] = [device("edge-01"), devic
     } as unknown as StudioData;
 }
 
+const comparison = (removed: GraphEdge[], removedNodes: GraphNode[] = []) => ({ name: "main", added: [], removed, removedNodes });
+
 describe("a layer of the graph", () => {
-    test("shows every device and what its lines end at, each line by an id that stays", () => {
+    test("a layer shows all devices, and the other nodes at the ends of its lines", () => {
         const outside: GraphNode = { id: "as:6939", kind: "outside", label: "AS6939", detail: ["Hurricane Electric"] };
         const session: GraphEdge = { layer: "bgp", from: "device:edge-01", to: "as:6939", label: "transit", detail: [] };
         const shown = GraphLayer.of(
@@ -35,7 +35,7 @@ describe("a layer of the graph", () => {
         expect(shown.nodes.find((node) => node.id === "device:tor-01")?.level).toBe("error");
     });
 
-    test("tells two lines alike apart", () => {
+    test("two lines with the same data have different IDs", () => {
         const shown = GraphLayer.of(data([cable("edge-01", "tor-01", "same"), cable("edge-01", "tor-01", "same")]), "l1");
 
         expect(shown.edges.map((edge) => edge.id)).toEqual([
@@ -44,7 +44,7 @@ describe("a layer of the graph", () => {
         ]);
     });
 
-    test("draws more than three lines between two nodes as one that lists them", () => {
+    test("more than three lines between two nodes become one line with a list", () => {
         const four = ["1", "2", "3", "4"].map((port) => cable("edge-01", "tor-01", `${port} to ${port}`));
         const three = ["1", "2", "3"].map((port) => cable("edge-01", "tor-02", `${port} to ${port}`));
         const shown = GraphLayer.of(data([...four, ...three]), "l1");
@@ -56,7 +56,7 @@ describe("a layer of the graph", () => {
         expect(shown.edges.filter((edge) => edge.to === "device:tor-02")).toHaveLength(3);
     });
 
-    test("marks a comparison's new lines, and draws the lines gone back, with an end that is gone too", () => {
+    test("a comparison shows the new lines, the removed lines, and the removed nodes", () => {
         const kept = cable("edge-01", "tor-01", "1 to 1");
         const added = cable("edge-01", "tor-02", "2 to 1");
         const gone = cable("tor-01", "tor-02", "5 to 5");
@@ -83,14 +83,56 @@ describe("a layer of the graph", () => {
         ]);
     });
 
-    test("draws a node that is gone only on a layer where a line gone ends at it", () => {
+    test("a layer shows a removed node only if a removed line ends at the node", () => {
         const goneWithItsDevice = cable("edge-01", "tor-09", "3 to 1");
-        const comparison = { name: "main", added: [], removed: [goneWithItsDevice], removedNodes: [device("tor-09")] };
 
-        expect(GraphLayer.of(data([]), "bgp", comparison).nodes.map((node) => node.id)).toEqual([
+        expect(GraphLayer.of(data([]), "bgp", comparison([goneWithItsDevice], [device("tor-09")])).nodes.map((node) => node.id)).toEqual([
             "device:edge-01",
             "device:tor-01",
             "device:tor-02",
         ]);
+    });
+
+    test("a removed line and a new line with the same data have different IDs", () => {
+        const line = cable("edge-01", "tor-01", "1 to 1");
+        const shown = GraphLayer.of(data([line]), "l1", comparison([line]));
+
+        expect(shown.edges.map((edge) => edge.id)).toEqual([
+            "l1 device:edge-01 device:tor-01 1 to 1",
+            "gone l1 device:edge-01 device:tor-01 1 to 1",
+        ]);
+        expect(new Set(shown.edges.flatMap((edge) => edge.keys)).size).toBe(1);
+    });
+
+    test("one line for many lines has each VLAN one time, in the sequence of the VLAN IDs", () => {
+        const vlan = (id: number) => ({ name: `vlan-${id}`, id, untagged: false });
+        const lines = [[30], [10, 30], [20], [10]].map((ids, index) => ({
+            ...cable("edge-01", "tor-01", `${index}`),
+            layer: "l2" as const,
+            vlans: ids.map(vlan),
+        }));
+
+        expect(GraphLayer.of(data(lines), "l2").edges.map((edge) => edge.vlans)).toEqual([[vlan(10), vlan(20), vlan(30)]]);
+    });
+
+    test("a cable that only one end declares counts one time, although two layers show it", () => {
+        const line: GraphEdge = { ...cable("edge-01", "tor-01", "1 to 1"), oneSided: true };
+
+        expect(GraphLayer.oneSided(data([line, { ...line, layer: "l2" }, cable("edge-01", "tor-02", "2 to 1")]))).toEqual([line]);
+    });
+
+    test("a device shows its most important problem", () => {
+        const withFindings = (levels: ("error" | "warning")[]) => ({
+            ...data([]),
+            findings: levels.map((level) => ({ level, device: "tor-01", message: "" })),
+        });
+        const levelOf = (levels: ("error" | "warning")[]) =>
+            GraphLayer.of(withFindings(levels) as unknown as StudioData, "l1").nodes.find((node) => node.label === "tor-01")?.level;
+
+        expect([levelOf([]), levelOf(["warning"]), levelOf(["warning", "error"])]).toEqual([undefined, "warning", "error"]);
+    });
+
+    test("a count uses the correct name of the lines", () => {
+        expect([GraphLayer.count("l1", 1), GraphLayer.count("bgp", 3)]).toEqual(["1 cable", "3 sessions"]);
     });
 });

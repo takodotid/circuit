@@ -1,42 +1,44 @@
 <script setup lang="ts">
-// The opening: the title and the two ways to start, beside an exploded view of a change on its way from the file to the device. Then the vendors it works with.
-
 import { computed, onMounted, ref } from "vue";
 import { withBase } from "vitepress";
+import PanelFace from "../diagrams/PanelFace.vue";
 import { Install } from "../install";
 import CommandCopy from "./CommandCopy.vue";
 import { HomeContent } from "./home-content";
 import { HomeDrawing } from "./home-drawing";
 
-const { SHEET, LAYERS, STACK, PARTS, CHANGES } = HomeDrawing;
+const { SHEET, LAYERS, LAYERS_FROM_BOTTOM, PARTS, CHANGES } = HomeDrawing;
 
-// The visitor's own system, once the page is in the browser.
 const system = ref(Install.SYSTEMS.find((entry) => entry.id === "unix")!);
 
 onMounted(() => (system.value = Install.SYSTEMS.find((entry) => entry.id === Install.detect())!));
 
-// Wordmarks differ in shape, so each takes the height that gives it the area of one as wide as six times its height.
-const LOGO_SHAPE = 6;
+const FACES = ["side", "front", "top"] as const;
+const SHAPE_OF_EQUAL_AREA = 6;
 const vendors = HomeContent.PLATFORMS.map((entry) => {
-    const shape = entry.width / entry.height;
+    const { width, height } = entry.logo;
     return {
         ...entry,
         style: {
-            "--scale": String(Math.sqrt(LOGO_SHAPE / shape)),
-            aspectRatio: `${entry.width} / ${entry.height}`,
-            maskImage: `url(${withBase(entry.logo)})`,
-            WebkitMaskImage: `url(${withBase(entry.logo)})`,
+            "--scale": String(Math.sqrt((SHAPE_OF_EQUAL_AREA * height) / width)),
+            aspectRatio: `${width} / ${height}`,
         },
     };
 });
-const worksWith = `Works with ${HomeContent.PLATFORMS.map((entry) => entry.name).join(", ")}. See what works on each.`;
+const platformNames = `Circuit configures ${HomeContent.PLATFORMS.map((entry) => entry.name).join(", ")}. Refer to the features of each platform.`;
 
-const layers = STACK.map((name) => ({ name, ...LAYERS[name], faces: HomeDrawing.faces(name), struts: HomeDrawing.struts(name) }));
+const layers = LAYERS_FROM_BOTTOM.map((name) => ({
+    name,
+    ...LAYERS[name],
+    faces: HomeDrawing.faces(name),
+    struts: HomeDrawing.struts(name),
+}));
 
 const chosen = ref(0);
 const change = computed(() => CHANGES[chosen.value]!);
+const metal = computed(() => HomeDrawing.metal(change.value.panel));
+const metalOf = (layer: string, face: "top" | "front" | "side") => (layer === "device" ? { fill: metal.value[face] } : undefined);
 
-// The part a visitor points at, by number: its layer, its callout, and its legend entry light up together.
 const active = ref(0);
 const isLit = (layer: string) => PARTS[active.value - 1]?.layer === layer;
 </script>
@@ -45,11 +47,13 @@ const isLit = (layer: string) => PARTS[active.value - 1]?.layer === layer;
     <header class="hero">
         <div class="field">
             <div class="say">
-                <h1><span>Your</span> <span>network,</span> <span>written</span> <span>down.</span></h1>
-                <p class="lead">Before anything reaches a device, Circuit shows you exactly what would change.</p>
+                <h1><span>Your</span> <span>network</span> <span>in files.</span></h1>
+                <p class="lead">
+                    Write one file for each network device. Circuit shows you the change, and then makes the device match its file.
+                </p>
                 <div class="start">
                     <a class="cta" :href="withBase('/guide/install')">
-                        Get started
+                        Install Circuit
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" /></svg>
                     </a>
                     <CommandCopy :command="system.command" />
@@ -57,7 +61,7 @@ const isLit = (layer: string) => PARTS[active.value - 1]?.layer === layer;
             </div>
 
             <figure class="view" @mouseleave="active = 0">
-                <div class="changes" role="group" aria-label="Send a change through the drawing">
+                <div class="changes" role="group" aria-label="Select the change that the drawing shows">
                     <button
                         v-for="(entry, index) in CHANGES"
                         :key="entry.name"
@@ -88,9 +92,15 @@ const isLit = (layer: string) => PARTS[active.value - 1]?.layer === layer;
                         />
 
                         <g class="slab">
-                            <rect class="side" :transform="layer.faces.side" :width="layer.d" :height="layer.h" />
-                            <rect class="front" :transform="layer.faces.front" :width="layer.w" :height="layer.h" />
-                            <rect class="top" :transform="layer.faces.top" :width="layer.w" :height="layer.d" />
+                            <rect
+                                v-for="face in FACES"
+                                :key="face"
+                                :class="face"
+                                :style="metalOf(layer.name, face)"
+                                :transform="layer.faces[face]"
+                                :width="face === 'side' ? layer.d : layer.w"
+                                :height="face === 'top' ? layer.d : layer.h"
+                            />
 
                             <g :key="chosen" class="words" :transform="layer.faces.top">
                                 <template v-if="layer.name === 'file'">
@@ -137,24 +147,20 @@ const isLit = (layer: string) => PARTS[active.value - 1]?.layer === layer;
                                 </template>
 
                                 <template v-else>
-                                    <text class="device-name" x="24" y="66">{{ change.device }}</text>
+                                    <text class="device-name" :fill="metal.print" x="24" y="62">{{ change.device }}</text>
+                                    <text class="model" :fill="metal.print" x="26" y="94">{{ change.model }}</text>
                                     <rect class="result-tag" x="430" y="34" width="212" height="46" rx="2" />
                                     <text class="result" x="536" y="64" text-anchor="middle">{{ change.result }}</text>
                                 </template>
                             </g>
 
-                            <g v-if="layer.name === 'device'" :key="chosen" class="words" :transform="layer.faces.front">
-                                <text class="model" x="24" y="48">{{ change.model }}</text>
-                                <rect
-                                    v-for="(port, index) in change.ports"
-                                    :key="index"
-                                    class="port"
-                                    :class="{ lit: change.lit.includes(index) }"
-                                    :x="port.x"
-                                    :y="port.y"
-                                    :width="port.w"
-                                    :height="port.h"
-                                />
+                            <g
+                                v-if="layer.name === 'device'"
+                                :key="chosen"
+                                class="words"
+                                :transform="`${layer.faces.front} scale(${layer.w / change.panel.front.width})`"
+                            >
+                                <PanelFace :face="change.panel.front" :lit="change.lit" />
                             </g>
                         </g>
                     </g>
@@ -177,8 +183,8 @@ const isLit = (layer: string) => PARTS[active.value - 1]?.layer === layer;
                 </svg>
 
                 <figcaption class="visually-hidden" aria-live="polite">
-                    {{ change.name }} on {{ change.device }}, a {{ change.model }}. The file changes, the check passes, and the plan reads:
-                    {{ change.plan.lines.map((line) => line.text).join("; ") }}. Once applied: {{ change.result }}.
+                    {{ change.name }} on {{ change.device }}, a {{ change.model }}. The file changes, and the check finds no errors. The
+                    plan shows: {{ change.plan.lines.map((line) => line.text).join("; ") }}. After the apply: {{ change.result }}.
                 </figcaption>
             </figure>
         </div>
@@ -193,10 +199,19 @@ const isLit = (layer: string) => PARTS[active.value - 1]?.layer === layer;
             </li>
         </ol>
 
-        <a class="vendors" :href="withBase('/reference/platforms')" :aria-label="worksWith">
-            <span class="works">Works with</span>
+        <a class="vendors" :href="withBase('/reference/platforms')" :aria-label="platformNames">
+            <span class="platforms-label">Platforms</span>
             <span class="logos" aria-hidden="true">
-                <span v-for="entry in vendors" :key="entry.platform" class="logo" :title="entry.name" :style="entry.style" />
+                <svg
+                    v-for="{ name, platform, logo, style } in vendors"
+                    :key="platform"
+                    class="logo"
+                    :style="style"
+                    :viewBox="`0 0 ${logo.width} ${logo.height}`"
+                >
+                    <title>{{ name }}</title>
+                    <path v-for="(shape, index) in logo.shapes" :key="index" :d="shape.path" />
+                </svg>
             </span>
         </a>
     </header>
@@ -251,7 +266,6 @@ h1 span {
     max-width: 100%;
 }
 
-/* Small enough that Windows' command, the longest, shows whole. */
 .start :deep(.command code) {
     font-size: max(12px, calc(13.5 * var(--px)));
 }
@@ -290,8 +304,6 @@ h1 span {
     transform: translateX(3px);
 }
 
-/* The exploded view. Its colors are the fields' own, so it looks the same in both themes. */
-
 .view {
     position: relative;
     margin: 0;
@@ -304,7 +316,6 @@ h1 span {
     overflow: visible;
 }
 
-/* Over the free corner above the file's leaning edge. */
 .changes {
     position: absolute;
     top: 0;
@@ -379,18 +390,6 @@ h1 span {
 
 .file .slab > rect {
     stroke: #ffffff;
-}
-
-.device .top {
-    fill: #e4e9f4;
-}
-
-.device .front {
-    fill: #0a1a36;
-}
-
-.device .side {
-    fill: #061127;
 }
 
 .bar {
@@ -480,7 +479,6 @@ h1 span {
 }
 
 .device-name {
-    fill: #0a1a36;
     font: 700 52px var(--circuit-font);
     letter-spacing: -0.03em;
 }
@@ -497,16 +495,7 @@ h1 span {
 }
 
 .model {
-    fill: #ffffff;
-    font: 600 17px var(--circuit-font);
-}
-
-.port {
-    fill: #9db3e0;
-}
-
-.port.lit {
-    fill: var(--circuit-yellow);
+    font: 600 19px var(--circuit-font);
 }
 
 .callout line {
@@ -546,8 +535,6 @@ h1 span {
 .callout.lit .dot text {
     fill: #0a1a36;
 }
-
-/* The legend: the same numbers, each with what the part is. */
 
 .legend {
     display: grid;
@@ -605,8 +592,6 @@ h1 span {
     line-height: 1.45;
 }
 
-/* The vendors whose devices Circuit runs, each as its own wordmark in white. */
-
 .vendors {
     display: flex;
     align-items: center;
@@ -618,7 +603,7 @@ h1 span {
     text-decoration: none;
 }
 
-.works {
+.platforms-label {
     flex: none;
     font-size: max(11px, calc(13 * var(--px)));
     font-weight: 700;
@@ -627,8 +612,8 @@ h1 span {
     text-transform: uppercase;
 }
 
-.vendors:hover .works,
-.vendors:focus-visible .works {
+.vendors:hover .platforms-label,
+.vendors:focus-visible .platforms-label {
     color: #ffffff;
     text-decoration: underline dotted 2px;
     text-underline-offset: 6px;
@@ -645,16 +630,9 @@ h1 span {
 .logo {
     display: block;
     height: calc(max(18px, calc(26 * var(--px))) * var(--scale));
-    background-color: #ffffff;
-    -webkit-mask-size: contain;
-    mask-size: contain;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
-    -webkit-mask-position: left center;
-    mask-position: left center;
+    fill: #ffffff;
 }
 
-/* The layers come apart as the page opens. A change then goes through them from the top: the file, the check, the plan, the device. */
 @media (prefers-reduced-motion: no-preference) {
     .layer {
         animation: apart 0.9s var(--ease) backwards;

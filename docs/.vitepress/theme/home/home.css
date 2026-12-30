@@ -1,14 +1,8 @@
-/* What the home page's sections share. Each selector starts with .home, so it weighs the same as the scoped rule it came from, and a
-section's own rule loaded after it still wins a tie. */
-
-/* Lengths follow the width of the window, as the page was laid out at 1536 pixels: 1px there is 0.0651vw. */
 .home {
     --gutter: 3.65vw;
     --px: 0.0651vw;
     --ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
-
-/* A command to copy, in the opening and in the close. */
 
 .home .command {
     display: flex;
@@ -45,7 +39,6 @@ section's own rule loaded after it still wins a tie. */
     background: none;
     color: inherit;
     font: max(13px, calc(17 * var(--px))) / 1 var(--circuit-mono);
-    /* One line: Windows' command is long. Copying takes it whole. */
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -58,8 +51,6 @@ section's own rule loaded after it still wins a tie. */
     font-size: max(13px, calc(17 * var(--px)));
     font-weight: 700;
 }
-
-/* Chapters: each lays out its own body, under a heavy heading with a dotted underline. */
 
 .home .chapter {
     padding: calc(100 * var(--px)) var(--gutter) calc(110 * var(--px));
@@ -79,7 +70,6 @@ section's own rule loaded after it still wins a tie. */
     letter-spacing: -0.04em;
 }
 
-/* A chapter's heading with its first words beside it, both ending on one line. */
 .home .chapter .head {
     display: grid;
     grid-template-columns: minmax(0, 8fr) minmax(0, 5fr);
@@ -98,7 +88,6 @@ section's own rule loaded after it still wins a tie. */
     margin-bottom: calc(60 * var(--px));
 }
 
-/* The dotted line under a heading, as under a word that can be looked up: it follows each line of the heading. */
 .home .chapter h2 span {
     padding-bottom: calc(5 * var(--px));
     background: radial-gradient(circle, var(--circuit-cobalt) 48%, transparent 52%) left bottom / calc(19 * var(--px)) calc(9 * var(--px))
@@ -127,7 +116,6 @@ section's own rule loaded after it still wins a tie. */
     font-size: 0.9em;
 }
 
-/* The same drawn arrow as the opening's button, in the link's colour. */
 .home .onward::after {
     content: "";
     display: inline-block;
@@ -142,7 +130,6 @@ section's own rule loaded after it still wins a tie. */
         center / contain no-repeat;
 }
 
-/* Below the opening, each part comes in as it is reached. Home.vue marks a part waiting, then shown once it scrolls into view. */
 @media (prefers-reduced-motion: no-preference) {
     .home .waiting {
         opacity: 0;
@@ -177,7 +164,6 @@ section's own rule loaded after it still wins a tie. */
     }
 }
 
-/* Under 900px every chapter is one column, and sizes no longer follow the window. */
 @media (max-width: 900px) {
     .home .chapter {
         padding-block: 64px 72px;

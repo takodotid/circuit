@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// The install command, one tab per system. The tab open first is the visitor's own system, once the page is in the browser.
-
 import { onMounted, ref } from "vue";
 import { Install } from "../install";
 import type { System } from "../install";
@@ -8,8 +6,7 @@ import type { System } from "../install";
 const systems = Install.SYSTEMS;
 const chosen = ref<System>("unix");
 const copied = ref(false);
-/** How long the button says it copied. */
-const COPIED_TIME = 1600;
+const MS_THAT_COPIED_SHOWS = 1600;
 
 onMounted(() => (chosen.value = Install.detect()));
 
@@ -18,7 +15,7 @@ const current = () => systems.find((system) => system.id === chosen.value)!;
 async function copy() {
     await navigator.clipboard.writeText(current().command);
     copied.value = true;
-    setTimeout(() => (copied.value = false), COPIED_TIME);
+    setTimeout(() => (copied.value = false), MS_THAT_COPIED_SHOWS);
 }
 </script>
 
@@ -36,7 +33,7 @@ async function copy() {
                 {{ system.name }}
             </button>
         </div>
-        <p class="where">In {{ current().shell }}:</p>
+        <p class="where">Run this command in {{ current().shell }}:</p>
         <button type="button" class="command" :aria-label="`Copy ${current().command}`" @click="copy">
             <code>{{ current().command }}</code>
             <span class="copied" aria-live="polite">{{ copied ? "Copied" : "Copy" }}</span>

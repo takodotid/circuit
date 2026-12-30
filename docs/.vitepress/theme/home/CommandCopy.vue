@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// A command on navy that a click copies. Its look is in home.css.
-
 import { useCopy } from "./copy";
 
 defineProps<{ command: string }>();

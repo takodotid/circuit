@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// The close: one yellow field to start from, with the install command for each system. The visitor's own system is the one chosen first.
-
 import { computed, onMounted, ref } from "vue";
 import { withBase } from "vitepress";
 import { Install } from "../install";
@@ -15,8 +13,8 @@ onMounted(() => (chosen.value = Install.detect()));
 
 <template>
     <section class="close" aria-labelledby="close">
-        <h2 id="close" data-reveal>Write down your first device.</h2>
-        <div class="systems" role="group" aria-label="Your system">
+        <h2 id="close" data-reveal>Start with your first device.</h2>
+        <div class="systems" role="group" aria-label="Your operating system">
             <button
                 v-for="entry in Install.SYSTEMS"
                 :key="entry.id"
@@ -29,10 +27,10 @@ onMounted(() => (chosen.value = Install.detect()));
         </div>
         <CommandCopy :command="system.command" />
         <div class="after">
-            <p>Run it in {{ system.shell }}. Then <code>circuit new</code> writes your first project.</p>
+            <p>Run this command in {{ system.shell }}. Then <code>circuit new</code> creates your first project.</p>
             <p>
-                Or read <a :href="withBase('/guide/introduction')">what Circuit is</a> first, and
-                <a :href="withBase('/guide/install#start-a-project')">how a project starts</a>.
+                For more information, refer to the <a :href="withBase('/guide/introduction')">introduction</a> and to
+                <a :href="withBase('/guide/install#start-a-project')">Start a project</a>.
             </p>
         </div>
     </section>
@@ -45,7 +43,6 @@ onMounted(() => (chosen.value = Install.detect()));
     color: #0a1a36;
 }
 
-/* One line across the whole field. */
 .close h2 {
     margin: 0 0 calc(56 * var(--px));
     padding: 0;
@@ -81,7 +78,6 @@ onMounted(() => (chosen.value = Install.detect()));
     color: var(--circuit-yellow);
 }
 
-/* The command's own look is in home.css, shared with the opening. Here it is the width of the field. */
 .home .close .command {
     width: 100%;
     height: max(72px, calc(120 * var(--px)));

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Studio: the real screen across a cobalt chapter, in the page's own theme, with its parts numbered.
-
 import { computed, ref } from "vue";
 import { useData, withBase } from "vitepress";
 
@@ -8,12 +6,11 @@ const { isDark } = useData();
 
 const shot = computed(() => withBase(isDark.value ? "/screenshots/studio-dark.png" : "/screenshots/studio-light.png"));
 
-// Each part's place on the screenshot, in percent of the part of it that shows.
 const PARTS = [
-    { name: "Views", text: "Tables of every device, VLAN, address, and secret.", x: 77, y: 3.7 },
-    { name: "Layers", text: "The same network as cables, VLANs, or BGP sessions.", x: 34.5, y: 16.5 },
-    { name: "Devices", text: "Double-click one to open its page.", x: 60.5, y: 64.5 },
-    { name: "Details", text: "What the layer or the device you picked holds.", x: 90, y: 42 },
+    { name: "Views", text: "Tables of all devices, VLANs, addresses, and secrets.", x: 77, y: 2.9 },
+    { name: "Layers", text: "The same network as cables, VLANs, or BGP sessions.", x: 34.5, y: 12.9 },
+    { name: "Devices", text: "Double-click a device to open its page.", x: 49, y: 47 },
+    { name: "Panel", text: "The data of the selected layer or device.", x: 90, y: 32.5 },
 ];
 
 const active = ref(0);
@@ -22,12 +19,12 @@ const active = ref(0);
 <template>
     <section class="studio" aria-labelledby="studio">
         <div class="top">
-            <h2 id="studio" data-reveal>The whole network, drawn</h2>
+            <h2 id="studio" data-reveal>Your network graph</h2>
             <div class="copy">
                 <p>
-                    <code>circuit studio</code> draws the network and lists everything in your files, so the whole team can look things up,
-                    including people who do not read TypeScript. It reads only the files, and logs in to a device only when you ask it to
-                    read one.
+                    <code>circuit studio</code> shows your network as a graph, and the data of your files in tables. Your full team can use
+                    Studio, because they do not need to know TypeScript. Studio reads only the files. It logs in to a device only when you
+                    tell it to read that device.
                 </p>
                 <a class="onward" :href="withBase('/studio/')">Circuit Studio</a>
             </div>
@@ -36,7 +33,7 @@ const active = ref(0);
         <div class="screen" data-reveal @mouseleave="active = 0">
             <img
                 :src="shot"
-                alt="Circuit Studio's graph of an example network, beside the layer's details."
+                alt="The graph of an example network in Circuit Studio, and the panel with the data of the layer."
                 width="1440"
                 height="900"
                 loading="lazy"
@@ -126,14 +123,10 @@ h2 {
     border: 2px solid #0a1a36;
 }
 
-/* The lower part of the screenshot is an empty drawing board, so it is left out. */
 .screen img {
     display: block;
     width: 100%;
     height: auto;
-    aspect-ratio: 1440 / 700;
-    object-fit: cover;
-    object-position: top;
 }
 
 .dot {
