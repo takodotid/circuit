@@ -1,27 +1,26 @@
 <script setup lang="ts">
 import circuit from "../../../../package.json";
-// The menu `circuit` opens alone, as it looks in a terminal: the same entries, in the same groups, as src/cli/index.ts lists them.
 
 const entries = [
     { heading: "Core" },
-    { label: "Validate", hint: "check the whole project", lit: true },
-    { label: "Diff", hint: "show what would change on a device" },
-    { label: "Apply", hint: "make a device match its config" },
+    { label: "Validate", hint: "check the full project", lit: true },
+    { label: "Diff", hint: "show the changes to a device" },
+    { label: "Apply", hint: "send the changes to a device" },
     { heading: "Utilities" },
     { label: "Execute", hint: "run read-only commands on a device" },
-    { label: "BGP", hint: "show a device's BGP sessions" },
-    { label: "Access console", hint: "open a device's serial console" },
-    { label: "Communities", hint: "what each BGP community means" },
-    { label: "Addresses", hint: "used and free address space" },
+    { label: "BGP", hint: "show the BGP sessions of a device" },
+    { label: "Access console", hint: "open the serial console of a device" },
+    { label: "Communities", hint: "print the description of each BGP community" },
+    { label: "Addresses", hint: "show used and free address space" },
     { label: "Sync", hint: "update NetBox, LibreNMS, PeeringDB, or Prometheus" },
     { label: "Studio", hint: "open the project in your browser" },
-    { label: "Rename", hint: "rename a device everywhere in the project" },
-    { label: "Tidy files", hint: "fix spacing and line breaks" },
+    { label: "Rename", hint: "rename a device in all files of the project" },
+    { label: "Format files", hint: "correct the spaces and the line breaks" },
     { heading: "Secrets" },
     { label: "Secrets", hint: "edit the secrets in a text editor" },
     { heading: "Circuit" },
     { label: "Update Circuit" },
-    { label: "Uninstall Circuit", hint: "your projects stay" },
+    { label: "Uninstall Circuit", hint: "Circuit does not remove your projects" },
     { label: "Exit" },
 ];
 
@@ -31,10 +30,10 @@ const row = 26;
 <template>
     <figure class="circuit-diagram">
         <svg :viewBox="`0 0 760 ${entries.length * row + 90}`" role="img" aria-labelledby="menu-title">
-            <title id="menu-title">The menu circuit opens: Core, Utilities, Secrets, and Circuit, each with its commands.</title>
+            <title id="menu-title">The menu of the circuit command has four groups: Core, Utilities, Secrets, and Circuit.</title>
             <rect x="0" y="0" width="760" :height="entries.length * row + 90" class="code-box" />
             <text x="24" y="34" class="code-dim">┌ Circuit {{ circuit.version }}</text>
-            <text x="24" y="60" class="code">◆ What do you want to do?</text>
+            <text x="24" y="60" class="code">◆ Select a command.</text>
             <g v-for="(entry, index) in entries" :key="index" :transform="`translate(0, ${index * row + 86})`">
                 <text v-if="entry.heading" x="24" y="0" class="code-dim">│ ── {{ entry.heading }} ──</text>
                 <template v-else>

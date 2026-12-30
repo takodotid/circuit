@@ -1,4 +1,3 @@
-<!-- The panel beside the graph: the node or line selected, or, with nothing selected, the layer, what validate finds and the legend. -->
 <script setup lang="ts">
 import { computed } from "vue";
 import type { CarriedVlan, Layer } from "../../../../core/graph";
@@ -13,15 +12,12 @@ export type Selection = { node: string } | { edge: string } | undefined;
 const props = defineProps<{ data: StudioData; layer: Layer; shown: Shown; selected: { node?: ShownNode; edge?: ShownEdge } }>();
 const emit = defineEmits<{ select: [next: Selection] }>();
 
-/** What a node is, when its drawing doesn't say: a device's does. */
-const KINDS = { device: undefined, segment: "a prefix several devices share", outside: "outside the network" };
+const KINDS = { device: undefined, segment: "A prefix with three or more addresses on your devices", outside: "External to the network" };
 
 const nameOf = (id: string) => props.shown.nodes.find((node) => node.id === id)?.label ?? id;
 
-/** What is shown, so a new selection fades in and the same one changed in place does not. */
 const key = computed(() => props.selected.node?.id ?? props.selected.edge?.id ?? props.layer);
 
-/** The selected node's lines on this layer, each with what is at its far end. */
 const nodeLines = computed(() => {
     const node = props.selected.node;
     if (!node) return [];
@@ -39,14 +35,12 @@ const nodeFindings = computed(() => {
 });
 const findings = computed(() => errorsFirst(props.data.findings));
 
-/** Every VLAN the layer's cables carry. */
 const layerVlans = computed(() => {
     const vlans = new Map<number, CarriedVlan>();
     for (const edge of props.shown.edges) for (const vlan of edge.vlans ?? []) vlans.set(vlan.id, vlan);
     return [...vlans.values()].sort((a, b) => a.id - b.id);
 });
 
-/** Light the cables that carry a VLAN, or stop. */
 function toggleVlan(id: number): void {
     emit("select", undefined);
     if (store.graphFocus.vlan === id) delete store.graphFocus.vlan;
@@ -60,7 +54,7 @@ function toggleVlan(id: number): void {
             <div v-if="selected.node" :key="key">
                 <h2>{{ selected.node.label }}</h2>
                 <p v-if="KINDS[selected.node.kind]" class="kind">{{ KINDS[selected.node.kind] }}</p>
-                <p v-if="selected.node.gone"><span class="badge error">gone</span>In {{ store.graphFocus.comparison?.name }}, not now.</p>
+                <p v-if="selected.node.gone"><span class="badge error">gone</span>Only in {{ store.graphFocus.comparison?.name }}.</p>
                 <p v-else-if="selected.node.kind === 'device'">
                     <RouterLink :to="{ name: 'device', params: { name: selected.node.label } }">Open {{ selected.node.label }}</RouterLink>
                 </p>
@@ -97,9 +91,9 @@ function toggleVlan(id: number): void {
                         {{ nameOf(selected.edge.to) }}
                     </button>
                 </p>
-                <p v-if="selected.edge.oneSided">Only one end declares it.</p>
+                <p v-if="selected.edge.oneSided">Only one end declares the line.</p>
                 <p v-if="selected.edge.added"><span class="badge added">new</span>Not in {{ store.graphFocus.comparison?.name }}.</p>
-                <p v-if="selected.edge.gone"><span class="badge error">gone</span>In {{ store.graphFocus.comparison?.name }}, not now.</p>
+                <p v-if="selected.edge.gone"><span class="badge error">gone</span>Only in {{ store.graphFocus.comparison?.name }}.</p>
                 <template v-if="selected.edge.members">
                     <h3>{{ GraphLayer.count(selected.edge.layer, selected.edge.members.length) }}</h3>
                     <ul class="members">
@@ -132,7 +126,7 @@ function toggleVlan(id: number): void {
                 <p class="muted">{{ GraphLayer.HELP[layer] }}</p>
                 <template v-if="store.graphFocus.comparison">
                     <h3>Compared with {{ store.graphFocus.comparison.name }}</h3>
-                    <p><button type="button" class="link" @click="delete store.graphFocus.comparison">Stop comparing</button></p>
+                    <p><button type="button" class="link" @click="delete store.graphFocus.comparison">Stop the comparison</button></p>
                 </template>
                 <template v-if="layer === 'l2' && layerVlans.length">
                     <h3>VLANs</h3>
@@ -162,7 +156,7 @@ function toggleVlan(id: number): void {
                 </template>
                 <h3>Legend</h3>
                 <GraphLegend :layer="layer" :comparing="Boolean(store.graphFocus.comparison)" />
-                <p class="muted">Double-click a device to open its page.</p>
+                <p class="muted">To open the page of a device, double-click the device.</p>
             </div>
         </Transition>
     </aside>

@@ -1,5 +1,3 @@
-// The default theme, with the home page of our own and the Academy's lessons around it.
-
 import DefaultTheme from "vitepress/theme";
 import type { Theme } from "vitepress";
 import { nextTick } from "vue";
@@ -14,6 +12,7 @@ import StepThrough from "./academy/StepThrough.vue";
 import SvgDevice from "./academy/SvgDevice.vue";
 import Term from "./academy/Term.vue";
 import TryIt from "./academy/TryIt.vue";
+import DevicePanel from "./diagrams/DevicePanel.vue";
 import FlowDiagram from "./diagrams/FlowDiagram.vue";
 import InstallTabs from "./diagrams/InstallTabs.vue";
 import MenuDiagram from "./diagrams/MenuDiagram.vue";
@@ -24,10 +23,10 @@ import "./style.css";
 import "./academy/academy.css";
 import "./diagrams/diagram.css";
 
-// The components pages and widgets use by name, without importing them.
 const SHARED = {
     AcademyHome,
     CodeView,
+    DevicePanel,
     FlowDiagram,
     Graduates,
     InstallTabs,
@@ -44,16 +43,13 @@ const SHARED = {
 
 type Shared = typeof SHARED;
 
-// Typed for Vue, so vue-tsc checks the props a page or widget gives them.
 declare module "vue" {
     interface GlobalComponents extends Shared {}
 }
 
-// Each lesson's own widgets, used in its page by file name, such as <PacketSplit />.
-const widgets = import.meta.glob<{ default: Component }>("./academy/widgets/*.vue", { eager: true });
+const academyWidgets = import.meta.glob<{ default: Component }>("./academy/widgets/*.vue", { eager: true });
 
-/** A page reached from another comes in: its text fades in and rises a little, so the change of page is seen without waiting for it. */
-async function arrive() {
+async function fadeInPageContent() {
     await nextTick();
 
     const content = document.querySelector(".VPDoc .content-container");
@@ -78,7 +74,7 @@ export default {
             app.component(name, component);
         }
 
-        for (const [file, widget] of Object.entries(widgets)) {
+        for (const [file, widget] of Object.entries(academyWidgets)) {
             app.component(file.replace(/^.*\/|\.vue$/g, ""), widget.default);
         }
 
@@ -87,7 +83,7 @@ export default {
         const after = router.onAfterRouteChange;
         router.onAfterRouteChange = async (to) => {
             await after?.(to);
-            await arrive();
+            await fadeInPageContent();
         };
     },
 } satisfies Theme;

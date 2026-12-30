@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Where to begin: the example projects, each as a map of its network in the look of Studio's graph.
-
 import { withBase } from "vitepress";
 import ProjectMap from "../diagrams/ProjectMap.vue";
 import { HomeContent } from "./home-content";
@@ -9,8 +7,11 @@ import { HomeContent } from "./home-content";
 <template>
     <section class="chapter begin" aria-labelledby="begin">
         <div class="head">
-            <h2 id="begin" data-reveal><span>Start from a network like yours</span></h2>
-            <p>Pick the example closest to your network. Each one is a whole project: copy it, and change it to your own.</p>
+            <h2 id="begin" data-reveal><span>Start with an example</span></h2>
+            <p>
+                Select the example that matches your network best. Each example is a complete project. Copy the project, and then change it
+                for your network.
+            </p>
         </div>
         <ul class="maps" data-reveal>
             <li v-for="(pattern, index) in HomeContent.PATTERNS" :key="pattern.id" :style="{ '--i': index }">
@@ -28,7 +29,6 @@ import { HomeContent } from "./home-content";
 </template>
 
 <style scoped>
-/* Four maps in one frame, with a line between them. */
 .maps {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

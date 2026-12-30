@@ -1,10 +1,7 @@
-// How the graph glides, on frames that a test gives. A late frame never makes it jump. A glide eases from where things are to where they go. A glide that replaces another starts at the speed things already have.
-
 import { describe, expect, test } from "bun:test";
 import { GraphGlide } from "../../src/studio/app/src/lib/graph-glide";
 import type { GlideOptions, Motion } from "../../src/studio/app/src/lib/graph-glide";
 
-/** A glide on frames the test gives: each call to `at` runs the next frame at that time. */
 function glide(options: GlideOptions = {}) {
     const shares: number[] = [];
     let next: ((now: number) => void) | undefined;
@@ -26,8 +23,8 @@ function glide(options: GlideOptions = {}) {
 const TIME = GraphGlide.TIME;
 const point = (x: number, y: number) => ({ x, y, z: 0 });
 
-describe("a glide's time", () => {
-    test("goes from 0 to 1 over the glide's time, then the glide is done", () => {
+describe("the time of a movement", () => {
+    test("the share goes from 0 to 1, and then the movement stops", () => {
         const { running, shares, at, done } = glide();
         for (let now = 0; now <= TIME; now += 20) at(now);
 
@@ -37,7 +34,7 @@ describe("a glide's time", () => {
         expect(done()).toBe(true);
     });
 
-    test("a frame that comes late counts as one frame, so the glide goes on from where it was", () => {
+    test("after a slow frame, the movement continues from its last position", () => {
         const { shares, at } = glide();
         at(0);
         at(16);
@@ -46,7 +43,7 @@ describe("a glide's time", () => {
         expect(shares.at(-1)).toBeCloseTo((16 + GraphGlide.LONGEST_FRAME) / TIME, 9);
     });
 
-    test("stops where it is, and does not finish", () => {
+    test("a movement that a user stops does not get to its end", () => {
         const { running, shares, at, done } = glide();
         at(0);
         at(100);
@@ -57,14 +54,22 @@ describe("a glide's time", () => {
         expect(done()).toBe(false);
     });
 
-    test("goes on from the last frame of the glide it replaces, so its first frame moves too", () => {
+    test("a new movement continues from the last frame of the previous movement", () => {
         const { shares, at } = glide({ since: 1000 });
         at(1016);
 
         expect(shares).toEqual([16 / TIME]);
     });
 
-    test("takes the time it is given", () => {
+    test("a movement tells the time of its last frame", () => {
+        const { running, at } = glide();
+        expect(running.lastFrame).toBeUndefined();
+        at(0);
+        at(16);
+        expect(running.lastFrame).toBe(16);
+    });
+
+    test("a movement can have a different time", () => {
         const { shares, at } = glide({ time: 100 });
         at(0);
         at(25);
@@ -73,8 +78,8 @@ describe("a glide's time", () => {
     });
 });
 
-describe("a motion", () => {
-    test("from rest: slow at both ends, quick in the middle, and at rest where it goes", () => {
+describe("the position and the speed", () => {
+    test("a movement starts slowly, is fast in the middle, and stops slowly", () => {
         const motion: Motion = { from: point(0, 0), to: point(100, -50), speed: GraphGlide.AT_REST };
 
         expect(GraphGlide.at(motion, 0, TIME)).toEqual(point(0, 0));
@@ -85,7 +90,7 @@ describe("a motion", () => {
         expect(GraphGlide.at(motion, 0.1, TIME).x).toBeLessThan(GraphGlide.at(motion, 0.55, TIME).x - GraphGlide.at(motion, 0.45, TIME).x);
     });
 
-    test("a glide that replaces another starts at its speed, then comes to rest where it goes", () => {
+    test("a new movement starts at the speed of the previous movement", () => {
         const first: Motion = { from: point(0, 0), to: point(300, 0), speed: GraphGlide.AT_REST };
         const halfway = 0.4;
         const next: Motion = {
@@ -100,7 +105,7 @@ describe("a motion", () => {
         expect(GraphGlide.speedAt(next, 1, TIME).x).toBeCloseTo(0, 9);
     });
 
-    test("its speed is how fast its place changes, per millisecond", () => {
+    test("the speed is the change of the position in each millisecond", () => {
         const motion: Motion = { from: point(10, 0), to: point(-90, 40), speed: point(0.5, -0.2) };
         for (const s of [0.1, 0.3, 0.5, 0.8]) {
             const step = 1e-6;
@@ -113,8 +118,8 @@ describe("a motion", () => {
     });
 });
 
-describe("a view's place", () => {
-    test("is the point in the middle of the canvas and the zoom's logarithm, so a view halfway is zoomed halfway evenly", () => {
+describe("the position of a view", () => {
+    test("the zoom changes smoothly between two views", () => {
         const size = { width: 800, height: 600 };
         const from = { zoom: 0.5, pan: { x: 100, y: 40 } };
         const to = { zoom: 2, pan: { x: -300, y: 200 } };

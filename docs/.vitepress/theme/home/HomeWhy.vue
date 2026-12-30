@@ -1,14 +1,15 @@
 <script setup lang="ts">
-// Why: the file is the record. A visitor takes a line out of the file, and the router beside it shows what becomes of that part. Each command is what the RouterOS adapter prints for it.
-
-import { reactive } from "vue";
+import { computed, reactive } from "vue";
+import { Colors } from "../../../../src/platforms/colors";
+import { PANELS } from "../../../../src/platforms/panels";
+import PanelFace from "../diagrams/PanelFace.vue";
 
 const lines = reactive([
     {
         code: '"25g-2": { description: "Sirius" },',
         part: "Port 25g-2",
         stays: "is on",
-        gone: "is shut down",
+        gone: "is off",
         command: "~ set [ find default-name=sfp28-2 ] disabled=yes comment=",
         kept: false,
     },
@@ -23,25 +24,26 @@ const lines = reactive([
     { code: "ntp_server: true,", part: "NTP server", stays: "is on", gone: "is off", command: "~ set enabled=no", kept: true },
 ]);
 
-const PORTS = 12;
-const PORT_STEP = 34;
+const front = PANELS["routeros"]!["CCR2216-1G-12XS-2XQ"]!.front;
+const print = Colors.textOn(front.color);
+const up = computed(() => (lines[0]!.kept ? ["25g-1", "25g-2"] : ["25g-1"]));
 </script>
 
 <template>
     <section class="chapter why" aria-labelledby="why">
         <div class="head">
-            <h2 id="why" data-reveal><span>Not in the file, not on the device</span></h2>
+            <h2 id="why" data-reveal><span>The device matches its file</span></h2>
             <p>
-                A network configured by hand drifts. Someone adds a VLAN during an outage, someone else tests a firewall rule and forgets
-                it, and a year later nobody knows why a port is on. With Circuit the record is the file, and git keeps every change with its
-                author and its reason.
+                Manual changes frequently have no record. For example, a person adds a firewall rule for a test, and does not remove the
+                rule after the test. With Circuit, the file is the record, and Git keeps the author and the message of each change. If a
+                setting is not in the file, Circuit removes or resets that setting on the device.
             </p>
         </div>
 
         <div class="bench" data-reveal>
             <div class="file">
                 <p class="bar">edge-b1.ts</p>
-                <p class="hint">Click a line to take it out, or to put it back.</p>
+                <p class="hint">Click a line to remove it from the file, or to add it again.</p>
                 <ul>
                     <li v-for="line in lines" :key="line.part">
                         <button type="button" :aria-pressed="line.kept" :class="{ out: !line.kept }" @click="line.kept = !line.kept">
@@ -53,20 +55,10 @@ const PORT_STEP = 34;
             </div>
 
             <div class="device">
-                <svg viewBox="0 0 700 112" aria-hidden="true">
-                    <rect class="chassis" x="1" y="1" width="698" height="110" />
-                    <text class="name" x="28" y="52">edge-b1</text>
-                    <text class="model" x="28" y="76">CCR2216</text>
-                    <rect
-                        v-for="port in PORTS"
-                        :key="port"
-                        class="port"
-                        :class="{ up: port === 1 || (port === 2 && lines[0]!.kept) }"
-                        :x="190 + port * PORT_STEP"
-                        y="42"
-                        width="26"
-                        height="28"
-                    />
+                <svg :viewBox="`-1 -1 ${front.width + 2} ${front.height + 2}`" aria-hidden="true">
+                    <PanelFace :face="front" :lit="up" />
+                    <text class="name" :fill="print" x="262" y="25">edge-b1</text>
+                    <text class="model" :fill="print" x="262" y="37.5">CCR2216</text>
                 </svg>
                 <ul aria-live="polite">
                     <li v-for="line in lines" :key="line.part" :class="{ out: !line.kept }">
@@ -186,37 +178,20 @@ const PORT_STEP = 34;
 }
 
 .device svg {
+    --frame: #0a1a36;
+
     display: block;
     width: calc(100% - 48 * var(--px));
     margin: calc(28 * var(--px)) calc(24 * var(--px));
 }
 
-.chassis {
-    fill: var(--circuit-cobalt);
-    stroke: #0a1a36;
-    stroke-width: 2;
-}
-
 .name {
-    fill: #ffffff;
-    font: 700 30px var(--circuit-font);
+    font: 700 19px var(--circuit-font);
     letter-spacing: -0.02em;
 }
 
 .model {
-    fill: var(--circuit-on-cobalt-soft);
-    font: 14px var(--circuit-mono);
-}
-
-.port {
-    fill: #08337f;
-    stroke: #c9d7f5;
-    stroke-width: 2;
-    transition: fill 0.25s;
-}
-
-.port.up {
-    fill: #ffffff;
+    font: 8px var(--circuit-mono);
 }
 
 .device li {

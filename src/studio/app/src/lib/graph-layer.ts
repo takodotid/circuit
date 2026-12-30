@@ -1,25 +1,18 @@
-// What one layer of the graph shows: its lines, every device, and whatever else its lines end at. Each part has an id that stays the same while the project changes, so the drawing keeps its places and what is selected.
-
 import type { GraphEdge, GraphNode, Layer } from "../../../../core/graph";
 import type { StudioData } from "../../../types";
 
-/** A node as drawn, with what `circuit validate` finds on its device. In a comparison, a node that is gone, drawn back as the end of a line that is gone. */
 export type ShownNode = GraphNode & { level?: "error" | "warning"; gone?: true };
 
-/** A line as drawn: one of the graph's, or, in a comparison, one that is new or one that is gone, drawn back. */
 export type ShownEdge = GraphEdge & {
     id: string;
-    /** The lines it stands for, by `keyOf`. */
     keys: string[];
     added?: true;
     gone?: true;
-    /** The lines it is drawn for, when many between the same two nodes are drawn as one. */
     members?: ShownEdge[];
 };
 
 export type Shown = { nodes: ShownNode[]; edges: ShownEdge[] };
 
-/** Another commit's graph against this one, as Compare finds it: the lines added and removed, and the nodes removed that a removed line ends at. */
 export type Comparison = { name: string; added: GraphEdge[]; removed: GraphEdge[]; removedNodes: GraphNode[] };
 
 export class GraphLayer {
@@ -35,15 +28,14 @@ export class GraphLayer {
     };
 
     static readonly HELP: Record<Layer, string> = {
-        l1: "One line per cable, from each port's link. A LAG's cables are one line.",
-        l2: "The VLANs each cable carries. Pick a VLAN to light its cables.",
-        l3: "Prefixes that devices share.",
-        bgp: "Sessions between our devices, and to each AS outside.",
-        ospf: "Interfaces in one area and one prefix, neither passive.",
-        tunnels: "GRE, VXLAN, and IPsec tunnels, and WireGuard peers.",
+        l1: "One line for each cable, from the link of each port. The cables of one LAG are one line.",
+        l2: "The VLANs on each cable. To highlight the cables of a VLAN, select the VLAN.",
+        l3: "The prefixes that two or more devices use together.",
+        bgp: "The sessions between your devices, and the sessions to each external AS.",
+        ospf: "The interfaces with the same area and the same prefix, if the two sides are not passive.",
+        tunnels: "The GRE, VXLAN, and IPsec tunnels, and the WireGuard peers.",
     };
 
-    /** What one line and many lines are called on each layer. */
     static readonly LINES: Record<Layer, [string, string]> = {
         l1: ["cable", "cables"],
         l2: ["cable", "cables"],
@@ -57,18 +49,15 @@ export class GraphLayer {
         return GraphLayer.LAYERS.includes(name as Layer);
     }
 
-    /** "1 cable", "3 sessions". */
     static count(layer: Layer, count: number): string {
         const [one, many] = GraphLayer.LINES[layer];
         return `${count} ${count === 1 ? one : many}`;
     }
 
-    /** Every line only one end declares. The VLANs layer repeats the cables layer's cables, so a cable is counted once. */
     static oneSided(data: StudioData): GraphEdge[] {
         return data.graph.edges.filter((edge) => edge.oneSided && edge.layer !== "l2");
     }
 
-    /** A line by what it is, the same while the project changes. */
     static keyOf(edge: GraphEdge): string {
         return `${edge.layer} ${edge.from} ${edge.to} ${edge.label}`;
     }
@@ -81,7 +70,6 @@ export class GraphLayer {
         return findings.length ? "warning" : undefined;
     }
 
-    /** What a layer shows. With a comparison, its new lines are marked, and the lines it lost are drawn back, with each end that is gone too. */
     static of(data: StudioData, layer: Layer, comparison?: Comparison): Shown {
         const added = new Set(comparison?.added.map(GraphLayer.keyOf));
         const nodeIds = new Set(data.graph.nodes.map((node) => node.id));
@@ -94,7 +82,6 @@ export class GraphLayer {
             ...gone.map((edge) => ({ edge, gone: true })),
         ];
 
-        // Two lines alike, such as two cables with the same label, are told apart by a number.
         const seen = new Map<string, number>();
         const edges = lines.map(({ edge, gone }) => {
             const key = GraphLayer.keyOf(edge);
@@ -124,10 +111,8 @@ export class GraphLayer {
         return { nodes, edges: drawn };
     }
 
-    /** Past this many lines between the same two nodes, they are drawn as one, which lists them all. */
-    static readonly MOST_APART = 3;
+    static readonly MOST_SEPARATE_LINES = 3;
 
-    /** The lines to draw: each on its own, or, past a few between the same two nodes, one for all of them. */
     private static bundled(edges: ShownEdge[]): ShownEdge[] {
         const byPair = new Map<string, ShownEdge[]>();
         for (const edge of edges) {
@@ -137,7 +122,7 @@ export class GraphLayer {
 
         return [...byPair].flatMap(([pair, members]) => {
             const first = members[0]!;
-            if (members.length <= GraphLayer.MOST_APART) return members;
+            if (members.length <= GraphLayer.MOST_SEPARATE_LINES) return members;
 
             const vlans = new Map(members.flatMap((member) => member.vlans ?? []).map((vlan) => [vlan.id, vlan]));
 

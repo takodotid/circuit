@@ -1,4 +1,3 @@
-<!-- What the graph's marks mean, each beside a small drawing of it. -->
 <script setup lang="ts">
 import type { Layer } from "../../../../core/graph";
 
@@ -12,20 +11,20 @@ defineProps<{ layer: Layer; comparing: boolean }>();
                 <line x1="2" y1="6" x2="32" y2="6" stroke-width="2" style="stroke: var(--edge)" />
                 <circle cx="20" cy="6" r="3" style="fill: var(--accent)" />
             </svg>
-            Both ends declare it.
+            The two ends declare the line.
         </li>
         <li>
             <svg width="34" height="12" aria-hidden="true">
                 <line x1="2" y1="6" x2="32" y2="6" stroke-width="3" stroke-dasharray="4 4" style="stroke: var(--warning)" />
             </svg>
-            Only one end declares it.
+            Only one end declares the line.
         </li>
         <template v-if="comparing">
             <li>
                 <svg width="34" height="12" aria-hidden="true">
                     <line x1="2" y1="6" x2="32" y2="6" stroke-width="4" style="stroke: var(--ok)" />
                 </svg>
-                New since the commit compared.
+                The line is new since the other commit.
             </li>
             <li>
                 <svg width="34" height="18" aria-hidden="true">
@@ -42,14 +41,14 @@ defineProps<{ layer: Layer; comparing: boolean }>();
                         style="stroke: var(--muted)"
                     />
                 </svg>
-                Gone since then.
+                The line or the device is only in the other commit.
             </li>
         </template>
         <li>
             <svg width="34" height="18" aria-hidden="true">
                 <rect x="2" y="2" width="30" height="14" rx="3" fill="none" stroke-width="3" style="stroke: var(--error)" />
             </svg>
-            A device with an error.
+            The device has an error.
         </li>
         <li>
             <svg width="34" height="18" aria-hidden="true">
@@ -65,13 +64,13 @@ defineProps<{ layer: Layer; comparing: boolean }>();
                     style="stroke: var(--warning)"
                 />
             </svg>
-            A device with a warning.
+            The device has a warning.
         </li>
         <li v-if="layer === 'l3'">
             <svg width="34" height="18" aria-hidden="true">
                 <rect x="2" y="2" width="30" height="14" rx="6" stroke-width="2" style="fill: var(--segment); stroke: var(--yellow-deep)" />
             </svg>
-            A prefix three or more devices share.
+            The prefix has three or more addresses on your devices.
         </li>
         <li>
             <svg width="34" height="18" aria-hidden="true">
@@ -87,7 +86,7 @@ defineProps<{ layer: Layer; comparing: boolean }>();
                     style="stroke: var(--edge)"
                 />
             </svg>
-            Outside the network.
+            The item is external to the network.
         </li>
     </ul>
 </template>

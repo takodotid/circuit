@@ -1,21 +1,20 @@
-// The home page's opening: the exploded view of a change.
+import { Colors } from "../../../../src/platforms/colors";
+import type { PanelSpec } from "../../../../src/platforms/panel";
+import { PANELS } from "../../../../src/platforms/panels";
 
 type Point = [x: number, y: number];
 type Mark = "added" | "removed" | "changed" | "section" | "";
 type Line = { text: string; mark: Mark };
 
-/** One layer of the exploded view: where its back left corner is on the sheet, and its width, depth, and thickness. */
 type Layer = { x: number; y: number; w: number; d: number; h: number };
 type LayerName = "file" | "check" | "plan" | "device";
 
-type Port = { x: number; y: number; w: number; h: number };
 type Change = {
     name: string;
     device: string;
     model: string;
-    ports: Port[];
-    /** The ports the change touches, by their place in `ports`. */
-    lit: number[];
+    panel: PanelSpec;
+    lit: string[];
     file: Line[];
     plan: { title: string; lines: Line[] };
     result: string;
@@ -24,7 +23,6 @@ type Change = {
 export class HomeDrawing {
     static readonly SHEET = { width: 860, height: 770 };
 
-    // Every layer lies on the same two axes, so their words lean the same way: across the layer, and from its back edge to its front.
     private static readonly ACROSS: Point = [0.965, 0.15];
     private static readonly DEPTH: Point = [-0.36, 0.7];
 
@@ -32,38 +30,36 @@ export class HomeDrawing {
         file: { x: 110, y: 26, w: 670, d: 206, h: 12 },
         check: { x: 110, y: 216, w: 670, d: 46, h: 12 },
         plan: { x: 110, y: 300, w: 670, d: 206, h: 12 },
-        device: { x: 110, y: 498, w: 670, d: 116, h: 84 },
+        device: { x: 110, y: 506, w: 670, d: 116, h: 66 },
     };
 
-    /** From the bottom up, as they are painted, so a layer covers what is under it. */
-    static readonly STACK: LayerName[] = ["device", "plan", "check", "file"];
+    static readonly LAYERS_FROM_BOTTOM: LayerName[] = ["device", "plan", "check", "file"];
 
-    /** The parts of the drawing: each a numbered callout beside its layer, and an entry in the legend. */
     static readonly PARTS = (
         [
             {
                 name: "Device file",
                 layer: "file",
                 link: "/guide/project#a-device",
-                meaning: "One TypeScript file for each router or switch.",
+                meaning: "One TypeScript file for each router, switch, or firewall.",
             },
             {
                 name: "Check",
                 layer: "check",
                 link: "/guide/checks",
-                meaning: "Rules that every change must pass, on all devices together.",
+                meaning: "Circuit checks the files of all devices together, and applies your rules.",
             },
             {
                 name: "Plan",
                 layer: "plan",
                 link: "/guide/apply#making-the-plan",
-                meaning: "Every command that would be sent, before anything is sent.",
+                meaning: "Circuit shows you each command before it sends the command.",
             },
             {
                 name: "Device",
                 layer: "device",
                 link: "/guide/apply",
-                meaning: "It changes only once you say yes, then runs what the file says.",
+                meaning: "The device changes only after your approval. Then the device matches its file.",
             },
         ] satisfies { name: string; layer: LayerName; link: string; meaning: string }[]
     ).map((part, index) => {
@@ -73,16 +69,12 @@ export class HomeDrawing {
         return { ...part, number: index + 1, from: [x - 14, y] as Point, dot: [826, y - 26] as Point };
     });
 
-    /** The changes a visitor can send through the drawing. Each plan is what that platform's adapter prints for the change. */
     static readonly CHANGES: Change[] = [
         {
             name: "Add a VLAN",
             device: "edge-b1",
             model: "MikroTik CCR2216",
-            ports: [
-                ...HomeDrawing.ports({ x: 330, columns: 12, rows: 1, w: 18, h: 18 }),
-                ...HomeDrawing.ports({ x: 608, columns: 1, rows: 2, w: 34, h: 18 }),
-            ],
+            panel: PANELS["routeros"]!["CCR2216-1G-12XS-2XQ"]!,
             lit: [],
             file: [
                 { text: "switching: { vlans: { sirius: { id: 1012 } } },", mark: "added" },
@@ -106,15 +98,11 @@ export class HomeDrawing {
             result: "VLAN 1012 added",
         },
         {
-            name: "Open a port",
+            name: "Enable a port",
             device: "tor-b1",
             model: "Huawei CE6855",
-            ports: [
-                ...HomeDrawing.ports({ x: 236, columns: 24, rows: 2, w: 10, h: 18 }),
-                ...HomeDrawing.ports({ x: 590, columns: 2, rows: 2, w: 22, h: 18 }),
-            ],
-            // 10GE1/0/7: the ports are numbered down each column, so the seventh is the fourth of the upper row.
-            lit: [3],
+            panel: PANELS["vrp"]!["CE6855-48S6Q-HI"]!,
+            lit: ["10g-7"],
             file: [
                 { text: "interfaces: {", mark: "" },
                 { text: "  ethernet: {", mark: "" },
@@ -131,16 +119,13 @@ export class HomeDrawing {
                     { text: "+ port default vlan 1012", mark: "added" },
                 ],
             },
-            result: "Port 7 opened",
+            result: "Port 7 enabled",
         },
         {
-            name: "Drop a route",
+            name: "Remove a route",
             device: "core-a1",
             model: "Juniper QFX5100",
-            ports: [
-                ...HomeDrawing.ports({ x: 236, columns: 24, rows: 2, w: 10, h: 18 }),
-                ...HomeDrawing.ports({ x: 590, columns: 2, rows: 2, w: 22, h: 18 }),
-            ],
+            panel: PANELS["junos"]!["QFX5100-48S-6Q"]!,
             lit: [],
             file: [
                 { text: "routing: {", mark: "" },
@@ -161,20 +146,6 @@ export class HomeDrawing {
         },
     ];
 
-    /** Sockets in rows on a device's front, 84 high. */
-    private static ports({ x, columns, rows, w, h }: { x: number; columns: number; rows: number; w: number; h: number }): Port[] {
-        const gap = 4;
-        const top = (HomeDrawing.LAYERS.device.h - rows * h - (rows - 1) * gap) / 2;
-
-        return Array.from({ length: rows * columns }, (_, index) => ({
-            x: x + (index % columns) * (w + gap),
-            y: top + Math.floor(index / columns) * (h + gap),
-            w,
-            h,
-        }));
-    }
-
-    /** Where a point of a layer's top is on the sheet. */
     private static point(name: LayerName, across: number, depth: number): Point {
         const { x, y } = HomeDrawing.LAYERS[name];
         const { ACROSS, DEPTH } = HomeDrawing;
@@ -182,7 +153,6 @@ export class HomeDrawing {
         return [x + across * ACROSS[0] + depth * DEPTH[0], y + across * ACROSS[1] + depth * DEPTH[1]];
     }
 
-    /** The SVG transforms that lay flat shapes onto a layer's three visible faces. */
     static faces(name: LayerName) {
         const { ACROSS, DEPTH } = HomeDrawing;
         const { w, d } = HomeDrawing.LAYERS[name];
@@ -195,13 +165,17 @@ export class HomeDrawing {
         };
     }
 
-    /** The dashed lines that hold a layer over the one under it, straight down from its corners. */
+    static metal({ lid, front }: PanelSpec) {
+        const top = lid ?? Colors.mix(front.color, Colors.WHITE, 0.4);
+        return { top, front: front.color, side: Colors.mix(lid ?? front.color, Colors.INK, 0.25), print: Colors.textOn(top) };
+    }
+
     static struts(name: LayerName) {
-        const under = HomeDrawing.STACK[HomeDrawing.STACK.indexOf(name) - 1];
-        if (!under) return [];
+        const below = HomeDrawing.LAYERS_FROM_BOTTOM[HomeDrawing.LAYERS_FROM_BOTTOM.indexOf(name) - 1];
+        if (!below) return [];
 
         const { w, d } = HomeDrawing.LAYERS[name];
-        const depth = Math.min(d, HomeDrawing.LAYERS[under].d);
+        const depth = Math.min(d, HomeDrawing.LAYERS[below].d);
 
         return [
             [0, depth],
@@ -209,12 +183,11 @@ export class HomeDrawing {
             [w, 0],
         ].map(([across, into]) => {
             const [x, from] = HomeDrawing.point(name, across!, into!);
-            const [, to] = HomeDrawing.point(under, across!, into!);
+            const [, to] = HomeDrawing.point(below, across!, into!);
             return { x, from, to };
         });
     }
 
-    /** A line of a device file, split into the parts its colors mark. */
     static tokens(line: string) {
         return line
             .split(/("[^"]*"|\b\d+\b)/)
