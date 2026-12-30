@@ -96,31 +96,14 @@ export class EosSwitching {
     /** A VLAN interface on a primary VLAN reaches the hosts of every secondary VLAN. */
     private static mapping(device: Device, vlan: string): string[] {
         const secondaries = EosSwitching.secondariesOf(device, vlan);
-        return secondaries.length ? [`pvlan mapping ${EosSwitching.list(secondaries.map((name) => EosSwitching.idOf(device, name)))}`] : [];
+        const ids = secondaries.map((name) => EosSwitching.idOf(device, name));
+        return ids.length ? [`pvlan mapping ${EosNames.runs(ids).join(",")}`] : [];
     }
 
     private static secondariesOf(device: Device, primary: string): string[] {
         return Object.entries(device.switching?.vlans ?? {}).flatMap(([name, vlan]) =>
             vlan?.private_vlan?.primary === primary ? [name] : []
         );
-    }
-
-    /** IDs as `pvlan mapping` prints them: in order, a run of two or more as a range. */
-    private static list(ids: readonly number[]): string {
-        const sorted = [...new Set(ids)].sort((a, b) => a - b);
-        const parts: string[] = [];
-
-        for (let i = 0; i < sorted.length;) {
-            let end = i;
-            while (end + 1 < sorted.length && sorted[end + 1] === sorted[end]! + 1) end++;
-            const first = sorted[i]!;
-            const last = sorted[end]!;
-            if (last > first) parts.push(`${first}-${last}`);
-            else parts.push(...sorted.slice(i, end + 1).map(String));
-            i = end + 1;
-        }
-
-        return parts.join(",");
     }
 
     /** What guards a port by what it hears or has bound, which EOS has no command for. */

@@ -48,6 +48,19 @@ export class EosNames {
         return vlanInterface ? EosNames.vlanInterface(device, vlanInterface.vlan) : EosNames.port(device, name);
     }
 
+    /** Numbers as EOS prints a list of them, such as VLAN IDs or AS numbers: in order, each run of two or more as a range. 99, 100, and 1000 are `99-100` and `1000`. */
+    static runs(numbers: readonly number[]): string[] {
+        const sorted = [...new Set(numbers)].sort((a, b) => a - b);
+        const runs: string[] = [];
+        for (let first = 0; first < sorted.length;) {
+            let last = first;
+            while (last + 1 < sorted.length && sorted[last + 1] === sorted[last]! + 1) last++;
+            runs.push(first === last ? `${sorted[first]}` : `${sorted[first]}-${sorted[last]}`);
+            first = last + 1;
+        }
+        return runs;
+    }
+
     /** Whether the port is the out-of-band management port. */
     static isManagement(port: string): boolean {
         return port.startsWith(`${EosNames.MANAGEMENT_CLASS}-`);

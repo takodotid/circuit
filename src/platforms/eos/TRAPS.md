@@ -43,7 +43,7 @@ Seen on a DCS-7060CX-32S running EOS 4.29.7M, through its serial console at 9600
 - `show bgp neighbors X` is `% Not supported` under `ribd`, and works under multi-agent. `show ip bgp summary vrf all | json` works under both. `show logging ... | json` is `This is an unconverted command`.
 - A port's transmit queues are `tx-queue 0` to `tx-queue 7`. `uc-tx-queue` is `% Unavailable command (not supported on this hardware platform)`. Queue 6 takes `no priority` and `bandwidth percent`. A port and a queue both print `shape rate 10000000 kbps` as `shape rate 10000000`.
 - A MAC list prints IPv6's ethertype as `ipv6`: `permit any any 34525` prints as `permit any any ipv6`. An IPv4 list prints protocol 50 as `esp`.
-- `pvlan mapping 501,502` prints as `pvlan mapping 501-502`: a run of two is a range here, where a trunk's VLAN list ranges only three or more.
+- `pvlan mapping 501,502` prints as `pvlan mapping 501-502`, and a trunk's VLANs 99, 100, 1000, and 1001 as `99-100,1000-1001`: a run of two is a range already.
 - `management ssh` prints no `cipher` line at the switch's own list, which holds only AES-GCM and AES-CTR. It prints `mac` and `key-exchange` when they differ from the switch's own.
 - `management api http-commands` serves the main table only while no `vrf` block opens another, so a `vrf default` block with `shutdown` doesn't print there. `management ssh` and `management telnet` print it.
 - The first SNMPv3 user adds `snmp-server engineID local <id>`, which the switch makes itself.

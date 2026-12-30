@@ -39,8 +39,21 @@ export class EosPlan {
                 .replace(/^((?:tacacs|radius)-server host .*) key \d+ \S+$/, "$1 key <secret>")
                 .replace(/^(ip ospf message-digest-key \d+ md5) \d+ \S+$/, "$1 <secret>")
                 .replace(/^((?:isis )?authentication key) \d+ \S+/, "$1 <secret>")
-                .replace(/^(neighbor \S+ password) (?:\d+ )?\S+$/, "$1 <secret>"),
+                .replace(/^(neighbor \S+ password) (?:\d+ )?\S+$/, "$1 <secret>")
+                .replace(
+                    /^(switchport trunk allowed vlan) (\d[\d,-]*)$/,
+                    (_, setting: string, list: string) => `${setting} ${EosPlan.ids(list)}`
+                ),
     };
+
+    /** Each VLAN ID of a list on its own, so two lists of the same VLANs compare as equal however each writes its runs. */
+    private static ids(list: string): string {
+        const ids = list.split(",").flatMap((run) => {
+            const [first = 0, last = first] = run.split("-").map(Number);
+            return Array.from({ length: last - first + 1 }, (_, offset) => first + offset);
+        });
+        return [...new Set(ids)].sort((a, b) => a - b).join(",");
+    }
 
     static of(desired: string, current: string, options: Pick<ApplyOptions, "secrets">): Plan {
         const wanted = EosPlan.fold(desired);
