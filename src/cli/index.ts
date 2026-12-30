@@ -217,7 +217,8 @@ class Cli {
             .description("update NetBox, LibreNMS, PeeringDB, or Prometheus to match the project")
             .argument("[target]", "netbox, librenms, peeringdb, or prometheus; if left out, you pick from a list")
             .option("--confirm", "send without asking")
-            .action(async (target, flags) => (await ProjectCommands.open()).sync(target, flags.confirm ?? false));
+            // A field not tested yet is a warning here: a sync sends nothing to a device.
+            .action(async (target, flags) => (await ProjectCommands.open({ experimental: true })).sync(target, flags.confirm ?? false));
 
         program
             .command("communities")

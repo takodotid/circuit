@@ -30,7 +30,7 @@ export class Checks {
                         ? {
                               level: "warning",
                               device: device.name,
-                              message: `${field} is not tested on a real device yet. Sent because of --experimental: try it on a lab device first.`,
+                              message: `${field} is not tested on a real device yet. circuit apply sends it only with --experimental: try it on a lab device first.`,
                           }
                         : {
                               level: "error",
