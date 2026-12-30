@@ -3,7 +3,7 @@ import type { Token } from "markdown-it";
 import ts from "typescript-6";
 import { parse as parseVue } from "vue/compiler-sfc";
 
-export type Kind = "prose" | "step" | "item" | "heading" | "note" | "comment" | "documentation" | "interface";
+export type Kind = "prose" | "step" | "item" | "heading" | "note" | "caution" | "comment" | "documentation" | "interface";
 
 export type Passage = { line: number; kind: Kind; text: string; inside?: boolean };
 
@@ -61,6 +61,7 @@ const inlineText = (token: Token) =>
 const CODE = new Set(["ts", "js", "vue", "yaml", "yml", "sh", "bash", "ini", "toml"]);
 
 const NOTES = new Set(["tip", "info", "note"]);
+const CAUTIONS = new Set(["warning", "danger", "caution"]);
 
 const markdownPassages = (source: string): Passage[] => {
     const offset = /^---\n[\s\S]*?\n---\n/.exec(source)?.[0] ?? "";
@@ -80,6 +81,7 @@ const markdownPassages = (source: string): Passage[] => {
     const lists: string[] = [];
     let heading = false;
     let note = false;
+    let caution = false;
     let row = 0;
     for (const token of markdown.parse(body, {})) {
         if (token.type === "ordered_list_open") lists.push("step");
@@ -89,7 +91,10 @@ const markdownPassages = (source: string): Passage[] => {
         if (token.type === "heading_close") heading = false;
 
         const container = /^\s*<!--(\w*)-->/.exec(token.type === "html_block" ? token.content : "");
-        if (container) note = NOTES.has(container[1]!);
+        if (container) {
+            note = NOTES.has(container[1]!);
+            caution = CAUTIONS.has(container[1]!);
+        }
 
         row = token.map?.[0] ?? row;
         const line = start + row + 1;
@@ -98,7 +103,9 @@ const markdownPassages = (source: string): Passage[] => {
         if (token.type !== "inline") continue;
 
         const list = lists.at(-1) as Kind | undefined;
-        found.push({ line, kind: heading ? "heading" : (list ?? (note ? "note" : "prose")), text: inlineText(token) });
+        const block: Kind = caution ? "caution" : note ? "note" : "prose";
+        found.push({ line, kind: heading ? "heading" : (list ?? block), text: inlineText(token) });
+        caution = false;
     }
 
     return found;
@@ -229,11 +236,38 @@ const hashPassages = (source: string, first: number): Passage[] =>
         commentPassages(match[0].trimEnd(), first - 1 + lineOf(source, match.index), "comment")
     );
 
+const INSTALLER = /(?:^|\/)install(?:\.ps1)?$/;
+
+/** The messages that a user reads in the terminal. */
+const installerPassages = (source: string): Passage[] =>
+    [...source.matchAll(/"([^"\n]+)"|'([^'\n]+)'/g)].flatMap((match) => {
+        const text = (match[1] ?? match[2]!).replace(/\\n/g, "").replace(/\$\([^)]*\)|\$\w+|%s/g, FIXED);
+        return isSentence(text) ? [{ line: lineOf(source, match.index), kind: "interface" as const, text }] : [];
+    });
+
+/** GitHub shows the name of each step in the log of a workflow. */
+const stepPassages = (source: string): Passage[] =>
+    [...source.matchAll(/^ *- name: (.+)$/gm)].map((match) => ({
+        line: lineOf(source, match.index),
+        kind: "heading",
+        text: match[1]!.replace(/`[^`]*`/g, FIXED),
+    }));
+
+const packagePassages = (source: string): Passage[] =>
+    [...source.matchAll(/^ {4}"description": "(.+)",?$/gm)].map((match) => ({
+        line: lineOf(source, match.index),
+        kind: "prose",
+        text: match[1]!,
+    }));
+
 export const passagesOf = (file: string, source: string, first = 1): Passage[] => {
+    if (file === "package.json") return packagePassages(source);
     if (file.endsWith(".md")) return [...markdownPassages(source), ...htmlPassages(source)];
     if (file.endsWith(".vue")) return first === 1 ? vuePassages(file, source) : [];
     if (/\.(ts|js|mjs|json)$/.test(file)) return codePassages(file, source, first);
     if (file.endsWith(".css")) return stylePassages(source, first);
     if (file.endsWith(".html")) return htmlPassages(source);
+    if (/\.github\/workflows\/.*\.yml$/.test(file)) return [...hashPassages(source, first), ...stepPassages(source)];
+    if (INSTALLER.test(file)) return [...hashPassages(source, first), ...installerPassages(source)];
     return hashPassages(source, first);
 };

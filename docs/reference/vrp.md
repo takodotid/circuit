@@ -79,7 +79,7 @@ With `loose`, the switch also discards a packet if the default route is the only
 This feature is experimental. A CE6855 committed LDP on VLAN interfaces, but no LDP session came up.
 
 ::: warning
-If you write `routing.mpls`, all routes get a label, also the route of the management network. By default, VRP labels host routes only. Circuit makes it label all routes, as LDP does on other platforms.
+Before you write `routing.mpls`, make sure that the management network can have a label. With this field, all routes get a label, also the route of the management network. By default, VRP labels host routes only. Circuit makes it label all routes, as LDP does on other platforms.
 :::
 
 | Rejected                                                   | Cause                                                                                           |
@@ -100,7 +100,7 @@ This feature is experimental. A CE6855 committed it, but no remote VTEP came up.
 - A session that has only `l2vpn-evpn` exchanges no IPv4 routes.
 
 ::: warning
-If you add or remove `l2vpn-evpn` on a neighbor, the switch resets that BGP session.
+Add or remove `l2vpn-evpn` on a neighbor only when its BGP session can stop. The switch resets that session.
 :::
 
 The route distinguisher of a segment cannot change in one apply. The switch accepts a new one only after the removal of the previous one. Remove the segment in one apply, and add it in the next apply.

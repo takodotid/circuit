@@ -56,8 +56,16 @@ describe("Simplified Technical English", () => {
 
     test("a note does not have an instruction", () => {
         expect(rulesOf("page.md", "::: tip\nRestart the router.\n:::")).toEqual(["7.5"]);
-        expect(rulesOf("page.md", "::: warning\nRestart the router.\n:::")).toEqual([]);
+        expect(rulesOf("page.md", "::: warning\nRestart the router. The router loses its sessions.\n:::")).toEqual([]);
         expect(rulesOf("page.md", "::: tip\nThe router restarts.\n:::")).toEqual([]);
+    });
+
+    test("a caution starts with its command, and then gives the result of an error", () => {
+        const cautions = (text: string) => rulesOf("page.md", `::: warning CAUTION\n${text}\n:::\n`).includes("7.3");
+        expect(cautions("Do not remove the file. Without the file, the device does not start.")).toBe(false);
+        expect(cautions("Before you continue, read the plan. The device loses each line that the plan removes.")).toBe(false);
+        expect(cautions("The device loses each line. Read the plan.")).toBe(true);
+        expect(cautions("Read the plan.")).toBe(true);
     });
 
     test("a step of a procedure has the limit of an instruction", () => {
@@ -170,6 +178,20 @@ describe("passages", () => {
             ["interface", "The router has two ports."],
             ["comment", "The ports."],
             ["comment", "The frame."],
+        ]);
+    });
+
+    test("the installers, the steps of a workflow, and the package give the text that a user reads", () => {
+        const texts = (file: string, source: string) => passagesOf(file, source).map(({ text }) => text);
+
+        expect(
+            texts("docs/public/install", `fail "The installer cannot download $asset for Circuit $version."\nBIN="$HOME/bin"\n`)
+        ).toEqual(["The installer cannot download Xcode for Circuit Xcode."]);
+        expect(texts(".github/workflows/check.yml", "steps:\n    - name: Run all `bun` checks\n      run: bun run check\n")).toEqual([
+            "Run all Xcode checks",
+        ]);
+        expect(texts("package.json", `{\n    "name": "circuit",\n    "description": "Describe each device."\n}\n`)).toEqual([
+            "Describe each device.",
         ]);
     });
 
