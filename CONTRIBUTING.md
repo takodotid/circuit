@@ -1,45 +1,58 @@
 # Contributing
 
-To report a bug, ask a question, or fix the docs, see [Contributing](https://circuit.tako.id/contributing) on the website. Report a vulnerability as [SECURITY.md](SECURITY.md) says. Everyone follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+To report a bug, send a question, or fix the documentation, refer to [Contributing](https://circuit.tako.id/contributing) on the website. To report a vulnerability, refer to [`SECURITY.md`](SECURITY.md). All contributors must obey the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-The rules for code, writing, checks, and commits are in [AGENTS.md](AGENTS.md). They apply to people and AI agents alike.
+[`AGENTS.md`](AGENTS.md) has the rules for code, text, checks, and commits. The rules apply to persons and to AI agents.
 
-## Set up
+## Installation
 
-Install [Bun](https://bun.sh), then:
+Install [Bun](https://bun.sh). Then run:
 
 ```bash
-bun install             # also builds Studio's page and the editor types, and sets up Vale and the git hooks
-bun install --cwd docs  # the website's dependencies, which the checks read too
-bun run docs:dev        # the website, locally
+bun install             # also builds the page of Studio and the editor types, and installs Vale and the git hooks
+bun install --cwd docs  # installs the dependencies of the website, which the checks also read
+bun run docs:dev        # shows the website on your computer
 ```
 
-`bun run format` formats every file.
+`bun run format` formats all files.
 
 ## Pull requests
 
-Branch from `main`, and name the branch `feat/...`, `fix/...`, `docs/...`, or `chore/...`. In the pull request, say what changes, why, and what a reviewer should try. CI must pass. A maintainer merges it with `gh pr merge --rebase --delete-branch`. Merging releases nothing.
+1. Make a branch from `main`. Name it `feat/...`, `fix/...`, `docs/...`, or `chore/...`.
+2. Open a pull request. In the description, tell the reviewer the change, its cause, and the tests that they must run.
+3. Make sure that CI passes.
+
+A maintainer merges the pull request with `gh pr merge --rebase --delete-branch`. A merge does not make a release.
 
 ## Releases
 
-Only maintainers release. AI agents use the skill `release`.
+Only maintainers make a release. AI agents use the skill `release`.
 
-1. On a branch, change `version` in `package.json` and `src/cli/version.ts`, and commit it as `chore(release): vX.Y.Z`. Open a pull request, and merge it when the checks pass.
-2. Create a GitHub release from `main` with the tag `vX.Y.Z`. A release candidate is `vX.Y.Z-rc.N`, marked as a pre-release. A backport is released from a branch for its line.
-3. `.github/workflows/release.yml` runs the typecheck and the tests, and builds a binary for each system. It signs their `SHA256SUMS`, attaches the binaries, the signatures, and the installers to the release, and publishes the package to npm.
+1. On a branch, change `version` in `package.json` and `src/cli/version.ts`. Commit the change as `chore(release): vX.Y.Z`.
+2. Open a pull request. When its checks pass, merge it.
+3. Make a GitHub release from `main` with the tag `vX.Y.Z`. For a backport, use the branch of its line.
+4. For a release candidate, use the tag `vX.Y.Z-rc.N`, and mark the release as a pre-release.
 
-| Release           | Example                | npm dist-tag                                   | On GitHub         | Website and Homebrew tap |
-| ----------------- | ---------------------- | ---------------------------------------------- | ----------------- | ------------------------ |
-| Stable            | `1.2.0`                | `latest`                                       | Marked Latest     | Updated                  |
-| Release candidate | `1.2.0-rc.1`           | `rc`                                           | A pre-release     | Not changed              |
-| Backport          | `1.9.5` after `1.16.0` | `latest-<major>.<minor>`, such as `latest-1.9` | Not marked Latest | Not changed              |
+`.github/workflows/release.yml` then does these steps:
 
-A backport is a stable version older than npm's `latest` of the same major version.
+- It checks the types and runs the tests.
+- It builds a binary for each system, and signs the `SHA256SUMS` file of the binaries.
+- It attaches the binaries, the signatures, and the installers to the release.
+- It publishes the package to npm.
+- For a stable release, it publishes the website.
 
-- The workflow signs with the repository secret `RELEASE_SIGNING_KEY`, and stops without it. [Signed releases](SECURITY.md#signed-releases) says how to change the key.
-- npm takes the package through npm Trusted Publishing, without a token.
-- [Tako's Homebrew tap](https://github.com/takodotid/homebrew-tap) follows stable releases by itself: its own workflow checks for a new release each hour, verifies its signed `SHA256SUMS`, and updates the formula. Circuit's workflow holds no token for the tap.
-- Each step skips what is already done, so you can run a failed workflow again.
-- Circuit updates itself only within its major version, so a new major version reaches nobody by itself.
-- Before a release candidate goes stable, run `circuit diff` with it against a real network's devices.
-- To release a security fix, follow [How a fix reaches users](SECURITY.md#how-a-fix-reaches-users).
+| Release           | Example                | npm dist-tag                                   | On GitHub     | Website and Homebrew tap |
+| ----------------- | ---------------------- | ---------------------------------------------- | ------------- | ------------------------ |
+| Stable            | `1.2.0`                | `latest`                                       | Latest        | Updated                  |
+| Release candidate | `1.2.0-rc.1`           | `rc`                                           | A pre-release | Not changed              |
+| Backport          | `1.9.5` after `1.16.0` | `latest-<major>.<minor>`, such as `latest-1.9` | Not Latest    | Not changed              |
+
+A backport is a stable version that is lower than `latest` on npm. The first number of the two versions is the same.
+
+- **Signature.** The workflow signs with the repository secret `RELEASE_SIGNING_KEY`. Without the secret, the workflow stops. To change the key, refer to [Signed releases](SECURITY.md#signed-releases).
+- **npm.** The workflow publishes through npm Trusted Publishing, without a token.
+- **Homebrew.** Each hour, the workflow of [the Homebrew tap of Tako](https://github.com/takodotid/homebrew-tap) looks for a new stable release. It verifies the signature of `SHA256SUMS`, and then it updates the formula. The workflow of Circuit has no token for the tap.
+- **Errors.** If a workflow fails, run it again. Each step skips the work that is complete.
+- **Updates.** Circuit updates automatically only to a version with the same first number. To move from version 1 to version 2, the user must install version 2 manually.
+- **Release candidates.** Before you release the stable version, run `circuit diff` with the release candidate on the devices of a real network.
+- **Security.** To release a security fix, refer to [How users get a fix](SECURITY.md#how-users-get-a-fix).

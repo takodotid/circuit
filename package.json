@@ -41,8 +41,9 @@
     "scripts": {
         "typecheck": "bun run editor-types && bunx tsc --noEmit && bun scripts/vue-tsc.ts -p src/studio/app && bun scripts/vue-tsc.ts -p docs",
         "test": "bun run editor-types && bun test --parallel=3 --coverage --coverage-reporter=lcov --coverage-dir=node_modules/.cache/coverage && bun scripts/coverage.ts",
-        "lint": "bun run lint:code && bun run lint:prose && bun run lint:unused",
+        "lint": "bun run lint:code && bun run lint:text && bun run lint:prose && bun run lint:unused",
         "lint:code": "oxlint",
+        "lint:text": "bun scripts/text/comments-of.ts && bun scripts/text/index.ts",
         "lint:prose": "vale --minAlertLevel=error --glob='!**/node_modules/**' AGENTS.md README.md SECURITY.md CONTRIBUTING.md DESIGN.md DECISIONS.md .claude/skills docs src scripts test examples",
         "lint:unused": "knip",
         "vale:install": "node node_modules/@vvago/vale/dist/index.cjs && vale sync",
@@ -78,6 +79,7 @@
         "cytoscape": "3.35.1",
         "husky": "^9.1.7",
         "knip": "6.59.0",
+        "markdown-it": "15.3.0",
         "oxlint": "1.100.0",
         "oxlint-tsgolint": "7.1.2000",
         "typescript": "^7.1.2",

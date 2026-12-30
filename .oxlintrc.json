@@ -12,13 +12,13 @@
     },
     "rules": {
         "typescript/no-deprecated": "error",
-
-        // AGENTS.md rules, so no one has to remember them.
-        "eslint/no-warning-comments": "error", // Planned work is a GitHub issue.
-        "eslint/class-methods-use-this": ["error", { "ignoreOverrideMethods": true }], // A helper without state is static.
-        "eslint/max-depth": "error", // Code is read top to bottom.
-        "eslint/max-lines": ["error", { "max": 800, "skipBlankLines": true, "skipComments": true }], // A file does one job.
-        "eslint/no-multi-assign": "error", // One step per line.
+        "eslint/no-warning-comments": "error",
+        "eslint/class-methods-use-this": ["error", { "ignoreOverrideMethods": true }],
+        "eslint/max-depth": "error",
+        "eslint/max-lines": ["error", { "max": 800, "skipBlankLines": true, "skipComments": true }],
+        "eslint/no-multi-assign": "error",
+        "eslint/no-param-reassign": "error",
+        "eslint/no-useless-return": "error",
         "eslint/no-magic-numbers": [
             "error",
             {
@@ -31,11 +31,26 @@
                 "ignoreTypeIndexes": true
             }
         ],
-
-        // One way to write each thing.
-        "eslint/capitalized-comments": ["error", "always", { "ignorePattern": "\\S*[-_.\\d]", "ignoreConsecutiveComments": true }], // A name such as dc-1 keeps its case.
+        "eslint/capitalized-comments": ["error", "always", { "ignorePattern": "\\S*[-_.\\d]", "ignoreConsecutiveComments": true }],
+        "eslint/arrow-body-style": "error",
+        "eslint/default-case-last": "error",
+        "eslint/eqeqeq": "error",
+        "eslint/no-else-return": "error",
+        "eslint/no-lonely-if": "error",
+        "eslint/no-unused-expressions": "error",
+        "eslint/no-var": "error",
+        "eslint/object-shorthand": "error",
+        "eslint/prefer-const": "error",
+        "eslint/prefer-object-spread": "error",
         "eslint/prefer-template": "error",
-        "unicorn/numeric-separators-style": ["error", { "onlyIfContainsSeparator": true }], // An ASN or a port is written out: 64500.
+        "typescript/ban-ts-comment": "error",
+        "typescript/no-misused-promises": "error",
+        "typescript/prefer-optional-chain": "error",
+        "typescript/prefer-readonly": "error",
+        "unicorn/no-abusive-eslint-disable": "error",
+        "unicorn/prefer-node-protocol": "error",
+        "unicorn/prefer-string-slice": "error",
+        "unicorn/numeric-separators-style": ["error", { "onlyIfContainsSeparator": true }],
         "unicorn/catch-error-name": "error",
         "unicorn/consistent-existence-index-check": "error",
         "unicorn/no-useless-undefined": ["error", { "checkArguments": false, "checkArrowFunctionBody": false }],
@@ -46,19 +61,13 @@
         "typescript/consistent-indexed-object-style": "error",
         "typescript/consistent-type-definitions": ["error", "type"],
         "typescript/switch-exhaustiveness-check": "error",
-
-        // Circuit's style: classes with static methods, `{ if, then }` rules, and casts where TypeScript can't see the type.
         "typescript/no-extraneous-class": "off",
         "unicorn/no-thenable": "off",
         "typescript/no-unsafe-type-assertion": "off",
         "typescript/unbound-method": "off",
-
-        // Wrong here: a cast that stops a literal widening, a function that ends in `Ui.fail()`, a copy taken before changing a map.
         "typescript/no-unnecessary-type-assertion": "off",
         "typescript/consistent-return": "off",
         "unicorn/no-useless-spread": "off",
-
-        // Taste, not bugs.
         "unicorn/consistent-function-scoping": "off",
         "unicorn/no-array-sort": "off",
         "unicorn/no-array-reverse": "off",
@@ -74,7 +83,6 @@
     },
     "overrides": [
         {
-            // Bun's types say `expect().rejects` returns nothing, but it returns a promise. Mocks turn their input into text.
             "files": ["test/**"],
             "rules": {
                 "typescript/await-thenable": "off",
@@ -83,12 +91,10 @@
             }
         },
         {
-            // A number in the language, a vendor's syntax, a test, or an example is the value itself: a port, a limit, a fixture.
             "files": ["src/config/**", "src/platforms/*/*.ts", "test/**", "examples/**"],
             "rules": { "eslint/no-magic-numbers": "off" }
         },
         {
-            // A drawing's numbers are read as they are, as in CSS: positions, sizes, and the curve of a motion. A lesson's widget also shows the values it teaches.
             "files": [
                 "docs/.vitepress/theme/academy/widgets/**",
                 "docs/.vitepress/theme/diagrams/project-maps.ts",
@@ -100,12 +106,10 @@
             "rules": { "eslint/no-magic-numbers": "off" }
         },
         {
-            // Vue's rule asks a computed property to return a value on every path, so one writes `return undefined`.
             "files": ["**/*.vue"],
             "rules": { "unicorn/no-useless-undefined": "off" }
         },
         {
-            // How a platform talks to a device: its waits and retries are named.
             "files": ["src/platforms/*/index.ts"],
             "rules": {
                 "eslint/no-magic-numbers": [
@@ -123,17 +127,14 @@
             }
         },
         {
-            // The editor shows the language's types on hover, so they keep the form a person reads: `{ readonly [K in Name]?: P }`.
             "files": ["src/config/**"],
             "rules": { "typescript/consistent-indexed-object-style": "off" }
         },
         {
-            // Vue's global components are typed by adding to its `GlobalComponents` interface, which a type can't do.
             "files": ["docs/.vitepress/theme/index.ts"],
             "rules": { "typescript/consistent-type-definitions": "off" }
         },
         {
-            // A project never needs a cast. If it does, the language has a bug.
             "files": ["examples/**"],
             "rules": {
                 "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }],

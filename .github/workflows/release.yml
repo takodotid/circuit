@@ -1,9 +1,5 @@
 name: release
 
-# A published GitHub release builds the binaries, signs SHA256SUMS, attaches them and the installers to the release, and publishes to npm. A stable release also rebuilds the site. CONTRIBUTING.md explains the kinds of release and their dist-tags; SECURITY.md explains the signing.
-#
-# npm publish takes no token: npm trusts this workflow (Trusted Publishing). Each step skips what is already done, so a failed run can run again.
-
 on:
     release:
         types: [published]
@@ -13,41 +9,42 @@ permissions: {}
 jobs:
     release:
         runs-on: ubuntu-latest
-        # GitHub lets only tags v* run in this environment.
         environment: release
         permissions:
             contents: write
-            # npm Trusted Publishing proves the workflow's identity with an OIDC token.
             id-token: write
         outputs:
             backport: ${{ steps.tag.outputs.backport }}
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Get the repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+            - name: Install Bun without a cache that a different workflow wrote
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
               with:
                   bun-version: 1.5.0
-                  # A release reads no cache, because another workflow could have written it.
                   no-cache: true
-            - run: bun install --frozen-lockfile
-            # The docs are a package of their own, which the typecheck checks too.
-            - run: bun install --cwd docs --frozen-lockfile
-            - run: bun run typecheck
-            - run: bun run test
+            - name: Install the dependencies
+              run: bun install --frozen-lockfile
+            - name: Install the dependencies of the website
+              run: bun install --cwd docs --frozen-lockfile
+            - name: Check the types
+              run: bun run typecheck
+            - name: Run the tests
+              run: bun run test
 
-            - name: version and dist-tag
+            - name: Find the version and the dist-tag, and check if the release is a backport
               id: tag
               run: |
                   version="$(bun -e 'console.log(JSON.parse(require("fs").readFileSync("package.json", "utf8")).version)')"
-                  test "v$version" = "$GITHUB_REF_NAME" || { echo "the release is $GITHUB_REF_NAME, package.json says $version"; exit 1; }
+                  test "v$version" = "$GITHUB_REF_NAME" || { echo "The tag of the release is $GITHUB_REF_NAME, but package.json has the version $version."; exit 1; }
                   latest="$(npm view @takodotid/circuit dist-tags.latest 2>/dev/null || true)"
                   backport=false
                   case "$version" in
                       *-*) dist_tag=rc ;;
                       *)
                           dist_tag=latest
-                          # Older than the newest stable release, of the same major version: a backport to its own line.
                           if [ -n "$latest" ] && [ "${latest%%.*}" = "${version%%.*}" ] && bun -e 'const [a, b] = process.argv.slice(1).map((v) => v.split(".").map(Number)); process.exit(a[0] * 1e6 + a[1] * 1e3 + a[2] < b[0] * 1e6 + b[1] * 1e3 + b[2] ? 0 : 1)' "$version" "$latest"; then
                               minor="${version%.*}"
                               dist_tag="latest-$minor"
@@ -58,44 +55,41 @@ jobs:
                   echo "VERSION=$version" >> "$GITHUB_ENV"
                   echo "DIST_TAG=$dist_tag" >> "$GITHUB_ENV"
                   echo "backport=$backport" >> "$GITHUB_OUTPUT"
-                  echo "$version goes under the dist-tag $dist_tag"
+                  echo "The dist-tag of $version is $dist_tag."
 
-            # One binary per system, named as `circuit update` and the installers download them, and SHA256SUMS.
-            - run: bun scripts/build.ts --release
-            - name: sign SHA256SUMS
+            - name: Build the binary of each system and SHA256SUMS
+              run: bun scripts/build.ts --release
+            - name: Sign SHA256SUMS
               env:
                   RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
               run: bun scripts/sign.ts dist/release/SHA256SUMS
-            - name: attach the binaries and the installers to the release
+            - name: Attach the binaries and the installers to the release
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   BACKPORT: ${{ steps.tag.outputs.backport }}
               run: |
-                  # The installers too, so each release installs from its own page.
                   gh release upload "$GITHUB_REF_NAME" dist/release/* docs/public/install docs/public/install.ps1 --clobber
-                  # A backport leaves the newest release marked Latest on GitHub.
                   if [ "$BACKPORT" = "true" ]; then gh release edit "$GITHUB_REF_NAME" --latest=false; fi
 
-            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+            - name: Install Node.js without a cache that a different workflow wrote
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
                   node-version: 24.24.0
                   registry-url: https://registry.npmjs.org
                   package-manager-cache: false
-            - name: publish to npm
+            - name: Publish to npm with Trusted Publishing
               run: |
                   if npm view "@takodotid/circuit@$VERSION" version > /dev/null 2>&1; then
-                      echo "$VERSION is already on npm"
+                      echo "npm has $VERSION."
                   else
                       npx -y npm@12.2.2 publish --access public --provenance --tag "$DIST_TAG"
                   fi
 
-    # The site, rebuilt for a stable release only: a release candidate or a backport leaves the site as it is.
     pages:
         needs: release
         if: ${{ !contains(github.event.release.tag_name, '-') && needs.release.outputs.backport != 'true' }}
         permissions:
             contents: read
-            # GitHub Pages deploys with an OIDC token.
             pages: write
             id-token: write
-        uses: ./.github/workflows/pages.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form (rhysd/actionlint#711)
+        uses: ./.github/workflows/pages.yml

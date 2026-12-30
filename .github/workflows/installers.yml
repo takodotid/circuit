@@ -1,9 +1,5 @@
 name: installers
 
-# The installers, `circuit update`, the versions projects pin and `circuit uninstall`, end to end on Linux and macOS, against the
-# releases on GitHub (#174). The installer's questions are answered through a terminal that `script` gives it. Runs when they change, and
-# after each release.
-
 on:
     push:
         branches: [main]
@@ -31,22 +27,23 @@ jobs:
         runs-on: ${{ matrix.os }}
         timeout-minutes: 20
         env:
-            # Two stable releases, an older one to update from and the one after it. Not release candidates, which may be deleted.
             OLDER: 1.2.2
             NEWER: 1.3.0
+            SECONDS_TO_ASK: 10
+            SECONDS_TO_DOWNLOAD: 40
             SHELL: /bin/bash
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Get the repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+            - name: Install Bun without a cache that a different workflow wrote
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
               with:
                   bun-version: 1.5.0
-                  # A release runs this too, so it reads no cache, because another workflow could have written it.
                   no-cache: true
 
-            # The installer and Circuit read their answers from a terminal; `script` gives them one, fed from stdin. Each answer comes a moment after its question, as a person's would, because macOS's `script` loses what arrives before.
-            - name: a terminal for the questions
+            - name: Make a terminal for the questions of the installer
               run: |
                   if [ "$RUNNER_OS" = macOS ]; then
                       printf '#!/bin/sh\nexec script -q /dev/null "$@"\n' > /usr/local/bin/pty
@@ -55,37 +52,35 @@ jobs:
                   fi
                   sudo chmod +x /usr/local/bin/pty
 
-            # The newest stable release, as the installer and `circuit update` pick it.
-            - name: the newest release
+            - name: Find the newest stable release
               run: |
                   tags="$(curl -fsSL https://registry.npmjs.org/-/package/@takodotid/circuit/dist-tags)"
                   tag() { printf '%s' "$tags" | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p"; }
                   echo "NEWEST=$(tag latest)" >> "$GITHUB_ENV"
 
-            - name: a fresh install asks app or project, then whether to start a project
+            - name: The first installation asks for an app or a project, then for a new project
               run: |
                   cd "$(mktemp -d)"
-                  # A runner may have ~/.local/bin on PATH already; a person's machine doesn't, so the installer adds it.
                   PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '/.local/bin' | paste -sd: -)"
-                  { sleep 10; printf 'y\n'; sleep 40; printf 'n\n'; sleep 10; } | CIRCUIT_VERSION=$OLDER pty sh "$GITHUB_WORKSPACE/docs/public/install" | tee out.txt
-                  grep -q "Added $HOME/.local/bin to PATH" out.txt
-                  grep -q "Install Circuit as an app" out.txt
-                  grep -q "Set up a new project in this folder" out.txt
+                  { sleep "$SECONDS_TO_ASK"; printf 'y\n'; sleep "$SECONDS_TO_DOWNLOAD"; printf 'n\n'; sleep "$SECONDS_TO_ASK"; } | CIRCUIT_VERSION=$OLDER pty sh "$GITHUB_WORKSPACE/docs/public/install" | tee out.txt
+                  grep -q "added $HOME/.local/bin to PATH" out.txt
+                  grep -q "install Circuit as an app" out.txt
+                  grep -q "make a new project in this folder" out.txt
                   test "$("$HOME/.local/bin/circuit" --version)" = "$OLDER"
                   grep -q "# Added by Circuit" "$HOME/.bashrc" "$HOME/.bash_profile" 2>/dev/null
                   echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-            - name: running it again asks before updating
+            - name: The second installation asks before it updates the app
               run: |
                   cd "$(mktemp -d)"
-                  { sleep 10; printf 'n\n'; sleep 10; } | CIRCUIT_VERSION=$NEWER CIRCUIT_NO_SETUP=1 pty sh "$GITHUB_WORKSPACE/docs/public/install" | tee out.txt
-                  grep -q "Kept Circuit $OLDER" out.txt
+                  { sleep "$SECONDS_TO_ASK"; printf 'n\n'; sleep "$SECONDS_TO_ASK"; } | CIRCUIT_VERSION=$NEWER CIRCUIT_NO_SETUP=1 pty sh "$GITHUB_WORKSPACE/docs/public/install" | tee out.txt
+                  grep -q "did not change Circuit $OLDER" out.txt
                   test "$(circuit --version)" = "$OLDER"
-                  { sleep 10; printf 'y\n'; sleep 10; } | CIRCUIT_VERSION=$NEWER CIRCUIT_NO_SETUP=1 pty sh "$GITHUB_WORKSPACE/docs/public/install" | tee out.txt
+                  { sleep "$SECONDS_TO_ASK"; printf 'y\n'; sleep "$SECONDS_TO_ASK"; } | CIRCUIT_VERSION=$NEWER CIRCUIT_NO_SETUP=1 pty sh "$GITHUB_WORKSPACE/docs/public/install" | tee out.txt
                   grep -q "Circuit $NEWER is installed" out.txt
                   test "$(circuit --version)" = "$NEWER"
 
-            - name: a fresh clone runs the version it pins, downloaded without a question in CI
+            - name: A new clone downloads its pinned version without a question
               run: |
                   project="$(mktemp -d)" && cd "$project"
                   git init -q
@@ -95,7 +90,7 @@ jobs:
                   test -x "$HOME/.circuit/versions/$OLDER/circuit"
                   echo "PROJECT=$project" >> "$GITHUB_ENV"
 
-            - name: circuit update moves the project, and a version no project pins is removed
+            - name: circuit update changes the project, and removes a version that no project pins
               run: |
                   cd "$PROJECT"
                   circuit update --confirm
@@ -105,22 +100,19 @@ jobs:
                   circuit update --app --confirm
                   test "$(circuit --version)" = "$NEWEST"
 
-            - name: the installed circuit updates itself before a command, and warns when it is offline
+            - name: The app updates before a command, and gives a warning when it is offline
               run: |
-                  # Back to the older release: without a terminal the installer never updates, so it installs afresh.
                   rm -f "$HOME/.local/bin/circuit"
                   CIRCUIT_VERSION=$OLDER CIRCUIT_NO_SETUP=1 sh "$GITHUB_WORKSPACE/docs/public/install"
                   test "$(circuit --version)" = "$OLDER"
                   cd "$PROJECT"
                   circuit validate
                   test "$(circuit --version)" = "$NEWEST"
-                  # The checks it remembers for a while are forgotten, so it asks again, through a proxy that answers nothing.
                   rm -f "$HOME/.circuit/latest.json" "$HOME/.circuit/advisories.json"
                   HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 circuit validate 2>&1 | tee offline.txt || true
-                  grep -q "couldn't reach the npm registry or GitHub" offline.txt
+                  grep -qE "couldn't reach the npm registry or GitHub|cannot connect to the npm registry or to GitHub" offline.txt
 
-            # The release's files served from here, with one checksum changed: the installer must refuse them.
-            - name: a download whose checksums are not the signed ones is refused
+            - name: The installer rejects a download if its checksums do not agree with their signature
               run: |
                   mirror="$(mktemp -d)" && cd "$mirror"
                   asset="circuit-$( [ "$RUNNER_OS" = macOS ] && echo darwin || echo linux )-$( [ "$(uname -m)" = x86_64 ] && echo x64 || echo arm64 )"
@@ -131,10 +123,9 @@ jobs:
                   sed "s|https://github.com/\$REPO/releases/download/v\$version|http://127.0.0.1:8765|" "$GITHUB_WORKSPACE/docs/public/install" > install
                   if CIRCUIT_VERSION=$NEWER CIRCUIT_NO_SETUP=1 HOME="$(mktemp -d)" sh install > out.txt 2>&1; then cat out.txt; exit 1; fi
                   cat out.txt
-                  grep -q "not signed with Circuit's release key" out.txt
+                  grep -q "did not sign the SHA256SUMS file" out.txt
 
-            # A version a security advisory affects runs nothing until the project moves: the advisory is put in Circuit's cache of them.
-            - name: a project pinned to a version an advisory affects runs nothing
+            - name: If a version has a security advisory, a project does not run it
               run: |
                   project="$(mktemp -d)" && cd "$project"
                   printf 'export const net = circuit({});\n' > circuit.ts
@@ -146,7 +137,7 @@ jobs:
                   grep -q "has a security problem" out.txt
                   rm -f "$HOME/.circuit/advisories.json"
 
-            - name: a full install puts nothing on PATH, and bun circuit runs the package's circuit
+            - name: A full install does not change PATH, and bun circuit runs the package
               run: |
                   cd "$(mktemp -d)"
                   bun init -y >/dev/null
@@ -154,7 +145,7 @@ jobs:
                   bun circuit --version | tee out.txt
                   grep -q "$NEWER" out.txt
 
-            - name: circuit uninstall removes the program, the PATH line and ~/.circuit, and keeps the projects
+            - name: circuit uninstall removes the app, the PATH line, and ~/.circuit, but keeps the projects
               run: |
                   circuit uninstall --confirm
                   test ! -e "$HOME/.local/bin/circuit"
