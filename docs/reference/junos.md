@@ -17,6 +17,17 @@ The [feature matrix](/reference/platforms#feature-matrix) lists every feature. T
 
 How a change goes live and rolls back is in [Make a change](/guide/apply#not-locking-you-out).
 
+## Modules
+
+A 10G port is `ge-0/0/N` to the switch with a 1G module in it, and `xe-0/0/N` with a 10G one. Circuit sets up one, by the port's `speed`, and turns the other off. When the two don't agree, the port is down.
+
+`diff` and `apply` read the modules, and warn you about a port that has:
+
+- `speed: "1g"` and a 10G module
+- no `speed` and a 1G module
+
+It's only a warning, so you can change the config before the module. Circuit says nothing about an empty port, a 40G port, or a copper 10G module, which can also run at 1G. If it can't read the modules, it says so and goes on.
+
 ## Reading the PFE
 
 The packet forwarding engine (PFE) reads more of a port's module than the CLI shows. `circuit exec` runs its `show` commands:

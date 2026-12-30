@@ -28,7 +28,7 @@ Each time you run `diff` or `apply`, Circuit turns the file into the vendor's co
 - **Removals go last**, in reverse order. A port leaves a VLAN before the VLAN goes.
 - **Ordered lists**, such as firewall chains and route policies, are swapped whole. The new rules go in before the old ones come out, so there is never a moment with no rules.
 
-If the device runs LLDP, Circuit also reads its neighbors, and warns you if a cable isn't where `link` says.
+If the device runs LLDP, Circuit also reads its neighbors, and warns you if a cable isn't where `link` says. On Junos, it also warns you if a port's `speed` doesn't [fit its module](/reference/junos#modules).
 
 ## The path check
 

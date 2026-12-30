@@ -286,15 +286,49 @@ export class ProjectCommands {
         return commands + plan.problems.length;
     }
 
-    /** Warns where LLDP and `link` disagree. It only warns, as LLDP can be off at the far end. */
+    /** Warns where LLDP and `link` disagree, and where a port doesn't fit its module, both read in one login. It only warns: LLDP can be off at the far end, and the config may be changed before the module. */
     private async checkCabling(device: Device, adapter: Platform): Promise<void> {
-        if (!Cabling.runsAnywhere(device) || !adapter.neighbors) return;
+        const lldp = Cabling.runsAnywhere(device) && adapter.neighbors !== undefined;
+        const session = adapter.moduleWarnings && (await this.cablingSession(device, adapter, lldp));
 
+        try {
+            if (lldp) await this.checkLinks(device, adapter, session);
+            if (session) await ProjectCommands.checkModules(device, adapter, session);
+        } finally {
+            session?.close();
+        }
+    }
+
+    /** The login for the neighbors and the modules. When it fails, only the neighbors stop the run, as a login of their own would. They don't try again: a device may lock the account. */
+    private async cablingSession(device: Device, adapter: Platform, lldp: boolean): Promise<ReadSession | undefined> {
+        try {
+            return await adapter.session(device, this.optionsFor(device));
+        } catch (error) {
+            if (lldp) throw error;
+            ProjectCommands.warnUnreadModules(device, error);
+            return undefined;
+        }
+    }
+
+    private async checkLinks(device: Device, adapter: Platform, session: ReadSession | undefined): Promise<void> {
         const neighbors = await Ui.step(`Reading ${device.name}'s LLDP neighbors`, () =>
-            adapter.neighbors!(device, this.devices, this.optionsFor(device))
+            adapter.neighbors!(device, this.devices, { ...this.optionsFor(device), session })
         );
         for (const finding of Cabling.compare(this.devices, new Map([[device.name, neighbors]])))
             Ui.warn(`${device.name}: ${finding.message}`);
+    }
+
+    private static async checkModules(device: Device, adapter: Platform, session: ReadSession): Promise<void> {
+        try {
+            const warnings = await Ui.step(`Reading the modules in ${device.name}'s ports`, () => adapter.moduleWarnings!(device, session));
+            for (const warning of warnings) Ui.warn(`${device.name}: ${warning}`);
+        } catch (error) {
+            ProjectCommands.warnUnreadModules(device, error);
+        }
+    }
+
+    private static warnUnreadModules(device: Device, error: unknown): void {
+        Ui.warn(`${device.name}: can't tell if each port fits its module: ${(error as Error).message}`);
     }
 
     private async plan(device: Device, adapter: Platform): Promise<Plan> {

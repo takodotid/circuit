@@ -13,7 +13,18 @@ import { Derive } from "../../core/derive";
 import { Utils } from "../../core/utils";
 import type { TestedFeature } from "../../core/derive";
 import { Platform } from "../platform";
-import type { ApplyOptions, BgpSession, HealthCheck, HealthOptions, OsSupport, Plan, ReadOptions, ReadSession, Tool } from "../platform";
+import type {
+    ApplyOptions,
+    BgpSession,
+    HealthCheck,
+    HealthOptions,
+    NeighborOptions,
+    OsSupport,
+    Plan,
+    ReadOptions,
+    ReadSession,
+    Tool,
+} from "../platform";
 import { BgpHealth } from "../bgp-health";
 import { JunosBgp } from "./bgp";
 import { JunosBgpSessions } from "./bgp-sessions";
@@ -21,6 +32,7 @@ import { JunosDhcp } from "./dhcp";
 import { JunosEvpn } from "./evpn";
 import { JunosIsis } from "./isis";
 import { JunosMarking } from "./marking";
+import { JunosModules } from "./modules";
 import { JunosMonitoring } from "./monitoring";
 import { JunosMpls } from "./mpls";
 import { JunosNames } from "./names";
@@ -507,22 +519,18 @@ export class Junos extends Platform {
         }
     }
 
-    override async neighbors(device: Device, _network: readonly Device[] = [], options: ReadOptions = {}): Promise<Neighbor[]> {
-        if (options.console) {
-            return Junos.onConsole(device, async (channel) => {
-                await Junos.checkVersion((command) => Junos.run(channel, command), device);
-                return Junos.neighborsOf(device, await Junos.run(channel, Junos.LLDP_NEIGHBORS));
-            });
-        }
-
-        const client = await Junos.login(device);
+    override async neighbors(device: Device, _network: readonly Device[] = [], options: NeighborOptions = {}): Promise<Neighbor[]> {
+        const session = options.session ?? (await this.session(device, options));
 
         try {
-            await Junos.checkVersion((command) => Ssh.exec(client, command), device);
-            return Junos.neighborsOf(device, await Ssh.exec(client, Junos.LLDP_NEIGHBORS));
+            return Junos.neighborsOf(device, await session.run(Junos.LLDP_NEIGHBORS));
         } finally {
-            client.end();
+            if (!options.session) session.close();
         }
+    }
+
+    override moduleWarnings(device: Device, session: ReadSession): Promise<string[]> {
+        return JunosModules.warnings(device, session);
     }
 
     /** Our port by Circuit's name, and the far end by its system name, or its chassis ID when it sends none. */
