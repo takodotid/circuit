@@ -51,7 +51,7 @@ export class ProjectCommands {
         readonly project: ProjectRead,
         /** `apply`'s flags, or the defaults for every other command. */
         private readonly options: ApplyOptions,
-        /** `--experimental`: fields a platform renders but has not tested are warnings, not errors, and its untested tools run. */
+        /** `--experimental`, or a command that sends nothing to a device: fields a platform renders but has not tested are warnings, not errors, and its untested tools run. */
         private readonly experimental = false
     ) {
         this.devices = project.networks.flatMap((network) => Object.values(network.devices));

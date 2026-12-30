@@ -1,4 +1,8 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SyncCommand } from "../../src/cli/sync";
 import type { SyncAnswers } from "../../src/cli/sync";
 import type { SyncPlan, SyncTarget } from "../../src/integrations/sync";
@@ -89,3 +93,68 @@ test("the plan reads + make, ~ change with each field, - delete, then the counts
         ].join("\n")
     );
 });
+
+// Inside a git hook, such as this repository's own, git's variables point every git command at this repository instead of the test's.
+for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name];
+
+const CLI = join(import.meta.dir, "..", "..", "src", "cli", "index.ts");
+const root = realpathSync(mkdtempSync(join(tmpdir(), "circuit-sync-")));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const circuit = (...args: string[]) => {
+    const env = { ...process.env, CIRCUIT_HOME: join(root, "home"), CIRCUIT_LOCAL: "1" };
+    const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, ...args], { cwd: root, encoding: "utf8", env });
+    return { status, output: stdout + stderr };
+};
+
+test("a feature not tested yet stops validate, but not a command that sends nothing to a device", () => {
+    writeFileSync(
+        join(root, "circuit.ts"),
+        `export const as64500 = circuit({
+    asn: 64500,
+    sites: { lab: {} },
+    prefixes: { ours: { v4: "198.51.100.0/24" } },
+    communities: { blackhole: { code: 666 } },
+    integrations: { prometheus: { targets: "targets.json" } },
+});
+`
+    );
+    mkdirSync(join(root, "sites"));
+    // Only `syn_proxy` is 🧪 here.
+    writeFileSync(
+        join(root, "sites", "fw-01.ts"),
+        `import { as64500 } from "../circuit";
+
+export default as64500.device({
+    name: "fw-01",
+    site: "lab",
+    platform: "fortios",
+    model: "FG-3700D",
+    connection: { host: "10.0.0.1", user: "netops" },
+    system: { users: { netops: { role: "admin", password: secret("FW_01_NETOPS_PASSWORD") } } },
+    interfaces: { ethernet: { "10g-1": { description: "Upstream", addresses: ["203.0.113.2/30"] } } },
+    firewall: {
+        flood_limits: [
+            { if: { in_interface: "10g-1", dst: "198.51.100.0/24" }, limits: { tcp_syn: { pps: 2000, then: "syn_proxy" } } },
+        ],
+    },
+    monitoring: { snmp: { community: secret("FW_01_SNMP_COMMUNITY") } },
+});
+`
+    );
+    const untested = "firewall.flood_limits[0].limits.tcp_syn.then syn_proxy is not tested on a real device yet";
+
+    const validate = circuit("validate");
+    expect(validate.output).toContain(untested);
+    expect(validate.output).toContain("1 error(s).");
+    expect(validate.status).toBe(1);
+
+    const sync = circuit("sync", "prometheus", "--confirm");
+    expect(sync.output).toContain(untested);
+    expect(sync.output).toContain("Prometheus matches the project now.");
+    expect(sync.status).toBe(0);
+    expect(readFileSync(join(root, "targets.json"), "utf8")).toContain("10.0.0.1");
+
+    expect(circuit("addresses").status).toBe(0);
+    expect(circuit("communities").status).toBe(0);
+}, 30_000);

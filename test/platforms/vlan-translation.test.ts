@@ -38,7 +38,7 @@ test("Junos translates on the trunk's unit, with the VLAN still a member, experi
     const desired = junos.render(device);
 
     expect(messages(device)).toEqual([
-        "interfaces.ethernet.10g-21.vlan_translation is not tested on a real device yet. Sent because of --experimental: try it on a lab device first.",
+        "interfaces.ethernet.10g-21.vlan_translation is not tested on a real device yet. circuit apply sends it only with --experimental: try it on a lab device first.",
     ]);
     expect(junos.unsupported(device)).toEqual([]);
     expect(junos.experimental!(device)).toEqual(["interfaces.ethernet.10g-21.vlan_translation"]);

@@ -27,7 +27,7 @@ circuit sync netbox --confirm   # sends without asking
 circuit sync                    # pick the target from a list
 ```
 
-1. Circuit reads the project. It stops on an error, as `apply` does.
+1. Circuit reads the project. It stops on an error, as `apply` does. A field marked 🧪 in the [feature matrix](/reference/platforms#feature-matrix) is only a warning, since a sync sends nothing to a device.
 2. It asks for your secrets' password if it needs a secret, such as the target's token.
 3. It reads the other system and shows the plan.
 4. It asks whether to send the changes. The answer is No by default.
