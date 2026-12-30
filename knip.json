@@ -17,9 +17,9 @@
         }
     },
     "ignoreDependencies": ["circuit"],
-    "ignoreBinaries": ["circuit", "op", "reg", "cloudflared", "hook"],
+    "ignoreBinaries": ["circuit", "op", "reg", "cloudflared"],
     "rules": {
         "types": "off"
     },
-    "ignoreUnresolved": ["scripts/studio.ts"]
+    "ignoreUnresolved": ["scripts/studio.ts", "src/cli/index.ts"]
 }
