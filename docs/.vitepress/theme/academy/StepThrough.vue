@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// A sequence the reader steps through at their own pace: a drawing in the slot that follows the step, and what happens in words under it.
-
 import { computed, ref } from "vue";
 
 const props = defineProps<{

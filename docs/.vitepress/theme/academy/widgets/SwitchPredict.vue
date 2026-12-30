@@ -1,14 +1,10 @@
 <script setup lang="ts">
-// Lesson: switches. The reader is the switch: for each frame, they read the address table and pick the ports the frame goes out of.
-
 import { computed, ref } from "vue";
 import { Lan } from "./SwitchLearning";
 
 type Round = {
-    /** The devices the switch already knows, in the order it learned them. */
     known: string[];
     from: string;
-    /** A device's id, or "everyone" for a broadcast. */
     to: string;
 };
 
@@ -26,7 +22,6 @@ const sender = computed(() => Lan.host(round.value.from));
 const toMac = computed(() => (round.value.to === "everyone" ? Lan.BROADCAST : Lan.host(round.value.to).mac));
 const table = computed(() => round.value.known.map((id) => Lan.host(id)));
 
-/** The ports the switch really sends the frame out of. */
 const answer = computed(() => {
     const entry = table.value.find((host) => host.mac === toMac.value);
     if (entry) return [entry.port];
@@ -42,7 +37,6 @@ function toggle(port: number) {
     result.value = undefined;
 }
 
-/** Why the right ports are right, in words. */
 const reason = computed(() => {
     if (round.value.to === "everyone")
         return `The frame is for ${Lan.BROADCAST}, which means everyone, so it goes out of every port except port ${sender.value.port}, where it came in.`;

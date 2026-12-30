@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: carrying your own traffic. The reader picks a customer's need, tries each private-circuit product against it, and finds the ones that fit and why the others do not.
-
 import { computed, ref } from "vue";
 
 type ProductId = "metro" | "l2" | "ipvpn" | "iplc" | "iepl" | "dark" | "wave" | "sdwan";

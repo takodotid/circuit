@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: choosing the best route. The reader prepends their own AS toward one transit or the other, and watches which way a far network sends its traffic in.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 
@@ -27,7 +25,6 @@ const prependB = ref(0);
 const farPrefersB = ref(false);
 const COUNTS = [0, 1, 2, 3];
 
-/** The two routes the far network holds for your prefix. */
 const options = computed(() => [
     { via: "a", name: "Hurricane Electric", path: [6939, ...Array(1 + prependA.value).fill(64500)], localPref: 100, routerId: "192.0.2.1" },
     {
@@ -39,7 +36,6 @@ const options = computed(() => [
     },
 ]);
 
-/** The far network's choice, by the lesson's order: local preference, then AS path length, then the tie-break. Origin, MED, and the session kind are the same for both. */
 const choice = computed(() => {
     const a = options.value[0]!;
     const b = options.value[1]!;

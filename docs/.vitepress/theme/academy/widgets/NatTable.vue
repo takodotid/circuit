@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: NAT. The reader opens connections from devices at home, and watches the router rewrite each one and fill its translation table. Then they try to connect in from outside, with and without a port forward.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import type { Point } from "../travel";
@@ -8,7 +6,6 @@ import type { Point } from "../travel";
 type Kind = "laptop" | "phone" | "camera" | "router" | "cloud" | "server";
 type Place = { id: string; kind: Kind; label: string; address: string; x: number; y: number };
 
-/** The router's one public address, on its port to the internet provider. */
 const PUBLIC = "203.0.113.2";
 const STRANGER = "192.0.2.66";
 const FORWARDED_PORT = 8443;
@@ -30,7 +27,6 @@ const point = (id: string): Point => [at(id).x, at(id).y];
 const inside = ["laptop", "phone", "camera"];
 const remotes = ["website", "video"];
 
-/** One row of the router's translation table. */
 type Row = {
     number: number;
     device: string;
@@ -38,14 +34,11 @@ type Row = {
     outsidePort: number;
     remote: string;
     remotePort: number;
-    /** Written for a connection that came in through the port forward. */
     forwarded?: boolean;
 };
 
-/** One line of what the packet says, at one moment of its trip. */
 type Header = { moment: string; from: string; to: string; changed?: "from" | "to" };
 
-// The port each device picks for its next connection. The laptop and the phone both start at 51000, so their first connections use the same port.
 const FIRST_DEVICE_PORTS: Record<string, number> = { laptop: 51000, phone: 51000, camera: 50320 };
 const FIRST_OUTSIDE_PORT = 40001;
 const FIRST_STRANGER_PORT = 53000;
@@ -67,7 +60,6 @@ const busy = ref(false);
 const said = ref<{ kind: "good" | "bad"; text: string }>();
 const { position, traveling, travel } = useTravel();
 
-/** The ports a stranger can try: the forwarded one, and every outside port in the table. */
 const knockPorts = computed(() => [
     ...new Set([FORWARDED_PORT, ...rows.value.filter((row) => !row.forwarded).map((row) => row.outsidePort)]),
 ]);

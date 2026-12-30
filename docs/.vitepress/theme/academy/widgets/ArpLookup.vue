@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: routers and the gateway. The reader sends from a laptop to a printer, the router, and a far server. The laptop finds each hardware address it needs with ARP: a broadcast question, one answer, and a line in its ARP table.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import type { Point } from "../travel";
@@ -19,8 +17,7 @@ const places: Record<
     server: { kind: "server", label: "Far server", note: "203.0.113.80", at: [640, 262] },
 };
 
-/** The hardware address each device on the local network answers with. */
-const hardware: Partial<Record<Id, string>> = {
+const hardwareAddressOf: Partial<Record<Id, string>> = {
     printer: "02:7c:e1:46:a8:3c",
     phone: "6e:04:b8:9d:23:2b",
     router: "00:1a:2b:3c:4d:01",
@@ -41,13 +38,11 @@ const busy = ref(false);
 const { position, traveling, travel } = useTravel(320);
 const shown = ref<"ask" | "answer" | "frame">();
 
-/** The devices on the laptop's own network, each with a cable to the switch. */
 const local: Id[] = ["laptop", "printer", "phone", "router"];
 
 const path = (...ids: Id[]) => ids.map((id) => places[id].at);
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The device the laptop needs the hardware address of: the receiver itself on the same network, the gateway for anywhere else. */
 const nextHop = computed<Id>(() => (to.value === "server" ? "router" : to.value));
 
 async function send() {
@@ -64,7 +59,6 @@ async function send() {
         : `203.0.113.80 is on another network, so the frame goes to the gateway, 192.168.1.1. The laptop never asks for the far server's hardware address.`;
 
     if (!known) {
-        // Everyone on the network hears the question, but only the owner of the address answers.
         shown.value = "ask";
         lit.value = ["printer", "phone", "router"];
         await travel(path("laptop", "switch"));
@@ -74,7 +68,7 @@ async function send() {
 
         shown.value = "answer";
         await travel(path(hop, "switch", "laptop"));
-        table.value = [...table.value, { ip, mac: hardware[hop]!, who: places[hop].label }];
+        table.value = [...table.value, { ip, mac: hardwareAddressOf[hop]!, who: places[hop].label }];
     }
 
     shown.value = "frame";

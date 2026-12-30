@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: project, a colocation. The reader sends packets between the internet and the tenants' servers, and sees which VLAN carries each one, and where it is routed or switched.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 

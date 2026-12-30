@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: BGP inside a network. The reader breaks the link between two routers and sees on a time line how long traffic is lost, with and without BFD. They also see whether the iBGP session between them survives.
-
 import { computed, ref, watch } from "vue";
 import { useTravel } from "../travel";
 
@@ -12,10 +10,9 @@ const bfd = ref(false);
 const ends = ref<Ends>("loopbacks");
 const cut = ref(false);
 
-// The values the time line uses: OSPF's sample dead interval, BGP's suggested hold time, and an example BFD setting.
-const DEAD_INTERVAL = 40;
-const HOLD_TIME = 90;
-const BFD_INTERVAL = 0.3;
+const OSPF_DEAD_SECONDS = 40;
+const BGP_HOLD_SECONDS = 90;
+const BFD_INTERVAL_SECONDS = 0.3;
 const BFD_MULTIPLIER = 3;
 
 watch([build, bfd, ends], () => {
@@ -29,24 +26,23 @@ const places = {
     sw: { x: 350, y: 70 },
 };
 
-/** Seconds from the cut until OSPF knows the link is gone. */
-const noticed = computed(() => {
+const secondsToNotice = computed(() => {
     if (build.value === "cable") return 0;
-    return bfd.value ? BFD_INTERVAL * BFD_MULTIPLIER : DEAD_INTERVAL;
+    return bfd.value ? BFD_INTERVAL_SECONDS * BFD_MULTIPLIER : OSPF_DEAD_SECONDS;
 });
 
 const howNoticed = computed(() => {
     if (build.value === "cable") return "Both ports lose the light and go down, and the routers notice at once.";
     if (bfd.value)
-        return `Both routers' ports stay up, since their own cables to the switch are fine. BFD misses ${BFD_MULTIPLIER} packets sent ${BFD_INTERVAL * 1000} ms apart, an example setting, and tells OSPF after ${noticed.value.toFixed(1)} s.`;
-    return `Both routers' ports stay up, since their own cables to the switch are fine. OSPF waits out its dead interval, ${DEAD_INTERVAL} s with the standard's sample values, without a hello from the other side.`;
+        return `Both routers' ports stay up, since their own cables to the switch are fine. BFD misses ${BFD_MULTIPLIER} packets sent ${BFD_INTERVAL_SECONDS * 1000} ms apart, an example setting, and tells OSPF after ${secondsToNotice.value.toFixed(1)} s.`;
+    return `Both routers' ports stay up, since their own cables to the switch are fine. OSPF waits out its dead interval, ${OSPF_DEAD_SECONDS} s with the standard's sample values, without a hello from the other side.`;
 });
 
 const sessionText = computed(() => {
     if (ends.value === "loopbacks")
-        return `Once OSPF finds the way through R3, the session's packets take it, long before the ${HOLD_TIME} s hold time runs out. The session never goes down, and no route is withdrawn.`;
+        return `Once OSPF finds the way through R3, the session's packets take it, long before the ${BGP_HOLD_SECONDS} s hold time runs out. The session never goes down, and no route is withdrawn.`;
 
-    return `R2's address on the link can no longer be reached. The session goes down at the latest when the ${HOLD_TIME} s hold time runs out, and every route learned through it is withdrawn, to be sent again when the link returns.`;
+    return `R2's address on the link can no longer be reached. The session goes down at the latest when the ${BGP_HOLD_SECONDS} s hold time runs out, and every route learned through it is withdrawn, to be sent again when the link returns.`;
 });
 
 const { position, traveling, travel } = useTravel(300);
@@ -62,16 +58,20 @@ async function toggleCut() {
     ]);
 }
 
-// The time line: 0 to 100 seconds across 600 units.
-const SCALE = 600 / 100;
+const TIME_LINE_WIDTH = 600;
+const TIME_LINE_SECONDS = 100;
+const SCALE = TIME_LINE_WIDTH / TIME_LINE_SECONDS;
 const left = 60;
 const xOf = (seconds: number) => left + seconds * SCALE;
 
 const said = computed(() => {
     if (!cut.value) return undefined;
 
-    const lost = noticed.value === 0 ? "almost nothing" : `${noticed.value.toFixed(noticed.value < 1 ? 1 : 0)} seconds of traffic`;
-    const kind = noticed.value > 5 || ends.value === "link" ? "warn" : "good";
+    const lost =
+        secondsToNotice.value === 0
+            ? "almost nothing"
+            : `${secondsToNotice.value.toFixed(secondsToNotice.value < 1 ? 1 : 0)} seconds of traffic`;
+    const kind = secondsToNotice.value > 5 || ends.value === "link" ? "warn" : "good";
 
     return {
         kind,
@@ -175,34 +175,38 @@ const said = computed(() => {
             class="ac-drawing timeline"
             viewBox="0 0 700 150"
             role="img"
-            :aria-label="`A time line from 0 to 100 seconds. Traffic is lost until ${noticed.toFixed(1)} seconds. ${ends === 'link' ? `The iBGP session goes down by ${HOLD_TIME} seconds.` : 'The iBGP session stays up.'}`"
+            :aria-label="`A time line from 0 to 100 seconds. Traffic is lost until ${secondsToNotice.toFixed(1)} seconds. ${ends === 'link' ? `The iBGP session goes down by ${BGP_HOLD_SECONDS} seconds.` : 'The iBGP session stays up.'}`"
         >
             <text x="0" y="34" class="row">Traffic</text>
-            <rect v-if="noticed > 0" class="lost" :x="xOf(0)" y="22" :width="Math.max(noticed * SCALE, 3)" height="18" />
+            <rect v-if="secondsToNotice > 0" class="lost" :x="xOf(0)" y="22" :width="Math.max(secondsToNotice * SCALE, 3)" height="18" />
             <rect
                 class="moved"
-                :x="xOf(noticed) + (noticed > 0 ? 3 : 0)"
+                :x="xOf(secondsToNotice) + (secondsToNotice > 0 ? 3 : 0)"
                 y="22"
-                :width="xOf(100) - xOf(noticed) - (noticed > 0 ? 3 : 0)"
+                :width="xOf(100) - xOf(secondsToNotice) - (secondsToNotice > 0 ? 3 : 0)"
                 height="18"
             />
-            <text :x="xOf(noticed) + 8" y="56" class="mark">
-                {{ noticed === 0 ? "rerouted at once" : `lost until ${noticed.toFixed(noticed < 1 ? 1 : 0)} s, then through R3` }}
+            <text :x="xOf(secondsToNotice) + 8" y="56" class="mark">
+                {{
+                    secondsToNotice === 0
+                        ? "rerouted at once"
+                        : `lost until ${secondsToNotice.toFixed(secondsToNotice < 1 ? 1 : 0)} s, then through R3`
+                }}
             </text>
 
             <text x="0" y="88" class="row">iBGP</text>
             <rect v-if="ends === 'loopbacks'" class="moved" :x="xOf(0)" y="76" :width="xOf(100) - xOf(0)" height="18" />
             <template v-else>
-                <rect class="moved" :x="xOf(0)" y="76" :width="HOLD_TIME * SCALE" height="18" />
-                <rect class="lost" :x="xOf(HOLD_TIME) + 3" y="76" :width="xOf(100) - xOf(HOLD_TIME) - 3" height="18" />
+                <rect class="moved" :x="xOf(0)" y="76" :width="BGP_HOLD_SECONDS * SCALE" height="18" />
+                <rect class="lost" :x="xOf(BGP_HOLD_SECONDS) + 3" y="76" :width="xOf(100) - xOf(BGP_HOLD_SECONDS) - 3" height="18" />
             </template>
             <text
-                :x="ends === 'loopbacks' ? xOf(0) + 8 : xOf(HOLD_TIME) - 8"
+                :x="ends === 'loopbacks' ? xOf(0) + 8 : xOf(BGP_HOLD_SECONDS) - 8"
                 y="110"
                 class="mark"
                 :text-anchor="ends === 'loopbacks' ? 'start' : 'end'"
             >
-                {{ ends === "loopbacks" ? "stays up" : `down by ${HOLD_TIME} s, routes withdrawn` }}
+                {{ ends === "loopbacks" ? "stays up" : `down by ${BGP_HOLD_SECONDS} s, routes withdrawn` }}
             </text>
 
             <line :x1="xOf(0)" y1="124" :x2="xOf(100)" y2="124" class="axis" />

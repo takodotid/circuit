@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: hijacks and leaks. The reader has AS64510 hijack or leak their address block. Then they publish a ROA, and turn on origin validation and registry filters network by network. They see where each network's traffic ends up. Every network but yours has a documentation AS number, since any of them may be shown careless.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import { RouteSpread } from "./HijackSpread";
@@ -30,7 +28,6 @@ const links: { a: number; b: number; peer?: boolean }[] = [
     { a: 64501, b: RouteSpread.YOU },
 ];
 
-/** The networks whose traffic the widget follows: everyone but you and AS64510. */
 const watched = [64496, 64497, 64501, 64502, 64503];
 
 const scenarios: { id: Scenario; label: string; text: string }[] = [
@@ -97,7 +94,6 @@ const summary = computed(() => {
     return { kind, word, text: `${parts.join(", ")}.` };
 });
 
-/** Each refusal once, newest reason last. */
 const refusals = computed(() => {
     const seen = new Map<string, string>();
     for (const { at, route, reason } of outcome.value.refused) {

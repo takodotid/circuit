@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// The default layout, with the Academy's parts around a lesson: its place in the level above the title, and the end of lesson and the discussion under it. A lesson whose level is still closed shows the gate to its entry check instead.
-
 import { computed, nextTick, onMounted, watch } from "vue";
 import DefaultTheme from "vitepress/theme";
 import { useData, useRoute } from "vitepress";
@@ -19,7 +17,6 @@ const path = computed(() => Progress.normalize(route.path));
 const lesson = computed(() => Academy.LESSONS.find((entry) => entry.link === path.value));
 const inAcademy = computed(() => path.value.startsWith("/academy/"));
 
-/** Tick each finished lesson in the sidebar. The sidebar is the theme's own, so its links are marked once they are drawn. */
 async function markSidebar() {
     await nextTick();
 
@@ -29,7 +26,6 @@ async function markSidebar() {
     }
 }
 
-/** Hide a closed level's lesson behind its gate. The page's head does the same before anything is drawn; this keeps it right as the reader moves between pages or passes a check. */
 function lock() {
     const level = lesson.value?.level.slug;
     document.documentElement.classList.toggle("academy-locked", Boolean(level && !Progress.isOpen(level)));

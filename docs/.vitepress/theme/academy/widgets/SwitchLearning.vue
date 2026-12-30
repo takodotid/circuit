@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: switches. The reader sends frames between five devices on one switch. The switch learns where each device is, floods a frame it cannot place yet, and copies a broadcast to everyone.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import type { Point } from "../travel";
@@ -9,11 +7,8 @@ import type { Host } from "./SwitchLearning";
 
 type Layout = {
     viewBox: string;
-    /** Where the switch is drawn. */
     hub: Point;
-    /** Each port's device, in port order: its center, and where its cable leaves it. */
     spots: { x: number; y: number; edge: number }[];
-    /** Where the switch's name is written, when it is not under the switch. */
     switchLabel?: Point;
 };
 
@@ -48,14 +43,12 @@ const layout = computed(() => layouts[narrow.value ? "narrow" : "wide"]);
 
 const spot = (host: Host) => layout.value.spots[host.port - 1]!;
 
-/** Where a port's number is drawn: on its cable, close to the switch. */
 function portTag(host: Host): Point {
     const [hubX, hubY] = layout.value.hub;
     const { x, edge } = spot(host);
     return [x + (hubX - x) * 0.62, edge + (hubY - edge) * 0.62];
 }
 
-/** The way from a device to the switch. */
 function toSwitch(host: Host): Point[] {
     const { x, y, edge } = spot(host);
     return [[x, y], [x, edge], layout.value.hub];
@@ -64,9 +57,7 @@ function toSwitch(host: Host): Point[] {
 type Entry = { mac: string; port: number };
 
 const table = ref<Entry[]>([]);
-/** The row the switch wrote or checked for the sender of the last frame. */
 const learnedMac = ref<string>();
-/** The row the switch used to find the receiver of the last frame. */
 const usedMac = ref<string>();
 
 const from = ref("laptop");
@@ -79,7 +70,6 @@ const busy = ref(false);
 type Mark = "sent" | "kept" | "ignored";
 const markWords: Record<Mark, string> = { sent: "sent it", kept: "kept it", ignored: "ignored" };
 const marks = ref<Record<string, Mark>>({});
-/** The devices with a mark, each with its mark. */
 const marked = computed(() =>
     Lan.HOSTS.flatMap((host) => {
         const mark = marks.value[host.id];
@@ -124,7 +114,6 @@ async function send() {
 
     await packets[sender.port - 1]!.travel(toSwitch(sender));
 
-    // First the switch reads who sent the frame, and writes down which port that device is behind.
     const known = table.value.find((entry) => entry.mac === sender.mac);
     if (known) known.port = sender.port;
     else table.value.push({ mac: sender.mac, port: sender.port });
@@ -132,7 +121,6 @@ async function send() {
 
     await pause(500);
 
-    // Then it looks for the receiver in its table.
     const entry = target ? table.value.find((row) => row.mac === target.mac) : undefined;
     const receivers = entry ? Lan.HOSTS.filter((host) => host.port === entry.port) : Lan.HOSTS.filter((host) => host.port !== sender.port);
     usedMac.value = entry?.mac;

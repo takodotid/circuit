@@ -1,11 +1,7 @@
-// A packet moving along a path in a widget's drawing: a point that goes from place to place at an even speed.
-// With reduced motion it is shown at each place in turn instead of gliding.
-
 import { onBeforeUnmount, ref } from "vue";
 
 export type Point = [number, number];
 
-/** With reduced motion, how long the point stays at each place. */
 const STILL_STOP = 350;
 const SECOND = 1000;
 
@@ -16,7 +12,6 @@ export function useTravel(pixelsPerSecond = 260) {
 
     onBeforeUnmount(() => cancelAnimationFrame(frame));
 
-    /** Move along the points, and resolve when the last one is reached. */
     function travel(points: Point[]): Promise<void> {
         cancelAnimationFrame(frame);
         if (points.length === 0) return Promise.resolve();

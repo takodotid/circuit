@@ -1,7 +1,4 @@
-// IPv6 lesson: reading an address in any of its written forms, writing it in full, and shortening it the standard way (RFC 5952).
-
 export class Ipv6 {
-    /** The eight 16-bit groups of an address, or the reason the text is not an IPv6 address. */
     static parse(text: string): { groups: number[] } | { error: string } {
         const written = text.trim();
 
@@ -45,12 +42,10 @@ export class Ipv6 {
         return { groups };
     }
 
-    /** Every group as four lowercase digits: 2001:0db8:0000:... */
     static expand(groups: readonly number[]): string {
         return groups.map((group) => group.toString(16).padStart(4, "0")).join(":");
     }
 
-    /** The longest run of two or more zero groups, the first one when two runs are as long; undefined when there is none. */
     static longestZeroRun(groups: readonly number[]): { start: number; length: number } | undefined {
         let best: { start: number; length: number } | undefined;
         let start = -1;
@@ -70,7 +65,6 @@ export class Ipv6 {
         return best;
     }
 
-    /** The standard short form: lowercase, no leading zeros, and the longest run of two or more zero groups as ::. */
     static shorten(groups: readonly number[]): string {
         const plain = groups.map((group) => group.toString(16));
         const run = Ipv6.longestZeroRun(groups);
@@ -83,7 +77,6 @@ export class Ipv6 {
         return `${before}::${after}`;
     }
 
-    /** Why a written form of an address is not its standard short form. Empty when it is. */
     static differences(written: string, groups: readonly number[]): string[] {
         const text = written.trim();
         const reasons: string[] = [];
@@ -127,7 +120,6 @@ export class Ipv6 {
         return reasons;
     }
 
-    /** Whether two addresses are the same. */
     static same(a: readonly number[], b: readonly number[]): boolean {
         return a.length === b.length && a.every((group, index) => group === b[index]);
     }

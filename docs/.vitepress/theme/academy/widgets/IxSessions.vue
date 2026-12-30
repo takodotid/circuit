@@ -1,9 +1,6 @@
 <script setup lang="ts">
-// Lesson: networks of networks. The reader adds networks to an internet exchange and compares the sessions each one needs with and without a route server.
-
 import { computed, ref } from "vue";
 
-/** The networks that join, in this order. */
 const NETWORKS = [
     { name: "You", as: 64500 },
     { name: "Cloudflare", as: 13335 },
@@ -29,7 +26,6 @@ const members = computed(() =>
     })
 );
 
-/** Every session: between each pair of members, or between each member and the route server. */
 const sessions = computed(() => {
     if (routeServer.value) return members.value.map((member) => ({ x1: member.x, y1: member.y, x2: CENTER[0], y2: CENTER[1] }));
 

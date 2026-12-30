@@ -1,19 +1,14 @@
 <script setup lang="ts">
-// Lesson: roles in a network. The reader gives each device of a small provider with two sites a role from what is plugged into it. The device takes its place in the drawing, with the name and file that follow.
-
 import { computed, ref } from "vue";
 
 type Role = "edge" | "core" | "aggregation" | "access";
 type Kind = "border" | "middle" | "rack";
 
 type Device = {
-    /** The name this network gives it. */
     example: string;
     site: "a" | "b";
-    /** Its number among devices of the same role at its site, in this network. */
     order: number;
     kind: Kind;
-    /** The roles that fit it. The first is the one this network uses. */
     fits: Role[];
     plugged: string;
     x: number;
@@ -29,7 +24,6 @@ const roles: { id: Role; label: string; prefix: string }[] = [
 
 const prefixOf = (role: Role) => roles.find((entry) => entry.id === role)!.prefix;
 
-// The order the cards are listed in, so the roles are not given away by the order.
 const devices: Device[] = [
     {
         example: "tor-a2",
@@ -138,7 +132,6 @@ const devices: Device[] = [
     },
 ];
 
-// The cables of this network, by the names it uses.
 const cables: [string, string][] = [
     ["edge-a1", "edge-a2"],
     ["edge-a1", "core-a1"],
@@ -157,11 +150,9 @@ const cables: [string, string][] = [
 
 const byExample = (name: string) => devices.find((device) => device.example === name)!;
 
-/** The role the reader gave each device, by the name this network gives it. */
 const chosen = ref<Record<string, Role>>({});
 const said = ref<{ kind: "good" | "bad" | "warn"; word: string; text: string }>();
 
-/** Why a role does not fit a kind of device. */
 function refusal(kind: Kind, role: Role): string {
     if (kind === "border") return "It has a link to a transit provider, so it is the edge, whatever else it does.";
     if (role === "edge") return "Nothing on it leads to another network, so it is not the edge.";
@@ -169,7 +160,6 @@ function refusal(kind: Kind, role: Role): string {
     return "Nothing hangs under it: servers plug into it, and its cables only go up.";
 }
 
-/** The name a placed device gets: its role's prefix, its site, and its number among the devices of that role at the site. A device not placed yet counts in the role this network gives it, so names do not shift as the reader goes. */
 function nameOf(device: Device): string | undefined {
     const role = chosen.value[device.example];
     if (!role) return undefined;
@@ -213,10 +203,8 @@ const shownCables = computed(() =>
     cables.filter(([a, b]) => chosen.value[a] && chosen.value[b]).map(([a, b]) => ({ a: byExample(a), b: byExample(b), key: `${a}-${b}` }))
 );
 
-/** Placed devices whose name differs from this network's. */
 const renamed = computed(() => placed.value.filter((device) => nameOf(device) !== device.example));
 
-/** The files a Circuit project of this network holds: one per placed device, in a folder per site with the site's shared facts. */
 const files = computed(() => {
     const lines = ["circuit.ts"];
 

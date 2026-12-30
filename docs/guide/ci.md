@@ -1,15 +1,14 @@
 ---
-description: Validate every push, find drift on a schedule, and apply from a pipeline, with nobody there to answer.
+description: Validate each push, find differences on a schedule, and apply a change from a workflow without a terminal.
 ---
 
 # Run in CI
 
-## Check every push
+## Check each push
 
-This GitHub Actions job checks every push:
+This GitHub Actions workflow checks each push. Write it in `.github/workflows/circuit.yml`:
 
 ```yaml
-# .github/workflows/circuit.yml
 name: circuit
 on: [push, pull_request]
 
@@ -26,39 +25,41 @@ jobs:
             - run: circuit fmt --check
 ```
 
-`CIRCUIT_NO_SETUP=1` installs Circuit only, and skips setting up the project for an editor. `validate` and `fmt` read only the project, so they need no password and no device.
+`CIRCUIT_NO_SETUP=1` installs Circuit, but does not configure the project for an editor. `validate` and `fmt` read only the project, thus they do not need a password or a device.
 
 ## Without a terminal
 
-- **Circuit asks nothing.** A command that needs a yes stops and sends nothing. Add `--confirm` to `apply`, `sync`, `rename`, or `update` to go ahead.
-- **Circuit downloads the project's version without asking.** On your machine, it asks first.
-- **A version with a security problem stops the job.** The message gives the fixed versions. Move the project with `circuit update` in a terminal, and commit `.circuit/version`.
+- **Circuit does not show questions.** If a command needs your approval, it stops and makes no changes. To give your approval, add `--confirm` to `apply`, `sync`, `rename`, `update`, `uninstall`, `secrets delete`, or `secrets password`.
+- **Circuit downloads the version that the project uses.** In a terminal, Circuit shows a question before this download.
+- **Circuit stops if its version has a security problem.** The message gives the versions that correct the problem. In a terminal, run `circuit update` to move the project to one of them, and commit `.circuit/version`.
 
 ## Read and change devices
 
-`diff`, `apply`, `exec`, and `bgp` log in to the devices over SSH. The job needs three things:
+`diff`, `apply`, `exec`, and `bgp` log in to the devices through SSH. The workflow needs these items:
 
-1. **A way to the devices**, such as a self-hosted runner in your management network.
-2. **The password that opens your secrets.** Put it in your CI's secrets, and give it to the step as `CIRCUIT_SECRETS_PASSWORD`. `sync` needs it too when the target's token is a secret.
-3. **The devices' [host keys](/guide/apply#host-keys)**, in `~/.ssh/known_hosts`. A self-hosted runner keeps that file from one run to the next.
+1. **A connection to the devices.** For example, use a self-hosted runner in your management network.
+2. **The password of your secrets file.** Add it to the secrets of your CI, and give it to the step as `CIRCUIT_SECRETS_PASSWORD`.
+3. **The [host keys](/guide/apply#host-keys) of the devices**, in `~/.ssh/known_hosts`. A self-hosted runner keeps this file between runs.
 
-::: warning A runner that starts empty
-It would take any key the first time it logs in. Keep a `known_hosts` file in the repository, and write it first, in a step:
+`sync` also needs the password if it uses an encrypted secret, such as the token of the target.
+
+If each run starts on an empty runner, the runner does not know the host keys. Keep a `known_hosts` file in the repository.
+
+::: warning CAUTION
+Before Circuit logs in to a device, write the `known_hosts` file to the runner. Without this file, Circuit accepts all host keys at the first login, and an attacker can get the password of the device.
+:::
 
 ```sh
 mkdir -p ~/.ssh && cat known_hosts >> ~/.ssh/known_hosts
 ```
 
-:::
-
-This workflow applies `edge-01` every night, which keeps [prefix sets from a registry](/guide/apply#prefix-sets-from-a-registry) current:
+This workflow applies `edge-01` each night at 03:00 UTC, which keeps the [prefix sets from a registry](/guide/apply#prefix-sets-from-a-registry) current. Write it in `.github/workflows/apply.yml`:
 
 ```yaml
-# .github/workflows/apply.yml
 name: apply
 on:
     schedule:
-        - cron: "0 3 * * *" # every night at 03:00 UTC
+        - cron: "0 3 * * *"
 
 jobs:
     apply:
@@ -74,21 +75,24 @@ jobs:
                   CIRCUIT_SECRETS_PASSWORD: ${{ secrets.CIRCUIT_SECRETS_PASSWORD }}
 ```
 
-To only find drift, run `circuit diff edge-01` instead. It sends nothing, and fails the job if the device doesn't match its file.
+If you want to find differences but not change the device, replace the `circuit apply` command with `circuit diff edge-01`. The workflow fails if the device does not match its file.
 
-If you keep the password in 1Password, set `CIRCUIT_SECRETS_PASSWORD` to its `op://` reference instead. The job then needs the 1Password CLI and a service account. See [1Password](/integrations/1password).
+If you keep the password in 1Password, set `CIRCUIT_SECRETS_PASSWORD` to its `op://` reference. The workflow then also needs the 1Password CLI and a service account. Refer to [1Password](/integrations/1password).
 
 ## Exit codes
 
-Each command exits 0 when all is well, and 1 in these cases.
+If a command finds no problem, its exit code is 0. The exit code is 1 in these conditions:
 
-| Command                       | Exits 1 when                                                                                                      |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `circuit validate`            | the project has an error.                                                                                         |
-| `circuit fmt --check`         | a file needs tidying.                                                                                             |
-| `circuit diff <device>`       | the device doesn't match its file.                                                                                |
-| `circuit apply <device>`      | it sends nothing because `--confirm` is missing, or a [check afterwards](/guide/apply#checking-afterwards) fails. |
-| `circuit sync <target>`       | the other system differs from the project and nothing was sent, or it still differs after sending.                |
-| `circuit bgp <device> --wait` | the sessions aren't up in time.                                                                                   |
+| Command                              | Condition for exit code 1                                                                                                                                                                         |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `circuit validate`                   | The project has an error.                                                                                                                                                                         |
+| `circuit fmt --check`                | The format of a file is not correct.                                                                                                                                                              |
+| `circuit diff <device>`              | The device does not match its file.                                                                                                                                                               |
+| `circuit apply <device>`             | The plan has changes, but `--confirm` is missing. The exit code is also 1 if the [path check](/guide/apply#the-path-check) or a [check after the change](/guide/apply#checking-afterwards) fails. |
+| `circuit sync <target>`              | The other system is different from the project, but `--confirm` is missing. The exit code is also 1 if the system is different after the sync.                                                    |
+| `circuit bgp <device> --wait`        | The sessions are not up before the time limit.                                                                                                                                                    |
+| `circuit bgp <device> --clear-limit` | The command finds no session that closed on its prefix limit.                                                                                                                                     |
+| `circuit exec <device>`              | The device does not reply to a command.                                                                                                                                                           |
+| `circuit nat lookup <address>`       | The command finds no subscriber.                                                                                                                                                                  |
 
-Every command also exits 1 on an error, such as a device it can't reach.
+If a command stops because of an error, its exit code is also 1. For example, Circuit possibly cannot connect to the device. If you press Ctrl+C or Esc at a question, the exit code is 130.

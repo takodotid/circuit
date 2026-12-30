@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: DHCP. The reader steps through the four DHCP messages between a laptop that has just joined VLAN 20 and the router, and reads what each message says.
-
 import { useTravel } from "../travel";
 import type { Point } from "../travel";
 
@@ -42,7 +40,6 @@ const steps = [
     },
 ];
 
-// What travels on each step, from step 1 to step 4.
 const messages: (Message | undefined)[] = [
     undefined,
     {
@@ -80,13 +77,11 @@ const messages: (Message | undefined)[] = [
     undefined,
 ];
 
-// The devices with a cable to the switch.
 const spokes: Place[] = ["laptop", "router", "printer"];
 
 const toRouter = useTravel();
 const toPrinter = useTravel();
 
-/** Where the message on a step goes, cable by cable, so the drawing can light them. */
 function cablesOf(step: number): Place[] {
     const sent = messages[step];
     if (!sent) return [];

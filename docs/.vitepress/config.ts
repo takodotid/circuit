@@ -4,6 +4,7 @@ import { defineConfig } from "vitepress";
 import type { DefaultTheme } from "vitepress";
 import circuit from "../../package.json";
 import { Academy } from "./academy.ts";
+import { Fields } from "./fields.ts";
 import { Seo } from "./seo.ts";
 import { Progress } from "./theme/academy/progress.ts";
 
@@ -37,7 +38,7 @@ const sidebar: DefaultTheme.SidebarItem[] = [
             { text: "Run in CI", link: "/guide/ci" },
             { text: "Studio", link: "/studio/" },
             { text: "Studio tools", link: "/studio/tools" },
-            { text: "Host Studio", link: "/studio/hosting" },
+            { text: "Hosting", link: "/studio/hosting" },
         ],
     },
     {
@@ -68,6 +69,7 @@ const sidebar: DefaultTheme.SidebarItem[] = [
                     { text: "EOS", link: "/reference/eos" },
                 ],
             },
+            { text: "All fields", collapsed: true, items: Fields.SIDEBAR },
             { text: "Standards", link: "/reference/standards" },
             { text: "Glossary", link: "/reference/glossary" },
             { text: "FAQ", link: "/guide/faq" },
@@ -83,7 +85,7 @@ const sidebar: DefaultTheme.SidebarItem[] = [
     },
 ];
 
-/** Pages that moved, and where to. The build writes a page at each old address that sends the reader on. */
+/** The new address of each page that moved. */
 const MOVED: Record<string, string> = {
     "guide/cli": "/reference/cli",
     "guide/glossary": "/reference/glossary",
@@ -95,6 +97,10 @@ const MOVED: Record<string, string> = {
     "studio/changes": "/studio/#review-a-change",
     "studio/secrets": "/guide/secrets#in-studio",
 };
+
+const DEFAULT_BRANCH = "main";
+const PATH_OF_LICENSE = `blob/${DEFAULT_BRANCH}/LICENSE`;
+const DEEPEST_HEADING_IN_OUTLINE = 3;
 
 const redirect = (to: string) =>
     `<!doctype html><meta charset="utf-8"><title>Moved</title><meta name="robots" content="noindex"><link rel="canonical" href="${to}"><meta http-equiv="refresh" content="0; url=${to}"><script>location.replace(${JSON.stringify(to)} + (location.hash && !${JSON.stringify(to)}.includes("#") ? location.hash : ""))</script><a href="${to}">This page moved.</a>\n`;
@@ -115,15 +121,18 @@ export default defineConfig({
         ["meta", { name: "robots", content: "index, follow, max-image-preview:large, max-snippet:-1" }],
         ["meta", { name: "theme-color", content: "#0a47b8" }],
         ["link", { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }],
-        // Special Gothic is shared by the documentation site and Circuit Studio, and served from the site itself.
         ["link", { rel: "preload", href: "/fonts/special-gothic-latin.woff2", as: "font", type: "font/woff2", crossorigin: "" }],
-        // An Academy lesson whose level is still closed is hidden behind its gate before the page is drawn.
         ["script", {}, Progress.LOCK_SCRIPT],
     ],
 
-    // A page without a description of its own is described by its first paragraph, so each page shows its own words in search results.
     transformPageData(pageData, { siteConfig }) {
         if (pageData.frontmatter.description || pageData.isNotFound) return;
+
+        if (pageData.params) {
+            pageData.title = `${pageData.params.title} fields`;
+            pageData.description = pageData.params.description;
+            return;
+        }
 
         const description = Seo.describe(`${siteConfig.srcDir}/${pageData.relativePath}`);
         if (description) pageData.description = description;
@@ -141,14 +150,14 @@ export default defineConfig({
             name: "Circuit",
             description: circuit.description,
             repository,
+            license: `${repository}/${PATH_OF_LICENSE}`,
             version: circuit.version,
             sidebar: [...sidebar, ...Academy.SIDEBAR],
         }),
 
-    // Code is set on a navy ground in both themes, like the editor in the home page's drawing.
     markdown: {
         theme: { light: "github-dark", dark: "github-dark" },
-        // The examples mark the excerpts the practice pages include with `// #region name` lines. A whole file is shown without them. VitePress fills an included file's code in before this rule runs.
+        container: { infoLabel: "NOTE", tipLabel: "NOTE", warningLabel: "CAUTION" },
         preConfig(md) {
             const fence = md.renderer.rules.fence!;
             md.renderer.rules.fence = (tokens, index, options, env, self) => {
@@ -168,17 +177,15 @@ export default defineConfig({
             { text: "Releases", link: `${repository}/releases` },
         ],
 
-        // The Academy keeps a sidebar of its own, so its lessons are never mixed in with the documentation.
         sidebar: { "/academy/": Academy.SIDEBAR, "/": sidebar },
 
         socialLinks: [{ icon: "github", link: repository }],
 
         editLink: {
-            pattern: `${repository}/edit/main/docs/:path`,
+            pattern: `${repository}/edit/${DEFAULT_BRANCH}/docs/:path`,
         },
 
-        // oxlint-disable-next-line eslint/no-magic-numbers -- The outline beside each page lists its second- and third-level headings.
-        outline: { level: [2, 3], label: "On this page" },
+        outline: { level: [2, DEEPEST_HEADING_IN_OUTLINE], label: "On this page" },
 
         search: {
             provider: "local",
@@ -188,7 +195,7 @@ export default defineConfig({
         },
 
         footer: {
-            message: "Released under the Business Source License 1.1.",
+            message: "Circuit uses the Business Source License 1.1.",
             copyright: "Copyright 2026 PT Hobimu Jadi Cuan.",
         },
     },

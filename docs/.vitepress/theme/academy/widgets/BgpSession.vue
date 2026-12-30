@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: BGP. The reader writes the BGP neighbor for a transit provider in Circuit, then brings the session up and sees each stage pass or fail because of what they wrote.
-
 import { computed, ref } from "vue";
 import { Ipv6 } from "./Ipv6Shorten";
 
@@ -14,14 +12,12 @@ const exportPolicy = ref(false);
 const maxPrefixes = ref<"" | "10" | "1200000">("");
 const sends = ref<"full" | "default">("full");
 
-/** What the provider announces, and how many routes that is. */
-const offered = computed(() =>
+const offeredRoutes = computed(() =>
     sends.value === "full"
         ? { count: 1_000_000, text: "the full table, about a million routes" }
         : { count: 1, text: "only a default route, 0.0.0.0/0" }
 );
 
-/** Whether the text is an IPv4 or IPv6 address. */
 function isAddress(text: string): boolean {
     if (text.includes(":")) return "groups" in Ipv6.parse(text);
 
@@ -33,17 +29,19 @@ type Stage = { state: string; title: string; text: string; result: "ok" | "fail"
 
 const tried = ref(false);
 
-/** Each stage of bringing the session up, as far as it gets. */
 const stages = computed<Stage[]>(() => {
     const list: Stage[] = [];
     const typedAs = remoteAs.value.trim();
     const wantedAs = Number(typedAs);
     const typedAddress = address.value.trim();
 
-    // What `circuit validate` printed for each mistake, run on the edge router example.
-    const errors = [
-        ...(isAddress(typedAddress) ? [] : [`edge-01: routing.bgp.neighbors.hurricane-electric: '${typedAddress}' is not an address`]),
-        ...(typedAs === "" ? ["edge-01: routing.bgp.neighbors.hurricane-electric has no remote_as"] : []),
+    const validateErrors = [
+        ...(isAddress(typedAddress) ? [] : [`edge-01: routing.bgp.neighbors.hurricane-electric: '${typedAddress}' is not an address.`]),
+        ...(typedAs === ""
+            ? [
+                  "edge-01: routing.bgp.neighbors.hurricane-electric has no remote_as. Write the AS of the neighbor, there or in its neighbor group.",
+              ]
+            : []),
     ];
 
     if (typedAs !== "" && !/^\d+$/.test(typedAs)) {
@@ -56,11 +54,11 @@ const stages = computed<Stage[]>(() => {
         return list;
     }
 
-    if (errors.length) {
+    if (validateErrors.length) {
         list.push({
             state: "Idle",
             title: "Validate",
-            text: `circuit validate reports ${errors.map((error) => `"${error}"`).join(" and ")}, so nothing reaches the router.`,
+            text: `circuit validate reports ${validateErrors.map((error) => `"${error}"`).join(" and ")}, so nothing reaches the router.`,
             result: "fail",
         });
         return list;
@@ -110,11 +108,11 @@ const stages = computed<Stage[]>(() => {
 
     const limit = Number(maxPrefixes.value);
 
-    if (maxPrefixes.value && offered.value.count > limit) {
+    if (maxPrefixes.value && offeredRoutes.value.count > limit) {
         list.push({
             state: "Idle",
             title: "Updates",
-            text: `${THEIRS.name} starts sending ${offered.value.text}. After ${limit.toLocaleString("en-US")} routes, max_prefixes is passed, so your router closes the session. On RouterOS, it stays closed until someone clears it by hand.`,
+            text: `${THEIRS.name} starts sending ${offeredRoutes.value.text}. After ${limit.toLocaleString("en-US")} routes, max_prefixes is passed, so your router closes the session. On RouterOS, it stays closed until someone clears it by hand.`,
             result: "fail",
         });
         return list;
@@ -130,7 +128,7 @@ const stages = computed<Stage[]>(() => {
     list.push({
         state: "Established",
         title: "Updates",
-        text: `${THEIRS.name} sends UPDATE messages with ${offered.value.text}. ${accepted} ${announced}`,
+        text: `${THEIRS.name} sends UPDATE messages with ${offeredRoutes.value.text}. ${accepted} ${announced}`,
         result: importPolicy.value && exportPolicy.value ? "ok" : "stop",
     });
 

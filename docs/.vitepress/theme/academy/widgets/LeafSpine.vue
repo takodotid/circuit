@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: roles in a network. The reader builds a leaf-spine fabric, sends flows between racks and watches them spread over the spines, then fails a spine and sees what is left.
-
 import { computed, ref, watch } from "vue";
 import { useTravel } from "../travel";
 
@@ -16,7 +14,6 @@ const lastSpine = ref<number>();
 const said = ref<{ kind: "good" | "bad" | "warn"; word?: string; text: string }>();
 const { position, traveling, travel } = useTravel(320);
 
-// Fewer spines or leaves than before: forget what no longer exists.
 watch([spineCount, leafCount], () => {
     failed.value = failed.value.filter((spine) => spine <= spineCount.value);
     if (from.value > leafCount.value) from.value = 1;
@@ -93,7 +90,6 @@ async function send() {
     }
 
     flows.value += 1;
-    // Each flow is kept on one spine; different flows are spread over all of them.
     const spine = alive.value[(flows.value - 1) % alive.value.length]!;
     lastSpine.value = spine.number;
     said.value = undefined;

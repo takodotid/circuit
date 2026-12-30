@@ -119,7 +119,7 @@ The port matters most: without the stop, one tenant would silently take the othe
 
 ## When a tenant leaves
 
-A tenant leaves when you remove it from `tenants/index.ts`. The next apply takes away everything it had, everywhere. Say Elemech has joined, and then Terramix leaves. `circuit diff` plans 67 commands for the router and 19 for the switch. On the switch:
+A tenant leaves when you remove it from `tenants/index.ts`. The next apply takes away everything it had, everywhere. Say Elemech has joined, and then Terramix leaves. `circuit diff` plans 73 commands for the router and 19 for the switch. On the switch:
 
 ```text
 tor-01: 19 command(s) in 4 step(s)

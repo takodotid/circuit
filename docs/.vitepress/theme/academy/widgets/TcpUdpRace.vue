@@ -1,12 +1,9 @@
 <script setup lang="ts">
-// Lesson: ports and protocols. The reader races one message over TCP and over UDP across a link that loses packets. TCP shakes hands, resends, and keeps order, while UDP is faster but keeps holes and disorder.
-
 import { computed, onBeforeUnmount, ref } from "vue";
 import { Motion } from "./SwitchLearning";
 import { Races } from "./TcpUdpRace";
 import type { Flight, Race } from "./TcpUdpRace";
 
-/** Real milliseconds shown for each millisecond of the race, so it can be watched. */
 const SLOW_DOWN = 10;
 
 const losses = [
@@ -67,12 +64,10 @@ function start() {
     frame = requestAnimationFrame(tick);
 }
 
-// Where things are drawn.
 const LEFT = 76;
 const RIGHT = 404;
 const lines = { tcp: { out: 54, back: 80 }, udp: { out: 186, back: 186 } };
 
-/** How far along its way a flight is, from 0 at the laptop to 1 at the server. */
 function progress(flight: Flight) {
     const whole = flight.lost ? (flight.end - flight.start) * 2 : flight.end - flight.start;
     const share = Math.min(1, Math.max(0, (now.value - flight.start) / whole));
@@ -89,11 +84,10 @@ const losing = computed(
 
 const letters = [...Races.WORD];
 
-/** Each TCP slot on the server: empty, arrived but waiting for an earlier piece, or handed to the program. */
 const tcpSlots = computed(() =>
     letters.map((letter, index) => {
         if (!race.value) return { letter, state: "empty" };
-        if (race.value.tcpGiven[index]! <= now.value) return { letter, state: "given" };
+        if (race.value.tcpGivenToProgram[index]! <= now.value) return { letter, state: "given" };
         if (race.value.tcpArrived[index]! <= now.value) return { letter, state: "waiting" };
         return { letter, state: "empty" };
     })

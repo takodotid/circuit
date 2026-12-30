@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: layers. The reader follows one wrapped DNS question from a laptop through a switch and a router to a server, and sees which layers each device opens and which it rewrites.
-
 type State = "made" | "read" | "changed" | "closed";
 
 type Row = { number: number; name: string; state: State; text: string };
@@ -35,7 +33,6 @@ const steps = [
 
 const unopened = (number: number, name: string): Row => ({ number, name, state: "closed", text: "Not opened" });
 
-// What each device does with each layer, from layer 5 down to layer 1.
 const rows: Row[][] = [
     [
         { number: 5, name: "Application", state: "made", text: "Writes the question: what is the address of circuit.tako.id?" },

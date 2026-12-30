@@ -1,16 +1,11 @@
 <script setup lang="ts">
-// A device drawn inside a widget's <svg>, centered on its point, with its name under it. Every lesson draws devices with this, so a laptop or a router looks the same everywhere.
-
 defineProps<{
     kind: "laptop" | "desktop" | "phone" | "server" | "router" | "switch" | "cloud" | "printer" | "camera" | "access-point";
     x: number;
     y: number;
     label?: string;
-    /** A second, smaller line under the name, such as an address. */
     note?: string;
-    /** Marked as the one that matters now. */
     lit?: boolean;
-    /** Faded, as when it is not part of what is shown. */
     dim?: boolean;
 }>();
 </script>
@@ -102,7 +97,6 @@ defineProps<{
     stroke-linejoin: round;
 }
 
-/* On the night ground a navy outline disappears, so devices are outlined in the night link color. */
 .dark .body,
 .dark .halo,
 .dark .screen {

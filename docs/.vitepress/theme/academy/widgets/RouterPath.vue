@@ -1,13 +1,10 @@
 <script setup lang="ts">
-// Lesson: routers and the gateway. The reader picks an address for a laptop to send to. The laptop decides to send directly or to its gateway, and each router passes the packet on by its routing table, lowering the TTL. With `loop`, a forgotten row sends a packet round in a circle until its TTL runs out.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import type { Point } from "../travel";
 import { Motion, useNarrow, usePause } from "./SwitchLearning";
 
 const props = defineProps<{
-    /** Add the forgotten row that makes two routers pass a packet back and forth. */
     loop?: boolean;
 }>();
 
@@ -37,9 +34,7 @@ type Tag = { text: string; x: number; y: number; anchor: "start" | "middle" | "e
 type Layout = {
     viewBox: string;
     at: Record<NodeId, Point>;
-    /** The routers' addresses, each written beside its cable. */
     tags: Tag[];
-    /** Names written beside a device instead of under it, where a cable runs under it. */
     sideLabels: (Tag & { id: NodeId })[];
 };
 
@@ -95,7 +90,6 @@ const layout = computed(() => layouts[narrow.value ? "narrow" : "wide"]);
 const at = (id: NodeId) => layout.value.at[id];
 const hasSideLabel = (id: NodeId) => layout.value.sideLabels.some((label) => label.id === id);
 
-/** Who has each address: a device, or a router on one of its sides. */
 const owners: { address: string; node: NodeId }[] = [
     { address: "192.168.1.20", node: "laptop" },
     { address: "192.168.1.30", node: "printer" },
@@ -131,7 +125,6 @@ const tables = computed<Record<RouterId, Row[]>>(() => ({
 const routerIds: RouterId[] = ["main", "library"];
 const routerNames: Record<RouterId, string> = { main: "main router", library: "library router" };
 
-/** An IPv4 address as one number, or undefined when the text is not one. */
 function parse(text: string): number | undefined {
     const parts = text.trim().split(".");
     if (parts.length !== 4) return undefined;
@@ -150,14 +143,12 @@ const isEdgeOf = (address: number, prefix: number) =>
     address % 2 ** (32 - prefix) === 0 || address % 2 ** (32 - prefix) === 2 ** (32 - prefix) - 1;
 const ownerOf = (address: number) => owners.find((owner) => parse(owner.address) === address)?.node;
 
-/** The row a router uses for an address: one whose network holds it, or else the "anything else" row. */
 function lookup(router: RouterId, address: number) {
     const rows = tables.value[router];
     const index = rows.findIndex((row) => row.prefix !== undefined && inside(address, row.network, row.prefix));
     return index !== -1 ? index : rows.findIndex((row) => row.prefix === undefined);
 }
 
-/** The way along the cables from one place to another. */
 function wayBetween(start: NodeId, end: NodeId): NodeId[] {
     const cameFrom = new Map<NodeId, NodeId>();
     const queue: NodeId[] = [start];
@@ -205,14 +196,12 @@ const pause = usePause();
 
 const cableKey = (a: NodeId, b: NodeId) => [a, b].sort().join("-");
 
-/** Move the packet along a way, lighting the cables it uses. */
 async function go(way: NodeId[], fast = false) {
     for (let index = 1; index < way.length; index++) litCables.value.push(cableKey(way[index - 1]!, way[index]!));
     litNodes.value = [way[way.length - 1]!];
     await (fast ? rush : walk).travel(way.map(at));
 }
 
-/** The steps shown in the list: all of them, or the first and last few of a long loop. */
 const shownSteps = computed(() => {
     if (steps.value.length <= 8) return steps.value;
     const hidden = steps.value.length - 6;
@@ -268,7 +257,6 @@ async function send() {
     busy.value = true;
     sentTo.value = text;
 
-    // The laptop's own decision: same network or not.
     if (inside(address, "192.168.1.0", 24)) {
         await finishDirect(
             "laptop",
@@ -332,7 +320,6 @@ async function send() {
 
         const fast = hops > 4;
         if (fast && still) {
-            // With reduced motion, a long loop is counted out without moving the packet.
             litNodes.value = [next];
         } else {
             if (!fast) await pause(350);
@@ -354,7 +341,6 @@ async function send() {
     busy.value = false;
 }
 
-/** Deliver on a network the sender is on itself, or drop the packet if nobody there has the address. */
 async function finishDirect(from: NodeId, address: number, network: string, prefix: number, why: string) {
     const text = sentTo.value!;
 

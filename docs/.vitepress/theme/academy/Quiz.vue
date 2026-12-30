@@ -1,16 +1,11 @@
 <script setup lang="ts">
-// One question with a few answers. A wrong pick says why it is wrong and lets the reader pick again; the right one explains itself.
-
 import { computed, ref, useId } from "vue";
 
 const props = defineProps<{
     question: string;
     choices: string[];
-    /** The right choice, counted from 0. */
     answer: number;
-    /** Why the right answer is right. The default slot can hold this instead, with markup. */
     explain?: string;
-    /** For each choice, why it is wrong. Optional, and only read for the wrong ones. */
     why?: string[];
 }>();
 

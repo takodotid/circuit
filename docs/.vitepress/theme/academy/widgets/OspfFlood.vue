@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: OSPF. The reader steps through four routers finding their neighbors, sharing their links until each holds the same map, computing paths, and doing it again when a link fails.
-
 import { Spf } from "./OspfMap";
 import type { Link } from "./OspfMap";
 
@@ -54,7 +52,6 @@ const steps = [
     },
 ];
 
-/** What each router knows about each link at a step: known, unknown, or known to be gone. */
 function knows(step: number, router: string, link: { a: string; b: string }): "known" | "unknown" | "gone" {
     if (step === 0) return "unknown";
     if (step >= 5 && key(link) === FAILED) return "gone";
@@ -62,7 +59,6 @@ function knows(step: number, router: string, link: { a: string; b: string }): "k
     return link.a === router || link.b === router ? "known" : "unknown";
 }
 
-/** The links on R1's cheapest path to R4 at a step, if it has computed one. */
 function lit(step: number): Set<string> {
     if (step !== 3 && step !== 6) return new Set();
 
@@ -86,7 +82,6 @@ function lit(step: number): Set<string> {
     );
 }
 
-/** Where the word hello sits beside a link: above a level link, to the right of an upright one. */
 function helloAt(link: { a: string; b: string }) {
     const start = at(link.a);
     const end = at(link.b);

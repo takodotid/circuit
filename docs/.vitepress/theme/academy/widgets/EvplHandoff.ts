@@ -1,16 +1,10 @@
-// The Circuit excerpt the widget EvplHandoff writes: an office router's port toward a provider, carrying one EPL or several EVPLs.
-
 export type Mode = "epl" | "evpl";
 
 export type Service = {
     id: "branch" | "dc";
-    /** Where the circuit goes. */
     place: string;
-    /** The VLAN number agreed with the provider for this circuit. */
     vlan: number;
-    /** The VLAN's and the interface's name in the device file. */
     name: string;
-    /** The office's address on the circuit, a /30 shared with the far end. */
     address: string;
 };
 
@@ -20,10 +14,8 @@ export class Handoff {
         { id: "dc", place: "the data center", vlan: 2020, name: "to-dc", address: "10.255.0.5/30" },
     ];
 
-    /** The port the provider's circuit is handed over on. */
     static readonly PORT = "25g-1";
 
-    /** The part of the office router's device file that the circuits change. */
     static code(mode: Mode, bought: readonly Service["id"][]): string {
         const { PORT, SERVICES } = Handoff;
 

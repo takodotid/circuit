@@ -1,19 +1,11 @@
-// The router file the PlanEditor widget edits, and the plan Circuit made for each set of edits.
-// Each plan is what Circuit's RouterOS adapter planned for that file, against the router running the file without edits.
-
 export type Edits = {
-    /** Give port 25g-1 a description. */
     describe: boolean;
-    /** Take the intern's login out of the file. */
     removeIntern: boolean;
-    /** Give the router a DNS server to ask. */
     dns: boolean;
-    /** Someone turned on port 25g-5 by hand, so the router runs something the file does not hold. */
     drift: boolean;
 };
 
 export class RouterFile {
-    /** The router's file with these edits, line by line, each line marked when an edit wrote it. */
     static of(edits: Edits): { text: string; changed: number[] } {
         const lines: { text: string; changed?: boolean }[] = [
             { text: 'import { as64500 } from "../../circuit";' },
@@ -62,12 +54,10 @@ export class RouterFile {
         };
     }
 
-    /** The key of a set of edits in `PLANS`. */
     static key(edits: Edits) {
         return [edits.describe, edits.removeIntern, edits.dns, edits.drift].map((on) => (on ? "1" : "0")).join("");
     }
 
-    /** What `circuit diff router` printed for each set of edits. */
     static readonly PLANS: Record<string, string> = {
         "0000": "✔ router already matches its config.\n",
         "0001": "router: 1 command(s) in 1 step(s)\n  /interface ethernet\n    ~ set [ find default-name=sfp28-5 ] disabled=yes\n",

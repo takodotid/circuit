@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: watching the network. The reader reads two polls of a port's byte counter, works out the traffic in Mbit/s, and sees a 32-bit counter wrap between polls until the answer is wrong.
-
 import { computed, ref } from "vue";
 
 const WRAP_32 = 2 ** 32;
@@ -38,12 +36,10 @@ function choose(update: () => void) {
 const format = (value: number) => Math.round(value).toLocaleString("en-US");
 const formatMbit = (bitsPerSecond: number) => (bitsPerSecond / 1e6).toLocaleString("en-US", { maximumFractionDigits: 1 });
 
-/** Everything that follows from the three choices: what the counter really did, and what two polls make of it. */
 const run = computed(() => {
     const bytesSent = (speed.value * 1e6 * interval.value) / 8;
     const counted = FIRST_READING + bytesSent;
 
-    // A 32-bit counter starts again from 0 after 4,294,967,295. A 64-bit one never gets there.
     const laps = width.value === 32 ? Math.floor(counted / WRAP_32) : 0;
     const secondReading = width.value === 32 ? counted - laps * WRAP_32 : counted;
 
@@ -81,7 +77,6 @@ function check() {
 
 const truthMatches = computed(() => run.value.laps <= 1);
 
-/** The lap drawing: one row per time the counter went from 0 to its top, for a 32-bit counter. */
 const TRACK_LEFT = 40;
 const TRACK_WIDTH = 600;
 const ROW_HEIGHT = 26;

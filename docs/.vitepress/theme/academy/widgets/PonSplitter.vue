@@ -1,11 +1,8 @@
 <script setup lang="ts">
-// Lesson: reaching the customer. The reader sets a GPON splitter's size, the homes' plan, and how many homes are busy, and sees how the fiber's capacity is shared between them.
-
 import { computed, ref } from "vue";
 
-/** GPON's line rates, in Mbit/s, before the overheads that leave a little less for the homes. */
-const DOWN = 2488;
-const UP = 1244;
+const GPON_DOWN_MBPS = 2488;
+const GPON_UP_MBPS = 1244;
 
 const SIZES = [32, 64] as const;
 const split = ref<(typeof SIZES)[number]>(32);
@@ -13,8 +10,8 @@ const plan = ref(300);
 const busy = ref(4);
 
 const busyNow = computed(() => Math.min(busy.value, split.value));
-const down = computed(() => Math.min(plan.value, DOWN / busyNow.value));
-const up = computed(() => UP / busyNow.value);
+const down = computed(() => Math.min(plan.value, GPON_DOWN_MBPS / busyNow.value));
+const up = computed(() => GPON_UP_MBPS / busyNow.value);
 
 const SPLITTER = [250, 170] as const;
 const columns = 8;
@@ -41,17 +38,17 @@ function setSplit(size: (typeof SIZES)[number]) {
 const said = computed(() => {
     const asked = busyNow.value * plan.value;
 
-    if (asked <= DOWN)
+    if (asked <= GPON_DOWN_MBPS)
         return {
             kind: "good",
             word: "Full plan",
-            text: `${busyNow.value} busy ${busyNow.value === 1 ? "home asks" : "homes ask"} for ${asked} Mbit/s down, and the fiber carries about ${DOWN}. Each gets its full ${plan.value} Mbit/s.`,
+            text: `${busyNow.value} busy ${busyNow.value === 1 ? "home asks" : "homes ask"} for ${asked} Mbit/s down, and the fiber carries about ${GPON_DOWN_MBPS}. Each gets its full ${plan.value} Mbit/s.`,
         };
 
     return {
         kind: "warn",
         word: "Shared",
-        text: `${busyNow.value} busy homes ask for ${asked} Mbit/s down, more than the ${DOWN} the fiber carries. Shared evenly, each gets at most ${shown(down.value)} Mbit/s, until some of them finish.`,
+        text: `${busyNow.value} busy homes ask for ${asked} Mbit/s down, more than the ${GPON_DOWN_MBPS} the fiber carries. Shared evenly, each gets at most ${shown(down.value)} Mbit/s, until some of them finish.`,
     };
 });
 </script>

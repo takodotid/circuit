@@ -1,5 +1,3 @@
-// Hijacks and leaks lesson: one address block spreading through seven ASes, with a hijack or a leak from AS64510, and the defenses that stop it.
-
 import { Rov } from "./OriginCheck";
 import type { Roa } from "./OriginCheck";
 
@@ -8,9 +6,7 @@ export type RoaChoice = "none" | "40" | "48";
 
 export type Defenses = {
     roa: RoaChoice;
-    /** The ASes that drop RPKI invalid routes. */
     rov: number[];
-    /** Every provider accepts from a customer only what the customer registered. */
     registry: boolean;
 };
 
@@ -18,16 +14,13 @@ type Relation = "self" | "customer" | "peer" | "provider";
 
 export type Route = {
     prefix: string;
-    /** The AS path as this AS holds it, nearest first; empty for a route it originates. */
     path: number[];
     from: number;
     relation: Relation;
 };
 
 export type Outcome = {
-    /** The route each AS uses for each prefix it holds. */
     tables: Map<number, Map<string, Route>>;
-    /** Routes refused, with the AS that refused them and why. */
     refused: { at: number; route: Route; reason: string }[];
 };
 
@@ -38,10 +31,8 @@ export class RouteSpread {
     static readonly OTHER = 64510;
     static readonly YOUR_BLOCK = "2001:db8:a00::/40";
     static readonly MORE_SPECIFIC = "2001:db8:a00::/48";
-    /** The address the traffic in the widget goes to, inside both prefixes. */
     static readonly TARGET = "2001:db8:a00::10";
 
-    /** Provider to customer, and the one pair of peers. */
     private static readonly PROVIDES: [number, number][] = [
         [64496, 64501],
         [64496, 64503],
@@ -54,7 +45,7 @@ export class RouteSpread {
 
     static readonly ASES = [64496, 64497, 64501, 64502, 64503, RouteSpread.YOU, RouteSpread.OTHER];
 
-    /** The address space each AS registered: what its providers accept from it when they filter by registry. A provider's registration includes its customers'. */
+    /** The blocks in the registry for each AS, with the blocks of its customers. */
     private static readonly REGISTERED: Record<number, string[]> = {
         [RouteSpread.YOU]: [RouteSpread.YOUR_BLOCK],
         [RouteSpread.OTHER]: ["2001:db8:b00::/40"],
@@ -65,7 +56,6 @@ export class RouteSpread {
 
     private static readonly RANK: Record<Relation, number> = { self: 0, customer: 1, peer: 2, provider: 3 };
 
-    /** What a neighbor is to an AS. */
     private static relationOf(as: number, neighbor: number): Relation | undefined {
         const { PROVIDES, PEERS } = RouteSpread;
 
@@ -79,7 +69,6 @@ export class RouteSpread {
         return RouteSpread.ASES.filter((other) => RouteSpread.relationOf(as, other) !== undefined);
     }
 
-    /** A route from a customer beats one from a peer, which beats one from a provider; then the shorter path; then the lower neighbor AS. */
     private static better(a: Route, b: Route): boolean {
         const { RANK } = RouteSpread;
 
@@ -93,7 +82,6 @@ export class RouteSpread {
         return [{ prefix: RouteSpread.YOUR_BLOCK, maxLength: Number(choice), asn: RouteSpread.YOU }];
     }
 
-    /** Why an AS refuses a route, or undefined when it takes it. */
     private static refusal(as: number, route: Route, defenses: Defenses): string | undefined {
         if (route.path.includes(as)) return "its own AS is in the path";
         if (as === RouteSpread.YOU && Rov.inside(route.prefix, RouteSpread.YOUR_BLOCK)) return "it is your own space, coming back";
@@ -116,24 +104,17 @@ export class RouteSpread {
         return undefined;
     }
 
-    /** Whether an AS passes a route on to a neighbor: routes from customers and its own go to everyone, the rest only to customers. A leaking AS passes on everything. */
     private static exports(as: number, route: Route, to: number, leaking: boolean): boolean {
         if (to === route.from) return false;
         if (leaking || route.relation === "self" || route.relation === "customer") return true;
         return RouteSpread.relationOf(as, to) === "customer";
     }
 
-    /**
-     * Every AS's routes once nothing changes any more, announcing in rounds.
-     *
-     * Each AS keeps the latest route each neighbor sent for each prefix, and uses the best of them. Whenever the one it uses changes, it tells every neighbor: the new route where it may pass it on, a withdrawal elsewhere.
-     */
     static run(scenario: Scenario, defenses: Defenses): Outcome {
         const { YOU, OTHER, YOUR_BLOCK, MORE_SPECIFIC, ASES } = RouteSpread;
 
         const prefixes = scenario === "specific" || scenario === "forged" ? [YOUR_BLOCK, MORE_SPECIFIC] : [YOUR_BLOCK];
         const tables = new Map<number, Map<string, Route>>(ASES.map((as) => [as, new Map()]));
-        /** What each AS heard, by prefix, then by neighbor. */
         const heard = new Map<number, Map<string, Map<number, Route>>>(
             ASES.map((as) => [as, new Map(prefixes.map((prefix) => [prefix, new Map()]))])
         );
@@ -143,13 +124,11 @@ export class RouteSpread {
         own.get(YOU)!.set(YOUR_BLOCK, { prefix: YOUR_BLOCK, path: [], from: YOU, relation: "self" });
         if (scenario === "same") own.get(OTHER)!.set(YOUR_BLOCK, { prefix: YOUR_BLOCK, path: [], from: OTHER, relation: "self" });
         if (scenario === "specific") own.get(OTHER)!.set(MORE_SPECIFIC, { prefix: MORE_SPECIFIC, path: [], from: OTHER, relation: "self" });
-        // A forged origin: AS64510 claims to have heard the route from you.
         if (scenario === "forged")
             own.get(OTHER)!.set(MORE_SPECIFIC, { prefix: MORE_SPECIFIC, path: [YOU], from: OTHER, relation: "self" });
 
         const leaking = (as: number) => scenario === "leak" && as === OTHER;
 
-        /** The route an AS uses for a prefix: its own, or the best one heard. */
         const choose = (as: number, prefix: string): Route | undefined => {
             const mine = own.get(as)!.get(prefix);
             if (mine) return mine;
@@ -222,7 +201,6 @@ export class RouteSpread {
         return { tables, refused };
     }
 
-    /** Where traffic to the target goes from an AS. Each AS on the way uses its longest matching route, and hands the traffic to the neighbor it learned that route from. */
     static deliver(outcome: Outcome, start: number): Delivery {
         const { YOU, TARGET } = RouteSpread;
 

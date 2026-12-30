@@ -112,7 +112,7 @@ Circuit cannot know which of your VLANs is the management one. So the [single-si
 Put the guest access point's port on `mgmt`, and `circuit validate` gives the file and line of the port:
 
 ```text
-sites/home/switch.ts:32: management_stays_on_trunks: switch: interfaces.ethernet.10g-4: gives management to whatever plugs in. Put the port in another VLAN.
+sites/home/switch.ts:30: management_stays_on_trunks: switch: interfaces.ethernet.10g-4: gives management to each device that a person connects. Put the port in a different VLAN.
 
 1 error(s).
 ```
@@ -124,7 +124,7 @@ An error stops `diff` and `apply`, so the mistake never reaches the switch. More
 The most dangerous change is one that cuts off the way in. You might turn SSH off, narrow `management.allow` so it leaves out your own computer, or remove the user Circuit logs in as. `validate` catches the last one, because it can see the file. Rename the router's `operator` user to `admin`, and it says:
 
 ```text
-router: connection.user: no user operator
+router: connection.user: the device has no user operator.
 
 1 error(s).
 ```

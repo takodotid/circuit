@@ -1,31 +1,28 @@
 <script setup lang="ts">
-// Lesson: watching the network. The reader looks for the incident in a day of traffic on the transit port, and reads the flow records at that moment to see who sent it. Then they set an alert rule and count the pages it would send.
-
 import { computed, ref } from "vue";
 
 const SAMPLES = 288;
 const MINUTES_PER_SAMPLE = 5;
 const PORT_GBIT = 25;
 
-/** Inbound Gbit/s at the start of each hour, for an ordinary day. */
-const HOURLY = [6.0, 4.8, 3.6, 2.8, 2.3, 2.2, 2.6, 3.4, 4.2, 4.8, 5.2, 5.5, 5.8, 5.7, 5.6, 5.7, 6.0, 6.5, 7.2, 8.0, 8.6, 8.9, 8.4, 7.2];
+const ORDINARY_GBPS_BY_HOUR = [
+    6.0, 4.8, 3.6, 2.8, 2.3, 2.2, 2.6, 3.4, 4.2, 4.8, 5.2, 5.5, 5.8, 5.7, 5.6, 5.7, 6.0, 6.5, 7.2, 8.0, 8.6, 8.9, 8.4, 7.2,
+];
 
-/** The flood, in Gbit/s on top of the day's traffic, from 14:20 to 14:45. */
 const FLOOD_START = (14 * 60 + 20) / MINUTES_PER_SAMPLE;
-const FLOOD = [11, 16.5, 16.8, 16.6, 16.2, 9];
+const FLOOD_GBPS = [11, 16.5, 16.8, 16.6, 16.2, 9];
 
 function ordinary(sample: number) {
     const hour = (sample * MINUTES_PER_SAMPLE) / 60;
-    const before = HOURLY[Math.floor(hour) % 24]!;
-    const after = HOURLY[(Math.floor(hour) + 1) % 24]!;
+    const before = ORDINARY_GBPS_BY_HOUR[Math.floor(hour) % 24]!;
+    const after = ORDINARY_GBPS_BY_HOUR[(Math.floor(hour) + 1) % 24]!;
     const smooth = before + (after - before) * (hour - Math.floor(hour));
 
-    // A fixed wobble, the same every time, so the line looks measured without being random.
-    const wobble = 0.22 * Math.sin(sample * 1.7) + 0.12 * Math.sin(sample * 0.31 + 1);
-    return smooth + wobble;
+    const repeatableNoise = 0.22 * Math.sin(sample * 1.7) + 0.12 * Math.sin(sample * 0.31 + 1);
+    return smooth + repeatableNoise;
 }
 
-const flood = (sample: number) => FLOOD[sample - FLOOD_START] ?? 0;
+const flood = (sample: number) => FLOOD_GBPS[sample - FLOOD_START] ?? 0;
 const traffic = Array.from({ length: SAMPLES }, (_, sample) => ordinary(sample) + flood(sample));
 
 const timeOf = (sample: number) => {
@@ -33,7 +30,6 @@ const timeOf = (sample: number) => {
     return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 };
 
-/* The drawing. */
 const LEFT = 46;
 const RIGHT = 680;
 const TOP = 16;
@@ -44,7 +40,6 @@ const line = traffic.map((gbit, sample) => `${xOf(sample).toFixed(1)},${yOf(gbit
 const gridLines = [0, 5, 10, 15, 20, 25];
 const hourTicks = [0, 3, 6, 9, 12, 15, 18, 21];
 
-/* 1. Finding the incident. */
 const cursor = ref(120);
 const current = computed(() => traffic[cursor.value] ?? 0);
 const moment = computed(() => timeOf(cursor.value));
@@ -81,7 +76,6 @@ function move(sample: number) {
     verdict.value = undefined;
 }
 
-/* 2. The flow records at the cursor, as the collector estimates them from one packet in 1,000. */
 const flows = computed(() => {
     const sample = cursor.value;
     const normal = ordinary(sample);
@@ -105,7 +99,6 @@ const flows = computed(() => {
     return rows;
 });
 
-/* 3. An alert rule, and the pages it would have sent today. */
 const thresholds = [8, 16, 20];
 const durations = [
     { samples: 1, label: "one sample" },
@@ -114,7 +107,6 @@ const durations = [
 const threshold = ref<number>();
 const duration = ref(1);
 
-/** The samples at which the rule starts an alert. An alert ends when traffic drops below the line, and only then can a new one start. */
 const pages = computed(() => {
     if (threshold.value === undefined) return [];
 

@@ -79,7 +79,7 @@ monitoring: {
 This works on `edge-01`, the RouterOS router of the [colocation example](/guide/examples#colocation-with-tenants). With `auth: "sha256"`, `circuit validate` stops and says why:
 
 ```text
-  error  edge-01: routeros cannot express monitoring.snmp.users.monitor.auth sha256: Circuit writes SHA1 only on RouterOS (SHA-2 comes with RouterOS 7.26, not tested yet)
+  error  edge-01: routeros cannot use monitoring.snmp.users.monitor.auth sha256: On RouterOS, Circuit writes only SHA1. RouterOS 7.26 adds SHA-2, and that version was not tested. Write auth: "sha1".
 ```
 
 ## Flow records: who sends what

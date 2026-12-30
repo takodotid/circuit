@@ -1,13 +1,10 @@
 <script setup lang="ts">
-// Lesson: who runs the internet. The reader picks what to open and steps along the way a request travels, each hop labeled with what it is and which network runs it.
-
 import { computed, ref } from "vue";
 import { useNarrow } from "./SwitchLearning";
 
 type Kind = "laptop" | "router" | "switch" | "server" | "cloud";
 type Hop = { kind: Kind; label: string; network: Network; title: string; text: string };
 
-/** Each network's name, and its AS number where the drawing shows it, on two lines. */
 const NETWORKS = {
     home: ["Your home", ""],
     provider: ["Your provider", "AS64500"],
@@ -137,7 +134,6 @@ const DESTINATIONS: { id: string; name: string; hops: Hop[] }[] = [
 const destinationId = ref(DESTINATIONS[0]!.id);
 const destination = computed(() => DESTINATIONS.find((entry) => entry.id === destinationId.value)!);
 
-// Wide: the hops side by side. Under 640px: one hop per row, top to bottom, so the words keep their size on a phone.
 const narrow = useNarrow();
 
 const SPACING = 100;
@@ -155,7 +151,6 @@ const placed = computed(() => {
 
 const viewBox = computed(() => (narrow.value ? `0 0 320 ${FIRST_ROW + (destination.value.hops.length - 1) * ROW + 56}` : "0 0 700 190"));
 
-/** Each network's stretch of the drawing, behind the hops it runs: a column wide, or a row narrow. */
 const bands = computed(() => {
     const groups: { network: Network; first: number; last: number }[] = [];
     for (const hop of placed.value) {
@@ -176,7 +171,6 @@ const bands = computed(() => {
     });
 });
 
-/** The cable into each hop, from the hop before it. */
 const cables = computed(() =>
     placed.value.flatMap((hop, index, hops) => {
         const from = hops[index - 1];

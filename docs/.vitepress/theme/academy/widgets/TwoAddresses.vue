@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: addresses. The reader takes a laptop from home to a café to an office and off the network, and sees which of its two addresses changes.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 
@@ -13,7 +11,6 @@ type Place = {
     kind: "router" | "access-point";
     device: string;
     x: number;
-    /** The IP address this network gives the laptop. */
     address?: string;
 };
 

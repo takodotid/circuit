@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: what is a network. The reader plugs devices into a home router, sends a message between two of them, then joins the home to the internet.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 
@@ -17,7 +15,6 @@ const places: Place[] = [
 
 const at = (id: string) => places.find((place) => place.id === id)!;
 
-// The devices that can be plugged in, and the one cable that joins the home to the internet.
 const pluggable = ["laptop", "phone", "printer", "internet"];
 const plugged = ref<string[]>([]);
 
@@ -34,7 +31,6 @@ const to = ref("printer");
 const said = ref<{ kind: "good" | "bad"; text: string }>();
 const { position, traveling, travel } = useTravel();
 
-/** The places a message passes, or why it cannot go. */
 const route = computed(() => {
     const missing = [from.value, to.value === "website" ? "internet" : to.value].filter((id) => !plugged.value.includes(id));
     if (from.value === to.value) return { error: "A device does not need the network to talk to itself. Pick another one." };

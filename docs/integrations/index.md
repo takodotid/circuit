@@ -1,55 +1,57 @@
 ---
-description: How circuit sync keeps NetBox, LibreNMS, PeeringDB, and Prometheus in sync with your project, what the plan shows, and how to use it in CI.
+description: circuit sync makes NetBox, LibreNMS, PeeringDB, and Prometheus agree with your project. This page tells you how to read the plan and how to use sync in CI.
 ---
 
 # How sync works
 
-`circuit sync` copies what your project says into another system, one way. It reads only the project and that system, and never logs in to a device.
+`circuit sync` copies the data of your project into a different system, in one direction. It reads only the project and that system. It does not log in to a device.
 
-| Target                                 | What Circuit writes there                                         | What it deletes there                                |
-| -------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------- |
-| [NetBox](/integrations/netbox)         | Devices, ports, VLANs, addresses, and cables                      | Only what it made, once the project no longer has it |
-| [LibreNMS](/integrations/librenms)     | Devices to monitor, with SNMP settings, and a group for each site | No device and no group                               |
-| [PeeringDB](/integrations/peeringdb)   | Your network's presence at each internet exchange                 | Nothing                                              |
-| [Prometheus](/integrations/prometheus) | Two files in your project: targets, and SNMP credentials          | Old lines in those two files                         |
+| Target                                 | Data that Circuit writes                                              | Data that Circuit deletes                                                |
+| -------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| [NetBox](/integrations/netbox)         | Devices, ports, VLANs, addresses, and cables                          | Only the objects that Circuit made and that you removed from the project |
+| [LibreNMS](/integrations/librenms)     | The devices to monitor, with SNMP settings, and a group for each site | No devices and no groups                                                 |
+| [PeeringDB](/integrations/peeringdb)   | The connections of your network to each internet exchange             | No data                                                                  |
+| [Prometheus](/integrations/prometheus) | Two files in your project: the targets and the SNMP credentials       | Lines in those two files that do not agree with the project              |
 
-[1Password](/integrations/1password) is different. Circuit reads your secrets from it, and never writes to it.
+[1Password](/integrations/1password) is different. Circuit reads your secrets from 1Password, and does not write to it.
 
-## Set up a target
+## Configure a target
 
-Write the target in `circuit({ integrations })`, in `circuit.ts`, as its page shows. Keep a token or an API key in your [secrets](/guide/secrets), with `secret("NAME")`.
+Write the target in `circuit({ integrations })`, in `circuit.ts`. The page of the target shows an example. Keep a token or an API key in your [secrets](/guide/secrets), with `secret("NAME")`.
 
 ## Run a sync
 
 ```sh
-circuit sync netbox             # shows what would change, then asks
-circuit sync netbox --confirm   # sends without asking
-circuit sync                    # pick the target from a list
+circuit sync netbox             # shows the changes, then a prompt
+circuit sync netbox --confirm   # sends the changes without a prompt
+circuit sync                    # shows a list of targets
 ```
 
-1. Circuit reads the project. It stops on an error, as `apply` does. A field marked 🧪 in the [feature matrix](/reference/platforms#feature-matrix) is only a warning, since a sync sends nothing to a device.
-2. It asks for your secrets' password if it needs a secret, such as the target's token.
-3. It reads the other system and shows the plan.
-4. It asks whether to send the changes. The answer is No by default.
-5. It sends the changes, then reads the other system again. If something still differs, it shows what, and exits 1.
+1. Circuit reads the project. If the project has an error, Circuit stops, the same as `apply`.
+2. If Circuit needs a secret, such as the token of the target, it shows a prompt for the password.
+3. Circuit reads the other system and shows the plan.
+4. Circuit shows a prompt before it sends the changes. The default answer is "No".
+5. Circuit sends the changes, and then reads the other system again. If there is a difference, Circuit shows the difference and exits with code 1.
+
+For a field with the mark 🧪 in the [feature matrix](/reference/platforms#feature-matrix), Circuit only shows a warning. A sync does not send data to a device. Thus, an experimental field cannot cause a problem on a device.
 
 ## Read the plan
 
-- `+` makes an object, `~` changes one, and `-` deletes one. A change shows each field before and after.
-- **Left alone** lists what Circuit sees but doesn't change, each with the reason. Read it, because it often says what to remove by hand.
-- A secret's value never shows.
+- `+` adds an object, `~` changes an object, and `-` deletes an object. For a change, the plan shows each field before and after the change.
+- "Circuit does not change these items" is a list at the end of the plan. It gives the cause for each item. Read this list, because it can show objects that you must remove manually.
+- The plan does not show the value of a secret.
 
 ## Use it in CI
 
-Without a terminal and without `--confirm`, `circuit sync <target>` sends nothing. It fails the job when the other system no longer matches the project. See [Run in CI](/guide/ci#exit-codes).
+Without a terminal and without `--confirm`, `circuit sync <target>` does not send changes. If the other system does not match the project, the command fails. Refer to [Run in CI](/guide/ci#exit-codes).
 
-## Several networks in one project
+## More than one network in a project
 
-Circuit plans networks that use the same system together, so one network never deletes what another made.
+If two or more networks use the same system, Circuit makes one plan for all of them. Thus, one network does not delete the objects of a different network. For the login, Circuit uses the token or the key of the first network in `circuit.ts` that has the target.
 
-| Target     | Planned together when the networks have |
-| ---------- | --------------------------------------- |
-| NetBox     | The same `url`                          |
-| LibreNMS   | The same `url`                          |
-| PeeringDB  | The same `asn`                          |
-| Prometheus | The same `targets` and `auths` files    |
+| Target     | Circuit makes one plan if the networks have                      |
+| ---------- | ---------------------------------------------------------------- |
+| NetBox     | The same `url`                                                   |
+| LibreNMS   | The same `url`                                                   |
+| PeeringDB  | The same `asn`, also if only one of the networks has `peeringdb` |
+| Prometheus | The same `targets` file and the same `auths` file                |

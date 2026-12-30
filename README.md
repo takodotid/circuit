@@ -7,7 +7,7 @@
     </a>
 </p>
 
-<p align="center"><b>Your network, written down.</b><br>One TypeScript file per device. Circuit shows what would change, then makes the device match.</p>
+<p align="center"><b>Your network, in files.</b><br>Each device has one TypeScript file. Circuit shows the changes, and then makes the device match its file.</p>
 
 <p align="center">
     <a href="https://github.com/takodotid/circuit/actions/workflows/check.yml?query=branch%3Amain"><img src="https://github.com/takodotid/circuit/actions/workflows/check.yml/badge.svg?branch=main" alt="check"></a>
@@ -24,9 +24,11 @@
     <a href="https://circuit.tako.id/studio/">Studio</a>
 </p>
 
-A device's file holds its ports, VLANs, addresses, routing, firewall, and users. Your editor checks every name and every port as you type. Circuit reads what the device runs, shows you the difference, and sends the change once you say yes. [Introduction](https://circuit.tako.id/guide/introduction) explains how it works.
+The file of a device contains its ports, VLANs, addresses, routing, firewall, and users. While you type, your editor checks each name and each port.
 
-Circuit works with MikroTik RouterOS 7, Huawei VRP, Raisecom ROS, Juniper Junos, Fortinet FortiOS, and Arista EOS. [Platforms](https://circuit.tako.id/reference/platforms) shows what works on each.
+Circuit reads the config of the device and shows you the differences. It sends the change only after you accept it. For more information, refer to the [Introduction](https://circuit.tako.id/guide/introduction).
+
+Circuit has adapters for MikroTik RouterOS 7, Huawei VRP, Raisecom ROS, Juniper Junos, Fortinet FortiOS, and Arista EOS. For the features of each platform, refer to [Platforms](https://circuit.tako.id/reference/platforms).
 
 ## A device
 
@@ -58,15 +60,15 @@ export default as64500.device({
 });
 ```
 
-If you write the port `"10g-49"`, the editor shows an error, because this switch has no such port. A typo such as `trunk_vlans: ["mgnt"]` is an error too, and `circuit validate` asks `Did you mean mgmt?`. [How to write a project](https://circuit.tako.id/guide/project) shows the whole project.
+If you write the port `"10g-49"`, the editor shows an error, because this switch does not have that port. An incorrect name, such as `trunk_vlans: ["mgnt"]`, is also an error. `circuit validate` then shows the nearest correct name, `mgmt`. For the full project, refer to [How to write a project](https://circuit.tako.id/guide/project).
 
 ## Circuit Studio
 
-`circuit studio` draws the network and lists everything in the project, in your browser.
+`circuit studio` opens in your browser. It shows a graph of the network, and it shows the data of the project in tables.
 
 <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/public/screenshots/studio-dark.png">
-    <img src="docs/public/screenshots/studio-light.png" alt="Circuit Studio's graph of an example network, beside the layer's details.">
+    <img src="docs/public/screenshots/studio-light.png" alt="The graph of an example network in Circuit Studio, with the details of the layer next to it.">
 </picture>
 
 ## Install
@@ -74,12 +76,20 @@ If you write the port `"10g-49"`, the editor shows an error, because this switch
 - Linux and macOS: `curl -fsSL https://circuit.tako.id/install | sh`
 - Windows, in PowerShell: `irm https://circuit.tako.id/install.ps1 | iex`
 
-Then start a project with `circuit new network`, and open its folder in VS Code. Run `circuit` alone for a menu. [Install](https://circuit.tako.id/guide/install) has the details, and [the circuit command](https://circuit.tako.id/reference/cli) lists every command.
+Then:
+
+1. To start a project, run `circuit new network`.
+2. Open the folder of the project in VS Code.
+3. To see a menu, run `circuit` without a command.
+
+For the full procedure, refer to [Install](https://circuit.tako.id/guide/install). For a list of all commands, refer to [the `circuit` command](https://circuit.tako.id/reference/cli).
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains how to change Circuit. [DECISIONS.md](DECISIONS.md) holds the decisions that shaped it.
+[`CONTRIBUTING.md`](CONTRIBUTING.md) tells you how to change Circuit. [`DECISIONS.md`](DECISIONS.md) contains the decisions about its design.
 
 ## License
 
-Circuit is source-available under the [Business Source License 1.1](LICENSE). A small organization uses it in production for free, and a larger one needs a commercial license. Each version moves to the Apache License 2.0 four years after it is published. [License and credits](https://circuit.tako.id/license) gives the limits.
+The source code of Circuit is public. Its license is the [Business Source License 1.1](LICENSE). A small organization or person can use Circuit in production without a commercial license. A larger organization needs a commercial license for production.
+
+Four years after the publication of a version, the license of that version changes to the Apache License 2.0. [License and credits](https://circuit.tako.id/license) gives the limits.

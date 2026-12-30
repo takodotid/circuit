@@ -1,5 +1,5 @@
 ---
-description: Circuit's license in short, who maintains Circuit, and the open source projects it is built with.
+description: A summary of the license of Circuit, the maintainers, and the open source projects that Circuit uses.
 ---
 
 <script setup>
@@ -8,27 +8,32 @@ import circuit from "../package.json";
 
 # License and credits
 
-Circuit is released under the [Business Source License 1.1](https://github.com/takodotid/circuit/blob/main/LICENSE).
+The license of Circuit is the [Business Source License 1.1](https://github.com/takodotid/circuit/blob/main/LICENSE).
 
-| Who                            | What they may do                                   |
-| ------------------------------ | -------------------------------------------------- |
-| Anyone                         | Copy, change, share, and use it outside production |
-| A small organization or person | Use it in production, for free                     |
-| Anyone else                    | Use it in production with a commercial license     |
+| Who                               | Permitted use                                                      |
+| --------------------------------- | ------------------------------------------------------------------ |
+| All organizations and persons     | Copy, change, share, and use Circuit, but not in production        |
+| A small organization or person    | Also use Circuit in production, without a commercial license       |
+| Each other organization or person | Also use Circuit in production, but only with a commercial license |
 
-"Small" means that you and your affiliates had at most USD 100,000 in revenue, and at most USD 100,000 in funds raised, in the last 12 months.
+An organization or a person is small if these two conditions are true for the last 12 months:
 
-Four years after a version is published, that version moves to the Apache License 2.0.
+- The gross revenue was a maximum of USD 100,000.
+- The funds raised were a maximum of USD 100,000. These funds include debt and equity.
 
-Every copy, changed or not, must include the `LICENSE` file.
+Each limit is for the total of you and all your affiliates.
 
-For a commercial license, write to [legal@tako.id](mailto:legal@tako.id).
+Four years after the publication of a version, the license of that version changes to the Apache License 2.0.
 
-This page is a summary. The `LICENSE` file is what counts.
+Each copy must include the `LICENSE` file. This rule applies to changed copies and to copies without changes.
+
+To get a commercial license, write to [legal@tako.id](mailto:legal@tako.id).
+
+This page is only a summary. The `LICENSE` file is the legal text. If this page and the `LICENSE` file do not agree, obey the `LICENSE` file.
 
 ## Credits
 
-Circuit is maintained by the {{ circuit.author.name }}, <a :href="`mailto:${circuit.author.email}`">{{ circuit.author.email }}</a>.
+The {{ circuit.author.name }} is the maintainer of Circuit. The email address is <a :href="`mailto:${circuit.author.email}`">{{ circuit.author.email }}</a>.
 
 ### Contributors
 
@@ -38,31 +43,30 @@ Circuit is maintained by the {{ circuit.author.name }}, <a :href="`mailto:${circ
     </li>
 </ul>
 
-### With thanks to
+### Software that Circuit uses
 
-- [Bun](https://bun.sh) and [TypeScript](https://www.typescriptlang.org), which Circuit is written in and runs on.
-- [ssh2](https://github.com/mscdex/ssh2), which talks to the devices.
-- [Commander](https://github.com/tj/commander.js) and [Clack](https://github.com/bombshell-dev/clack), for the `circuit` command and its prompts.
-- [Prettier](https://prettier.io), which `circuit fmt` carries inside.
-- [Vue](https://vuejs.org), [Vite](https://vite.dev), and [Cytoscape.js](https://js.cytoscape.org), which Circuit Studio is built with.
-- Paul Miller's [noble-ciphers](https://github.com/paulmillr/noble-ciphers) and [noble-hashes](https://github.com/paulmillr/noble-hashes), for decrypting secrets in Studio.
-- [VitePress](https://vitepress.dev), for this website.
-- The [NLNOG Ring looking glass](https://github.com/NLNOG/lg.ring.nlnog.net), for its community format.
+Circuit uses these open source projects:
+
+- [Bun](https://bun.sh) runs Circuit, and [TypeScript](https://www.typescriptlang.org) is its language.
+- [ssh2](https://github.com/mscdex/ssh2) connects to the devices.
+- [`unixcrypt`](https://github.com/markusberg/unixcrypt) makes the password hashes for EOS.
+- [Commander](https://github.com/tj/commander.js) and [Clack](https://github.com/bombshell-dev/clack) are the base of the `circuit` command and its prompts.
+- [Prettier](https://prettier.io) formats the files for `circuit fmt`.
+- [Vue](https://vuejs.org), [Vite](https://vite.dev), and [Cytoscape.js](https://js.cytoscape.org) are the base of Circuit Studio.
+- [`noble-ciphers`](https://github.com/paulmillr/noble-ciphers) and [`noble-hashes`](https://github.com/paulmillr/noble-hashes) of Paul Miller decrypt the secrets in Studio.
+- [VitePress](https://vitepress.dev) makes this website.
+- The [looking glass of the NLNOG Ring](https://github.com/NLNOG/lg.ring.nlnog.net) gives the format for the community catalog.
 
 ### Networks in the samples
 
-The companies and AS numbers named as customers in the docs and examples are real networks, chosen as samples. None of them is a customer of Circuit's authors, and nothing here describes their real setup. A company that would rather not appear can [open an issue](https://github.com/takodotid/circuit/issues), and it will be replaced.
+The documentation and the examples use the names and the AS numbers of real companies as customers. These are only samples. The companies are not customers of the authors of Circuit, and the samples do not show their real networks. If a company does not want to be in the samples, it can [open an issue](https://github.com/takodotid/circuit/issues). The authors will then replace the company.
 
-<!-- vale off -->
-
-| Network                                 | AS       | Country    |
-| --------------------------------------- | -------- | ---------- |
-| Terramix S.A.                           | AS274016 | Costa Rica |
-| Elemech Contractors Proprietary Limited | AS329604 | Botswana   |
-| Novaram ApS                             | AS34165  | Denmark    |
-| iGP Tech d.o.o.                         | AS43023  | Croatia    |
-| Sea Gem Company Limited                 | AS135975 | Vietnam    |
-| Aluxis Inc                              | AS402237 | Canada     |
-| Inversiones y servicios EL BOLDO S.A    | AS27776  | Chile      |
-
-<!-- vale on -->
+| Network             | AS       | Country    |
+| ------------------- | -------- | ---------- |
+| Terramix            | AS274016 | Costa Rica |
+| Elemech Contractors | AS329604 | Botswana   |
+| Novaram             | AS34165  | Denmark    |
+| iGP Tech            | AS43023  | Croatia    |
+| Sea Gem             | AS135975 | Vietnam    |
+| Aluxis              | AS402237 | Canada     |
+| El Boldo            | AS27776  | Chile      |

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Under a lesson: what the reader can now do, a mark to say they finished it, and the way on.
-
 import { computed } from "vue";
 import { withBase } from "vitepress";
 import { Academy } from "../../academy";
@@ -11,7 +9,6 @@ const props = defineProps<{ lesson: (typeof Academy.LESSONS)[number] }>();
 const finished = computed(() => Progress.isDone(props.lesson.link));
 const next = computed(() => Academy.LESSONS[Academy.LESSONS.findIndex((entry) => entry.link === props.lesson.link) + 1]);
 
-// The next lesson may start a level that is still closed: then the way on is its entry check.
 const wayOn = computed(() => {
     if (!next.value) return undefined;
     const { level, link, title } = next.value;

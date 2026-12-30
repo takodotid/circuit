@@ -1,10 +1,7 @@
 <script setup lang="ts">
-// A word that can be looked up: dotted underline, and its meaning in a small note on hover, focus, or tap.
-
 import { nextTick, ref, useId, watch } from "vue";
 
 defineProps<{
-    /** What the word means, in one or two plain sentences. */
     means: string;
 }>();
 
@@ -13,7 +10,6 @@ const open = ref(false);
 const note = ref<HTMLElement>();
 const shift = ref(0);
 
-// The note opens above the word, moved sideways as far as it takes to stay inside the window.
 watch(open, async (now) => {
     if (!now) return;
 

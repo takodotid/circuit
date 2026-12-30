@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Above a lesson's title: which level it belongs to, and where it sits in that level.
-
 import { computed } from "vue";
 import { withBase } from "vitepress";
 import type { Academy } from "../../academy";

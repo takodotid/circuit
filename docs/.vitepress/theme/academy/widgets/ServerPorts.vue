@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: ports and protocols. The reader sends requests from a laptop to different port numbers on one server, and sees which program answers each one, or that nobody does.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import type { Point } from "../travel";
@@ -9,7 +7,6 @@ import { useNarrow } from "./SwitchLearning";
 type Program = {
     port: number;
     name: string;
-    /** The program, as named in a sentence. */
     said: string;
 };
 
@@ -24,10 +21,8 @@ const programs: Program[] = [
 type Layout = {
     viewBox: string;
     laptop: Point;
-    /** Where the cable meets the server. */
     door: Point;
     box: { x: number; y: number; width: number; height: number };
-    /** The middle height of the first program's row. */
     firstRow: number;
 };
 
@@ -51,12 +46,9 @@ const layouts: Record<"wide" | "narrow", Layout> = {
 const narrow = useNarrow();
 const layout = computed(() => layouts[narrow.value ? "narrow" : "wide"]);
 
-/** The height of each program's row. */
 const ROW = 42;
-/** The middle height of a program's row. */
 const rowY = (index: number) => layout.value.firstRow + index * ROW;
 
-/** The point inside the server where a program's port number sits. */
 const portPoint = (index: number): Point => [layout.value.box.x + 46, rowY(index)];
 
 const port = ref("443");

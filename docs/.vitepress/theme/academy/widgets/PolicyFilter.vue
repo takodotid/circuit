@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: route policies. The reader feeds routes from a transit through an import policy, sees which rule decides each, and turns rules off to see what slips through.
-
 import { computed, ref } from "vue";
 
 type Rpki = "valid" | "invalid" | "not-found";
@@ -10,7 +8,6 @@ type Incoming = {
     path: string;
     rpki: Rpki;
     note: string;
-    /** What a careful policy does with it. */
     belongs: boolean;
 };
 
@@ -68,7 +65,6 @@ const incoming: Incoming[] = [
     },
 ];
 
-/** An IPv4 prefix as a number and a length, or undefined for IPv6. */
 function ipv4(prefix: string): { value: number; length: number } | undefined {
     const [address, length] = prefix.split("/");
     if (!address || address.includes(":")) return undefined;
@@ -79,7 +75,6 @@ function ipv4(prefix: string): { value: number; length: number } | undefined {
 const lengthOf = (prefix: string) => Number(prefix.split("/")[1]);
 const isIpv6 = (prefix: string) => prefix.includes(":");
 
-/** A route whose prefix is a set's own, or inside one. */
 function inside(route: string, set: readonly string[]): boolean {
     const inner = ipv4(route);
     if (!inner) return false;
@@ -92,7 +87,6 @@ function inside(route: string, set: readonly string[]): boolean {
     });
 }
 
-/** `presets.bogons.ipv4` without the documentation ranges, which stand for real networks in this widget. */
 const BOGONS = [
     "0.0.0.0/8",
     "10.0.0.0/8",
@@ -108,7 +102,6 @@ const BOGONS = [
 ];
 const OURS = ["198.51.100.0/24"];
 
-/** The rules of `presets.bgp_sanity`, in its order. */
 const sanity = [
     { label: "IPv4 shorter than /8", test: (route: Incoming) => !isIpv6(route.prefix) && lengthOf(route.prefix) < 8 },
     { label: "IPv4 longer than /24", test: (route: Incoming) => !isIpv6(route.prefix) && lengthOf(route.prefix) > 24 },
@@ -142,7 +135,6 @@ const on = ref<Record<RuleId, boolean>>({ sanity: true, bogons: true, ours: true
 
 type Decision = { accepted: boolean; rule?: RuleId; detail: string };
 
-/** Runs one route through the policy, rule by rule, as Circuit evaluates it: the first accept or reject ends it. */
 function decide(route: Incoming): Decision {
     for (const rule of rules) {
         if (!on.value[rule.id]) continue;

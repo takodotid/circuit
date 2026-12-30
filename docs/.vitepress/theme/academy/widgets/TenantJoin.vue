@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: project, a colocation. The reader writes a second tenant's file for the colocation example, decision by decision, then runs validate and diff and reads what each device would get. Every output is Circuit's own, from TenantJoin.ts.
-
 import { computed, ref } from "vue";
 import { RUNS } from "./TenantJoin";
 
@@ -9,7 +7,6 @@ type Choice = { id: string; label: string; verdict: Verdict; text: string };
 type DecisionId = "vlan" | "block" | "port" | "networks";
 type Decision = { id: DecisionId; question: string; choices: Choice[] };
 
-/** The router's address in each block, the gateway, written with the block's length. */
 const GATEWAYS = { free: "198.51.100.17/29", overlap: "198.51.100.13/30" };
 const VLANS = { "1002": { internet: 1002, private: 2002 }, "1001": { internet: 1001, private: 2001 } };
 
@@ -101,7 +98,6 @@ function pick(decision: Decision, choice: Choice) {
 
 const decidedCount = computed(() => decisions.filter((decision) => picked.value[decision.id]).length);
 
-/** Each choice, or the sound one where the reader has not picked yet. */
 const chosen = computed(() => ({
     vlan: (picked.value.vlan ?? "1002") as keyof typeof VLANS,
     block: (picked.value.block ?? "free") as keyof typeof GATEWAYS,

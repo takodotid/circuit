@@ -1,13 +1,9 @@
 <script setup lang="ts">
-// A discussion under each lesson, kept in the repository's GitHub Discussions through giscus: one thread per page, made when the first reader writes.
-// The site stays static: the thread lives on GitHub, and readers sign in there to write.
-
 import { onMounted, ref, watch } from "vue";
 import { useData, useRoute } from "vitepress";
 import circuit from "../../../../package.json";
 
-// Giscus finds the repository and the category by these ids, from https://giscus.app once Discussions is on and the giscus app is installed.
-// Until the category exists, readers are pointed to GitHub instead.
+/** The values that https://giscus.app shows for this repository. */
 const GISCUS = {
     repo: "takodotid/circuit",
     repoId: "R_kgDOU38tPg",
@@ -23,7 +19,6 @@ const frame = ref<HTMLElement>();
 
 const theme = () => (isDark.value ? "dark" : "light");
 
-/** Load giscus for this page, replacing the thread of the page before it. */
 function load() {
     if (!frame.value || !GISCUS.categoryId) return;
 
@@ -57,7 +52,6 @@ function load() {
 onMounted(load);
 watch(() => route.path, load);
 
-// The thread follows the site's theme without loading again.
 watch(isDark, () => {
     const iframe = frame.value?.querySelector<HTMLIFrameElement>("iframe.giscus-frame");
     iframe?.contentWindow?.postMessage({ giscus: { setConfig: { theme: theme() } } }, "https://giscus.app");

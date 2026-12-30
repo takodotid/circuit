@@ -1,121 +1,143 @@
 ---
-description: Your project in the browser. The network drawn, everything in tables, no TypeScript needed.
+description: Your project in the browser. A graph shows the network, and tables show the data. You do not need TypeScript.
 ---
 
 # Circuit Studio
 
-Studio shows your network in the browser. You don't need to read TypeScript to use it.
+Studio shows your network in the browser. You do not need to know TypeScript to use it.
 
-| To find out                                             | Open                                |
-| ------------------------------------------------------- | ----------------------------------- |
-| What is connected to what                               | [Graph](#the-graph)                 |
-| Which device has a name, an address, or any other value | [**Search**](#look-things-up)       |
-| Which ports carry a VLAN, or which address is free      | [VLANs, Addresses](#look-things-up) |
-| What needs fixing                                       | [Problems](#look-things-up)         |
-| Why traffic does or doesn't get through                 | [Tools](/studio/tools)              |
-| What a change does before it goes live                  | [Compare](#review-a-change)         |
+| To find                                                                        | Open                                |
+| ------------------------------------------------------------------------------ | ----------------------------------- |
+| The connections between the devices                                            | [Graph](#the-graph)                 |
+| The device that has a name, an address, or a different value                   | [**Search**](#look-things-up)       |
+| The devices that have a VLAN, or an address that is available                  | [VLANs, Addresses](#look-things-up) |
+| The problems that you must fix                                                 | [Problems](#look-things-up)         |
+| The path of an address or a VLAN, and the rule that accepts or rejects traffic | [Tools](/studio/tools)              |
+| The effect of a change before you apply it                                     | [Compare](#review-a-change)         |
 
-Nothing you do in Studio changes a file or a device. It logs in to a device only when you press [**Read from the device now**](#a-device-s-page), and then it only reads.
+Studio does not change a device, and it does not change a file that you wrote. It logs in to a device only when you press [**Read the device**](#a-device-s-page). It then only reads the device.
 
-<img class="screenshot light" src="/screenshots/studio-light.png" alt="Studio's graph of cables between edge-01 and tor-01, with the layer tabs at the top and the legend beside it.">
-<img class="screenshot dark" src="/screenshots/studio-dark.png" alt="Studio's graph of cables between edge-01 and tor-01, with the layer tabs at the top and the legend beside it.">
+<img class="screenshot light" src="/screenshots/studio-light.png" alt="The graph in Studio shows six devices. Three cables connect edge-01 to tor-01, tor-02, and tor-03. The layer tabs are at the top, and the legend is on the right side.">
+<img class="screenshot dark" src="/screenshots/studio-dark.png" alt="The graph in Studio shows six devices. Three cables connect edge-01 to tor-01, tor-02, and tor-03. The layer tabs are at the top, and the legend is on the right side.">
 
 ## Start it
 
-1. Run `circuit studio`, or pick **Studio** in the menu.
-2. Your browser opens `http://127.0.0.1:4600`.
-3. Save a file, and Studio updates by itself.
+1. Run `circuit studio`, or select **Studio** in the menu. Your browser opens `http://127.0.0.1:4600`.
+2. Change a file and save it. Studio shows the change automatically.
 
-Only your machine can reach it. Ctrl+C stops it.
+If a saved file has an error, Studio shows the error. The page keeps the last version that had no error.
 
-| Option                 | What it does                                                                                                        |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `--port <number>`      | The port. The default is `4600`.                                                                                    |
-| `--host <address>`     | Where it listens. `0.0.0.0` is every address. The default is this machine only. See [Host Studio](/studio/hosting). |
-| `--allow-host <names>` | The names people use to reach it, behind a proxy. Studio refuses any other name.                                    |
-| `--no-open`            | Don't open the browser.                                                                                             |
+With the default options, only your computer can open Studio. To stop Studio, press Ctrl+C.
 
-Every page has its own address, such as `/devices/edge-01`, to bookmark or send.
+| Option                 | Function                                                                                                                                     |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--port <number>`      | The port. The default is `4600`.                                                                                                             |
+| `--host <address>`     | The address on which Studio listens. `0.0.0.0` is all addresses. The default is only this computer. Refer to [Host Studio](/studio/hosting). |
+| `--allow-host <names>` | The names with which users open Studio through a proxy. Put a space between the names. Studio rejects all other names.                       |
+| `--no-open`            | Studio does not open the browser.                                                                                                            |
+
+Each page has an address, such as `/devices/edge-01`. You can bookmark the address or send it to a teammate.
 
 ## The graph
 
-The graph draws your network one layer at a time. Pick a layer at the top of the drawing, or press 1 to 6.
+The graph shows one layer of your network at a time. To select a layer, use the tabs at the top of the graph, or press 1 to 6.
 
-| Layer     | What it draws                                                                       |
-| --------- | ----------------------------------------------------------------------------------- |
-| Cables    | One line per cable, from each port's `link`. The cables of one LAG are one line.    |
-| VLANs     | The VLANs each cable carries. Pick a VLAN in the side panel to light its cables.    |
-| Addresses | Address ranges that devices share.                                                  |
-| BGP       | Sessions between your devices, matched by address, and sessions to each AS outside. |
-| OSPF      | Interfaces in one area and one prefix, where neither side is passive.               |
-| Tunnels   | GRE, VXLAN, and IPsec tunnels, matched by their endpoints, and WireGuard peers.     |
+| Layer     | Contents                                                                                                  |
+| --------- | --------------------------------------------------------------------------------------------------------- |
+| Cables    | One line for each cable, from the `link` of each port. The cables of one LAG are one line.                |
+| VLANs     | The VLANs on each cable. To highlight the cables of a VLAN, select the VLAN in the side panel.            |
+| Addresses | The prefixes that two or more devices use together.                                                       |
+| BGP       | The sessions between your devices, which Studio matches by address, and the sessions to each external AS. |
+| OSPF      | The interfaces with the same area and the same prefix, if the two sides are not passive.                  |
+| Tunnels   | The GRE, VXLAN, and IPsec tunnels, which Studio matches by their endpoints, and the WireGuard peers.      |
 
-- Click a device or a line to see what it is. Esc clears the selection.
-- Double-click a device to open its page.
-- Drag a device to move it. Studio remembers the place on each layer.
-- Drag the empty space to move the drawing, and scroll to zoom.
-- Press Tab to reach the list of devices with the keyboard.
-- Press **Save PNG** or **Save SVG** to keep a picture of the layer.
+- To see the details of a device or a line, click it. To clear the selection, press Esc.
+- To open the page of a device, double-click the device.
+- To move a device, drag it. Studio keeps the new position on each layer.
+- To get the initial positions on this layer again, press **Reset the layout**.
+- To move the full graph, drag an empty area. To zoom, scroll. To see the full layer, press **Fit**.
+- To go to the list of devices with the keyboard, press Tab.
+- To save an image of the layer, press **Save PNG** or **Save SVG**.
 
-The legend in the side panel says what each line means, such as a line that only one end declares. More than 3 lines between two devices are drawn as one, such as "4 cables". Click it for the list.
+The legend in the side panel tells you about each type of line, such as a line that only one end declares. If there are more than 3 lines between two devices, Studio shows one line, such as "4 cables". To see the list of the lines, click that line.
 
-The graph shows what your files say, not what is plugged in. To check the cables, run `circuit diff` on the device: it compares what LLDP sees with each `link`.
+The graph shows the data in your files, not the real cables. To check the cables, run `circuit diff` on the device. It compares the LLDP data with each `link`.
 
-### Present on a big screen
+### Show the network on a large screen
 
-**Present**, or the key P, shows the network on a wall screen, such as in a NOC. Every 6 seconds it moves on: first the whole layer, then its four busiest devices one by one, then the next layer that has lines.
+**Presentation**, or the key P, shows the network on a screen for a full room, such as in a network operations center (NOC). The view changes each 6 seconds:
 
-It waits while you point at a device or drag one. **Stop presenting** or Esc stops it. A screen that reloads keeps presenting.
+1. The full layer
+2. The four devices with the largest number of lines, one at a time
+3. The next layer that has lines.
 
-## Look things up
+The view waits while you point to a device or drag a device. To stop, press **Stop the presentation** or Esc. If the browser loads the page again, Studio continues to show the views.
 
-The tabs at the top list everything in your files.
+## Tables {#look-things-up}
 
-| Tab       | What it lists                                                                                              |
-| --------- | ---------------------------------------------------------------------------------------------------------- |
-| Devices   | Every device, with its platform, model, site, ports declared, and findings. Each opens the device's page.  |
-| VLANs     | Every VLAN, its gateways, and the access and trunk ports on each device.                                   |
-| Addresses | Each address space with its segments, what is free and the next free address, and every address in use.    |
-| BGP       | Every session, what it takes from its group, and what is at the far end.                                   |
-| Cables    | Every cable, with the VLANs it carries.                                                                    |
-| Problems  | What `circuit validate` finds, and every line only one end declares. The count in the top bar is the same. |
+The tabs at the top contain tables with all the data in your files.
 
-**Save as CSV** above a table saves it for a spreadsheet.
+| Tab       | Contents                                                                                                                                                       |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Devices   | All devices, with their site, platform, model, address, number of ports in the file, problems, and file. The name is a link to the page of the device.         |
+| VLANs     | All VLANs, with their devices, their gateways, and the number of access ports and trunk ports on each device.                                                  |
+| Addresses | Each address space with its segments, the available space, and the next available address. **All addresses** shows a mark on an address that occurs two times. |
+| BGP       | All sessions, the values that each session gets from its group, and the device at the other end.                                                               |
+| Cables    | All cables, with their VLANs.                                                                                                                                  |
+| Secrets   | All secrets, and the storage method of each secret. Refer to [Secrets in Studio](/guide/secrets#in-studio).                                                    |
+| Problems  | The problems that `circuit validate` finds, and each line that only one end declares. The number in the top bar is the number of these problems.               |
 
-**Search** finds a name, an address, or any other value in any device, up to 200 matches.
+**Save as CSV** at the top of a table saves the table for a spreadsheet.
 
-Point at a field name with a dotted underline, such as `remote_as`, to see what it means.
+**Search** finds a name, an address, or a different value in all devices. It also finds lines in the config of each device. It shows a maximum of 200 matches.
 
-A secret shows as its name, such as `secret("EDGE_01_PASSWORD")`. Only the **Secrets** tab can show values, and it asks for the password. See [Secrets in Studio](/guide/secrets#in-studio).
+To see the description of a field, point to a field name with a dotted underline, such as `remote_as`.
+
+Studio shows only the name of a secret, such as `secret("EDGE_01_PASSWORD")`. Only the **Secrets** tab can show the values, and only after you enter the password.
 
 ### A device's page
 
-Most of its tabs follow the groups of the device's file, such as **Interfaces** and **Routing**. Three tabs are different.
+Most of the tabs on this page have the names of the groups in the file of the device, such as **Switching** and **Routing**. These tabs are different.
 
-| Tab               | What it shows                                              |
-| ----------------- | ---------------------------------------------------------- |
-| Config            | The config Circuit writes, in the vendor's own commands.   |
-| On the device now | What the device runs, and what `circuit apply` would send. |
-| History           | The commits that changed the device's file, newest first.  |
+| Tab           | Contents                                                                                                                                        |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview      | The problems that `circuit validate` finds on the device, its role, and the connection that Circuit uses.                                       |
+| Ports         | The front of the device, with each socket in its correct position for the model. To go to the row of a port in the table below, click the port. |
+| Config        | The config that Circuit writes, in the commands of the vendor.                                                                                  |
+| On the device | The config of the device, and the commands that `circuit apply` will send.                                                                      |
+| History       | The last 50 commits that changed the file of the device. The newest commit is first.                                                            |
 
-**Read from the device now** logs in to the device and reads it, like `circuit diff`. It changes nothing, and Studio keeps no copy.
+The drawing on the **Ports** tab has the color and the logo of the real device. A QFX5100 also has a rear view. The sockets of a RAX721 have no numbers, because no source shows which port is in each socket. The ports of a RAX721 are in a list below the front view.
 
-Studio can't ask for your secrets' password. The button works when the password comes from 1Password, `CIRCUIT_SECRETS_PASSWORD`, or [Circuit's memory](/guide/secrets#remembering-for-a-while). Otherwise, run `circuit diff`, which asks for it.
+The color of a port shows its use, such as access, trunk, or shut down. A port that is not in your files is shut down.
+
+**Read the device** logs in to the device and reads it, the same as `circuit diff`. It does not change the device, and Studio does not save a copy. It is available only when Studio runs [on your computer or behind a proxy there](/studio/hosting#the-command).
+
+Studio cannot show a prompt for the password of your secrets. Thus, it must get the password from one of these sources:
+
+- 1Password
+- `CIRCUIT_SECRETS_PASSWORD`
+- [The memory of Circuit](/guide/secrets#remembering-for-a-while).
+
+If the password is not in one of these sources, run `circuit diff`, which shows a prompt for the password.
 
 ## Review a change
 
-Studio compares your files now with a branch, a tag, or a commit. Your project must be in git, which `circuit new` sets up.
+Studio compares your files with a branch, a tag, or a commit. Your project must be in git. `circuit new` puts a new project in git.
 
 1. Open **Compare** in the top bar.
-2. Pick a branch, tag, or recent commit, or type one, such as `main` or `HEAD~3`.
+2. Select a branch, a tag, or a commit from the list. As an alternative, type its name, such as `main` or `HEAD~3`.
 3. Press **Compare**.
 
 Studio then shows:
 
-- The devices added and removed, and the config of each changed device, line by line.
-- The lines of the graph added and gone. **Show in the graph** draws them, and **Stop comparing** goes back to the graph as it is.
-- The findings of `circuit validate` that are new or gone.
+- The added devices and the removed devices
+- The config of each changed device, line by line
+- The added lines and the removed lines of the graph
+- The new problems and the corrected problems from `circuit validate`.
 
-Before you merge a pull request, check out its branch and compare with `main`. Studio reads both sides with the Circuit you run now, so changes to Circuit itself don't show.
+To see the changed lines in the graph, press **Show in the graph**. To go back to the graph of your files, press **Stop the comparison**.
 
-To compare from a commit in a device's **History** tab, press **compare with now**.
+Before you merge a pull request, check out its branch and compare it with `main`. Studio reads the two versions with the same version of Circuit. Thus, it does not show the effect of a different Circuit version.
+
+To compare your files with a commit in the **History** tab of a device, press **compare with the files**.

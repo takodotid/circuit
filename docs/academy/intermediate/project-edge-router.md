@@ -11,7 +11,7 @@ In this project, you build Circuit's [edge router example](/guide/examples#an-ed
 
 [Install Circuit](/guide/install), and start a project with `circuit new`, which asks for your AS number. Then copy three of the example's files into the project:
 
-- `circuit.ts`, with your AS, your prefixes, and your communities
+- `circuit.ts`, with your AS, your prefixes, and your communities. In `sites`, keep only `pop-1`, because Circuit reports a site without a device as an error
 - `sites/pop-1/edge-01.ts`, with the router
 - `lib/checks.ts`, with a check of your own
 
@@ -99,7 +99,7 @@ Once the router runs the example, a later change shows as a short plan. Here, th
 ```
 edge-01: 1 command(s) in 1 step(s)
   /routing bgp connection
-    ~ {"remote.address":"192.0.2.1/32"} input.limit-process-routes-ipv4=150000
+    ~ {"remote.address":"192.0.2.1/32","vrf":"main"} input.limit-process-routes-ipv4=150000
 ```
 
 `~` marks a change to something the router already has. A change inside a policy looks bigger, because Circuit replaces the policies whole, as [Making the plan](/guide/apply#making-the-plan) explains. When the exchange's local preference goes from 200 to 150, the plan lists every filter rule on the router twice: once with `-`, and once with `+`.

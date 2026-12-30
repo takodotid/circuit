@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: reaching the customer. The reader picks a way to connect each of four sites, reads what it brings, and sees the delay each link adds drawn as time on one line.
-
 import { computed, ref } from "vue";
 import { useNarrow } from "./SwitchLearning";
 
@@ -106,7 +104,6 @@ const picked = ref<Record<string, LinkId | "">>({ home: "", office: "", factory:
 
 const linkOf = (id: LinkId) => LINKS.find((link) => link.id === id)!;
 
-// Wide: each site's name left of its line. Under 640px: a narrower drawing with each name above its line, so the words keep their size on a phone.
 const narrow = useNarrow();
 
 const LAYOUT = {

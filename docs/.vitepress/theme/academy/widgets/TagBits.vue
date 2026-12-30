@@ -1,14 +1,11 @@
 <script setup lang="ts">
-// Lesson: trunks. The reader types a VLAN ID and sees it as the twelve bits of an 802.1Q tag. They find where the range 1 to 4094 comes from, and what `circuit validate` says about each number.
-
 import { computed, ref } from "vue";
 
 const typed = ref("20");
 
 const PLACES = [2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1];
 
-// The fixed first half of every tag, 0x8100, which says "a VLAN tag follows".
-const MARKER = "1000000100000000";
+const TAG_PROTOCOL_ID_BITS = "1000000100000000";
 
 const frameParts = [
     { name: "To", size: "6 bytes" },
@@ -24,7 +21,6 @@ const id = computed(() => {
     return /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : undefined;
 });
 
-/** The twelve bits of the ID, or undefined when it does not fit in them. */
 const bits = computed(() => {
     const value = id.value;
     if (value === undefined || !Number.isInteger(value) || value < 0 || value > 4095) return undefined;
@@ -66,7 +62,6 @@ const verdict = computed<{ kind: "good" | "bad" | "warn"; word: string; text: st
     };
 });
 
-/** The switch's VLANs with the one the reader typed as guests. */
 const file = computed(() =>
     [
         "switching: {",
@@ -79,14 +74,14 @@ const file = computed(() =>
     ].join("\n")
 );
 
-/** What `circuit validate` prints for that file, in its own words. */
 const validation = computed(() => {
     const value = id.value!;
     let error: string | undefined;
 
-    if (!Number.isInteger(value) || value < 1 || value > 4094) error = `switching.vlans.guests id ${value} is outside 1-4094`;
-    else if (value === 20) error = "switching.vlans home and guests share id 20";
-    else if (value === 40) error = "switching.vlans guests and cameras share id 40";
+    if (!Number.isInteger(value) || value < 1 || value > 4094)
+        error = `switching.vlans.guests.id ${value} is not an integer from 1 to 4094.`;
+    else if (value === 20) error = "switching.vlans.guests.id 20 is also the ID of home. Give each VLAN a different ID.";
+    else if (value === 40) error = "switching.vlans.cameras.id 40 is also the ID of guests. Give each VLAN a different ID.";
 
     return error ? `$ circuit validate\n  error  switch: ${error}\n\n1 error(s).` : "$ circuit validate\n✔ 1 device(s), no errors.";
 });
@@ -112,11 +107,13 @@ const validation = computed(() => {
             class="bits"
             role="img"
             :aria-label="
-                bits ? `Tag bits: marker ${MARKER}, priority 000, drop 0, VLAN ID ${bits.join('')}` : 'The VLAN ID does not fit in the tag'
+                bits
+                    ? `Tag bits: marker ${TAG_PROTOCOL_ID_BITS}, priority 000, drop 0, VLAN ID ${bits.join('')}`
+                    : 'The VLAN ID does not fit in the tag'
             "
         >
             <div class="group">
-                <span class="cells">{{ MARKER.slice(0, 8) }} {{ MARKER.slice(8) }}</span>
+                <span class="cells">{{ TAG_PROTOCOL_ID_BITS.slice(0, 8) }} {{ TAG_PROTOCOL_ID_BITS.slice(8) }}</span>
                 <span class="name">16 bits: a tag follows</span>
             </div>
             <div class="group">

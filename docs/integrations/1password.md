@@ -1,33 +1,33 @@
 ---
-description: Keep the password that opens your secrets in 1Password, or the secrets themselves. Circuit reads op:// references by itself.
+description: Keep the password for your secrets in 1Password, or keep the secrets there. Circuit reads op:// references automatically.
 ---
 
 # 1Password
 
-Circuit reads from 1Password. It never creates or changes anything there.
+Circuit reads from 1Password. It does not create or change items there.
 
-Any value in a secrets file can be a 1Password reference, `op://vault/item/field`. Circuit reads it with the [1Password CLI](https://developer.1password.com/docs/cli/), `op`, by itself, so you don't need `op run`.
+A value in a secrets file can be a 1Password reference, `op://vault/item/field`. Circuit reads the reference with `op`, the [1Password CLI](https://developer.1password.com/docs/cli/). You do not need `op run`.
 
-You need `op` installed and signed in. If 1Password asks you to unlock it too often, Circuit can [remember what it read for a while](/guide/secrets#remembering-for-a-while).
+Before you start, install `op` and sign in. If the unlock prompt of 1Password occurs too frequently, Circuit can [keep the values in memory for some time](/guide/secrets#remembering-for-a-while).
 
-There are two ways to use 1Password, and you can mix them:
+There are two methods to use 1Password. You can use one method, or the two methods together:
 
-|              | A. The password in 1Password (recommended)             | B. Values in 1Password                      |
-| ------------ | ------------------------------------------------------ | ------------------------------------------- |
-| In git       | `.circuit/secrets`, every value encrypted              | `.circuit/secrets`, with `op://` references |
-| In 1Password | The one password that opens the file                   | Each password                               |
-| Pick it when | You want secrets in git, opened by one shared password | The passwords are already in 1Password      |
+|                | A. The password in 1Password (recommended)                       | B. The values in 1Password                      |
+| -------------- | ---------------------------------------------------------------- | ----------------------------------------------- |
+| In git         | `.circuit/secrets`, with all values encrypted                    | `.circuit/secrets`, with `op://` references     |
+| In 1Password   | The one password that opens the file                             | Each password                                   |
+| When to use it | You want the secrets in git, with one password for the full team | The passwords are in 1Password before you start |
 
 ## A. The password in 1Password
 
-1. Put the password into a 1Password field yourself.
-2. Tell Circuit where it is:
+1. Put the password into a 1Password field. Circuit cannot do this step for you.
+2. Give Circuit the reference of that field:
 
     ```sh
     circuit secrets password --1password "op://Network/Circuit/password"
     ```
 
-    Circuit checks that it opens the file, then writes the reference in it:
+    Circuit checks that the password opens the file. Then it writes the reference in the file:
 
     ```sh
     # .circuit/secrets
@@ -37,13 +37,13 @@ There are two ways to use 1Password, and you can mix them:
 
 3. Commit `.circuit/secrets`.
 
-Only a reference may go there. The commit check stops a password written in plain text. `circuit secrets list` tells you where Circuit gets the password now.
+Write only a reference there. The commit hook stops a commit that contains a password without encryption. `circuit secrets list` shows the source of the password.
 
-**A teammate** needs `op` signed in, with access to that vault. There is nothing to pass around, and Circuit never asks them for the password.
+**For a teammate.** The teammate signs in to `op`, and needs access to that vault. You do not send the password to the teammate, and Circuit does not show them a prompt for it.
 
-**To change the password**, see [Changing the password](/guide/secrets#changing-the-password).
+**To change the password.** Refer to [Changing the password](/guide/secrets#changing-the-password).
 
-**To stop using 1Password**, run `circuit secrets password --forget-1password`. Circuit then asks for the password again.
+**To stop the use of 1Password.** Run `circuit secrets password --forget-1password`. After that, Circuit shows its prompt for the password again.
 
 ## B. The values in 1Password
 
@@ -58,8 +58,12 @@ circuit secrets set SNMP_COMMUNITY op://Network/SNMP/password
 SNMP_COMMUNITY="op://Network/SNMP/password"
 ```
 
-The reference isn't encrypted, because it isn't a secret. It only says where to find one. `circuit secrets list` shows where each value is kept, never the value.
+Circuit does not encrypt the reference, because the reference is not a secret. It only shows the location of a secret. `circuit secrets list` shows the location of each value, but not the value.
 
 ## In CI
 
-The job needs `op` installed, and a [1Password service account](https://www.1password.dev/service-accounts/use-with-1password-cli/) that can read the vault. Give the step the account's token as `OP_SERVICE_ACCOUNT_TOKEN`. For the rest of the job, see [Run in CI](/guide/ci#read-and-change-devices).
+1. Install `op` in the workflow.
+2. Make a [1Password service account](https://www.1password.dev/service-accounts/use-with-1password-cli/) that can read the vault.
+3. Give the token of the account to the step as `OP_SERVICE_ACCOUNT_TOKEN`.
+
+For the other steps of the workflow, refer to [Run in CI](/guide/ci#read-and-change-devices).

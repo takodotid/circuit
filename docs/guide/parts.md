@@ -1,52 +1,56 @@
 ---
-description: Write what a tenant or a provider adds to your devices in its own file, and bring it in with include and merge.
+description: How to write the configuration of a tenant or a provider in one file, and add it to each device with include and merge.
 ---
 
 # Parts and merge
 
-A **part** is what one file adds to a device written in another file, such as a tenant's VLAN and ports, or a provider's BGP sessions.
+A **part** is configuration that one file adds to a device in a different file. For example, a part can contain the VLAN and the ports of a tenant, or the BGP sessions of a provider.
 
-Circuit only knows devices. "Tenant" and "provider" are your own ideas, to arrange as you like.
+Circuit knows only devices. A tenant or a provider is a group that you define, and you select the configuration in each group.
 
-## A tenant in its own file
+## One file for each tenant
 
-This tenant from the [colocation example](/guide/examples#colocation-with-tenants) adds VLANs and ports to the router and the switch, and a VRF with its BGP session and an ACL rule to the router:
+The tenant in this example comes from the [colocation example](/guide/examples#colocation-with-tenants). Its file adds VLANs and ports to the router and to the switch. For the router, the file also adds a VRF with a BGP session, and an ACL rule:
 
 <<< @/../examples/colocation/tenants/terramix.ts
 
-One file joins every tenant:
+One file joins all the tenants:
 
 <<< @/../examples/colocation/tenants/index.ts
 
-Each device takes its parts with `include`, and places the tenants' rules in its own list with `merge`:
+Each device gets its parts through `include`. The device file uses `merge` to add the rules of the tenants to its rule list:
 
 <<< @/../examples/colocation/sites/dc-1/edge-01.ts#include
 
 <<< @/../examples/colocation/sites/dc-1/edge-01.ts#acls
 
-## How it fits together
+## The functions
 
-| Piece                                       | What it does                                                                                                              |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `part("device", {...})`                     | Part of a device, under its hostname. Checked like a device.                                                              |
-| `part("acl", [...])`                        | Rules for an ordered list that a device file writes. The other kinds are `filter`, `nat`, `policy`, and `policy-routing`. |
-| `merge([terramix, elemech])`                | Joins tenants: parts by hostname, and rule lists in order.                                                                |
-| `include: [tenants.parts]`                  | The device takes the part under its hostname. The names in the part become the device's own.                              |
-| `merge([own_rule, tenants.rules.edge_acl])` | Places those rules in the device's own list.                                                                              |
+| Code                                        | Function                                                                                                                                                 |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `part("device", {...})`                     | Defines a part of a device. Write the part below the hostname of the device. Circuit checks a part as it checks a device.                                |
+| `part("acl", [...])`                        | Defines rules for a [rule list](/guide/rules#rule-order) in a device file. The other types of rules are `filter`, `nat`, `policy`, and `policy-routing`. |
+| `merge([terramix, elemech])`                | Joins tenants. The function joins their parts by hostname, and puts their rule lists in sequence.                                                        |
+| `include: [tenants.parts]`                  | Adds the part to the device that has the same hostname. The device can then use all the names in the part.                                               |
+| `merge([own_rule, tenants.rules.edge_acl])` | Adds the rules of the tenants to the rule list of the device.                                                                                            |
 
-Circuit stops you if:
+Circuit stops with an error in these conditions:
 
-- two tenants give one name two values, such as one VLAN name with two IDs. It shows both files.
-- no device places the rules that a `part` made.
+- Two tenants give different values to the same name, such as two IDs for one VLAN name. The error shows the two files.
+- No device uses the rules of a `part`.
+- A part has a hostname that is not a device of the network.
+- One `merge` contains the same tenant two times.
 
-## What merge makes
+## The result of merge
 
-You never write `...`. What `merge` makes depends on the field it goes in:
+You do not need the `...` syntax of TypeScript. The field that contains `merge` controls the type of the result:
 
-- **A list field:** one flat list. Ordered lists keep their order, and other lists keep each item once.
-- **A map field,** such as parts, VLANs, or interfaces: merged key by key. The same key with two values is an error, and so is an ordered list from two places.
-- **No field,** such as `export const tenants = merge([...])`: a map if every item is a map, or else a list.
+- **A list field:** The result is one flat list. If the list is a [rule list](/guide/rules#rule-order), it keeps all the items in sequence. All other lists keep each item one time.
+- **A map field,** such as parts, VLANs, or interfaces: The result is one map with all the keys. If one key has two values, Circuit shows an error. If a rule list comes from two sources, Circuit also shows an error.
+- **No field,** such as `export const tenants = merge([...])`: If all the items are maps, the result is a map. If not, the result is a list.
 
-## Keep it searchable
+## Write each value in full
 
-Write each tenant's names, addresses, VLAN IDs, and secrets by hand in its own file, so a text search finds them. A function in `lib/` can build many tenants of the same shape, but then whoever changes it needs some TypeScript.
+Write the names, the addresses, the VLAN IDs, and the secrets of each tenant in the file of that tenant. A text search then finds each value.
+
+If many tenants have the same structure, a function in `lib/` can make their parts. However, the person who changes that function must know some TypeScript.

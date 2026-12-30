@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: messages in pieces. A laptop sends a video and a phone a short chat message over one shared cable. The reader cuts them into packets or not, adds noise, and sees who waits and what must be sent again.
-
 import { computed, onBeforeUnmount, ref } from "vue";
 
 const VIDEO_LENGTH = 12;
@@ -14,7 +12,6 @@ type Slot = {
     moment: number;
     sender: Sender;
     label: string;
-    /** Part of one big piece with the slot before it. */
     joined: boolean;
     damaged: boolean;
     again: boolean;
@@ -23,7 +20,6 @@ type Slot = {
 const cut = ref(false);
 const noise = ref(false);
 
-/** What crosses the cable at each moment. */
 const slots = computed<Slot[]>(() => {
     const result: Slot[] = [];
     const add = (sender: Sender, label: string, joined: boolean, again = false) => {
@@ -32,7 +28,6 @@ const slots = computed<Slot[]>(() => {
     };
 
     if (!cut.value) {
-        // One big piece each: the chat waits until the whole video has crossed.
         for (let part = 0; part < VIDEO_LENGTH; part++) add("video", "V", part > 0);
         for (let part = 0; part < CHAT_LENGTH; part++) add("chat", "C", part > 0);
 
@@ -42,7 +37,6 @@ const slots = computed<Slot[]>(() => {
         return result;
     }
 
-    // Packets: the laptop and the phone take turns while both have something to send.
     const videoQueue = Array.from({ length: VIDEO_LENGTH }, (_, index) => `V${index + 1}`);
     const chatQueue = Array.from({ length: CHAT_LENGTH }, (_, index) => `C${index + 1}`);
     const resend: string[] = [];
@@ -69,7 +63,6 @@ const slots = computed<Slot[]>(() => {
     return result;
 });
 
-/** The moment each sender's last piece crossed without damage. */
 const doneAt = (sender: Sender) =>
     Math.max(...slots.value.filter((slot) => slot.sender === sender && !slot.damaged).map((slot) => slot.moment));
 
@@ -114,7 +107,6 @@ function send() {
     }, 200);
 }
 
-/** What is on the shared cable at this moment, while sending. */
 const onCable = computed(() => (playing.value && now.value > 0 ? slots.value[now.value - 1] : undefined));
 
 const result = computed(() => {
@@ -283,7 +275,6 @@ const result = computed(() => {
     color: #0a1a36;
 }
 
-/* One big piece reads as one bar: no gap and no border between its moments. */
 .track li.joined {
     margin-left: 0 !important;
     border-left: none;

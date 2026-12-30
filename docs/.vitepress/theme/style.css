@@ -1,5 +1,3 @@
-/* Cobalt, white and highlighter yellow, set in Special Gothic. Shared with Circuit Studio. */
-
 @font-face {
     font-family: "Special Gothic";
     font-style: normal;
@@ -28,7 +26,6 @@
     --circuit-font: "Special Gothic", "Segoe UI", system-ui, sans-serif;
     --circuit-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
 
-    /* The fields: these stay the same in both themes. */
     --circuit-cobalt: #0a47b8;
     --circuit-cobalt-deep: #08337f;
     --circuit-navy: #0a1a36;
@@ -38,7 +35,6 @@
     --circuit-on-cobalt: #ffffff;
     --circuit-on-cobalt-soft: #c9d7f5;
 
-    /* The page: these change with the theme. */
     --circuit-paper: #ffffff;
     --circuit-mist: #eff2f9;
     --circuit-ink: #11141b;
@@ -121,7 +117,6 @@
     outline-offset: 3px;
 }
 
-/* On the cobalt fields a cobalt ring would vanish, so it is yellow there. */
 .circuit-home .VPNav :focus-visible {
     outline-color: var(--circuit-yellow);
 }
@@ -134,8 +129,6 @@ html {
 body {
     font-feature-settings: "tnum" 0;
 }
-
-/* The navigation bar: the wordmark wide, the links in small extended capitals. */
 
 .VPNavBarTitle .title {
     font-family: var(--circuit-font);
@@ -187,8 +180,6 @@ body {
     border-radius: 2px;
 }
 
-/* The sidebar: groups in extended capitals, the current page marked like a highlighter. */
-
 .VPSidebar {
     border-right: 1px solid var(--circuit-line);
 }
@@ -211,8 +202,6 @@ body {
     padding-inline: 4px;
     margin-inline: -4px;
 }
-
-/* Reading pages. */
 
 .vp-doc h1,
 .vp-doc h2,
@@ -278,7 +267,6 @@ body {
     border-top: 1px solid var(--circuit-line);
 }
 
-/* On a phone a table wider than the column scrolls in its own frame instead of the page. */
 @media (max-width: 640px) {
     .vp-doc table {
         display: block;
@@ -286,7 +274,6 @@ body {
     }
 }
 
-/* The head is a tinted band rather than a rule, so it is never read as a divider between rows. */
 .vp-doc thead tr {
     border-top: 0;
 }
@@ -312,7 +299,6 @@ body {
     padding: 2px 0 2px 18px;
 }
 
-/* Notes and cautions: a square frame with its kind on a tab, the way a manual marks them. */
 .vp-doc .custom-block {
     border: 2px solid var(--circuit-ink);
     border-radius: 0;
@@ -363,7 +349,6 @@ body {
     color: inherit;
 }
 
-/* A screenshot taken in each theme: only the one matching the site's is shown. */
 .vp-doc .screenshot {
     border: 2px solid var(--circuit-ink);
     border-radius: 0;
@@ -404,8 +389,6 @@ html:not(.dark) .vp-doc .screenshot.dark,
         animation-iteration-count: 1 !important;
     }
 }
-
-/* On the home page the navigation sits on the same cobalt field as the opening, sized with it. */
 
 .circuit-home {
     --vp-nav-height: clamp(64px, 5.08vw, 84px);
@@ -462,7 +445,6 @@ html:not(.dark) .vp-doc .screenshot.dark,
         display: none;
     }
 
-    /* The package on npm is linked from the page's closing chapter instead. */
     .circuit-home .VPNavBarSocialLinks a[aria-label="npm"] {
         display: none;
     }
@@ -586,8 +568,6 @@ html:not(.dark) .vp-doc .screenshot.dark,
     }
 }
 
-/* Circuit Academy: a lesson the reader finished is ticked in the sidebar. */
-
 .VPSidebar a.link.academy-done .text::after {
     content: "✓";
     margin-left: 8px;
@@ -595,7 +575,6 @@ html:not(.dark) .vp-doc .screenshot.dark,
     font-weight: 700;
 }
 
-/* An illustration set into an Academy page, on the page's own ground. */
 .vp-doc .academy-art {
     display: block;
     width: min(100%, 440px);
@@ -603,7 +582,6 @@ html:not(.dark) .vp-doc .screenshot.dark,
     margin: 24px 0;
 }
 
-/* Reading pages: the links, the search and the sidebar share one row from 960 pixels, so the links and the search close up until it fits. */
 @media (min-width: 960px) and (max-width: 1439px) {
     .Layout:not(.circuit-home) .VPNavBarMenuLink {
         padding: 0 7px !important;
@@ -625,7 +603,6 @@ html:not(.dark) .vp-doc .screenshot.dark,
     }
 }
 
-/* Between a phone and a laptop the links do not fit beside the title and the search, so the menu button stays, as on a phone. */
 @media (min-width: 768px) and (max-width: 959px) {
     .VPNavBarMenu {
         display: none !important;
@@ -640,7 +617,6 @@ html:not(.dark) .vp-doc .screenshot.dark,
     }
 }
 
-/* A page's illustration: a cobalt plate in the style of the home page, as wide as the text, framed like a screenshot. A low band, cut from the middle of the drawing, so the page's words come first. */
 .vp-doc img.illustration {
     display: block;
     width: 100%;
@@ -652,7 +628,6 @@ html:not(.dark) .vp-doc .screenshot.dark,
     border: 2px solid var(--circuit-ink);
 }
 
-/* The Academy is its own place, not one more page of the docs: its link is an outlined pill with a mortarboard, in the nav's own colour. It fills yellow only while the reader is in the Academy, the way the current page is marked. */
 .VPNavBarMenuLink[href="/academy/"],
 .VPNavScreenMenuLink[href="/academy/"] {
     display: inline-flex !important;
@@ -698,7 +673,6 @@ html:not(.dark) .vp-doc .screenshot.dark,
     color: #0a1a36 !important;
 }
 
-/* The small-screen menu lists links one per line: the pill keeps its own size there. */
 .VPNavScreenMenuLink[href="/academy/"] {
     margin: 10px 0;
     padding: 0 16px 0 13px !important;

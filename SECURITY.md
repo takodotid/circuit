@@ -1,80 +1,101 @@
 # Security
 
-## Reporting a vulnerability
+## Report a vulnerability
 
-Report it privately, never in a public issue, and give the maintainers time to fix it before it's public:
+Send a private report. Do not write about the vulnerability in a public issue. The maintainers need time to fix the problem before it is public.
 
-- **On GitHub:** [report a vulnerability](https://github.com/takodotid/circuit/security/advisories/new) from the Security tab. Only the maintainers see it.
-- **By email:** noc@tako.id.
+- **On GitHub.** [Report a vulnerability](https://github.com/takodotid/circuit/security/advisories/new) from the Security tab. Only the maintainers can see the report.
+- **By email.** Write to noc@tako.id.
 
-Include:
+Include these items:
 
-- the Circuit version (`circuit --version`), your OS, and the device platform involved, such as RouterOS 7.23;
-- what an attacker can do, and what they need first;
-- steps or a config that shows it. Use documentation addresses, and leave out real passwords, keys, and device output that holds them.
+- The Circuit version (`circuit --version`), your OS, and the platform of the device, such as RouterOS 7.23
+- The actions that an attacker can do, and the access that the attacker must have first
+- The steps or the config that show the problem.
 
-The maintainers confirm they got it and tell you what they find. The fix release credits you, unless you'd rather not be named.
+Use documentation addresses. Do not include real passwords, real keys, or device output that contains them.
 
-## Supported versions
+The maintainers will tell you that they received the report, and they will tell you their results. The release with the fix gives your name. If you do not want this, tell the maintainers.
 
-The newest release of the current major version gets fixes: `latest` on npm. An older line, such as 1.9.x beside 1.16.x, can also get a security fix as a backport. Before you report, update with `circuit update` and check that the problem is still there.
+## Versions that get fixes
 
-## What counts
+The newest release of the newest line gets fixes. It is `latest` on npm. A previous line, such as 1.9.x when 1.16.x is the newest, can also get a security fix as a backport. Before you send a report, run `circuit update`, and check that the problem occurs in the new version.
 
-A flaw in Circuit itself. For example:
+## Examples of vulnerabilities
 
-- a secret printed, logged, written to a file in plain text, or sent to Studio's page unencrypted;
-- `circuit exec` sending a command that changes a device;
-- Circuit sending a password or a key to a device, or to a console's jump host, before it checked the SSH host key against `known_hosts`, or after the key matched none known for that host ([Host keys](https://circuit.tako.id/guide/apply#host-keys));
-- the commit hook Circuit wrote letting a plain-text secret through;
-- a secrets file that opens without its password, or a value that opens under another name;
-- Studio answering on a host name it wasn't told to allow, or reading a device when started with `--host`;
-- an apply that leaves a device unreachable without rolling back, where the platform's safe apply should have caught it;
-- Circuit or an installer installing a binary whose `SHA256SUMS` isn't signed with the release key, or that doesn't match it;
-- a version an advisory affects running a command, or being offered by `circuit update`;
-- a version on npm without a provenance statement from this repository's GitHub Actions.
+A vulnerability is a security error in Circuit. These are examples:
 
-A flaw in a device's own software belongs to its vendor. A config that is unsafe as written, such as a firewall that allows too much, is the config's to fix.
+- Circuit prints a secret, logs it, or writes it to a file without encryption.
+- Circuit sends a secret to the page of Studio without encryption.
+- `circuit exec` sends a command that changes a device.
+- Circuit sends a password or a key to a device before it checks the SSH host key against `known_hosts`. This example also applies to the jump host of a console.
+- Circuit sends a password or a key although the host key is different from all known keys of that host ([Host keys](https://circuit.tako.id/guide/apply#host-keys)).
+- The commit hook that Circuit wrote accepts a secret without encryption.
+- A secrets file opens without its password, or a value opens with a different name.
+- Studio answers on a host name that is not permitted.
+- Studio reads a device when you started it with `--host`.
+- After an apply, you cannot connect to the device, and the device does not roll back. This is a vulnerability only if the safe apply of the platform must find that condition.
+- Circuit or an installer installs a binary when the release key did not sign its `SHA256SUMS`, or when the binary does not match `SHA256SUMS`.
+- A version that is in an advisory runs a command, or `circuit update` shows that version as an update.
+- A version on npm has no provenance statement from the GitHub Actions of this repository.
 
-## How a fix reaches users
+If the software of a device has a vulnerability, report it to the vendor. If a config is not safe, such as a firewall that accepts too much traffic, fix the config.
 
-A version with a security problem gets a GitHub security advisory on this repository, which `npm audit` reads too. Each advisory gives the versions it affects, such as `>= 1.10.0, < 1.16.0` and `< 1.9.5`, and the versions that fix it, such as `1.16.0` and `1.9.5`. Every advisory counts, whatever its severity.
+## How users get a fix
 
-- Circuit reads the advisories at most every 2 minutes, without signing in.
-- A project on an affected version runs nothing until it moves. Circuit offers only fixed versions, and always the one closest to the project's.
-- In CI, the command stops and lists the fixed versions.
-- Circuit never updates itself to an affected version.
+If a version has a security problem, this repository publishes a GitHub security advisory. `npm audit` also reads the advisory. Each advisory gives this information:
+
+- The versions with the problem, such as `>= 1.10.0, < 1.16.0` and `< 1.9.5`
+- The fixed versions, such as `1.16.0` and `1.9.5`.
+
+Circuit obeys each advisory, for all levels of severity:
+
+- Circuit reads the advisories a maximum of one time in 2 minutes, without a login. `circuit update` reads them each time.
+- If a project uses a version with the problem, Circuit runs no command until the project moves to a fixed version.
+- Circuit offers only fixed versions. It always offers the version that is nearest to the version of the project.
+- In CI, the command stops and shows the fixed versions.
+- Circuit does not update automatically to a version with the problem.
 
 To publish a fix:
 
-1. Fix it on each supported line. Release the newest (`1.16.0`) first. Then release each backport (`1.9.5`) from a branch for its line, tagged `v1.9.5`.
-2. On GitHub, go to **Security > Advisories > New draft security advisory**. Fill in ecosystem npm, package `@takodotid/circuit`, the affected range for each line, the patched versions, and the severity.
-3. Publish it. Every Circuit sees it within 2 minutes.
-4. To show it on npm installs too, run `npm deprecate "@takodotid/circuit@<range>" "Security: GHSA-..., update to 1.16.0 or 1.9.5"`. This needs an npm login.
+1. Fix the problem on each line that gets fixes.
+2. Release the newest version (`1.16.0`) first. Then release each backport (`1.9.5`) from a branch for its line, with the tag `v1.9.5`.
+3. On GitHub, go to **Security > Advisories > New draft security advisory**.
+4. Select npm, and enter the package `@takodotid/circuit`.
+5. For each line, enter the range of versions with the problem, and the fixed version. Then select the severity.
+6. Publish the advisory. All installations of Circuit see it in a maximum of 2 minutes.
+7. Log in to npm. To show a warning to users who install from npm, run `npm deprecate "@takodotid/circuit@<range>" "Security: GHSA-..., update to 1.16.0 or 1.9.5"`.
 
-Never unpublish a version, because projects pin it. If someone changed a binary itself, also delete its files from the GitHub release.
+Do not remove a version from npm, because projects pin it. If an attacker changed a binary, also delete the files of that binary from the GitHub release.
 
 ## Signed releases
 
-The release workflow signs each release's `SHA256SUMS` with Circuit's Ed25519 release key, the repository secret `RELEASE_SIGNING_KEY`, in two formats:
+The release workflow signs the `SHA256SUMS` file of each release with the Ed25519 release key of Circuit. The key is in the repository secret `RELEASE_SIGNING_KEY`. The workflow makes two signatures:
 
-| File                | Format               | Checked by                                                                                                       |
-| ------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `SHA256SUMS.sig`    | Ed25519, base64      | Circuit, when it updates itself, on `circuit update`, and when it downloads a project's version                  |
-| `SHA256SUMS.sshsig` | `ssh-keygen -Y sign` | The install commands (`curl ... \| sh`, `irm ... \| iex`), and Tako's Homebrew tap before it updates its formula |
+| File                | Format               | Used by                                                                                                               |
+| ------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `SHA256SUMS.sig`    | Ed25519, base64      | Circuit, when it updates automatically, when you run `circuit update`, and when it downloads the version of a project |
+| `SHA256SUMS.sshsig` | `ssh-keygen -Y sign` | The installers (`curl ... \| sh` and `irm ... \| iex`), and the Homebrew tap of Tako before it updates its formula    |
 
-Circuit and the installers install a binary only when a key they carry signed `SHA256SUMS` and the binary matches it. The installers use `ssh-keygen -Y verify`, because PowerShell 5.1 and macOS's `openssl` have no Ed25519. Without `ssh-keygen`, they install nothing.
+Circuit and the installers contain the public keys. They install a binary only if one of these keys signed `SHA256SUMS`, and if the binary matches `SHA256SUMS`.
 
-To change the key, add the new public key beside the old one in `src/cli/signing.ts`, in both installers, and in the tap's `scripts/circuit-release.allowed_signers` (takodotid/homebrew-tap), and release. Then switch the secret to the new private key.
+The installers use `ssh-keygen -Y verify`, because PowerShell 5.1 and the `openssl` of macOS do not have Ed25519. Without `ssh-keygen`, the installers do not install Circuit.
+
+To change the key:
+
+1. Add the new public key next to the previous key in `src/cli/signing.ts` and in the two installers.
+2. Add the new public key to `scripts/circuit-release.allowed_signers` in the tap (`takodotid/homebrew-tap`).
+3. Release a version.
+4. Change the repository secret to the new private key.
 
 ## How secrets are encrypted
 
-Each value in a secrets file is encrypted on its own. The names stay readable, so git shows which secret changed.
+Circuit encrypts each value in a secrets file independently. It does not encrypt the names. Thus, git shows which secret changed.
 
-- AES-256-GCM, with a new random 12-byte IV for each value. A value changed by hand fails to open, instead of opening wrong.
-- The key is made from the file's password by scrypt (N = 2^17, r = 8, p = 1), with a random 16-byte salt per file. A new password gets a new salt.
-- The secret's name is bound to its value as additional data, so a value moved to another name doesn't open.
-- The password is never in the file. [Secrets](https://circuit.tako.id/guide/secrets) says where Circuit gets it.
-- Studio decrypts in the browser with the same scheme. The password never leaves the page.
+- **Encryption.** Circuit uses AES-256-GCM, with a new random 12-byte IV for each value. If a person changes an encrypted value manually, the value does not open.
+- **Key:** scrypt (N = 2^17, r = 8, p = 1) makes the key from the password of the file. Each file has a random 16-byte salt. A new password gets a new salt.
+- **Name.** The encryption authenticates the name of the secret together with its value. If a person moves a value to a different name, the value does not open.
+- **Password.** The password is not in the file. [Secrets](https://circuit.tako.id/guide/secrets) tells you where Circuit gets the password.
+- **Studio.** Studio decrypts the values in the browser with the same algorithms. The password stays in the page.
 
-Circuit asks for a password of at least 12 characters. If you leave it empty, Circuit makes one of 32 characters.
+A password must have a minimum of 12 characters. If you do not enter a password, Circuit makes a password of 32 characters.

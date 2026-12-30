@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: VLANs. The reader puts each port of a switch in a VLAN, sends a broadcast or a message, and sees who gets it, with the switch's Circuit file written beside it.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import type { Point } from "../travel";
@@ -34,7 +32,6 @@ const ports: Port[] = [
 const SWITCH: Point = [335, 50];
 const DEVICE_Y = 196;
 
-// Every port starts in one VLAN, as on a switch nobody has split yet.
 const chosen = ref<Record<string, Choice>>(Object.fromEntries(ports.map((entry) => [entry.port, "home"])));
 const lastChanged = ref<string>();
 
@@ -45,13 +42,11 @@ const said = ref<{ kind: "good" | "bad" | "warn"; word?: string; text: string }>
 const heard = ref<string[]>([]);
 const busy = ref(false);
 
-// One moving packet per port, so a broadcast can reach every port at once.
 const runners = ports.map(() => useTravel());
 
 const vlanOf = (port: string) => vlans.find((vlan) => vlan.name === chosen.value[port]);
 const portOf = (port: string) => ports.find((entry) => entry.port === port)!;
 
-/** Where the cable of a port meets the switch: under one of its six sockets. */
 const socketOf = (index: number): Point => [SWITCH[0] - 21 + index * 8.4, SWITCH[1] + 12];
 
 const noteOf = (port: string) => {
@@ -70,7 +65,6 @@ function pick(port: string, event: Event) {
     setVlan(port, (event.target as HTMLSelectElement).value as Choice);
 }
 
-/** The switch's file, as the reader has set the ports. */
 const file = computed(() => {
     const lines = [
         'import { as64500 } from "../../circuit";',

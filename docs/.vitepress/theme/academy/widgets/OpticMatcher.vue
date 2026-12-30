@@ -1,23 +1,21 @@
 <script setup lang="ts">
-// Lesson: choosing a device. For a link of the two-site provider from the lesson on roles, the reader picks an optic for each end and the fiber between them. The link comes up, or is refused with the reason.
-
 import { computed, ref, watch } from "vue";
 
 type Cage = "SFP+" | "SFP28" | "QSFP+" | "QSFP28";
 type Fiber = "OM3" | "OM4" | "OS2";
+
+type Meters = number;
 
 type Optic = {
     name: string;
     form: Cage;
     gigabits: number;
     medium: "multimode" | "single mode";
-    /** How far it reaches on each kind of fiber, in meters. */
-    reach: Partial<Record<Fiber, number>>;
-    /** Fibers in the cable, both directions together. */
+    reach: Partial<Record<Fiber, Meters>>;
     fibers: number;
 };
 
-// Reaches as Wikipedia's pages on 10, 25, 40, and 100 Gigabit Ethernet give them.
+/** The distances are from the Wikipedia pages about Ethernet. */
 const optics: Optic[] = [
     { name: "10GBASE-SR", form: "SFP+", gigabits: 10, medium: "multimode", reach: { OM3: 300, OM4: 400 }, fibers: 2 },
     { name: "10GBASE-LR", form: "SFP+", gigabits: 10, medium: "single mode", reach: { OS2: 10_000 }, fibers: 2 },
@@ -39,12 +37,9 @@ const fiberNames: Record<Fiber, string> = {
 type End = {
     device: string;
     kind: "router" | "switch" | "server";
-    /** The port's name in Circuit, when the device is ours. */
     port?: string;
-    /** What the platform calls the port. */
     spelled: string;
     cage: Cage;
-    /** The speed the port runs at without being told, in Gbit/s. */
     gigabits: number;
 };
 
@@ -110,7 +105,6 @@ watch([opticA, opticB, fiber], () => {
 
 const find = (name: string) => optics.find((optic) => optic.name === name);
 
-/** Whether an optic goes into a cage and runs there. A newer cage also takes the older optic of its shape. */
 function fits(cage: Cage, optic: Optic): boolean {
     return cage === optic.form || (cage === "SFP28" && optic.form === "SFP+") || (cage === "QSFP28" && optic.form === "QSFP+");
 }
@@ -194,7 +188,6 @@ const said = computed(() => {
         : { kind: "bad", word: "No link", text: result.value.text };
 });
 
-/** The ports in Circuit, once the link is up: ours only, with the speed where an optic is slower than its cage. */
 const code = computed(() => {
     if (!tried.value || !result.value?.ok) return "";
     const optic = find(opticA.value)!;

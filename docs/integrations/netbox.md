@@ -1,63 +1,70 @@
 ---
-description: Sync the devices, ports, VLANs, addresses, and cables in your project into NetBox.
+description: Sync the devices, ports, VLANs, addresses, and cables in your project to NetBox.
 ---
 
 # NetBox
 
-`circuit sync netbox` writes what your project says into [NetBox](https://netbox.dev). Racks, power, and anything else you keep in NetBox stay yours. [How sync works](/integrations/) explains the plan, CI, and several networks.
+`circuit sync netbox` writes the data of your project into [NetBox](https://netbox.dev). Circuit does not change the racks, the power data, or other objects that you keep in NetBox. For the plan, for CI, and for projects with more than one network, refer to [How sync works](/integrations/).
 
-## What it syncs
+## Data
 
-| In NetBox        | From your project                                                                                                                      |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Site             | Each `site`, with its `description` from `circuit({ sites })`                                                                          |
-| Device           | Its `site`, `role`, platform, and `model`, which becomes the device type                                                               |
-| Port             | Every port of the model. One the file doesn't write is off, as on the device                                                           |
-| Interface        | LAGs, VLAN interfaces, bridges, loopbacks, and tunnels                                                                                 |
-| VLAN             | One for each site and VLAN ID                                                                                                          |
-| VRF              | Each VRF of a device                                                                                                                   |
-| IP address       | Each address on a port or interface, and the [others the project knows](/reference/cli#addresses), such as BGP neighbors and next hops |
-| IP range         | Each DHCP pool                                                                                                                         |
-| Prefix           | Each subnet an interface is on. It gets the VLAN and site                                                                              |
-| Container prefix | Each prefix in `routing.bgp.originated_prefixes`                                                                                       |
-| Cable            | Each `link`                                                                                                                            |
+| In NetBox        | From your project                                                                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Site             | Each `site`, with its `description` from `circuit({ sites })`                                                                                   |
+| Device           | Its `site`, `role`, platform, and `model`. The model becomes the device type.                                                                   |
+| Port             | Each port of the model. A port that is not in the file is off, the same as on the device.                                                       |
+| Interface        | The LAGs, VLAN interfaces, bridges, loopbacks, and tunnels                                                                                      |
+| VLAN             | One VLAN for each site and VLAN ID                                                                                                              |
+| VRF              | Each VRF of a device                                                                                                                            |
+| IP address       | Each address on a port or an interface, and the [other addresses in the project](/reference/cli#addresses), such as BGP neighbors and next hops |
+| IP range         | Each DHCP pool                                                                                                                                  |
+| Prefix           | Each subnet of an interface. The prefix gets the VLAN and the site of the interface.                                                            |
+| Container prefix | Each prefix in `routing.bgp.originated_prefixes`                                                                                                |
+| Cable            | Each `link`                                                                                                                                     |
 
-- A port has the device's own name for it, such as `sfp28-1`. Its label is Circuit's name, such as `25g-1`.
-- Ports and interfaces carry their description, MTU, VRF, LAG, bridge, and VLANs.
-- The address equal to `connection.host` is the device's primary address.
+- The name of a port in NetBox is its name on the device, such as `sfp28-1`. The label of the port is its name in Circuit, such as `25g-1`.
+- Ports and interfaces have their description, MTU, VRF, LAG, bridge, and VLANs. A port also has its `speed`, if the project sets it.
+- If an address is the same as `connection.host`, it is the primary address of the device.
 
-## What it changes and deletes
+## Changes and deletions
 
-Circuit puts the tag `circuit` on everything it makes, and changes or deletes only objects with that tag.
+Circuit puts the tag `circuit` on each object that it makes. It changes or deletes only objects with that tag.
 
-| In NetBox                                 | What Circuit does                                                     |
-| ----------------------------------------- | --------------------------------------------------------------------- |
-| Has the tag, and differs from the project | Changes it, and keeps the tags you added                              |
-| Has the tag, and is gone from the project | Deletes it                                                            |
-| Has no tag, such as a site your team made | Uses it, but never changes it. The plan lists it under **Left alone** |
+| Object in NetBox                                                     | Behavior of Circuit                                                                                                     |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| The object has the tag, and is different from the project            | Circuit changes the object, and keeps the tags that you added.                                                          |
+| The object has the tag, and is not in the project                    | Circuit deletes the object.                                                                                             |
+| The object does not have the tag, such as a site that your team made | Circuit uses the object, but does not change it. The plan shows the object below "Circuit does not change these items". |
 
 ::: warning Device types with interface templates
-NetBox makes the ports itself when a device type has interface templates. Those ports have no tag, so Circuit never updates them. Use a device type without interface templates.
+Use a device type without interface templates. If a device type has interface templates, NetBox makes the ports automatically. Those ports do not have the tag. Thus, Circuit does not update them.
 :::
 
-The plan also lists what NetBox has no place for:
+The plan also shows the data that NetBox cannot contain:
 
-- BGP sessions, because NetBox needs a plugin for them.
-- A `link` to a device that is not in the project, because the cable has nothing to end on.
-- A `link` that goes `through` a carrier, because NetBox keeps a carrier's line as a circuit, not a cable.
-- Prefixes routed elsewhere that no interface of yours is on.
+- BGP sessions, because NetBox needs a plugin for them
+- A `link` to a device that is not in the networks with this NetBox, because the cable has no second end
+- A `link` that goes `through` a carrier, because NetBox keeps the line of a carrier as a circuit, not as a cable
+- Prefixes that you route to a different network, and that are not on one of your interfaces
+- The LAG of an EoIP tunnel, because NetBox does not put a virtual interface in a LAG. NetBox shows the tunnel without the LAG.
 
 ## Before you start
 
-1. **Use NetBox 4.2 or later.**
-2. **Make an API token that can write**, under your user's API Tokens in NetBox. The user must be able to view, add, change, and delete each kind of object below.
-3. **Give every device a `role`**, such as `role: "Edge router"`. NetBox needs one, so `circuit validate` stops on a device without it. If NetBox has no role of that name yet, Circuit adds it.
+1. **Version.** Use NetBox 4.2 or a newer version.
+2. **API token.** In NetBox, make an API token with write access, in **API Tokens** of your user. Circuit accepts a version 1 token or a version 2 token.
+3. **Permissions.** Give the user permission to view, add, change, and delete each type of object in the list below.
+4. **Role.** Give each device a `role`, such as `role: "Edge router"`. NetBox does not accept a device without a role. Thus, `circuit validate` shows an error for that device. If NetBox does not have the role, Circuit adds it.
 
-::: details The kinds of object the token needs
-Tags, sites, manufacturers, platforms, device types, device roles, VRFs, VLANs, devices, interfaces, prefixes, IP ranges, IP addresses, and cables.
+::: details The types of objects for the token
+
+- Tags, sites, manufacturers, and platforms
+- Device types, device roles, and devices
+- VRFs, VLANs, prefixes, IP ranges, and IP addresses
+- Interfaces and cables.
+
 :::
 
-## Set it up
+## Configuration
 
 ```ts
 // circuit.ts
@@ -74,7 +81,7 @@ circuit secrets set NETBOX_API_TOKEN
 
 ## Sync NetBox
 
-`circuit sync netbox` shows a plan such as this one, then asks:
+`circuit sync netbox` shows a plan such as this one, and then a prompt:
 
 ```
 NetBox: 3 change(s)
@@ -83,10 +90,10 @@ NetBox: 3 change(s)
       description: null to "edge-02 25g-1"
   - dcim/devices edge-old
 
-  dcim/devices: 1 to create, 0 to change, 1 to delete
-  dcim/interfaces: 0 to create, 1 to change, 0 to delete
+  dcim/devices: 1 to add, 0 to change, 1 to delete
+  dcim/interfaces: 0 to add, 1 to change, 0 to delete
 
-Left alone:
-  dcim/sites dc-1: in NetBox without the tag circuit, so Circuit uses it as it is.
-  BGP sessions (4): NetBox has no place for them without a plugin.
+Circuit does not change these items:
+  dcim/sites dc-1: Circuit uses this object, but does not change it, because it does not have the tag circuit.
+  BGP sessions (4): NetBox cannot contain them without a plugin.
 ```

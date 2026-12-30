@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: routing tables. The reader sends a packet from the internet to an address in their block that nothing uses. It bounces between two routers until its TTL runs out. Then the reader adds a blackhole route and sends again.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import { RouteTable } from "./RouteLookup";
@@ -36,8 +34,7 @@ const yourTable = computed<Entry[]>(() => [
     { prefix: "0.0.0.0/0", to: "provider", says: "the provider, 203.0.113.1" },
 ]);
 
-/** The entry a table uses for an address: the longest prefix that holds it. */
-function decide(table: readonly Entry[], address: number): Entry | undefined {
+function longestMatch(table: readonly Entry[], address: number): Entry | undefined {
     return table
         .filter((entry) => RouteTable.contains(prefixOf(entry.prefix), address))
         .sort((a, b) => prefixOf(b.prefix).length - prefixOf(a.prefix).length)[0];
@@ -51,10 +48,7 @@ const destination = ref("198.51.100.200");
 
 type Hop = { at: "provider" | "yours"; ttl: number; entry?: Entry };
 
-/** Every router the packet passes, with the TTL it leaves with, until it is delivered or dropped. */
-// oxlint-disable-next-line vue/return-in-computed-property -- the loop below only ends by returning
-const journey = computed(() => {
-    const address = RouteTable.parseIPv4(destination.value)!;
+function journeyTo(address: number) {
     const hops: Hop[] = [];
     let at: "provider" | "yours" = "provider";
     let ttl = 64;
@@ -67,7 +61,7 @@ const journey = computed(() => {
             return { hops, end: "expired" as const, at };
         }
 
-        const entry = decide(at === "provider" ? providerTable : yourTable.value, address);
+        const entry = longestMatch(at === "provider" ? providerTable : yourTable.value, address);
         hops.push({ at, ttl, entry });
 
         if (!entry || entry.to === "drop") return { hops, end: "blackhole" as const, at };
@@ -75,15 +69,16 @@ const journey = computed(() => {
 
         at = at === "provider" ? "yours" : "provider";
     }
-});
+}
+
+const journey = computed(() => journeyTo(RouteTable.parseIPv4(destination.value)!));
 
 const { position, traveling, travel } = useTravel(320);
 const busy = ref(false);
 const ttlShown = ref(64);
 const said = ref<{ kind: "good" | "bad"; word?: string; text: string }>();
 
-/** How many legs to show moving before skipping to the end. */
-const SHOWN_LEGS = 6;
+const MOST_SHOWN_LEGS = 6;
 
 const point = (place: Place): [number, number] => [places[place].x, places[place].y];
 
@@ -107,7 +102,7 @@ async function send() {
         const next = hops[index + 1];
         if (!next) break;
 
-        if (index >= SHOWN_LEGS) {
+        if (index >= MOST_SHOWN_LEGS) {
             ttlShown.value = hops[hops.length - 1]!.ttl;
             break;
         }

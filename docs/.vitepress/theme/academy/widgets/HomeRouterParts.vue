@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: what is a network. The reader picks each job a home router does, sees where it sits in the one box at home, then sees the same jobs as separate boxes in an office.
-
 import { computed, ref } from "vue";
 
 type Job = "line" | "router" | "switch" | "wifi";

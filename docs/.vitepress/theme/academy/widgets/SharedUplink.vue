@@ -1,22 +1,19 @@
 <script setup lang="ts">
-// Lesson: what an ISP sells. The reader brings more broadband homes online on a shared uplink, and watches each home's share shrink while a business on DIA keeps its committed rate.
-
 import { computed, ref } from "vue";
 
-/** A made-up street: the numbers are chosen to be easy to follow, not taken from any provider. */
-const UPLINK = 1000;
-const COMMITTED = 100;
+const UPLINK_MBPS = 1000;
+const COMMITTED_MBPS = 100;
 const HOMES = 40;
-const PLAN = 100;
+const PLAN_MBPS = 100;
 
-const SHARED = UPLINK - COMMITTED;
+const SHARED_MBPS = UPLINK_MBPS - COMMITTED_MBPS;
 const BAR = { left: 20, width: 660, top: 40, height: 46 };
 
 const busy = ref(4);
 
-const share = computed(() => Math.min(PLAN, SHARED / busy.value));
+const share = computed(() => Math.min(PLAN_MBPS, SHARED_MBPS / busy.value));
 const used = computed(() => share.value * busy.value);
-const scale = (rate: number) => (rate / UPLINK) * BAR.width;
+const scale = (rate: number) => (rate / UPLINK_MBPS) * BAR.width;
 
 const homes = computed(() =>
     Array.from({ length: HOMES }, (_, index) => ({
@@ -30,17 +27,17 @@ const homes = computed(() =>
 const shown = (rate: number) => (Number.isInteger(rate) ? String(rate) : rate.toFixed(1));
 
 const said = computed(() => {
-    if (share.value >= PLAN)
+    if (share.value >= PLAN_MBPS)
         return {
             kind: "good",
             word: "Full speed",
-            text: `${busy.value} ${busy.value === 1 ? "home needs" : "homes need"} ${busy.value * PLAN} Mbit/s, and ${SHARED} Mbit/s is there to share. Add more busy homes.`,
+            text: `${busy.value} ${busy.value === 1 ? "home needs" : "homes need"} ${busy.value * PLAN_MBPS} Mbit/s, and ${SHARED_MBPS} Mbit/s is there to share. Add more busy homes.`,
         };
 
     return {
         kind: "warn",
         word: "Shared",
-        text: `${SHARED} Mbit/s split ${busy.value} ways is ${shown(share.value)} Mbit/s each. No promise is broken: broadband is sold as up to ${PLAN} Mbit/s. The business on DIA still gets its ${COMMITTED} Mbit/s, because that rate is committed.`,
+        text: `${SHARED_MBPS} Mbit/s split ${busy.value} ways is ${shown(share.value)} Mbit/s each. No promise is broken: broadband is sold as up to ${PLAN_MBPS} Mbit/s. The business on DIA still gets its ${COMMITTED_MBPS} Mbit/s, because that rate is committed.`,
     };
 });
 </script>
@@ -56,30 +53,30 @@ const said = computed(() => {
             class="ac-drawing"
             viewBox="0 0 700 230"
             role="img"
-            :aria-label="`An uplink of ${UPLINK} Mbit/s: ${COMMITTED} committed to a business, and ${busy} busy homes sharing ${SHARED}, ${shown(share)} Mbit/s each.`"
+            :aria-label="`An uplink of ${UPLINK_MBPS} Mbit/s: ${COMMITTED_MBPS} committed to a business, and ${busy} busy homes sharing ${SHARED_MBPS}, ${shown(share)} Mbit/s each.`"
         >
-            <text class="title" :x="BAR.left" :y="BAR.top - 12">The street's uplink to the provider: {{ UPLINK }} Mbit/s</text>
+            <text class="title" :x="BAR.left" :y="BAR.top - 12">The street's uplink to the provider: {{ UPLINK_MBPS }} Mbit/s</text>
             <rect class="free" :x="BAR.left" :y="BAR.top" :width="BAR.width" :height="BAR.height" />
-            <rect class="committed" :x="BAR.left" :y="BAR.top" :width="scale(COMMITTED)" :height="BAR.height" />
+            <rect class="committed" :x="BAR.left" :y="BAR.top" :width="scale(COMMITTED_MBPS)" :height="BAR.height" />
             <text class="inside" :x="BAR.left + 8" :y="BAR.top + 28">DIA</text>
             <rect
                 v-for="index in busy"
                 :key="index"
                 class="home-share"
-                :x="BAR.left + scale(COMMITTED) + scale(share) * (index - 1)"
+                :x="BAR.left + scale(COMMITTED_MBPS) + scale(share) * (index - 1)"
                 :y="BAR.top"
                 :width="scale(share)"
                 :height="BAR.height"
             />
             <rect class="frame" :x="BAR.left" :y="BAR.top" :width="BAR.width" :height="BAR.height" />
             <text class="caption" :x="BAR.left" :y="BAR.top + BAR.height + 20">
-                {{ COMMITTED }} committed to the business, {{ shown(used) }} used by homes, {{ shown(SHARED - used) }} free
+                {{ COMMITTED_MBPS }} committed to the business, {{ shown(used) }} used by homes, {{ shown(SHARED_MBPS - used) }} free
             </text>
 
             <g v-for="home in homes" :key="home.index" class="home" :class="{ on: home.busy }">
                 <path :d="`M${home.x - 11} ${home.y}l11 -10l11 10v12h-22z`" />
             </g>
-            <text class="caption" x="20" y="222">{{ HOMES }} homes, each sold "up to {{ PLAN }} Mbit/s". Filled: busy now.</text>
+            <text class="caption" x="20" y="222">{{ HOMES }} homes, each sold "up to {{ PLAN_MBPS }} Mbit/s". Filled: busy now.</text>
         </svg>
 
         <dl class="numbers">
@@ -89,11 +86,11 @@ const said = computed(() => {
             </div>
             <div>
                 <dt>The business on DIA gets</dt>
-                <dd>{{ COMMITTED }} <small>Mbit/s</small></dd>
+                <dd>{{ COMMITTED_MBPS }} <small>Mbit/s</small></dd>
             </div>
             <div>
-                <dt>Sold to the homes, against {{ SHARED }} shared</dt>
-                <dd>{{ HOMES * PLAN }} <small>Mbit/s</small></dd>
+                <dt>Sold to the homes, against {{ SHARED_MBPS }} shared</dt>
+                <dd>{{ HOMES * PLAN_MBPS }} <small>Mbit/s</small></dd>
             </div>
         </dl>
 

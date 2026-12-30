@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: project, an internet exchange. The reader turns each protection of a member port on or off, makes one member misbehave, and sees whether the rest of the exchange notices.
-
 import { computed, ref } from "vue";
 
 type Rule = "vlan" | "stp" | "lldp" | "storm";

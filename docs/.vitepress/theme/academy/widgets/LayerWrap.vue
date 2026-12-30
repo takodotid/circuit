@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: layers. The reader wraps a DNS question in one header per layer, in the order a laptop does, and sees what each header adds.
-
 import { computed, ref } from "vue";
 
 type LayerId = "transport" | "network" | "link" | "physical";
@@ -9,16 +7,12 @@ type Layer = {
     id: LayerId;
     number: number;
     name: string;
-    /** What the layer adds, in a few words. */
     adds: string;
-    /** The values it writes. */
     fields: string;
     size: string;
-    /** Said when the reader adds it in the right place. */
     added: string;
 };
 
-// From the inside out: the order a sending device adds them.
 const layers: Layer[] = [
     {
         id: "transport",
@@ -58,7 +52,6 @@ const layers: Layer[] = [
     },
 ];
 
-// Offered in a mixed order, so the reader decides which comes next.
 const offered: LayerId[] = ["network", "physical", "transport", "link"];
 
 const wrapped = ref<LayerId[]>([]);

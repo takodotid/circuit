@@ -1,24 +1,16 @@
-// Hijacks and leaks lesson: prefixes as numbers, and route origin validation as RFC 6811 defines it. OriginCheck.vue and HijackSpread.vue share it.
-
-/** A prefix read into its family, its first address as a number, and its length. */
 export type Parsed = { family: 4 | 6; value: bigint; length: number };
 
-/** A ROA as a validator hands it to routers: a prefix, the longest length allowed inside it, and the one AS that may originate it. */
 export type Roa = { prefix: string; maxLength: number; asn: number };
 
-/** What origin validation says about a route. Invalid is split by the reason, which RFC 6811 does not name but a reader needs. */
 export type Validity = "valid" | "invalid-origin" | "invalid-length" | "not-found";
 
 export type Verdict = {
     state: Validity;
-    /** The ROAs whose prefix holds the route's prefix. */
     covering: Roa[];
-    /** The covering ROAs that also name the route's origin and allow its length. */
     matching: Roa[];
 };
 
 export class Rov {
-    /** How many bits an address of the family has. */
     private static bits(family: 4 | 6) {
         return family === 4 ? 32 : 128;
     }
@@ -47,7 +39,6 @@ export class Rov {
         return groups.reduce((sum, group) => sum * 65536n + BigInt(parseInt(group, 16)), 0n);
     }
 
-    /** A prefix such as `192.0.2.0/24` or `2001:db8:a00::/40`, or a sentence saying what is wrong with it. */
     static parsePrefix(text: string): Parsed | string {
         const [address, length, extra] = text.trim().split("/");
         if (!address || length === undefined || extra !== undefined || !/^\d{1,3}$/.test(length)) {
@@ -68,7 +59,6 @@ export class Rov {
         return { family, value, length: bits };
     }
 
-    /** A ROA covers a route when the route's prefix is the ROA's own or inside it. */
     static covers(roa: Parsed, route: Parsed): boolean {
         if (roa.family !== route.family || roa.length > route.length) return false;
 
@@ -76,11 +66,6 @@ export class Rov {
         return roa.value >> shift === route.value >> shift;
     }
 
-    /**
-     * Route origin validation, after RFC 6811: not found when no ROA covers the route; valid when a covering ROA gives the route's origin and allows its length; invalid otherwise.
-     *
-     * An invalid route is too long when a covering ROA gives its origin but none allows its length. It has the wrong origin when no covering ROA gives its origin at all.
-     */
     static validate(roas: readonly Roa[], prefix: string, origin: number): Verdict {
         const route = Rov.parsePrefix(prefix);
         if (typeof route === "string") throw new Error(route);
@@ -98,7 +83,6 @@ export class Rov {
         return { state: "invalid-origin", covering, matching };
     }
 
-    /** Whether a prefix is the given one or inside it. */
     static inside(prefix: string, outer: string): boolean {
         const inner = Rov.parsePrefix(prefix);
         const block = Rov.parsePrefix(outer);

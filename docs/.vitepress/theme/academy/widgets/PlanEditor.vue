@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: writing a network down. The reader edits a router's file with toggles, or changes the router by hand, and reads the plan Circuit makes.
-
 import { computed, reactive } from "vue";
 import { RouterFile } from "./PlanEditor";
 import type { Edits } from "./PlanEditor";
@@ -15,7 +13,6 @@ const fileEdits: { key: keyof Edits; label: string }[] = [
 
 const file = computed(() => RouterFile.of(edits));
 
-// The plan as `circuit diff` printed it, without the indent, so each line starts with its mark.
 const plan = computed(() =>
     (RouterFile.PLANS[RouterFile.key(edits)] ?? "")
         .split("\n")
@@ -25,7 +22,6 @@ const plan = computed(() =>
 
 const changesMade = computed(() => fileEdits.some((edit) => edits[edit.key]) || edits.drift);
 
-/** What each part of the plan means, in words. */
 const meanings = computed(() => {
     const said: string[] = [];
 

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: running it day to day. The reader reviews three pull requests against the colocation example, asks a reviewer's questions of each, and approves or asks for changes. Every validate and diff output is Circuit's own, run on the example; diff compares against the example's own render, which stands in for the device.
-
 import { computed, ref } from "vue";
 
 type Question = "ci" | "scope" | "who" | "undo";
@@ -38,7 +36,7 @@ const pulls: Pull[] = [
             "},",
         ].join("\n"),
         highlight: [5],
-        ci: "$ circuit validate\n✔ 3 device(s), no errors.",
+        ci: "$ circuit validate\n✔ 6 device(s), no errors.",
         plan: [
             "$ circuit diff tor-01",
             "tor-01: 7 command(s) in 1 step(s)",
@@ -77,8 +75,8 @@ const pulls: Pull[] = [
             "}),",
         ].join("\n"),
         highlight: [6],
-        ci: '$ circuit validate\ntenants/index.ts:9: merge: parts.tor-01.interfaces.ethernet.10g-1.description is written twice with two values: "terramix server 1" in tenants/terramix.ts:72, and "elemech server 1" in tenants/elemech.ts:17. One name holds one value: rename one, or make both the same.\n\n1 error(s).',
-        plan: '$ circuit diff tor-01\ntenants/index.ts:9: merge: parts.tor-01.interfaces.ethernet.10g-1.description is written twice with two values: "terramix server 1" in tenants/terramix.ts:72, and "elemech server 1" in tenants/elemech.ts:17. One name holds one value: rename one, or make both the same.\n\n1 error(s).',
+        ci: '$ circuit validate\ntenants/index.ts:7: merge: parts.tor-01.interfaces.ethernet.10g-1.description has two values: "terramix server 1" in tenants/terramix.ts:74, and "elemech server 1" in tenants/elemech.ts:17. A name can have only one value. Change one of the names, or make the two values the same.\n\n1 error(s).',
+        plan: '$ circuit diff tor-01\ntenants/index.ts:7: merge: parts.tor-01.interfaces.ethernet.10g-1.description has two values: "terramix server 1" in tenants/terramix.ts:74, and "elemech server 1" in tenants/elemech.ts:17. A name can have only one value. Change one of the names, or make the two values the same.\n\n1 error(s).',
         answers: {
             ci: "No. Circuit stops while reading the files: the files of Terramix and Elemech both write port 10g-1 on tor-01, with two descriptions. It is the port of Terramix's server 1.",
             scope: "There is no plan yet: an error stops diff and apply. Had it gone out, Terramix's server 1 would have lost its networks.",
@@ -112,13 +110,13 @@ const pulls: Pull[] = [
         highlight: [5],
         ci: [
             "$ circuit validate",
-            "  error  edge-01: routeros cannot express monitoring.snmp.users.monitor.auth sha256: Circuit writes SHA1 only on RouterOS (SHA-2 comes with RouterOS 7.26, not tested yet)",
+            '  error  edge-01: routeros cannot use monitoring.snmp.users.monitor.auth sha256: On RouterOS, Circuit writes only SHA1. RouterOS 7.26 adds SHA-2, and that version was not tested. Write auth: "sha1".',
             "",
             "1 error(s).",
         ].join("\n"),
         plan: [
             "$ circuit diff edge-01",
-            "  error  edge-01: routeros cannot express monitoring.snmp.users.monitor.auth sha256: Circuit writes SHA1 only on RouterOS (SHA-2 comes with RouterOS 7.26, not tested yet)",
+            '  error  edge-01: routeros cannot use monitoring.snmp.users.monitor.auth sha256: On RouterOS, Circuit writes only SHA1. RouterOS 7.26 adds SHA-2, and that version was not tested. Write auth: "sha1".',
             "",
             "1 error(s).",
         ].join("\n"),

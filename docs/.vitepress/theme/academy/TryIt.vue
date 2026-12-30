@@ -1,8 +1,5 @@
 <script setup lang="ts">
-// A frame around something to play with, marked the way a manual marks an exercise.
-
 defineProps<{
-    /** What to do, in a few words. */
     title?: string;
 }>();
 </script>

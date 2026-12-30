@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: choosing a device. The reader states what a device must do: how many routes, how much traffic, and whether it tracks connections. The widget shows the kind of device that fits, why, and how many packets a second that is.
-
 import { computed, ref } from "vue";
 
 type Routes = "few" | "thousands" | "full";
@@ -29,8 +27,8 @@ const workChoices: { id: Work; label: string }[] = [
     { id: "track", label: "Track every connection, for a stateful firewall or NAT" },
 ];
 
-/** Packets a second at the chosen rate and frame size. Each frame also takes 20 bytes of preamble and gap on the wire. */
-const packetsPerSecond = computed(() => (gigabits.value ? (gigabits.value * 1e9) / ((frameBytes.value + 20) * 8) : 0));
+const PREAMBLE_AND_GAP_BYTES = 20;
+const packetsPerSecond = computed(() => (gigabits.value ? (gigabits.value * 1e9) / ((frameBytes.value + PREAMBLE_AND_GAP_BYTES) * 8) : 0));
 
 function millions(count: number): string {
     const value = count / 1e6;

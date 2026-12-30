@@ -1,116 +1,146 @@
 ---
-description: What to know before you run Circuit on a Raisecom ROS switch, and how each feature is built, limited, and tested there.
+description: The limits of each Circuit feature on a Raisecom ROS switch, the test results, and the facts that you must know before the first apply.
 ---
 
 # Raisecom ROS
 
-Raisecom ROS 6.5, tested on a RAX721-C-6C48 with ROS 6.5.2. Write `platform: "raisecom-ros"`. The [feature matrix](/reference/platforms#feature-matrix) lists every feature.
+Circuit configures switches with Raisecom ROS 6.5. We tested it on a RAX721-C-6C48 with ROS 6.5.2. Write `platform: "raisecom-ros"`. The [feature matrix](/reference/platforms#feature-matrix) shows all the features.
+
+<DevicePanel platform="raisecom-ros" model="RAX721-C-6C48" />
 
 ## Before the first apply
 
-- **Check the version yourself.** Circuit doesn't check it on Raisecom ROS. It writes for ROS 6.5.
-- **OSPF in a VRF is refused.** A RAX721 restarted minutes after a plan removed one, with no cause in its log.
-- **NETCONF stays on.** The switch answers it on port 830 whatever is set, and ROS 6.5.2 has no line that turns it off.
-- **The switch answers time queries** whenever it takes time from `system.ntp`, and nothing stops it. See [NTP server](#ntp-server).
-- **BPDU guard and ARP inspection hold for the whole switch**, not for one port. See [Switching](#switching).
+- **Check the version.** Circuit does not check the version on Raisecom ROS. It writes the config for ROS 6.5.
+- **Circuit rejects OSPF in a VRF.** Some minutes after a plan removed OSPF from a VRF, a RAX721 restarted. Its log showed no cause.
+- **You cannot disable NETCONF.** The switch always replies to NETCONF on port 830. ROS 6.5.2 has no line that disables it.
+- **The switch replies to time queries** when it gets the time from `system.ntp`. You cannot stop these replies. Refer to [NTP server](#ntp-server).
+- **BPDU guard and ARP inspection apply to the full switch**, not to one port. Refer to [Switching](#switching).
+- **Circuit removes the factory SNMP communities.** The plan always removes `public` and `private`.
+- **Each user is an `admin`.** Circuit rejects the other roles and `system.aaa`.
 
-Experimental features need `--experimental`, and are yours to test:
+An experimental feature needs `--experimental`. Before you use an experimental feature, test it.
 
-| Experimental                                                                               | What was seen                                       |
-| ------------------------------------------------------------------------------------------ | --------------------------------------------------- |
-| [BPDU guard](#bpdu-guard), DHCP snooping, [ARP inspection](#arp-inspection)                | Only their syntax was tried, on a switch in service |
-| [Private VLANs](#private-vlans)                                                            | Taken, but no frame crossed it                      |
-| [uRPF](#urpf), [OSPF's newer settings](#ospf)                                              | Held back because of the restart above              |
-| [BGP and its route policies](#bgp-and-route-policies), [IS-IS's leak into level 1](#is-is) | Taken, but no session came up and no route passed   |
-| [Classes and trust](#quality-of-service)                                                   | Taken on spare ports, but no packet was sorted      |
-| [DHCP server and relay](#dhcp-server-and-relay)                                            | No client has asked for an address yet              |
+| Experimental                                                                                    | Result of the tests                                                                       |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| [BPDU guard](#bpdu-guard), DHCP snooping, [ARP inspection](#arp-inspection)                     | Only the syntax was tested, on a switch in service.                                       |
+| [Private VLANs](#private-vlans)                                                                 | The switch accepted them, but no frame went through it.                                   |
+| [uRPF](#urpf), [newer OSPF settings](#ospf)                                                     | They need `--experimental` because of the [restart of a RAX721](#before-the-first-apply). |
+| [BGP and its route policies](#bgp-and-route-policies), [the leak of IS-IS into level 1](#is-is) | The switch accepted them, but no session came up and no route went through a policy.      |
+| [Classes and trust](#quality-of-service)                                                        | Ports that were not in service accepted them, but the switch sorted no packet.            |
+| [DHCP server and relay](#dhcp-server-and-relay)                                                 | No client tried to get an address.                                                        |
 
 ## Switching
 
 ### BPDU guard
 
-- With `bpdu_guard`, write `edge` on each port that runs spanning tree.
-- BPDU guard is one setting for the whole switch, and the switch finds edge ports by itself.
+- BPDU guard is one setting for the full switch, and the switch automatically finds the edge ports.
+- If you use `bpdu_guard`, write `edge: true` or `edge: false` on each port that runs spanning tree.
+- If a port has `edge: true`, also write `bpdu_guard` on it.
+- Circuit rejects BPDU guard together with a LAG that switches.
+
+### LAGs
+
+A LAG only switches. Circuit rejects addresses, a VRF, and uRPF on a LAG. It also rejects `mtu`, `stp`, `storm_control`, `mac_limit`, `ethertypes`, and QinQ there.
+
+### Storm control and limits
+
+- `storm_control` accepts `pps` from 1 to 262143, not `percent`. Circuit rejects `multicast`.
+- `mac_limit` is from 1 to 1024.
+- A rate limit is an integer in kbit/s. It must not be above the speed of the port.
+- A burst is an integer in kB of 1000 bytes, from 1000 to 4096000 bytes.
 
 ### Hardware ACLs
 
-- An ACL's name takes 29 characters at most.
-- A rule matches one TCP or UDP port, so write a rule for each port of a range.
-- Circuit builds an IPv4 list and an IPv6 list, named after the ACL with `-v4` and `-v6`.
-- Each list ends with a rule that lets the rest through.
+- The name of an ACL has a maximum of 29 characters.
+- A rule matches one TCP or UDP port. For a range of ports, write a rule for each port.
+- Circuit builds an IPv4 list and an IPv6 list. Their names are the name of the ACL with `-v4` and `-v6`.
+- Each list ends with a rule that accepts all other packets. If a rule before it matches all packets, Circuit does not write this last rule.
+- Circuit rejects `description`, `rate`, and `if.vlan` in a rule.
 
 ### Ports bound to hosts
 
-`bound_to` is refused. IP source guard is one setting for the whole switch, and drops IP on every port that is not trusted.
+Circuit rejects `bound_to`. IP source guard is one setting for the full switch, and it discards IP packets on each port that is not trusted.
 
 ### Private VLANs
 
-Experimental: the switch took them, but no frame crossed it.
+Private VLANs are experimental. The switch accepted them, but no frame went through it.
 
 ### ARP inspection
 
-Experimental: it turns on for every port at once, so a switch in service only parsed it.
+ARP inspection is experimental. It starts on all ports at the same time. Thus a switch in service only parsed the lines.
 
 ## Interfaces
 
+### Addresses
+
+- A routed port, a VLAN interface, and a loopback can have only IPv4 addresses.
+- Circuit rejects `speed` and `mtu` on a port, and `description` and `mtu` on a VLAN interface.
+
 ### uRPF
 
-Experimental, and for IPv4 only. Circuit sends it only with `--experimental`, since the [restart of a RAX721](#before-the-first-apply).
+uRPF is experimental, and it is only for IPv4. Because of the [restart of a RAX721](#before-the-first-apply), Circuit sends uRPF only with `--experimental`.
 
 ## Routing
 
+### Static routes
+
+A static route is only for IPv4, with a `next_hop` or `blackhole`. Circuit rejects `description` and `distance`.
+
 ### OSPF
 
-- OSPF in a VRF is refused, because of the [restart of a RAX721](#before-the-first-apply).
-- Write a loopback as `{}`. It forms no adjacency and takes no OSPF setting.
-- OSPF's newer settings are experimental: area types, ranges, timers, priority, NBMA links with their neighbors, and authentication.
+- Circuit rejects OSPF in a VRF, because of the [restart of a RAX721](#before-the-first-apply).
+- Write a loopback as `{}`. A loopback makes no adjacency and accepts no OSPF setting.
+- The newer OSPF settings are experimental. They are area types, ranges, timers, priority, authentication, and NBMA (non-broadcast multi-access) links with their neighbors.
+- Authentication is only with MD5.
 
 ### IS-IS
 
-The leak of level 2 routes into level 1 is experimental: the switch took it, but no route crossed its route-map.
+- IS-IS runs only for IPv4. It signs with HMAC-MD5 and uses one key for the two levels.
+- The leak of level 2 routes into level 1 is experimental. The switch accepted the leak, but no route went through its route-map.
 
 ### BGP and route policies
 
-- BGP carries IPv4 in the main table only.
-- The name of a policy, a route-map on the switch, takes 20 characters at most. So does the name of a prefix set, a prefix list.
-- `graceful_restart` is refused: ROS has only its timers.
-- BGP and its route policies are experimental: the switch took them, but no session came up and no route crossed a route-map.
+- BGP is only for IPv4, and only in the main routing table.
+- On the switch, a policy is a route-map, and a prefix set is a prefix list. Each name has a maximum of 20 characters.
+- If you write `hold_time` or `keepalive`, write the two of them.
+- Circuit rejects `graceful_restart`, because ROS has only the timers of graceful restart. It also rejects `max_prefixes`, `ttl_security`, `passive`, and `role`.
+- BGP and its route policies are experimental. The switch accepted them, but no session came up, and no route went through a route-map.
 
 ## Firewall and NAT
 
-Circuit builds no firewall here, so no NAT and no NAT64. Filter with [hardware ACLs](#hardware-acls).
+Circuit builds no firewall here. Thus there is no NAT and no NAT64. To filter packets, use [hardware ACLs](#hardware-acls).
 
 ## IPsec
 
-Not on this platform: the switch doesn't encrypt what it forwards.
+Circuit rejects IPsec here, because the switch does not encrypt the traffic that it forwards.
 
 ## Quality of service
 
 ### Classes and trust
 
-- A device takes 8 classes at most, as a port has 8 queues.
-- Write `qos_trust` on ports. A VLAN interface sorts nothing, so trust there is refused: write it on the VLAN's ports.
-- Experimental: a RAX721 took classes and both DSCP maps on spare ports, a switched one and routed ones, but no packet crossed them.
+- A device has a maximum of 8 classes, because a port has 8 queues.
+- Write `qos_trust` on ports. A VLAN interface sorts no packets, thus Circuit rejects trust there. Write `qos_trust` on the ports of the VLAN.
+- Classes and trust are experimental. On a RAX721, ports that were not in service accepted classes and the two DSCP maps. They were a switched port and routed ports. However, no packet went through them.
 
-| Refused                      | Why                                                                                                                                   |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Classes by PCP               | A port takes no PCP map. Trust in the PCP alone is trust in nothing                                                                   |
-| Classes beside a LAG         | No LAG has taken the trust settings                                                                                                   |
-| Schedulers, queue depth, RED | The switch has no queue scheduler to set: a port's flow-queue profile shapes each queue alone                                         |
-| Marking                      | Not built. A traffic policy on the port a packet arrives on marks what the switch switches within a VLAN too, not only what it routes |
-| Policing with two rates      | `rate-limit` and a policer profile take two rates and their bursts, but neither writes a DSCP on what exceeds                         |
+| Rejected                                              | Cause                                                                                                                                              |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Classes by PCP (the priority in a VLAN tag)           | A port accepts no PCP map. Trust in only the PCP has no effect.                                                                                    |
+| Classes together with a LAG                           | The trust settings were not tested on a LAG.                                                                                                       |
+| Schedulers, queue depth, RED (random early detection) | The switch has no queue scheduler that you can set. The flow-queue profile of a port shapes each queue independently.                              |
+| Marking                                               | Circuit does not build it. A traffic policy on the input port marks the packets that the switch routes, and also those that it switches in a VLAN. |
+| Policing with two rates                               | `rate-limit` and a policer profile accept two rates and their bursts. However, they do not write a DSCP on the packets above the rates.            |
 
-How the switch serves its queues by default is not known.
+The sequence in which the switch sends its queues by default is not known.
 
 ::: details How Circuit writes it
 
-- `default_class` takes queue 0. The other classes take queue 1 and on, in the order `qos.classes` lists them.
-- DSCP map 1 puts each DSCP into its class's queue. Each port that trusts the DSCP takes it.
-- Map 2 puts every DSCP in queue 0. Every other port takes it, as a routed port refuses to trust its own priority alone.
-- A packet without a DSCP, such as ARP, takes the port's priority, 0.
-- A switched port trusts the PCP until told otherwise, so Circuit writes `mls qos trust dscp` there. A routed port trusts the DSCP already.
-- A map in use can't change, so the plan lets the port go of it first and binds it again after.
-- A policer sets a local priority alone, and only for green.
+- `default_class` uses queue 0. The other classes use queue 1 and higher, in the sequence of `qos.classes`.
+- DSCP map 1 puts each DSCP into the queue of its class. Each port that trusts the DSCP uses this map.
+- Map 2 puts all DSCPs in queue 0. All other ports use this map, because a routed port cannot trust only its port priority.
+- A packet without a DSCP, such as an ARP packet, gets the priority of the port, which is 0.
+- By default, a switched port trusts the PCP. Thus Circuit writes `mls qos trust dscp` there. A routed port trusts the DSCP by default.
+- You cannot change a map while a port uses it. Thus the plan first removes the map from the port. After the change, the plan binds the map again.
+- A policer sets only a local priority, and only for green packets.
 
 :::
 
@@ -118,21 +148,23 @@ How the switch serves its queues by default is not known.
 
 ### DHCP server and relay
 
-- Write a server's `interface` as a VLAN interface.
-- A server's name takes 16 characters at most, as the switch calls its pool by it.
-- A server gives two DNS servers at most, and a lease in whole minutes.
-- A server for a relay's clients (`relay`) is refused.
-- Servers and relays are experimental: no client has asked one for an address yet.
+- The `interface` of a server must be a VLAN interface.
+- The name of a server has a maximum of 16 characters, because it is the name of the pool on the switch.
+- A server gives a maximum of two DNS servers. Its lease is an integer in minutes, from 30 to 10080.
+- Circuit rejects `relay` in a server. A server with `relay` gives addresses to the clients of a relay.
+- Circuit rejects a server or a relay in a VRF.
+- Servers and relays are experimental. No client tried to get an address from one.
 
 ### NTP server
 
-With `system.ntp`, write `services.ntp_server: true`, or `validate` warns. The switch answers time queries either way.
+If you use `system.ntp`, write `services.ntp_server: true`. If you do not write it, `validate` shows a warning. The switch replies to time queries with or without this line.
 
 ### DNS server
 
-Circuit builds none here, so no DNS64.
+Circuit builds no DNS server here. Thus there is no DNS64.
 
 ## Users and management
 
-- SSH keys are refused: a key on the switch belongs to no user.
-- NETCONF answers on port 830, and [nothing turns it off](#before-the-first-apply).
+- Circuit rejects SSH keys, because a key on the switch has no user.
+- The switch has no web interface and no certificate store, and it exports no flows.
+- NETCONF replies on port 830, and [you cannot disable it](#before-the-first-apply).

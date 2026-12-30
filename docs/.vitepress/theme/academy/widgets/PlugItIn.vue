@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: cables, light, and radio. The reader picks a cable or a module from a tray and a port on a switch. The widget says whether it fits, and at what speed and distance the link comes up, or why it does not.
-
 import { computed, ref } from "vue";
 
 type PortKind = "rj45" | "sfp-plus" | "sfp28" | "qsfp28";
@@ -12,7 +10,6 @@ type Port = {
     label: string;
     shape: Shape;
     gigabits: number;
-    /** Where the first port of this kind is drawn, and its size. */
     x: number;
     y: number;
     width: number;
@@ -84,7 +81,6 @@ type Item = {
     shape: Shape;
     gigabits: number;
     carrier: "copper" | "fiber" | "dac";
-    /** How far the link reaches, said in words. */
     reach: string;
 };
 
@@ -208,7 +204,6 @@ const verdict = computed<Verdict | undefined>(() => {
     };
 });
 
-/** The drawing of the chosen thing: in the first port of the chosen kind, or under it when it does not fit. */
 const drawn = computed(() => {
     const chosen = item.value;
     const into = port.value;

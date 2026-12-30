@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: project, a single site. The reader runs circuit validate on five deliberate mistakes in the single-site example, reads what it says, and picks the fix. Every output is what Circuit printed for that one mistake.
-
 import { computed, ref } from "vue";
 
 type Fix = { label: string; right: boolean; why: string };
@@ -10,10 +8,8 @@ type Mistake = {
     file: string;
     wrong: string;
     fixed: string;
-    /** The line that is wrong, and later fixed, counted from 1. */
     line: number;
     output: string;
-    /** What the editor says before validate is even run, when it says anything. */
     editor?: string;
     fixes: Fix[];
 };
@@ -41,8 +37,8 @@ const mistakes: Mistake[] = [
         line: 3,
         output: [
             "$ circuit validate",
-            "  error  router: interfaces.ethernet.25g-1.link: interfaces.ethernet.25g-1 carries VLANs 10, 20, 30 tagged, and switch interfaces.ethernet.10g-1 carries VLANs 10, 20 tagged",
-            "  error  switch: interfaces.ethernet.10g-1.link: interfaces.ethernet.10g-1 carries VLANs 10, 20 tagged, and router interfaces.ethernet.25g-1 carries VLANs 10, 20, 30 tagged",
+            "  error  router: interfaces.ethernet.25g-1.link: interfaces.ethernet.25g-1 has VLANs 10, 20, 30 tagged, but switch interfaces.ethernet.10g-1 has VLANs 10, 20 tagged. Write the same VLANs at the two ends.",
+            "  error  switch: interfaces.ethernet.10g-1.link: interfaces.ethernet.10g-1 has VLANs 10, 20 tagged, but router interfaces.ethernet.25g-1 has VLANs 10, 20, 30 tagged. Write the same VLANs at the two ends.",
             "",
             "2 error(s).",
         ].join("\n"),
@@ -80,7 +76,7 @@ const mistakes: Mistake[] = [
         line: 3,
         output: [
             "$ circuit validate",
-            "sites/home/switch.ts:32: management_stays_on_trunks: switch: interfaces.ethernet.10g-4: gives management to whatever plugs in. Put the port in another VLAN.",
+            "sites/home/switch.ts:30: management_stays_on_trunks: switch: interfaces.ethernet.10g-4: gives management to each device that a person connects. Put the port in a different VLAN.",
             "",
             "1 error(s).",
         ].join("\n"),
@@ -111,7 +107,7 @@ const mistakes: Mistake[] = [
         editor: `Type '"guest"' is not assignable to type '"guests" | "home" | "mgmt" | undefined'. Did you mean '"guests"'?`,
         output: [
             "$ circuit validate",
-            "sites/home/switch.ts:32: switch: interfaces.ethernet.10g-4.access_vlan: no VLAN guest. Did you mean guests?",
+            "sites/home/switch.ts:30: switch: interfaces.ethernet.10g-4.access_vlan: the device has no VLAN guest. The nearest name is guests.",
             "",
             "1 error(s).",
         ].join("\n"),
@@ -136,7 +132,7 @@ const mistakes: Mistake[] = [
         line: 2,
         output: [
             "$ circuit validate",
-            "  error  switch: 192.168.10.1 on interfaces.vlan_interface.mgmt is also on router interfaces.vlan_interface.mgmt",
+            "  error  switch: 192.168.10.1 on interfaces.vlan_interface.mgmt is also on router interfaces.vlan_interface.mgmt. Give each interface a different address.",
             "",
             "1 error(s).",
         ].join("\n"),
@@ -173,7 +169,7 @@ const mistakes: Mistake[] = [
         line: 2,
         output: [
             "$ circuit validate",
-            '  warn   sites/home/switch.ts:24: switch: interfaces.ethernet.10g-1.description: "Router". Write the far end in it: router sfp28-1.',
+            '  warn   sites/home/switch.ts:22: switch: interfaces.ethernet.10g-1.description is "Router". Write the far end in it: router sfp28-1.',
             "✔ 2 device(s), no errors.",
         ].join("\n"),
         fixes: [

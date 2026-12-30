@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: routers and the gateway. The reader runs ping to four addresses and tracert to a far server from a laptop. Echo requests, replies, and "time exceeded" notes travel, while the laptop prints what Windows would print.
-
 import { computed, ref } from "vue";
 import { useTravel } from "../travel";
 import type { Point } from "../travel";
@@ -9,7 +7,6 @@ import { useNarrow, usePause } from "./SwitchLearning";
 type Id = "laptop" | "main" | "provider" | "middle" | "far" | "server" | "shop" | "nobody";
 type DeviceId = Exclude<Id, "nobody">;
 
-/** Each device, with its address on the side that faces the laptop: the one it answers from. */
 const devices: { id: DeviceId; kind: "laptop" | "router" | "server"; label: string; address: string }[] = [
     { id: "laptop", kind: "laptop", label: "Laptop", address: "192.168.1.20" },
     { id: "main", kind: "router", label: "Main router", address: "192.168.1.1" },
@@ -25,8 +22,7 @@ const NOBODY_ADDRESS = "203.0.113.99";
 const ROUTERS: Id[] = ["main", "provider", "middle", "far"];
 const isRouter = (id: Id) => ROUTERS.includes(id);
 
-/** The router that drops packets like the others, but never sends an ICMP note about it. */
-const SILENT: Id = "middle";
+const SILENT_ROUTER: Id = "middle";
 
 const deviceOf = (id: Id) => devices.find((device) => device.id === id)!;
 const nameOf = (id: Id) => deviceOf(id).label.toLowerCase();
@@ -45,9 +41,7 @@ type Anchor = "start" | "middle" | "end";
 type Layout = {
     viewBox: string;
     at: Record<Id, Point>;
-    /** Names written beside or above a device instead of under it, where a cable runs under it. */
     names: Partial<Record<Id, { x: number; y: number; anchor: Anchor }>>;
-    /** Where the remark about the silent router goes once the reader has found it. */
     silentTag: { x: number; y: number; anchor: Anchor };
 };
 
@@ -96,7 +90,6 @@ const narrow = useNarrow();
 const layout = computed(() => layouts[narrow.value ? "narrow" : "wide"]);
 const at = (id: Id) => layout.value.at[id];
 
-/** The devices whose name and address are written beside or above them in this layout. */
 const placedNames = computed(() =>
     devices.flatMap((device) => {
         const place = layout.value.names[device.id];
@@ -105,7 +98,6 @@ const placedNames = computed(() =>
 );
 const cableKey = (a: Id, b: Id) => [a, b].sort().join("-");
 
-/** The way from the laptop to the far server, the one tracert follows. */
 const TO_SERVER: Id[] = ["laptop", "main", "provider", "middle", "far", "server"];
 
 type PingCommand = {
@@ -113,11 +105,8 @@ type PingCommand = {
     kind: "ping";
     address: string;
     about: string;
-    /** The devices the echo request passes, ending where it is answered or dropped. */
     way: Id[];
-    /** Round-trip times of the four replies, in milliseconds, or none when nothing answers. */
     times?: number[];
-    /** Why nothing answers, written at the place the request is dropped. */
     dropped?: string;
 };
 
@@ -148,10 +137,8 @@ const commands: (PingCommand | TraceCommand)[] = [
 const commandLine = (command: PingCommand | TraceCommand) =>
     command.kind === "ping" ? `ping ${command.address}` : `tracert -d ${command.address}`;
 
-/** The TTL a device sets on a packet it sends. Many start at 64, others at 128. */
 const REPLY_TTL = 64;
 
-/** The three round-trip times tracert prints for each hop, in milliseconds, and none for the silent router. */
 const traceTimes: Record<number, number[] | undefined> = {
     1: [2, 1, 1],
     2: [8, 9, 8],
@@ -172,7 +159,6 @@ const status = ref("");
 const said = ref<{ kind: "good" | "bad" | "warn"; word: string; text: string }>();
 const busy = ref(false);
 const ranTrace = ref(false);
-/** What made the output shown now, so its caption does not change when the reader picks another command. */
 const shownKind = ref<"ping" | "trace">();
 
 const { position, traveling, travel } = useTravel(320);
@@ -180,7 +166,6 @@ const pause = usePause();
 
 const command = computed(() => commands.find((item) => item.id === chosen.value)!);
 
-/** Move the packet from device to device, one cable at a time, calling `arrive` at each device it reaches. Stops early when `arrive` returns true. */
 async function walk(way: Id[], arrive?: (id: Id) => boolean | void) {
     for (let index = 1; index < way.length; index++) {
         const from = way[index - 1]!;
@@ -262,7 +247,6 @@ async function runPing(ping: PingCommand) {
         return;
     }
 
-    // The reply starts with a fresh TTL, and each router on the way back lowers it by one.
     let ttl = REPLY_TTL;
     packet.value = { text: `reply, TTL ${ttl}`, kind: "note" };
     litCables.value = [];
@@ -332,7 +316,7 @@ async function runTrace() {
         litNodes.value = [end];
         packet.value = undefined;
 
-        if (end === SILENT) {
+        if (end === SILENT_ROUTER) {
             marker.value = { at: end, text: "TTL 0: dropped", dropped: true };
             status.value = "The laptop waits for a note that does not come.";
             steps.value = [
@@ -377,13 +361,11 @@ async function runTrace() {
     };
 }
 
-/** One reply line, as Windows ping prints it. */
 function replyLine(address: string, time: number, ttl: number) {
     const shown = time < 1 ? "time<1ms" : `time=${time}ms`;
     return `Reply from ${address}: bytes=32 ${shown} TTL=${ttl}`;
 }
 
-/** One row of tracert's list: the hop number, three times, and the address, or three stars when nothing answered. */
 function hopLine(hop: number, times?: number[], address?: string) {
     const number = String(hop).padStart(3);
 

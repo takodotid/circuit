@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: counting like a computer. Nine challenges: make a number with the eight switches, read a number from them, and find the one number they cannot make.
-
 import { computed, ref } from "vue";
 import BitSwitches from "./BitSwitches.vue";
 import { Bits } from "./BitSwitches";
@@ -30,7 +28,6 @@ const challenge = computed(() => challenges[index.value]!);
 const finished = computed(() => solved.value && index.value === challenges.length - 1);
 const possible = (target: number) => target <= 255;
 
-/** What the switches show: the reader's own for a number to make, the number to read for the rest. */
 const shown = computed({
     get: () => (challenge.value.kind === "read" ? challenge.value.value : value.value),
     set: (next: number) => {

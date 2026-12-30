@@ -1,13 +1,10 @@
 <script setup lang="ts">
-// The Academy's map: each level with its lessons, the ones this reader finished ticked, whether each level is open, and the next step.
-
 import { computed, onMounted, ref } from "vue";
 import { withBase } from "vitepress";
 import { Academy } from "../../academy";
 import { checks } from "./checks";
 import { Progress } from "./progress";
 
-// What this browser remembers is only known once the page is in it, so the first paint shows a fresh start.
 const ready = ref(false);
 
 onMounted(() => {
@@ -18,7 +15,6 @@ onMounted(() => {
 const finished = computed(() => (ready.value ? Academy.LESSONS.filter((lesson) => Progress.done.value[lesson.link]).length : 0));
 const next = computed(() => (ready.value ? Academy.LESSONS.find((lesson) => !Progress.done.value[lesson.link]) : Academy.LESSONS[0]));
 
-// The way on: the next lesson, or the entry check of its level while that level is closed.
 const nextStep = computed(() => {
     const lesson = next.value;
     if (!lesson) return undefined;
@@ -28,7 +24,6 @@ const nextStep = computed(() => {
     return { link: lesson.link, text: finished.value === 0 ? "Start lesson 1" : `Continue: ${lesson.title}` };
 });
 
-/** Whether a level is shown as closed. Before the browser is read, every gated level is. */
 const closed = (slug: string) => Progress.GATED.includes(slug) && (!ready.value || !Progress.isOpen(slug, Progress.passed.value));
 
 const levelDone = (slug: string) =>

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: BGP inside a network. The reader sets how many routers an AS has, draws its iBGP sessions as a full mesh or with route reflectors, adds a router, and fails a reflector.
-
 import { computed, ref, watch } from "vue";
 import { IbgpSessions } from "./ReflectorCount";
 
@@ -26,7 +24,6 @@ const isReflector = (number: number) => number <= reflectors.value;
 
 const nameOf = (number: number) => (isReflector(number) ? `RR${number}` : `R${number - reflectors.value}`);
 
-/** Where each router is drawn: reflectors in the middle, every other router on a circle around them. */
 const places = computed(() => {
     const clients = routers.value - reflectors.value;
 

@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Lesson: what an ISP sells. The reader guesses where a 95th percentile bill lands. Then they sort an evening of five-minute samples, throw away the busiest 5 percent, and bill the highest left. A burst shows when it starts to cost.
-
 import { computed, ref, watch } from "vue";
 import { Percentile95 } from "./PercentileBill";
 
@@ -17,7 +15,6 @@ const samples = computed(() => Percentile95.withBurst(Percentile95.EVENING, burs
 const result = computed(() => Percentile95.of(samples.value));
 const money = computed(() => Percentile95.bill(result.value.billed, commit.value));
 
-// A new burst changes what is billed, so the reader works it out again from the sorted samples.
 watch(burst, () => {
     if (stage.value > 1) stage.value = 1;
 });
@@ -28,7 +25,6 @@ const clock = (index: number) => {
     return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 };
 
-/** Each bar's place on the line: its time, or its rank once sorted. */
 const bars = computed(() =>
     samples.value.map((rate, index) => {
         const rank = result.value.order.indexOf(index);
