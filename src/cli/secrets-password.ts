@@ -2,23 +2,20 @@ import { SecretsFile } from "../core/secrets-file";
 import { Remember } from "./remember";
 import { Ui } from "./ui";
 
-/** A secrets file's password from the person, when the environment and 1Password don't give it. */
 export class SecretsPassword {
-    /** The shortest password a person may choose. */
-    private static readonly SHORTEST = 12;
+    private static readonly MINIMUM_CHARACTERS = 12;
 
     private static readonly TRIES = 3;
 
-    /** Nothing to do when `file` is undefined or already open. */
     static async unlock(file: SecretsFile | undefined): Promise<void> {
         if (!file || file.unlocked() || file.tryUnlock()) return;
         if (!Ui.interactive)
             Ui.fail(
-                `${file.name} is encrypted, and no password was given. Give it in ${SecretsFile.PASSWORD}, or keep it in 1Password and write ${SecretsFile.PASSWORD}="op://vault/item/field" in ${file.name}.`
+                `${file.name} is encrypted, and its password is necessary. Set the variable ${SecretsFile.PASSWORD}. Or keep the password in 1Password, and write \`${SecretsFile.PASSWORD}="op://vault/item/field"\` in ${file.name}.`
             );
 
         for (let tries = SecretsPassword.TRIES; tries > 0; tries--) {
-            const typed = await Ui.secret(`Password of ${file.name}`);
+            const typed = await Ui.secret(`Type the password of ${file.name}.`);
             try {
                 file.unlock(typed);
                 Remember.typedPassword(file, typed);
@@ -27,31 +24,34 @@ export class SecretsPassword {
                 Ui.warn((error as Error).message);
             }
         }
-        Ui.fail(`${file.name} stays locked.`);
+        Ui.fail(`Circuit cannot open ${file.name} without its password.`);
     }
 
-    /** A new password: typed twice, or made by Circuit when left empty, and then shown once. */
     static async choose(file: SecretsFile, what = `a password for ${file.name}`): Promise<string> {
         if (!Ui.interactive)
-            Ui.fail(`${file.name} has no password yet. Run this in a terminal to choose one, or give it in ${SecretsFile.PASSWORD}.`);
-
-        const typed = await Ui.secret(`Choose ${what} (leave it empty for a generated one)`, { empty: true });
-        if (!typed) {
-            const made = SecretsFile.generatePassword();
-            Ui.note(
-                `${made}\n\nSave it in your password manager now. Circuit does not keep it, and without it nobody can read ${file.name}.\nIn 1Password, Circuit can read it for you: circuit secrets password --1password op://vault/item/field`,
-                "The password"
+            Ui.fail(
+                `${file.name} does not have a password. Run this command in a terminal to set one, or set the variable ${SecretsFile.PASSWORD}.`
             );
-            return made;
+
+        const typed = await Ui.secret(`Type ${what}. If you type no password, Circuit generates one.`, { empty: true });
+        if (!typed) {
+            const generated = SecretsFile.generatePassword();
+            Ui.note(
+                `${generated}\n\nSave this password in your password manager immediately. Circuit does not keep it, and you cannot read ${file.name} without it.\nIf you save it in 1Password, Circuit can read it there. Run \`circuit secrets password --1password op://vault/item/field\`.`,
+                "New password"
+            );
+            return generated;
         }
 
-        if (typed.length < SecretsPassword.SHORTEST)
-            Ui.fail(`Use at least ${SecretsPassword.SHORTEST} characters, or leave it empty for a generated one. Nothing changed.`);
-        if ((await Ui.secret("Type it again")) !== typed) Ui.fail("The passwords don't match. Nothing changed.");
+        if (typed.length < SecretsPassword.MINIMUM_CHARACTERS)
+            Ui.fail(
+                `Circuit did not change the password. Use a minimum of ${SecretsPassword.MINIMUM_CHARACTERS} characters, or type no password to let Circuit generate one.`
+            );
+        if ((await Ui.secret("Type the password again.")) !== typed)
+            Ui.fail("Circuit did not change the password, because the two passwords are different.");
         return typed;
     }
 
-    /** Ready to write: the file open, or, when nothing in it is encrypted yet, a password chosen for it. */
     static async ready(file: SecretsFile): Promise<void> {
         if (file.unlocked() || file.tryUnlock()) return;
         if (file.hasEncrypted()) return SecretsPassword.unlock(file);

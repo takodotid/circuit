@@ -1,12 +1,9 @@
-// Three RouterOS CHRs, which the devices workflow boots with the first's ether2 linked to the second's ether2, and its ether3 to the third's. In AS64500, rr-01 reflects routes between its two clients, edge-01 and edge-02, which have no session with each other (RFC 4456). The tests run in order on the same three routers. Skipped without all three CHRs.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-/** Each CHR's SSH, as `host:port`. Each has the user `operator`, with the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const reflectorChr = process.env.CIRCUIT_TEST_CHR;
 const firstClientChr = process.env.CIRCUIT_TEST_CHR_B;
 const secondClientChr = process.env.CIRCUIT_TEST_CHR_C;
@@ -15,30 +12,21 @@ const password = process.env.CIRCUIT_TEST_CHR_PASSWORD ?? "";
 const repo = join(import.meta.dir, "..", "..");
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-chr-reflection-")));
 
-/** A test applies to three routers, and waits for BGP. */
 const TEST_MS = 300_000;
 
-/** How long a session has to come up, or a route to arrive or leave. */
 const WAIT_MS = 60_000;
 
 const POLL_MS = 3000;
 
-/** rr-01's cluster ID, unlike any router ID, so a reflected route shows it came from the config. */
 const CLUSTER_ID = "192.0.2.100";
 
-/**
- * Each client's link to rr-01, rr-01's address on it, the client's, which is also its router ID, and the prefix it originates. The links are not the pair test's, so its BGP connections are removed rather than changed, which the plan cannot do yet (#266).
- */
 const EDGE_01 = { link: "192.0.2.8/30", reflector: "192.0.2.9", address: "192.0.2.10", prefix: "198.51.100.0/24" };
 const EDGE_02 = { link: "192.0.2.12/30", reflector: "192.0.2.13", address: "192.0.2.14", prefix: "203.0.113.0/24" };
 
-/** rr-01's router ID. RouterOS puts it on a reflected route as its ORIGINATOR_ID, where RFC 4456 has the client's (TRAPS.md). */
 const REFLECTOR_ID = EDGE_01.reflector;
 
-/** Marks the line of `reflected`'s output that holds the attributes. */
 const ATTRIBUTES = "ATTRIBUTES";
 
-/** Runs Circuit from the sources in the lab project, and prints what it printed, so the job's log shows each plan. */
 function circuit(...args: string[]): { status: number | null; output: string } {
     const run = spawnSync("bun", [join(repo, "src", "cli", "index.ts"), ...args], {
         cwd: folder,
@@ -50,7 +38,6 @@ function circuit(...args: string[]): { status: number | null; output: string } {
     return { status: run.status, output };
 }
 
-/** Whether rr-01's session with `client` is up, as `circuit bgp` shows it. */
 function up(client: string): boolean {
     const { status, output } = circuit("bgp", "rr-01");
     expect(status).toBe(0);
@@ -62,7 +49,6 @@ function up(client: string): boolean {
     return cells?.[2] === "up";
 }
 
-/** How many active routes the device has to `prefix`. A client has a route to the other client's prefix only through the reflector. */
 function activeRoutes(device: string, prefix: string): number {
     const { status, output } = circuit("exec", device, `:put [:len [/ip route find where dst-address="${prefix}" and active]]`);
     expect(status).toBe(0);
@@ -75,7 +61,6 @@ function activeRoutes(device: string, prefix: string): number {
     return Number(count);
 }
 
-/** The ORIGINATOR_ID and CLUSTER_LIST of the device's route to `prefix`. The route is printed whole first, for the job's log. */
 function reflected(device: string, prefix: string): { originatorId: string; clusterList: string } {
     const { status, output } = circuit(
         "exec",
@@ -91,7 +76,6 @@ function reflected(device: string, prefix: string): { originatorId: string; clus
     return { originatorId, clusterList };
 }
 
-/** Whether `check` holds within `WAIT_MS`, asking every `POLL_MS`. */
 function eventually(check: () => boolean): boolean {
     const deadline = Date.now() + WAIT_MS;
     while (!check()) {
@@ -101,18 +85,15 @@ function eventually(check: () => boolean): boolean {
     return true;
 }
 
-/** A file of the lab project. */
 function write(path: string, text: string): void {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
 }
 
-/** The policy that accepts each of `prefixes`, and rejects the rest. */
 function accepting(...prefixes: string[]): string {
     return `[${[...prefixes.map((prefix) => `{ if: { prefix: "${prefix}" }, then: "accept" }`), `{ then: "reject" }`].join(", ")}]`;
 }
 
-/** rr-01, with its two clients marked as such, or as plain iBGP neighbors. */
 function writeReflector(clients: boolean): void {
     const [host, port] = reflectorChr!.split(":");
     const client = clients ? "route_reflector_client: true," : "";
@@ -152,7 +133,6 @@ export default lab.device({
     );
 }
 
-/** A client, with a route to the other client's link, which the other's routes name as their next hop. */
 type Client = { name: string; chr: string; management: string; own: typeof EDGE_01; other: typeof EDGE_01 };
 
 function writeClient({ name, chr, management, own, other }: Client): void {
@@ -198,7 +178,7 @@ export default lab.device({
     );
 }
 
-describe.skipIf(!reflectorChr || !firstClientChr || !secondClientChr)("a CHR reflecting routes between two others", () => {
+describe.skipIf(!reflectorChr || !firstClientChr || !secondClientChr)("A CHR reflects routes between two other CHRs", () => {
     beforeAll(() => {
         write("circuit.ts", `export const lab = circuit({ sites: { lab: { description: "A route reflector and two clients." } } });\n`);
         writeReflector(true);
@@ -209,9 +189,8 @@ describe.skipIf(!reflectorChr || !firstClientChr || !secondClientChr)("a CHR ref
     afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
     test(
-        "each client gets the other's prefix through the reflector, with rr-01's cluster ID in CLUSTER_LIST and its router ID as ORIGINATOR_ID",
+        "Each client gets the prefix of the other through the reflector. The route has the cluster ID of rr-01 in CLUSTER_LIST and the router ID of the other client as ORIGINATOR_ID",
         () => {
-            // A diff first: the first export after a boot leaves out what the apply's read would then miss (TRAPS.md).
             for (const device of ["rr-01", "edge-01", "edge-02"]) {
                 expect(circuit("diff", device).status).toBe(1);
                 expect(circuit("apply", device, "--confirm").status).toBe(0);
@@ -229,7 +208,7 @@ describe.skipIf(!reflectorChr || !firstClientChr || !secondClientChr)("a CHR ref
     );
 
     test(
-        "with neither client marked, rr-01 reflects nothing",
+        "If the config does not make the neighbors clients, rr-01 reflects no routes",
         () => {
             writeReflector(false);
             expect(circuit("apply", "rr-01", "--confirm").status).toBe(0);

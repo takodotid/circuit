@@ -1,5 +1,3 @@
-// NAT64 (RFC 6146) and DNS64 (RFC 6147). FortiOS was tested on a FG-3700D with FortiOS 6.2.2, in a VDOM made for the test, between two loopbacks and on documentation addresses. Rules went to an address and to a pool, to another prefix, and into another order, with DNS64 on and off. Then all of it was removed. Each plan was empty after. No traffic crossed, so FortiOS stays experimental.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, NatRule } from "../../src/model";
@@ -28,20 +26,18 @@ const TO_POOL = {
 
 const DNS64 = { prefix: "64:ff9b::/96" } as const;
 
-/** The firewall fixture with these source NAT rules, no destination NAT, and DNS64 when given. */
 function withNat64(source: readonly NatRule[], dns64?: { prefix: `${string}:${string}/${number}` }): Device {
     const device = Fixtures.device("platforms--example-firewall");
     return { ...device, firewall: { ...device.firewall, nat: { source } }, services: { ...device.services, dns64 } };
 }
 
-/** The render as `show` printed it on the FG-3700D: the well-known prefix left out, and a UUID in each policy. */
 function printed(render: string): string {
     return render
         .replace("    set nat64-prefix 64:ff9b::/96\n", "")
         .replace(/^( {4}edit \d+\n)(?= {8}set srcintf)/gm, "$1        set uuid 30870402-e5f0-51f1-0a86-e7acaf69e16d\n");
 }
 
-test("FortiOS turns NAT64 on, with DNS64 as RFC 6147 asks, and writes a NAT64 policy for each rule, as the device printed them", () => {
+test("FortiOS enables NAT64 with DNS64, as RFC 6147 recommends, and writes a NAT64 policy for each rule, as the device printed them", () => {
     const device = withNat64([TO_ADDRESS, TO_POOL], DNS64);
     const desired = fortios.render(device);
 
@@ -82,7 +78,7 @@ end`);
     expect(fortios.plan(desired, printed(desired), options)).toEqual({ steps: [], problems: [] });
 });
 
-test("NAT64 alone needs no central NAT, and the central SNAT entries are numbered without it", () => {
+test("NAT64 does not need central NAT, and the central SNAT entries do not count its rules", () => {
     const servers = {
         description: "Servers out",
         if: { src: "198.51.100.32/27", out_interface: "uplink" },
@@ -96,7 +92,7 @@ test("NAT64 alone needs no central NAT, and the central SNAT entries are numbere
         set orig-addr "198.51.100.32/27"`);
 });
 
-test("a device with NAT64 the config doesn't have turns it off, and its policies go before the pools and addresses they name", () => {
+test("FortiOS disables NAT64 when the config does not have it, and removes its policies before the related pools and addresses", () => {
     const current = printed(fortios.render(withNat64([TO_ADDRESS], DNS64)));
     const steps = fortios.plan(fortios.render(withNat64([])), current, options).steps;
 
@@ -112,7 +108,7 @@ test("a device with NAT64 the config doesn't have turns it off, and its policies
     expect(removed.indexOf("firewall policy64, removed")).toBeLessThan(removed.indexOf("firewall address6, removed"));
 });
 
-test("rules in another order move the device's policies, and another prefix is set", () => {
+test("when the sequence of the rules changes, the plan moves the policies, and it changes the prefix with one command", () => {
     const current = printed(fortios.render(withNat64([TO_ADDRESS, TO_POOL], DNS64)));
     const prefix = "2001:db8:64:ff9b::/96" as const;
     const moved = [TO_POOL, TO_ADDRESS].map((rule) => ({ ...rule, if: { ...rule.if, dst: prefix } }));
@@ -122,22 +118,22 @@ test("rules in another order move the device's policies, and another prefix is s
     expect(steps.find((step) => step.title === "firewall policy64")?.send).toEqual(["config firewall policy64", "move 2 before 1", "end"]);
 });
 
-test("FortiOS refuses a prefix that isn't a /96, two prefixes, a protocol or port, and its DNS server without DNS64 beside NAT64", () => {
+test("FortiOS rejects a prefix that is not a /96, two prefixes, a protocol, a port, and NAT64 with its DNS server but without DNS64", () => {
     const device = withNat64([
         { ...TO_ADDRESS, if: { ...TO_ADDRESS.if, dst: "2001:db8:64::/64" } },
         { ...TO_ADDRESS, if: { ...TO_ADDRESS.if, protocol: "tcp", dst_port: 443 } },
     ]);
 
     expect(fortios.unsupported(device).filter((gap) => /nat64|dns|NAT64|policy here/.test(gap))).toEqual([
-        "firewall.nat.source[0].if.dst 2001:db8:64::/64, FortiOS 6.2 takes a NAT64 prefix of /96 only",
-        "firewall.nat.source[1].if.protocol, a NAT64 policy here translates every protocol",
-        "firewall.nat.source[1].if.dst_port, a NAT64 policy here translates every protocol",
-        "firewall.nat.source, NAT64 prefixes 2001:db8:64::/64, 64:ff9b::/96: a VDOM has one, which NAT64 and DNS64 share. Write the same prefix in each",
-        "services.dns_server beside a nat64 rule, without services.dns64: FortiOS's DNS server is DNS64 whenever NAT64 is on. Write services.dns64 with the rule's prefix",
+        "firewall.nat.source[0].if.dst 2001:db8:64::/64: FortiOS 6.2 accepts only a NAT64 prefix of /96. Write a prefix of that length.",
+        "firewall.nat.source[1].if.protocol: The NAT64 policy that Circuit writes on FortiOS translates all protocols. Remove protocol.",
+        "firewall.nat.source[1].if.dst_port: The NAT64 policy that Circuit writes on FortiOS translates all protocols. Remove dst_port.",
+        "firewall.nat.source, NAT64 prefixes 2001:db8:64::/64, 64:ff9b::/96: A VDOM has only one prefix for NAT64 and DNS64. Write the same prefix in each.",
+        "services.dns_server with a nat64 rule, without services.dns64: When NAT64 is on, the DNS server of FortiOS is also DNS64. Write services.dns64 with the prefix of the rule.",
     ]);
 });
 
-test("FortiOS warns that its forward chain doesn't filter NAT64 traffic", () => {
+test("FortiOS shows a warning that its forward chain does not filter NAT64 traffic", () => {
     const device = withNat64([TO_ADDRESS], DNS64);
     const nat64 = (one: Device) => fortios.checks!(one).filter((finding) => finding.message.includes("nat64"));
 
@@ -146,19 +142,19 @@ test("FortiOS warns that its forward chain doesn't filter NAT64 traffic", () => 
             level: "warning",
             device: device.name,
             message:
-                "firewall.nat.source, nat64: FortiOS checks NAT64 traffic against NAT64 policies alone, so firewall.filter.forward doesn't filter it. A nat64 rule lets through what its if matches.",
+                "firewall.nat.source, nat64: FortiOS examines NAT64 traffic only with its NAT64 policies. Thus firewall.filter.forward does not filter it. A nat64 rule accepts all the traffic that its if matches.",
         },
     ]);
     expect(nat64({ ...device, firewall: { ...device.firewall, filter: { input: device.firewall?.filter?.input } } })).toEqual([]);
 });
 
-test("FortiOS sends NAT64 and DNS64 only with --experimental: no traffic crossed them on the device", () => {
+test("FortiOS sends NAT64 and DNS64 only with `--experimental`, because no traffic went through them on the device", () => {
     expect(fortios.experimental!(withNat64([TO_ADDRESS, TO_POOL], DNS64))).toEqual(
         expect.arrayContaining(["firewall.nat.source[0].then nat64", "firewall.nat.source[1].then nat64", "services.dns64"])
     );
 });
 
-test("RouterOS refuses NAT64 and DNS64, and the platforms without a DNS server refuse DNS64", () => {
+test("RouterOS rejects NAT64 and DNS64, and the platforms without a DNS server reject DNS64", () => {
     const router = Fixtures.device("platforms--example-router");
     const device: Device = {
         ...router,
@@ -167,20 +163,26 @@ test("RouterOS refuses NAT64 and DNS64, and the platforms without a DNS server r
     };
     expect(Platforms.get("routeros").unsupported(device)).toEqual(
         expect.arrayContaining([
-            "firewall.nat.source[0].then nat64, RouterOS has no NAT64 (TRAPS.md)",
-            "services.dns64, RouterOS's DNS server has no DNS64 (TRAPS.md)",
+            "firewall.nat.source[0].then nat64: RouterOS has no NAT64. Remove this rule.",
+            "services.dns64: The DNS server of RouterOS has no DNS64. Remove dns64.",
         ])
     );
 
-    for (const platform of ["junos", "vrp", "raisecom-ros"]) {
+    const reasons = {
+        junos: "services.dns64: Junos has no services.dns_server, which DNS64 uses. Remove it.",
+        vrp: "services.dns64: DNS64 must have services.dns_server, and a CloudEngine switch does not reply to DNS queries. Remove dns64.",
+        "raisecom-ros":
+            "services.dns64: DNS64 needs services.dns_server, which Circuit does not build on Raisecom ROS at this time. Remove services.dns64.",
+    };
+    for (const [platform, reason] of Object.entries(reasons)) {
         const [fixture] = Fixtures.ofPlatform(platform);
         const base = Fixtures.device(fixture!);
         const refused = Platforms.get(platform).unsupported({ ...base, services: { ...base.services, dns64: DNS64 } });
-        expect(refused).toContain("services.dns64, which needs services.dns_server");
+        expect(refused).toContain(reason);
     }
 });
 
-test("a NAT64 rule's prefix is one RFC 6052 allows, in if.dst, and DNS64 needs the DNS server", () => {
+test("the prefix of a NAT64 rule is in if.dst and obeys RFC 6052, and DNS64 needs the DNS server", () => {
     const device = withNat64(
         [
             { ...TO_ADDRESS, if: { src: "2001:db8:100::/40", dst: "2001:db8:64::/80" } },
@@ -195,28 +197,27 @@ test("a NAT64 rule's prefix is one RFC 6052 allows, in if.dst, and DNS64 needs t
     const messages = Checks.run([{ ...device, services }], undefined)
         .filter((finding) => finding.level === "error")
         .map((finding) => finding.message)
-        // What validate says on any platform: the device's own refusals and experiments are FortiOS's.
-        .filter((message) => !message.startsWith("fortios cannot express") && !message.includes("is not tested on a real device"));
+        .filter((message) => !message.startsWith("fortios cannot use") && !message.includes("is not tested on a real device"));
 
     expect(messages).toEqual([
-        "firewall.nat.source[0] (IPv6 hosts to IPv4): if.dst 2001:db8:64::/80: a NAT64 prefix is a /32, /40, /48, /56, /64, /96 (RFC 6052). Write one of those lengths.",
-        "firewall.nat.source[1] (IPv6 hosts to IPv4): if.dst 2001:db8:64::1/96 has bits past its length. Write 2001:db8:64::/96.",
-        "firewall.nat.source[2] (IPv6 hosts to IPv4): if.dst 2001:db8:64:0:ff00::/96: bits 64 to 71 of a NAT64 prefix are zero (RFC 6052 §2.2). Write a prefix with them zero.",
-        "firewall.nat.source[3] (IPv6 hosts to IPv4): nat64 takes its NAT64 prefix from if.dst. Write it there, such as 64:ff9b::/96, not in dst_address_set.",
-        "firewall.nat.source[3] (IPv6 hosts to IPv4): write one NAT64 prefix in if.dst, such as 64:ff9b::/96.",
-        "firewall.nat.source[3] (IPv6 hosts to IPv4): if.src 198.51.100.0/24 is IPv4, and nat64 translates packets from IPv6 hosts. Write their IPv6 prefix.",
+        "firewall.nat.source[0] (IPv6 hosts to IPv4): if.dst 2001:db8:64::/80 does not have the length of a NAT64 prefix (RFC 6052). The permitted lengths are /32, /40, /48, /56, /64, /96. Write one of them.",
+        "firewall.nat.source[1] (IPv6 hosts to IPv4): if.dst 2001:db8:64::1/96 has bits after its length. Write 2001:db8:64::/96.",
+        "firewall.nat.source[2] (IPv6 hosts to IPv4): if.dst 2001:db8:64:0:ff00::/96: bits 64 to 71 of a NAT64 prefix must be zero (RFC 6052 §2.2). Write a prefix in which these bits are zero.",
+        "firewall.nat.source[3] (IPv6 hosts to IPv4): nat64 gets its prefix from if.dst, and not from dst_address_set. Write the prefix in if.dst, such as 64:ff9b::/96.",
+        "firewall.nat.source[3] (IPv6 hosts to IPv4) must have one NAT64 prefix in if.dst. Write one prefix, such as 64:ff9b::/96.",
+        "firewall.nat.source[3] (IPv6 hosts to IPv4): if.src 198.51.100.0/24 is IPv4, but nat64 is only for packets from IPv6 hosts. Write the IPv6 prefix of the hosts.",
         "firewall.nat.source[4] (IPv6 hosts to IPv4): if.dst 203.0.113.0/24 is not an IPv6 prefix. Write the NAT64 prefix, such as 64:ff9b::/96.",
-        'firewall.nat.source[4] (IPv6 hosts to IPv4): nat64 translates IPv6 packets. Write family: "ipv6", or leave it out.',
-        "services.dns64 answers as the device's DNS server, which is off. Write services.dns_server: true beside it.",
-        "services.dns64: prefix 2001:db8:64::/72: a NAT64 prefix is a /32, /40, /48, /56, /64, /96 (RFC 6052). Write one of those lengths.",
+        'firewall.nat.source[4] (IPv6 hosts to IPv4): nat64 is only for IPv6 packets. Write family: "ipv6", or remove family.',
+        "services.dns64 is a function of the DNS server, but the DNS server is off. Write services.dns_server: true.",
+        "services.dns64: prefix 2001:db8:64::/72 does not have the length of a NAT64 prefix (RFC 6052). The permitted lengths are /32, /40, /48, /56, /64, /96. Write one of them.",
     ]);
 });
 
-test("NAT64 belongs in source NAT", () => {
+test("a NAT64 rule is a source NAT rule", () => {
     const device = withNat64([]);
     const messages = Checks.run([{ ...device, firewall: { ...device.firewall, nat: { destination: [TO_ADDRESS] } } }], undefined).map(
         (finding) => finding.message
     );
 
-    expect(messages).toContain("firewall.nat.destination[0]: nat64 translates the source too. Move the rule to firewall.nat.source.");
+    expect(messages).toContain("firewall.nat.destination[0]: nat64 also changes the source address. Move the rule to firewall.nat.source.");
 });

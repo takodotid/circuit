@@ -20,7 +20,6 @@ const novaram = {
     evpn: { route_distinguisher: "192.0.2.1:10200", route_targets: { import: ["64500:10200", "64500:99"], export: ["64500:10200"] } },
 } as const;
 
-/** A leaf of the network: VLANs for two customers, a loopback that holds the VTEP's address, and its other interfaces from `interfaces`. */
 function leaf(interfaces: object, rest: object = {}): Device {
     return {
         name: "leaf-01",
@@ -40,7 +39,7 @@ function leaf(interfaces: object, rest: object = {}): Device {
 
 const segments = leaf({ vxlan: { "terramix-segment": terramix, "novaram-segment": novaram } });
 
-test("every segment is a VLAN and a VNI of Vxlan1, whose source is the loopback that holds the VTEP's address", () => {
+test("each segment is a VLAN and a VNI of Vxlan1, and the source is the loopback with the VTEP address", () => {
     expect(EosTunnels.lines(segments)).toEqual([
         "interface Vxlan1",
         "   vxlan source-interface Loopback0",
@@ -51,14 +50,14 @@ test("every segment is a VLAN and a VNI of Vxlan1, whose source is the loopback 
     expect(EosTunnels.refused(segments)).toEqual([]);
 });
 
-test("a UDP port is written, and EOS prints 4789 too", () => {
+test("the UDP port is in the render, because EOS prints 4789 too", () => {
     const device = leaf({ vxlan: { "terramix-segment": { ...terramix, port: 4790 } } });
 
     expect(EosTunnels.lines(device)).toContain("   vxlan udp-port 4790");
     expect(EosTunnels.refused(device)).toEqual([]);
 });
 
-test("a segment's MAC learning and distinguisher go in a vlan block of router bgp, with a target in both lists as one line", () => {
+test("the MAC settings and the distinguisher of a segment are in a VLAN block of BGP, with one line for a shared target", () => {
     expect(EosTunnels.bgpLines(segments)).toEqual([
         "vlan 100",
         "   rd 192.0.2.1:10200",
@@ -72,7 +71,7 @@ test("a segment's MAC learning and distinguisher go in a vlan block of router bg
     ]);
 });
 
-test("EVPN segments are vlan blocks in router bgp, and an EVPN neighbor is activated in EVPN alone", () => {
+test("EVPN segments are VLAN blocks in BGP, and an EVPN neighbor is active only in EVPN", () => {
     const device = leaf(
         { vxlan: { "terramix-segment": terramix, "novaram-segment": novaram } },
         {
@@ -116,7 +115,7 @@ test("EVPN segments are vlan blocks in router bgp, and an EVPN neighbor is activ
     ]);
 });
 
-test("a GRE tunnel is an interface of its own, numbered in the order the config lists them, with its VRF before its address", () => {
+test("a GRE tunnel is a numbered interface, in the sequence of the config, with its VRF before its address", () => {
     const device = leaf({
         gre: {
             "terramix-office": {
@@ -150,18 +149,18 @@ test("a GRE tunnel is an interface of its own, numbered in the order the config 
     expect(EosTunnels.refused(device)).toEqual([]);
 });
 
-test("a point-to-point VXLAN is refused, since EOS's VXLAN bridges a VLAN and takes no address", () => {
+test("Circuit rejects a point-to-point VXLAN, because VXLAN on EOS bridges a VLAN and has no address", () => {
     const device = leaf({
         vxlan: { "aluxis-link": { vni: 7, local_address: "192.0.2.1", remote_address: "203.0.113.30", addresses: ["198.51.100.17/30"] } },
     });
 
     expect(EosTunnels.lines(device)).toEqual([]);
     expect(EosTunnels.refused(device)).toEqual([
-        "interfaces.vxlan.aluxis-link, a point-to-point VXLAN tunnel: EOS's VXLAN bridges the frames of a VLAN and takes no address. Write a segment in EVPN with an access_vlan, or remove it",
+        "interfaces.vxlan.aluxis-link: This is a point-to-point VXLAN tunnel. VXLAN on EOS bridges the frames of a VLAN and has no address. Write a segment in EVPN with an access_vlan, or remove it.",
     ]);
 });
 
-test("what one Vxlan1 can't hold is refused: other source addresses and other UDP ports", () => {
+test("Circuit rejects different source addresses and different UDP ports, because there is one Vxlan1", () => {
     const device = leaf({
         loopback: { vtep: { addresses: ["192.0.2.1/32"] }, spare: { addresses: ["192.0.2.5/32"] } },
         vxlan: {
@@ -171,28 +170,28 @@ test("what one Vxlan1 can't hold is refused: other source addresses and other UD
     });
 
     expect(EosTunnels.refused(device)).toEqual([
-        "interfaces.vxlan, segments from 192.0.2.1 and 192.0.2.5: EOS has one Vxlan1, which has one source interface. Write the same local_address on every segment",
-        "interfaces.vxlan, segments on UDP ports 4789 and 4790: EOS has one Vxlan1, which has one UDP port. Write the same port on every segment",
+        "interfaces.vxlan: The segments have the local addresses 192.0.2.1 and 192.0.2.5. EOS has one Vxlan1, with one source interface. Write the same local_address on each segment.",
+        "interfaces.vxlan: The segments have the UDP ports 4789 and 4790. EOS has one Vxlan1, with one UDP port. Write the same port on each segment.",
     ]);
 });
 
-test("a VTEP address that no loopback holds first is refused, in either family", () => {
+test("Circuit rejects a VTEP address that is not the first address of a loopback, in the two families", () => {
     const notFirst = leaf({ vxlan: { "terramix-segment": { ...terramix, local_address: "192.0.2.5" } } });
     const none = leaf({ vxlan: { "terramix-segment": { ...terramix, local_address: "198.51.100.1" } } });
     const ipv6 = leaf({ vxlan: { "terramix-segment": { ...terramix, local_address: "2001:db8::1" } } });
 
     expect(EosTunnels.refused(notFirst)).toEqual([
-        "interfaces.vxlan.terramix-segment.local_address 192.0.2.5, not the first IPv4 address of loopback vtep: EOS uses the loopback's primary address as the VTEP. Write it first",
+        "interfaces.vxlan.terramix-segment.local_address 192.0.2.5: This is not the first IPv4 address of loopback vtep. EOS uses the primary address of the loopback as the VTEP. Write this address first.",
     ]);
     expect(EosTunnels.refused(none)).toEqual([
-        "interfaces.vxlan.terramix-segment.local_address 198.51.100.1, no loopback holds it: EOS takes the loopback as the source of the VTEP's address, so write an address of one",
+        "interfaces.vxlan.terramix-segment.local_address 198.51.100.1: No loopback has this address. EOS uses a loopback as the source of the VTEP address. Write the address of a loopback.",
     ]);
     expect(EosTunnels.refused(ipv6)).toEqual([
-        "interfaces.vxlan.terramix-segment.local_address 2001:db8::1, IPv6: EOS carries VXLAN over an IPv6 underlay only with its own TCAM profile and `vxlan encapsulation ipv6`, which Circuit doesn't build yet. Write an IPv4 address of a loopback",
+        "interfaces.vxlan.terramix-segment.local_address 2001:db8::1: The address is IPv6. For IPv6, EOS needs a special TCAM profile and `vxlan encapsulation ipv6`, and Circuit does not build them at this time. Write an IPv4 address of a loopback.",
     ]);
 });
 
-test("a GRE tunnel is refused in IPv6, from an address no port holds, and beside a VXLAN segment", () => {
+test("Circuit rejects a GRE tunnel with IPv6, with an unknown local address, or together with a VXLAN segment", () => {
     const device = leaf({
         gre: {
             "terramix-office": {
@@ -206,15 +205,29 @@ test("a GRE tunnel is refused in IPv6, from an address no port holds, and beside
     });
 
     expect(EosTunnels.refused(device)).toEqual([
-        "interfaces.gre.terramix-office.local_address 198.51.100.77, no port or interface holds it: EOS takes a local address of the switch as the source",
-        "interfaces.gre.terramix-office.addresses, IPv6: Arista's manual describes IPv4 over IPv4 GRE tunnels, and Circuit doesn't build IPv6 over them yet",
-        "interfaces.gre.novaram-office.local_address 2001:db8::2, IPv6: Arista's manual says EOS has no IPv6 GRE tunnels. Write an IPv4 address",
-        "interfaces.gre.novaram-office.remote_address 2001:db8::3, IPv6: Arista's manual says EOS has no IPv6 GRE tunnels. Write an IPv4 address",
-        "interfaces.gre, beside a VXLAN segment: Arista's manual says GRE tunnel interfaces and VXLAN can't coexist. Remove one of them",
+        "interfaces.gre.terramix-office.local_address 198.51.100.77: No port or interface has this address. EOS uses a local address of the switch as the source.",
+        "interfaces.gre.terramix-office.addresses: The address is IPv6. The Arista manual shows GRE tunnels with IPv4 in IPv4, and Circuit does not build IPv6 in them at this time.",
+        "interfaces.gre.novaram-office.local_address 2001:db8::2: The address is IPv6, and the Arista manual shows no IPv6 GRE tunnels on EOS. Write an IPv4 address.",
+        "interfaces.gre.novaram-office.remote_address 2001:db8::3: The address is IPv6, and the Arista manual shows no IPv6 GRE tunnels on EOS. Write an IPv4 address.",
+        "interfaces.gre together with a VXLAN segment: The Arista manual does not permit GRE tunnel interfaces together with VXLAN. Remove one of them.",
     ]);
 });
 
-test("a device with no tunnels has no block", () => {
+test("Circuit rejects more tunnels, or more source addresses, than the switch accepts", () => {
+    const tunnels = Array.from({ length: 257 }, (_, index) => {
+        const local_address = `192.0.2.${100 + (index % 17)}`;
+        return [`site-${index}`, { local_address, remote_address: "203.0.113.10" }] as const;
+    });
+    const addresses = Array.from({ length: 17 }, (_, index) => `192.0.2.${100 + index}/32`);
+    const device = leaf({ gre: Object.fromEntries(tunnels), loopback: { sources: { addresses } } });
+
+    expect(EosTunnels.refused(device)).toEqual([
+        "interfaces.gre: The config has 257 tunnels. EOS accepts a maximum of 256.",
+        "interfaces.gre: The tunnels have 17 different local addresses. EOS accepts a maximum of 16.",
+    ]);
+});
+
+test("a device without tunnels has no block", () => {
     const device = leaf({});
 
     expect(EosTunnels.lines(device)).toEqual([]);
@@ -222,7 +235,6 @@ test("a device with no tunnels has no block", () => {
     expect(EosTunnels.refused(device)).toEqual([]);
 });
 
-/** Follows a key pattern through the shape of a device's keys: a name is `*`, and a list's item is `[]`. */
 function shapeAt(pattern: string): Shape | undefined {
     let shape: Shape | undefined = DEVICE;
     for (const step of pattern.replaceAll("[]", ".[]").split(".")) {
@@ -234,8 +246,7 @@ function shapeAt(pattern: string): Shape | undefined {
     return shape;
 }
 
-// A pattern with a typo would leave its key refused as not built, and nothing renders it.
-test("every key EosTunnels renders is a key of the language", () => {
+test("each key that EosTunnels renders is a key of the language", () => {
     const unknown = EosTunnels.RENDERED.filter((pattern) => shapeAt(pattern) === undefined);
     expect(unknown).toEqual([]);
 });

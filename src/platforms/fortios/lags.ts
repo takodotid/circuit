@@ -1,9 +1,6 @@
-// LAGs that change every port, or their name. A LAG goes only once nothing uses it, so the plan keeps it where it can.
-
 import { FortiOsTree } from "./tree";
 import type { Entry, FortiOsNode } from "./tree";
 
-/** By LAG, the old port that leaves last. */
 export type Swaps = ReadonlyMap<string, string>;
 
 export class FortiOsLags {
@@ -11,7 +8,6 @@ export class FortiOsLags {
         return FortiOsTree.words(block?.settings.get("member") ?? "").map(FortiOsTree.bare);
     }
 
-    /** A LAG the config names otherwise: one that goes, whose ports a new one takes. The device can't rename an interface. */
     static renamed(want: FortiOsNode, have: FortiOsNode): string[] {
         const lags = (root: FortiOsNode) =>
             [...(root.blocks.get("system interface")?.entries ?? [])].filter(([, { block }]) => block.settings.get("type") === "aggregate");
@@ -27,14 +23,11 @@ export class FortiOsLags {
                         const shared = FortiOsLags.membersOf(before).filter((port) => FortiOsLags.membersOf(after).includes(port));
                         if (!shared.length) return [];
 
-                        return `the config has no LAG ${old}, and its new LAG ${name} takes ${shared.join(", ")} from it. FortiOS can't rename an interface, and deleting ${old} takes what uses it along. Keep the name ${old}, or to replace it, apply once without either LAG, then add ${name}`;
+                        return `The config has no LAG ${old}, and its new LAG ${name} uses ports of that LAG: ${shared.join(", ")}. FortiOS cannot rename an interface. If Circuit deletes ${old}, it must also delete all that uses it. Keep the name ${old}. To replace it, apply one time without the two LAGs, and then add ${name}.`;
                     })
             );
     }
 
-    /**
-     * The LAGs that keep none of their ports, in an order where each one's new ports are free by its turn. The old port kept until then joins no other LAG if one doesn't. A LAG with no such port, or whose new ports wait for its own, is left out.
-     */
     static swaps(lags: { key: string; before: string[]; after: string[] }[], joining: Set<string>): Swaps {
         const waiting = new Map<string, { last: string; after: string[] }>();
 
@@ -55,7 +48,6 @@ export class FortiOsLags {
         return swaps;
     }
 
-    /** The interfaces in the order they change: the ports, then each LAG that changes every port and the old port it let go last, then the rest. */
     static order(interfaces: FortiOsNode, swaps: Swaps): void {
         const moved = new Set([...swaps].flat());
         const rest = [...interfaces.entries].filter(([key]) => !moved.has(key));

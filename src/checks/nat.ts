@@ -4,30 +4,25 @@ import type { Device, NatRule, PoolNatRule } from "../model";
 
 type Report = (message: string) => void;
 
-/** One pool rule `validate` takes, with what tells it apart from another rule on the same pool. */
 type Mapping = { rule: PoolNatRule; label: string; key: string };
 
-/** NAT pools: deterministic ones, which RFC 7422 maps, and dynamic ones, which hand out blocks of ports. */
 export class NatChecks {
     private static readonly ALLOCATIONS: readonly string[] = ["deterministic", "dynamic"] satisfies PoolNatRule["port_allocation"][];
 
-    /**
-     * A pool is a clean IPv4 prefix, and each subscriber's ports fit from port 1024. A deterministic pool maps each subscriber of `if.src` to a pool address and a block (RFC 7422), so `if.src` is a clean IPv4 prefix no smaller than the pool. Two pools that share an address would give two subscribers the same ports, unless they are one pool.
-     */
     static check(device: Device, report: Report): void {
         const nat = device.firewall?.nat;
         const named = (rule: PoolNatRule) => `to_pool ${rule.to_pool}${rule.description ? ` (${rule.description})` : ""}`;
         const isPool = (rule: NatRule): rule is PoolNatRule => "to_pool" in rule;
 
         for (const rule of (nat?.destination ?? []).filter(isPool))
-            report(`firewall.nat.destination, ${named(rule)}: a pool translates the source. Move the rule to firewall.nat.source.`);
+            report(`firewall.nat.destination, ${named(rule)}: a pool changes the source address. Move the rule to firewall.nat.source.`);
 
         const valid: Mapping[] = [];
 
         for (const rule of (nat?.source ?? []).filter(isPool)) {
             const where = `firewall.nat.source, ${named(rule)}`;
             if (!NatChecks.ALLOCATIONS.includes(rule.port_allocation)) {
-                report(`${where}: write port_allocation: "deterministic" or "dynamic", how each subscriber gets its ports`);
+                report(`${where} has no correct port_allocation. Write port_allocation: "deterministic" or port_allocation: "dynamic".`);
                 continue;
             }
             const mapping =
@@ -35,7 +30,6 @@ export class NatChecks {
             if (mapping) valid.push(mapping);
         }
 
-        // Each interface of a set makes a rule of its own, with the same pool and ports.
         const mappings = [...new Map(valid.map((one) => [one.key, one])).values()];
         mappings.forEach((a, index) => {
             for (const b of mappings.slice(index + 1)) {
@@ -43,32 +37,30 @@ export class NatChecks {
 
                 const fix =
                     a.rule.port_allocation === "dynamic" && b.rule.port_allocation === "dynamic" && a.rule.to_pool === b.rule.to_pool
-                        ? "Write the same port_set_size, port_sets_per_subscriber, and port_set_timeout in both, or give each its own pool addresses."
-                        : "Give each its own pool addresses.";
+                        ? "Write the same port_set_size, port_sets_per_subscriber, and port_set_timeout in the two rules. As an alternative, give each rule a different pool."
+                        : "Give each a different pool.";
                 report(
-                    `firewall.nat.source: ${a.label} and ${b.label} share addresses, so two subscribers would get the same ports. ${fix}`
+                    `firewall.nat.source: ${a.label} and ${b.label} have some of the same addresses, thus two subscribers can get the same ports. ${fix}`
                 );
             }
         });
     }
 
-    /** A prefix with no bits past its length, and IPv4, as a pool and its subscribers must be. */
     private static clean(where: string, field: string, prefix: string, report: Report): boolean {
         if (!Address.isCidr(prefix) || Address.family(prefix) !== "ipv4") {
-            report(`${where}: ${field} ${prefix} is not an IPv4 prefix`);
+            report(`${where}: ${field} ${prefix} is not an IPv4 prefix.`);
             return false;
         }
         if (Address.prefixOf(prefix) === prefix) return true;
 
-        report(`${where}: ${field} ${prefix} has bits past its length: write ${Address.prefixOf(prefix)}`);
+        report(`${where}: ${field} ${prefix} has bits after its length. Write ${Address.prefixOf(prefix)}.`);
         return false;
     }
 
-    /** Whether `value` is a whole number from `min` to `max`, and says so when it is not. */
     private static whole(where: string, field: string, value: number, max: number, report: Report): boolean {
         if (Number.isInteger(value) && value >= 1 && value <= max) return true;
 
-        report(`${where}: ${field} ${value} is not a whole number from 1 to ${max}`);
+        report(`${where}: ${field} ${value} is not an integer from 1 to ${max}.`);
         return false;
     }
 
@@ -77,11 +69,11 @@ export class NatChecks {
         const src = [rule.if?.src].flat()[0];
 
         if (rule.port_sets_per_subscriber !== undefined)
-            report(`${where}: a deterministic pool gives each subscriber one block. Remove port_sets_per_subscriber.`);
+            report(`${where}: each subscriber of a deterministic pool has only one block. Remove port_sets_per_subscriber.`);
         if (rule.port_set_timeout !== undefined)
-            report(`${where}: a deterministic pool keeps each subscriber's block for good. Remove port_set_timeout.`);
+            report(`${where}: each subscriber of a deterministic pool has a permanent block. Remove port_set_timeout.`);
         if (!src) {
-            report(`${where}: write the subscribers' IPv4 prefix in if.src`);
+            report(`${where} has no if.src. Write the IPv4 prefix of the subscribers in if.src.`);
             return undefined;
         }
         const clean = [NatChecks.clean(where, "to_pool", rule.to_pool, report), NatChecks.clean(where, "if.src", src, report)];
@@ -93,15 +85,17 @@ export class NatChecks {
         const perAddress = Derive.subscribersPerAddress(src, rule.to_pool);
         if (!perAddress) {
             const length = Address.split(src).len;
-            report(`${where}: the pool has more addresses than if.src ${src} has subscribers. Write a to_pool of /${length} or longer.`);
+            report(
+                `${where}: the pool has more addresses than if.src ${src} has subscribers. Write a to_pool with a length of /${length} or more.`
+            );
             return undefined;
         }
 
         if (perAddress * size > available) {
             const fits = 2 ** Math.floor(Math.log2(Math.floor(available / size)));
-            const pool = `a to_pool of /${Address.split(src).len + Math.log2(fits)} or shorter`;
+            const pool = `a to_pool with a length of /${Address.split(src).len + Math.log2(fits)} or less`;
             report(
-                `${where}: ${perAddress} subscribers on each pool address take ${perAddress} × ${size} = ${perAddress * size} ports, more than the ${available} from ${Derive.POOL_PORTS.min} to ${Derive.POOL_PORTS.max}. Write port_set_size: ${Math.floor(available / perAddress)} or less, or ${pool}.`
+                `${where}: ${perAddress} subscribers on each pool address use ${perAddress} × ${size} = ${perAddress * size} ports. The maximum is ${available}, from ${Derive.POOL_PORTS.min} to ${Derive.POOL_PORTS.max}. Write port_set_size: ${Math.floor(available / perAddress)} or less, or write ${pool}.`
             );
             return undefined;
         }
@@ -109,7 +103,6 @@ export class NatChecks {
         return { rule, label: `to_pool ${rule.to_pool} for ${src}`, key: `${rule.to_pool} ${src} ${size}` };
     }
 
-    /** A dynamic pool: its subscribers come and go, so only one subscriber's blocks must fit on a pool address. */
     private static dynamic(rule: PoolNatRule, where: string, report: Report): Mapping | undefined {
         const available = Derive.POOL_PORTS.max - Derive.POOL_PORTS.min + 1;
         const size = rule.port_set_size;
@@ -118,11 +111,11 @@ export class NatChecks {
 
         if (!NatChecks.clean(where, "to_pool", rule.to_pool, report)) return undefined;
         if (timeout !== undefined && !(Number.isInteger(timeout) && timeout > 0)) {
-            report(`${where}: port_set_timeout ${timeout} is not a whole number of seconds above 0`);
+            report(`${where}: port_set_timeout ${timeout} is not an integer of 1 or more, in seconds.`);
             return undefined;
         }
         if (sets === undefined) {
-            report(`${where}: write port_sets_per_subscriber, the most blocks one subscriber holds at once`);
+            report(`${where} has no port_sets_per_subscriber. Write the maximum number of blocks for one subscriber.`);
             return undefined;
         }
         const whole = [
@@ -133,7 +126,7 @@ export class NatChecks {
 
         if (size * sets > available) {
             report(
-                `${where}: one subscriber's ${sets} blocks of ${size} ports take ${size * sets} ports, more than the ${available} from ${Derive.POOL_PORTS.min} to ${Derive.POOL_PORTS.max} on its pool address. Write port_sets_per_subscriber: ${Math.floor(available / size)} or less.`
+                `${where}: ${sets} blocks of ${size} ports for one subscriber are ${size * sets} ports. The maximum on one pool address is ${available}, from ${Derive.POOL_PORTS.min} to ${Derive.POOL_PORTS.max}. Write port_sets_per_subscriber: ${Math.floor(available / size)} or less.`
             );
             return undefined;
         }

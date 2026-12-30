@@ -3,14 +3,9 @@ import { Derive } from "../../core/derive";
 import type { Device, DhcpServer, Dhcpv6Server } from "../../model";
 import { EosNames } from "./names";
 
-/**
- * The DHCP servers on EOS 4.29: `dhcp server` with a `subnet` for each Circuit server, and `dhcp server ipv4` or `ipv6` on the interface it answers on. EOS picks the subnet of a request by the interface's own address.
- */
 export class EosDhcpServer {
-    /** EOS takes two DNS servers for each subnet. */
     private static readonly MAX_DNS = 2;
 
-    /** A lease is written in days, hours, and minutes: up to 2000 days, 23 hours, and 59 minutes. */
     private static readonly MAX_LEASE_DAYS = 2000;
     private static readonly MINUTES_PER_HOUR = 60;
     private static readonly HOURS_PER_DAY = 24;
@@ -18,12 +13,8 @@ export class EosDhcpServer {
     private static readonly MAX_LEASE_MINUTES =
         (EosDhcpServer.MAX_LEASE_DAYS + 1) * EosDhcpServer.HOURS_PER_DAY * EosDhcpServer.MINUTES_PER_HOUR - 1;
 
-    /** The hex digits of a MAC address EOS groups together. */
     private static readonly MAC_GROUP = 4;
 
-    /**
-     * The keys written here. `radius`, `acct_interim_interval`, `relay`, `prefix_delegation`, and a reservation's `description` are listed so `refused` can say why EOS can't take them, in place of the allowlist's "not built yet".
-     */
     static readonly RENDERED: readonly string[] = [
         ...["interface", "network", "gateway", "dns", "pool", "lease_time", "radius", "acct_interim_interval", "relay"].map(
             (key) => `services.dhcp_server.*.${key}`
@@ -34,7 +25,6 @@ export class EosDhcpServer {
         ),
     ];
 
-    /** One `dhcp server` block with the IPv4 subnets, then the IPv6 ones. None when no server is written. */
     static lines(device: Device): string[] {
         const services = device.services;
         const subnets = [
@@ -48,7 +38,6 @@ export class EosDhcpServer {
         return subnets.length ? ["dhcp server", ...EosDhcpServer.indented(subnets.flat())] : [];
     }
 
-    /** What a port, a LAG, or an interface takes to answer clients: one line for each family it serves. */
     static interfaceLines(device: Device, name: string): string[] {
         const serves = (servers: Record<string, { interface: string }> | undefined) =>
             Object.values(servers ?? {}).some((server) => server.interface === name);
@@ -68,26 +57,33 @@ export class EosDhcpServer {
             const where = `services.dhcp_server.${name}`;
             found.push(...EosDhcpServer.refusedKeys(where, server), ...EosDhcpServer.refusedInterface(device, where, server.interface));
 
-            if (/\s/.test(name)) found.push(`${where}, a name with a space: EOS names a subnet with one word`);
+            if (/\s/.test(name))
+                found.push(`${where}: The name has a space, and EOS gives a subnet a name of one word. Write a different name.`);
             if (Address.isCidr(server.network) && Address.prefixOf(server.network) !== Address.canonical(server.network))
-                found.push(`${where}.network ${server.network}, has bits past its length: write ${Address.prefixOf(server.network)}`);
+                found.push(
+                    `${where}.network ${server.network}: The address has bits after its length. Write ${Address.prefixOf(server.network)}.`
+                );
 
             const holds = EosDhcpServer.addresses(device, server.interface).some(
                 (address) => Address.family(address) === "ipv4" && Address.contains(server.network, Address.host(address))
             );
             if (!holds)
                 found.push(
-                    `${where}.interface ${server.interface}, has no address in ${server.network}: EOS picks the subnet by the interface's address`
+                    `${where}.interface ${server.interface}: The interface has no address in ${server.network}. EOS selects the subnet by the address of the interface.`
                 );
 
             if ((server.dns?.length ?? 0) > EosDhcpServer.MAX_DNS)
-                found.push(`${where}.dns, EOS takes ${EosDhcpServer.MAX_DNS} servers for a subnet: write ${EosDhcpServer.MAX_DNS} at most`);
+                found.push(
+                    `${where}.dns: EOS accepts ${EosDhcpServer.MAX_DNS} servers for a subnet. Write a maximum of ${EosDhcpServer.MAX_DNS}.`
+                );
             if (server.dns?.some((resolver) => Address.family(resolver) === "ipv6"))
-                found.push(`${where}.dns, an IPv6 server, which an IPv4 client can't use: write IPv4 addresses`);
+                found.push(`${where}.dns: An IPv4 client cannot use an IPv6 server. Write IPv4 addresses.`);
 
             (server.reservations ?? []).forEach((reservation, at) => {
                 if (reservation.description !== undefined)
-                    found.push(`${where}.reservations[${at}].description, EOS keeps a host name for a reservation, not a note: remove it`);
+                    found.push(
+                        `${where}.reservations[${at}].description: EOS keeps a host name for a reservation, not a description. Remove it.`
+                    );
             });
 
             found.push(...EosDhcpServer.refusedLease(where, server.lease_time));
@@ -95,7 +91,7 @@ export class EosDhcpServer {
             for (const [other, rival] of servers.slice(0, index))
                 if (Address.contains(rival.network, server.network) || Address.contains(server.network, rival.network))
                     found.push(
-                        `${where}.network ${server.network}, overlaps services.dhcp_server.${other}.network ${rival.network}: EOS disables both subnets, so write networks that don't overlap`
+                        `${where}.network ${server.network}: The network overlaps services.dhcp_server.${other}.network ${rival.network}. EOS disables the two subnets. Write networks that do not overlap.`
                     );
         });
 
@@ -103,16 +99,19 @@ export class EosDhcpServer {
             const where = `services.dhcpv6_server.${name}`;
             found.push(...EosDhcpServer.refusedKeys(where, server), ...EosDhcpServer.refusedInterface(device, where, server.interface));
 
-            if (/\s/.test(name)) found.push(`${where}, a name with a space: EOS names a subnet with one word`);
+            if (/\s/.test(name))
+                found.push(`${where}: The name has a space, and EOS gives a subnet a name of one word. Write a different name.`);
 
             const network = Derive.dhcpv6Network(device, server);
             if (!network)
                 found.push(
-                    `${where}.interface ${server.interface}, has no IPv6 network${server.pool ? " that holds the pool" : ""}: EOS picks the subnet by the interface's address`
+                    `${where}.interface ${server.interface}: The interface has no IPv6 network${server.pool ? " that contains the pool" : ""}. EOS selects the subnet by the address of the interface.`
                 );
 
             if ((server.dns?.length ?? 0) > EosDhcpServer.MAX_DNS)
-                found.push(`${where}.dns, EOS takes ${EosDhcpServer.MAX_DNS} servers for a subnet: write ${EosDhcpServer.MAX_DNS} at most`);
+                found.push(
+                    `${where}.dns: EOS accepts ${EosDhcpServer.MAX_DNS} servers for a subnet. Write a maximum of ${EosDhcpServer.MAX_DNS}.`
+                );
 
             found.push(...EosDhcpServer.refusedLease(where, server.lease_time));
 
@@ -121,7 +120,7 @@ export class EosDhcpServer {
                     const rivalNetwork = Derive.dhcpv6Network(device, rival);
                     if (rivalNetwork && (Address.contains(rivalNetwork, network) || Address.contains(network, rivalNetwork)))
                         found.push(
-                            `${where}.interface ${server.interface}, its network ${network} overlaps that of services.dhcpv6_server.${other}: EOS disables both subnets, so serve networks that don't overlap`
+                            `${where}.interface ${server.interface}: Its network ${network} overlaps the network of services.dhcpv6_server.${other}. EOS disables the two subnets. Use networks that do not overlap.`
                         );
                 }
         });
@@ -133,20 +132,17 @@ export class EosDhcpServer {
         return lines.map((line) => `${EosNames.INDENT}${line}`);
     }
 
-    /** What the interface is written to hold, each address without its length. */
     private static addresses(device: Device, name: string): string[] {
         const settings = Derive.holders(device).find((holder) => holder.name === name)?.settings;
         return (settings?.addresses ?? []).map((entry) => (typeof entry === "string" ? entry : entry.address));
     }
 
-    /** `0200.5e00.5301`, as EOS prints a MAC address, from `02:00:5E:00:53:01`. */
     private static mac(mac: string): string {
         const hex = mac.toLowerCase().replace(/:/g, "");
         const groups = hex.match(new RegExp(`.{${EosDhcpServer.MAC_GROUP}}`, "g")) ?? [];
         return groups.join(".");
     }
 
-    /** `lease time 1 days 0 hours 30 minutes`, from seconds that are whole minutes. */
     private static lease(seconds: number): string {
         const minutes = seconds / EosDhcpServer.SECONDS_PER_MINUTE;
         const hours = Math.floor(minutes / EosDhcpServer.MINUTES_PER_HOUR);
@@ -155,7 +151,6 @@ export class EosDhcpServer {
         return `lease time ${days} days ${hours % EosDhcpServer.HOURS_PER_DAY} hours ${minutes % EosDhcpServer.MINUTES_PER_HOUR} minutes`;
     }
 
-    /** One subnet of an IPv4 server. EOS prints a subnet's reservations first, then its ranges, name, DNS servers, lease, and gateway. */
     private static subnet(name: string, server: DhcpServer): string[] {
         const reservations = (server.reservations ?? []).flatMap((reservation) => [
             `mac-address ${EosDhcpServer.mac(reservation.mac)}`,
@@ -176,7 +171,6 @@ export class EosDhcpServer {
         ];
     }
 
-    /** One subnet of an IPv6 server: the network of its interface. */
     private static subnetV6(name: string, server: Dhcpv6Server, network: string): string[] {
         return [
             `subnet ${Address.canonical(network)}`,
@@ -189,53 +183,50 @@ export class EosDhcpServer {
         ];
     }
 
-    /** Keys EOS has no setting for. */
     private static refusedKeys(where: string, server: DhcpServer | Dhcpv6Server): string[] {
         const found: string[] = [];
-        if (server.radius !== undefined) found.push(`${where}.radius, EOS's DHCP server asks no RADIUS server: remove it`);
+        if (server.radius !== undefined) found.push(`${where}.radius: The DHCP server of EOS does not use a RADIUS server. Remove it.`);
         if (server.acct_interim_interval !== undefined)
-            found.push(`${where}.acct_interim_interval, EOS's DHCP server sends no accounting: remove it`);
+            found.push(`${where}.acct_interim_interval: The DHCP server of EOS sends no accounting. Remove it.`);
 
         if ("relay" in server && server.relay !== undefined)
             found.push(
-                `${where}.relay ${server.relay}, EOS ties a subnet to its interface's address, and its manual names no way to serve the clients behind a relay: remove it`
+                `${where}.relay ${server.relay}: EOS selects a subnet by the address of its interface. Its manual gives no procedure for the clients of a relay. Remove it.`
             );
         if ("prefix_delegation" in server && server.prefix_delegation !== undefined)
             found.push(
-                `${where}.prefix_delegation, EOS's prefix-delegation hands one block to one router and takes no length for each prefix: remove it, or delegate with a DHCPv6 server that does`
+                `${where}.prefix_delegation: EOS gives one block to one router, and accepts no length for each prefix. Remove it, or use a different DHCPv6 server that accepts a length.`
             );
 
         return found;
     }
 
-    /** Where EOS answers: a routed port, a LAG, or a VLAN interface in the default VRF, with no DHCP relay of its own. */
     private static refusedInterface(device: Device, where: string, name: string): string[] {
         const found: string[] = [];
         const at = `${where}.interface ${name}`;
 
         if (device.interfaces?.loopback?.[name])
-            found.push(`${at}, a loopback hears no clients: write a routed port, a LAG, or a VLAN interface`);
-        // A Tunnel interface's block takes no `dhcp server` line from the render.
+            found.push(`${at}: A loopback has no clients. Write a port that routes, a LAG, or a VLAN interface.`);
         if (device.interfaces?.gre?.[name])
             found.push(
-                `${at}, a GRE tunnel, and Circuit doesn't serve DHCP there on EOS yet: write a routed port, a LAG, or a VLAN interface`
+                `${at}: Circuit does not build a DHCP server on a GRE tunnel on EOS at this time. Write a port that routes, a LAG, or a VLAN interface.`
             );
 
         const port = device.interfaces?.ethernet?.[name] ?? device.interfaces?.lag?.[name];
-        if (port && EosNames.isSwitched(port)) found.push(`${at}, switches: write the VLAN interface of its VLAN, or a routed port`);
+        if (port && EosNames.isSwitched(port))
+            found.push(`${at}: The port or LAG switches. Write the VLAN interface of its VLAN, or a port that routes.`);
         if (device.interfaces?.ethernet?.[name] && EosNames.isManagement(name))
-            found.push(`${at}, the management port: EOS serves DHCP on routed ports, LAGs, and VLAN interfaces`);
+            found.push(`${at}: EOS has no DHCP server on the management port. Write a port that routes, a LAG, or a VLAN interface.`);
 
         if (Derive.holders(device).find((holder) => holder.name === name)?.settings.vrf)
-            found.push(`${at}, routes in a VRF, and Circuit doesn't serve DHCP there on EOS yet`);
+            found.push(`${at}: The interface is in a VRF. Circuit does not build a DHCP server there on EOS at this time.`);
 
         if (Object.values(device.services?.dhcp_relay ?? {}).some((relay) => relay.interface === name))
-            found.push(`${at}, also has a DHCP relay: EOS serves no client on an interface that relays`);
+            found.push(`${at}: The interface also has a DHCP relay. EOS cannot run a server and a relay on one interface.`);
 
         return found;
     }
 
-    /** A lease in whole minutes, from one to 2000 days and 23 hours 59 minutes. */
     private static refusedLease(where: string, seconds: number | undefined): string[] {
         if (seconds === undefined) return [];
 
@@ -243,7 +234,7 @@ export class EosDhcpServer {
         if (Number.isInteger(minutes) && minutes >= 1 && minutes <= EosDhcpServer.MAX_LEASE_MINUTES) return [];
 
         return [
-            `${where}.lease_time ${seconds}, EOS takes a lease in whole minutes, up to ${EosDhcpServer.MAX_LEASE_DAYS} days and 23 hours 59 minutes: write seconds in that range`,
+            `${where}.lease_time ${seconds}: EOS accepts a lease in steps of 60 seconds, to a maximum of ${EosDhcpServer.MAX_LEASE_DAYS} days, 23 hours, and 59 minutes. Write seconds in that range.`,
         ];
     }
 }

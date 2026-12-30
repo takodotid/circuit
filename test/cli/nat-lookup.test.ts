@@ -20,15 +20,15 @@ const text = (address: string, port?: number) => {
     return NatLookup.text(found.answers, address, port).trimEnd();
 };
 
-test("a pool address and a port name the subscriber whose block holds the port", () => {
+test("a pool address and a port give the subscriber with that port in its block", () => {
     expect(text("198.51.100.7", 40000)).toBe("edge-01: 198.51.100.7:40000 is 100.64.0.243 (to_pool 198.51.100.0/27, ports 39328-41343)");
 });
 
-test("a subscriber's address names its pool address and ports", () => {
-    expect(text("100.64.0.243")).toBe("edge-01: 100.64.0.243 leaves as 198.51.100.7, ports 39328-41343 (to_pool 198.51.100.0/27)");
+test("the address of a subscriber gives its pool address and its ports", () => {
+    expect(text("100.64.0.243")).toBe("edge-01: 100.64.0.243 uses 198.51.100.7, ports 39328-41343 (to_pool 198.51.100.0/27)");
 });
 
-test("both directions agree with the mapping the platforms write, for every subscriber", () => {
+test("the two directions agree with the mapping on the platforms, for all subscribers", () => {
     for (const each of Derive.poolAddresses(rule)) {
         for (const { subscriber, ports } of each.blocks) {
             const [answer] = NatLookup.find(devices, subscriber).answers;
@@ -42,27 +42,27 @@ test("both directions agree with the mapping the platforms write, for every subs
     }
 });
 
-test("a pool address alone lists every subscriber that shares it, and text cuts a long list", () => {
+test("a pool address without a port gives all its subscribers, and the text has a maximum number of them", () => {
     const [answer] = NatLookup.find(devices, "198.51.100.0").answers;
     expect(answer?.subscribers?.length).toBe(32);
     expect(answer?.subscribers?.[0]).toEqual({ subscriber: "100.64.0.0", ports: { min: 1024, max: 3039 } });
 
     const lines = NatLookup.text(NatLookup.find(devices, "198.51.100.0").answers, "198.51.100.0", undefined, 2).split("\n");
-    expect(lines[0]).toBe("edge-01: 198.51.100.0 is shared by 32 subscribers (to_pool 198.51.100.0/27, port_set_size 2016)");
+    expect(lines[0]).toBe("edge-01: 32 subscribers share 198.51.100.0 (to_pool 198.51.100.0/27, port_set_size 2016)");
     expect(lines[2]).toBe("    100.64.0.1  ports 3040-5055");
-    expect(lines[3]).toBe("    and 30 more. Give a port to find one, or use --format json for all.");
+    expect(lines[3]).toBe("    There are 30 more. Give a port to find one subscriber, or use --format json to show all.");
 });
 
-test("a port below 1024 is in no block, and a subscriber's address takes no port", () => {
+test("a port below 1024 is not in a block, and the address of a subscriber accepts no port", () => {
     expect(NatLookup.find(devices, "198.51.100.7", 80).notes).toEqual([
-        "edge-01: 198.51.100.7 is in to_pool 198.51.100.0/27, but port 80 is below 1024, so no block holds it. The blocks run from 1024 to 65535.",
+        "edge-01: 198.51.100.7 is in to_pool 198.51.100.0/27, but port 80 is less than 1024, thus no block contains it. The blocks are from 1024 to 65535.",
     ]);
     expect(NatLookup.find(devices, "100.64.0.243", 40000).notes).toEqual([
-        "edge-01: 100.64.0.243 is a subscriber of 100.64.0.0/22, not a pool address. Leave the port out.",
+        "edge-01: 100.64.0.243 is a subscriber of 100.64.0.0/22, and not a pool address. Remove the port.",
     ]);
 });
 
-test("ports after the last block are in no block", () => {
+test("the ports after the last block are not in a block", () => {
     const small: Device = {
         ...edge,
         firewall: { ...edge.firewall, nat: { source: [{ ...rule, port_set_size: 1000 }] } },
@@ -70,18 +70,18 @@ test("ports after the last block are in no block", () => {
 
     expect(NatLookup.find([small], "198.51.100.7", 30000).answers.length).toBe(1);
     expect(NatLookup.find([small], "198.51.100.7", 40000).notes).toEqual([
-        "edge-01: 198.51.100.7 is in to_pool 198.51.100.0/27, but port 40000 is past the last block. The blocks run from 1024 to 33023.",
+        "edge-01: 198.51.100.7 is in to_pool 198.51.100.0/27, but port 40000 is after the last block. The blocks are from 1024 to 33023.",
     ]);
 });
 
-test("an address in no pool finds nothing, and the pools are listed", () => {
+test("an address that is not in a pool gives a list of the pools", () => {
     const found = NatLookup.find(devices, "203.0.113.9");
     expect(found.answers).toEqual([]);
     expect(found.notes).toEqual([]);
     expect(found.pools).toEqual(["edge-01: to_pool 198.51.100.0/27 for 100.64.0.0/22"]);
 });
 
-test("a rule validate refuses is not answered from", () => {
+test("Circuit ignores a rule that validate rejects", () => {
     const wide: Device = {
         ...edge,
         firewall: { ...edge.firewall, nat: { source: [{ ...rule, port_set_size: 4000 }] } },
@@ -90,7 +90,7 @@ test("a rule validate refuses is not answered from", () => {
     expect(NatLookup.find([wide], "198.51.100.7", 40000).pools).toEqual([]);
 });
 
-test("an address of a dynamic pool points to the device's log of its blocks, as the config can't say who had it", () => {
+test("an address of a dynamic pool gives a note about the log on the device", () => {
     const dynamic: Device = {
         ...edge,
         firewall: {
@@ -102,7 +102,7 @@ test("an address of a dynamic pool points to the device's log of its blocks, as 
     const found = NatLookup.find([dynamic], "198.51.100.7", 40000);
     expect(found.answers).toEqual([]);
     expect(found.notes).toEqual([
-        "edge-01: 198.51.100.7 is in to_pool 198.51.100.0/27, which gives blocks of ports as subscribers need them, so the config can't say who had it. Find the address and port in the device's log of the blocks it gave, at the time of the report.",
+        "edge-01: 198.51.100.7 is in to_pool 198.51.100.0/27, a dynamic pool, thus the config does not show its subscribers. The device records each block of ports in its log. Find the address, the port, and the time there.",
     ]);
     expect(NatLookup.find([dynamic], "203.0.113.9").pools).toEqual(["edge-01: to_pool 198.51.100.0/27, dynamic"]);
 });

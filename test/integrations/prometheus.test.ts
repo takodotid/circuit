@@ -37,13 +37,12 @@ const network: SyncNetwork = {
         device("sw-03", "10.0.0.3"),
         device("console-01", undefined, { users: { monitor } }),
     ],
-    // Prometheus never needs a secret's value.
     reveal: () => {
         throw new Error("a secret was read");
     },
 };
 
-test("writes both files, every password as ${NAME}, lists what it leaves out, then plans nothing", async () => {
+test("the sync writes the two files with each password as `${NAME}`, shows the data that it does not write, and then has an empty plan", async () => {
     const prometheus = new Prometheus(root, [network]);
     const plan = await prometheus.plan();
 
@@ -52,9 +51,9 @@ test("writes both files, every password as ${NAME}, lists what it leaves out, th
         "+ monitoring/snmp-auths.yml",
     ]);
     expect(plan.leftAlone).toEqual([
-        "sw-03 has no monitoring.snmp, so Prometheus can't poll it.",
-        "console-01 has no connection.host, so Prometheus has no address to poll.",
-        "tor-01 has only an SNMP v2c community, which snmp_exporter can't read from its environment: write it in place of FILL_IN where you deploy the file, or give the device a v3 user.",
+        "sw-03: Prometheus cannot poll this device, because it has no `monitoring.snmp`.",
+        "console-01: Prometheus cannot poll this device, because it has no `connection.host`.",
+        "tor-01: snmp_exporter cannot read an SNMP v2c community from its environment. When you deploy the file, replace FILL_IN with the community. As an alternative, add an SNMP v3 user to the device.",
     ]);
 
     await prometheus.send(plan);
@@ -70,7 +69,7 @@ test("writes both files, every password as ${NAME}, lists what it leaves out, th
 
     expect(readFileSync(join(root, "monitoring/snmp-auths.yml"), "utf8")).toBe(
         [
-            "# Written by `circuit sync prometheus`. Load it beside snmp.yml, with --config.expand-environment-variables.",
+            "# `circuit sync prometheus` writes this file. Load it together with snmp.yml, and set --config.expand-environment-variables.",
             "auths:",
             "    edge-01:",
             "        version: 3",
@@ -90,7 +89,7 @@ test("writes both files, every password as ${NAME}, lists what it leaves out, th
     expect((await new Prometheus(root, [network]).plan()).changes).toEqual([]);
 });
 
-test("a file changed by hand shows the lines that go and come back", async () => {
+test("after a manual change to a file, the plan shows the lines to remove and to add", async () => {
     const path = join(root, "monitoring/snmp-auths.yml");
     writeFileSync(path, readFileSync(path, "utf8").replace("username: monitor", "username: someone"));
 
@@ -98,4 +97,40 @@ test("a file changed by hand shows the lines that go and come back", async () =>
     expect(plan.changes).toEqual([
         { sign: "~", what: "monitoring/snmp-auths.yml", details: ["-         username: someone", "+         username: monitor"] },
     ]);
+});
+
+/** YAML 1.1 reads each of these words as a boolean or as null: https://yaml.org/type/bool.html. */
+const YAML_1_1_WORDS = ["y", "Y", "yes", "n", "no", "NO", "true", "False", "on", "off", "null"];
+
+test("a name that YAML 1.1 does not read as text is in quotation marks", async () => {
+    const devices = [...YAML_1_1_WORDS, "10", "nova"].map((name) => device(name, "10.0.0.1", { users: { [name]: monitor } }));
+    const plan = await new Prometheus(root, [
+        { ...network, integrations: { prometheus: { targets: "t.json", auths: "a.yml" } }, devices },
+    ]).plan();
+    const auths = plan.writes.find((file) => file.path === "a.yml")!.text;
+
+    for (const word of [...YAML_1_1_WORDS, "10"]) {
+        expect(auths).toContain(`\n    "${word}":\n`);
+        expect(auths).toContain(`\n        username: "${word}"\n`);
+    }
+    expect(auths).toContain("\n    nova:\n");
+});
+
+test("a password from a file is `FILL_IN`, and the plan tells you to replace it", async () => {
+    const user = { ...monitor, auth_password: { secret_file: "keys/snmp" } };
+    const devices = [device("edge-01", "10.0.0.1", { users: { monitor: user } })];
+    const plan = await new Prometheus(root, [{ ...network, devices }]).plan();
+    expect(plan.leftAlone).toEqual([
+        "snmp_exporter cannot read the SNMP password of edge-01 from a file. When you deploy the file, replace FILL_IN with the password.",
+    ]);
+    expect(plan.writes.at(-1)!.text).toContain("        password: FILL_IN\n");
+});
+
+test("without a device to poll, the auths file has an empty map", async () => {
+    const plan = await new Prometheus(root, [{ ...network, devices: [device("sw-03", "10.0.0.3")] }]).plan();
+    expect(plan.writes.at(-1)!.text).toEndWith("\nauths: {}\n");
+});
+
+test("a network without `integrations.prometheus` cannot sync to Prometheus", () => {
+    expect(() => new Prometheus(root, [{ ...network, integrations: {} }])).toThrow("No network has `integrations.prometheus`.");
 });

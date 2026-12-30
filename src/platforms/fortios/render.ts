@@ -43,7 +43,6 @@ type RoutedSettings = {
     ipv6_ra?: Routed["ipv6_ra"];
 };
 
-/** What a profile gives on a permission group or a part of one. */
 type Access = "read" | "read-write";
 
 export class FortiOsRender {
@@ -52,7 +51,6 @@ export class FortiOsRender {
         ["ipv6", "IPv6"],
     ];
 
-    /** Router advertisement settings at their defaults on FortiOS 6.2, which the device doesn't print. */
     private static readonly RA_DEFAULTS = {
         "ip6-max-interval": 600,
         "ip6-min-interval": 198,
@@ -61,10 +59,8 @@ export class FortiOsRender {
         "preferred-life-time": 604_800,
     } as const;
 
-    /** Where the pre-login banner's text is kept. */
     static readonly BANNER = 'system replacemsg admin "pre_admin-disclaimer-text"';
 
-    /** Every section Circuit manages, in the order a change goes in: what others name comes first. */
     static readonly SECTIONS = [
         "vpn certificate local",
         "vpn certificate ca",
@@ -140,13 +136,10 @@ export class FortiOsRender {
         "firewall acl6",
     ] as const;
 
-    /** Sections rendered only when the config uses them, after every other, and read always, so what the device holds there is planned away when the config has none. */
     static readonly OPTIONAL_SECTIONS = ["system proxy-arp", "system nat64", "firewall policy64"] as const;
 
-    /** `show` prints a certificate without its text, and `show full-configuration` with it. */
     static readonly FULL: readonly string[] = ["vpn certificate local", "vpn certificate ca"];
 
-    /** The FortiOS zone number of each IANA zone it has one for. A number names a list of places in one zone; `00` is the device's default. */
     private static readonly ZONES: Record<string, readonly string[]> = {
         "00": ["Pacific/Kwajalein"],
         "01": ["Pacific/Midway", "Pacific/Pago_Pago"],
@@ -238,15 +231,12 @@ export class FortiOsRender {
         "87": ["America/Asuncion"],
     };
 
-    /** The names of what logs users in through servers: the servers, the group that holds them, and the administrator every user a server accepts logs in as. */
     static readonly AAA = { radius: "circuit-radius", tacacs: "circuit-tacacs", remote: "circuit-remote" } as const;
 
-    /** How the settings of each server in an entry start, in the order the device asks them. */
     private static readonly AAA_ORDER = ["", "secondary-", "tertiary-"];
 
     static readonly AAA_SERVERS = FortiOsRender.AAA_ORDER.length;
 
-    /** What each role may do: the factory profile for an admin, and a profile Circuit adds for the others. */
     static readonly PROFILE = { admin: "super_admin", operator: "circuit-operator", "read-only": "circuit-read-only" } as const;
 
     private static readonly PERMISSION_GROUPS = [
@@ -263,30 +253,21 @@ export class FortiOsRender {
         "wifi",
     ];
 
-    /**
-     * The groups Circuit's profiles split into parts, with each part's access for an operator; read-only takes `read`. A part left out is `none`, which `show` doesn't print. Neither role manages administrators (`admin`), configures packet capture (`packet-capture`), or backs up and restores the configuration (`mnt`). `cfg` of `sysgrp` holds `execute reboot`. `show` prints `netgrp`'s parts first (TRAPS.md).
-     */
     private static readonly CUSTOM_GROUPS: Readonly<Record<string, Readonly<Record<string, Access>>>> = {
         netgrp: { cfg: "read-write", "route-cfg": "read-write" },
         sysgrp: { admin: "read", upd: "read-write", cfg: "read-write" },
     };
 
-    /** The most public keys a user holds. */
     static readonly SSH_KEYS = 3;
 
-    /** The most resolvers the device and a DHCP server hold, per family. */
     static readonly RESOLVERS = { device: 2, dhcp: 4 } as const;
 
-    /** Seconds a lease lasts when a DHCP server of either family doesn't say: a week. */
     private static readonly LEASE_TIME = 604_800;
 
-    /** The fewest and most seconds a DHCPv6 server's lease lasts. */
     static readonly DHCPV6_LEASE_TIME = { min: 300, max: 8_640_000 } as const;
 
-    /** The most VRFs the device holds besides its default table. */
     static readonly VRFS = 31;
 
-    /** The factory's helpers, by the name a config gives them: each as name, IP protocol, and port. */
     static readonly HELPERS: Partial<Record<Helper, readonly [string, number, number][]>> = {
         ftp: [["ftp", 6, 21]],
         tftp: [["tftp", 17, 69]],
@@ -303,21 +284,18 @@ export class FortiOsRender {
         ],
     };
 
-    /** Speed by the platform's spelling, for each class a port's cage takes. */
     static readonly SPEEDS: Record<string, Partial<Record<string, string>>> = {
         "40g": { "40g": "40000full" },
         "10g": { "10g": "10000full", "1g": "1000full" },
         "1g": { "1g": "1000full", "100m": "100full" },
     };
 
-    /** For a device in transparent mode without a management address: link-local, so only the console reaches it. */
     static readonly TRANSPARENT_MANAGEIP = "169.254.0.1/255.255.255.255";
 
     static zoneOf(timezone = "UTC"): string | undefined {
         return Object.entries(FortiOsRender.ZONES).find(([, places]) => places.includes(timezone))?.[0];
     }
 
-    /** What an interface in `vrf` answers: ping, and each service of that VRF, or of the main table when it has none. */
     private static allowAccess(device: Device, vrf: string | undefined): string {
         const management = device.management ?? {};
         const here = (service: { vrf?: string } | undefined) => service !== undefined && service.vrf === vrf;
@@ -342,7 +320,6 @@ export class FortiOsRender {
         FortiOsRender.certificates(section("vpn certificate local"), section("vpn certificate ca"), section("vpn certificate crl"), device);
         FortiOsRender.global(section("system global"), device);
         if (device.system?.banner) section(FortiOsRender.BANNER).set("buffer", FortiOsTree.quote(device.system.banner));
-        // A bridge needs transparent mode, and transparent mode needs a management address.
         if (FortiOsNames.isTransparent(device)) {
             const management = FortiOsNames.transparentManagement(device);
             const manageip = management
@@ -351,7 +328,6 @@ export class FortiOsRender {
             section("system settings").set("opmode", "transparent").set("manageip", manageip);
         }
         if (FortiOsFirewall.natRules(device).length) section("system settings").set("central-nat", "enable");
-        // SIP is otherwise rewritten by its proxy whatever the helpers say; this way only the `sip` helper does.
         section("system settings").set("default-voip-alg-mode", "kernel-helper-based");
         FortiOsRender.bfd(section("system settings"), device);
         if (FortiOsRender.sourceCheck(device).strict) section("system settings").set("strict-src-check", "enable");
@@ -393,7 +369,6 @@ export class FortiOsRender {
         return FortiOsTree.print(root);
     }
 
-    /** A management VDOM's routes, and who reaches the device's own services through it, as sections of their own after everything else. */
     private static managementVdom(root: FortiOsNode, device: Device): void {
         const management = device.system?.vdoms?.management;
         if (!management) return;
@@ -407,7 +382,6 @@ export class FortiOsRender {
         for (const [section, block] of vdom.blocks) root.blocks.set(FortiOsVdoms.key(management.name, section), block);
     }
 
-    /** A certificate with its key is the device's own; one without is only trusted. A CA's list of what it revoked is an entry of its name, which the device fetches from the URL at once, from the VDOM that holds it (TRAPS.md). */
     private static certificates(local: FortiOsNode, trusted: FortiOsNode, lists: FortiOsNode, device: Device): void {
         for (const [name, certificate] of Object.entries(device.system?.certificates ?? {})) {
             if (!certificate) continue;
@@ -439,7 +413,6 @@ export class FortiOsRender {
         if (management.https?.certificate) block.set("admin-server-cert", FortiOsTree.quote(management.https.certificate));
         if (management.http?.port) block.set("admin-port", management.http.port);
         if (management.telnet?.port) block.set("admin-telnet-port", management.telnet.port);
-        // The web interface over HTTP otherwise only redirects to HTTPS.
         if (management.http) block.set("admin-https-redirect", "disable");
         if (device.system?.banner) block.set("pre-login-banner", "enable");
 
@@ -460,7 +433,6 @@ export class FortiOsRender {
             const access = (operator: Access) => (role === "operator" ? operator : "read");
             const profile = profiles.entry(FortiOsRender.PROFILE[role]);
 
-            // In multi-VDOM mode a profile of one VDOM reaches neither the global settings nor the management VDOM, and its users can't log in through the management VDOM (TRAPS.md).
             if (FortiOsVdoms.managementOf(device)) profile.set("scope", "global");
 
             for (const group of FortiOsRender.PERMISSION_GROUPS)
@@ -483,7 +455,6 @@ export class FortiOsRender {
         }
     }
 
-    /** The servers as one entry, asked in order, in a group a wildcard administrator logs in through. A name in `system.users` matches its own administrator first. */
     private static aaa(root: FortiOsNode, device: Device): void {
         const aaa = device.system?.aaa;
         const servers: readonly RadiusServer[] | undefined = aaa?.tacacs ?? aaa?.radius;
@@ -502,7 +473,6 @@ export class FortiOsRender {
             entry.set(`${prefix}${secretKey}`, FortiOsTree.quote(Secrets.marker(server.secret_key)));
         });
 
-        // The entry holds one of each for every server. The others are refused when they differ.
         const [first] = servers;
         if (first?.auth_port !== undefined) entry.set("radius-port", first.auth_port);
         if (first?.source_address) entry.set("source-ip", FortiOsTree.quote(first.source_address));
@@ -539,7 +509,6 @@ export class FortiOsRender {
             const speed = settings.speed && FortiOsRender.SPEEDS[port.split("-")[0]!]?.[settings.speed];
             if (speed) entry.set("speed", speed);
 
-            // A port in a LAG has no redirects of its own: `command parse error`.
             if (settings.in_lag) continue;
 
             FortiOsRender.redirects(entry, device);
@@ -592,10 +561,8 @@ export class FortiOsRender {
             FortiOsRender.routed(entry, device, name, iface);
         }
 
-        // A tunnel's interface is created by its own table, which uses the interface it leaves through.
         for (const { name, kind, settings } of FortiOsNames.interfacesOf(device)) {
             if (kind !== "gre" && kind !== "vxlan" && kind !== "ipsec") continue;
-            // `unsupported()` refuses a VXLAN segment in EVPN.
             if ((settings as Vxlan | EvpnVxlan).evpn) continue;
 
             const iface = settings as Gre | Vxlan | Ipsec;
@@ -604,7 +571,6 @@ export class FortiOsRender {
             const outgoing = FortiOsNames.holderOf(device, Address.host(iface.local_address));
             const via = outgoing ? FortiOsTree.quote(FortiOsNames.of(device, outgoing)) : '""';
 
-            // Between IPv6 endpoints the family is stated first: the addresses of the other family are not settings until it is.
             const ipv6 = Address.family(iface.remote_address) === "ipv6";
 
             if (kind === "gre") {
@@ -630,7 +596,6 @@ export class FortiOsRender {
         }
     }
 
-    /** Router advertisements, each prefix with its own flags and lifetimes. The DNS servers and domains go on every prefix: the platform has no other place for them. A value at the platform's default is left out, as the device prints it. */
     private static routerAdvertisement(block: FortiOsNode, ra: RouterAdvertisement, prefixes: readonly AdvertisedPrefix[]): void {
         const defaults = FortiOsRender.RA_DEFAULTS;
         const unlessDefault = (node: FortiOsNode, key: keyof typeof defaults, value: number | undefined) => {
@@ -657,12 +622,10 @@ export class FortiOsRender {
         }
     }
 
-    /** The platform sends ICMP redirects unless an interface says otherwise; the config sends them only when asked. */
     private static redirects(entry: FortiOsNode, device: Device): void {
         if (!device.system?.ip_stack?.icmp_redirects) entry.set("icmp-send-redirect", "disable");
     }
 
-    /** The one port or LAG that carries a VLAN tagged, which its VLAN interface sits on. `unsupported()` refuses any other case. */
     static vlanParent(device: Device, vlan: string): string | undefined {
         const carriers = [
             ...Derive.ports(device).filter(([, port]) => !port.in_lag && port.trunk_vlans?.includes(vlan)),
@@ -675,13 +638,11 @@ export class FortiOsRender {
     private static routed(entry: FortiOsNode, device: Device, name: string, settings: RoutedSettings): void {
         let access = FortiOsRender.allowAccess(device, settings.vrf);
 
-        // In transparent mode no interface holds an address: the management address is the device's, and answers on its interface alone.
         if (FortiOsNames.isTransparent(device)) {
             if (FortiOsNames.transparentManagement(device)?.name === name) entry.set("allowaccess", access);
             return;
         }
 
-        // Services answer only where the config says, when it says; ping everywhere.
         const answering = device.management?.interfaces;
         if (answering && !answering.includes(name)) access = "ping";
 
@@ -694,7 +655,6 @@ export class FortiOsRender {
         const mss = FortiOsTcpMss.of(device).get(name);
         if (mss !== undefined) entry.set("tcp-mss", mss);
 
-        // A tunnel holds an IPv4 address as a host and its peer with the link's mask.
         const peer = settings.addresses?.find((item): item is { address: string; peer_address: string } => typeof item !== "string");
 
         if (peer) {
@@ -748,7 +708,6 @@ export class FortiOsRender {
                 const vrrp = groups.entry(group.id).set("vrip", group.address);
                 if (group.priority !== undefined && group.priority !== 100) vrrp.set("priority", group.priority);
                 if (group.interval !== undefined && group.interval !== 1) vrrp.set("adv-interval", group.interval);
-                // The platform preempts unless told not to; the config preempts only when asked.
                 if (!group.preempt) vrrp.set("preempt", "disable");
             }
         }
@@ -756,18 +715,15 @@ export class FortiOsRender {
         if (relayed4.length) {
             entry.set("dhcp-relay-service", "enable");
             entry.set("dhcp-relay-ip", FortiOsTree.quoteAll(relayed4));
-            // The platform's relay adds Option 82 unless told not to, and doesn't print it; the config adds it only when asked. One relay per interface: unsupported() refuses relays there that differ.
             if (!relays.some((relay) => relay.relay_agent_information)) entry.set("dhcp-relay-agent-option", "disable");
         }
 
-        // LLDP follows the device unless a port says otherwise, or the device lists where it runs.
         const lldp = device.switching?.lldp;
         const listed = typeof lldp === "object" && lldp.interfaces.includes(name);
         if (settings.lldp === false) entry.set("lldp-transmission", "disable").set("lldp-reception", "disable");
         else if (listed || (settings.lldp === true && lldp !== true))
             entry.set("lldp-transmission", "enable").set("lldp-reception", "enable");
 
-        // A tunnel is not sampled: its traffic is, on the interface it leaves through.
         const flow = device.monitoring?.flow_export;
         const tunnel = FortiOsNames.isTunnel(device, name);
         const sampled = flow && !tunnel && (!flow.interfaces || flow.interfaces.includes(name));
@@ -790,7 +746,6 @@ export class FortiOsRender {
         if (ipv6[0]) block.set("ip6-primary", ipv6[0]);
         if (ipv6[1]) block.set("ip6-secondary", ipv6[1]);
 
-        // Recursive, the default mode, answers from what the device has resolved itself.
         if (device.services?.dns_server) for (const name of FortiOsNames.addressed(device)) servers.entry(FortiOsNames.of(device, name));
     }
 
@@ -833,9 +788,6 @@ export class FortiOsRender {
         });
     }
 
-    /**
-     * A server's subnet is the network of its interface that holds its pool. FortiOS 6.2 delegates only prefixes inside the subnet, so with delegated prefixes it is the smallest prefix that holds both. A server without a pool is refused.
-     */
     private static dhcpv6Servers(block: FortiOsNode, device: Device): void {
         Object.values(device.services?.dhcpv6_server ?? {}).forEach((server, index) => {
             const network = Derive.dhcpv6Network(device, server);
@@ -864,14 +816,12 @@ export class FortiOsRender {
         });
     }
 
-    /** The smallest prefix that holds both `a` and `b`. */
     private static covering(a: string, b: string): string {
         let length = Math.min(Address.split(a).len, Address.split(b).len);
         while (length > 0 && !Address.contains(Address.prefixOf(`${Address.host(a)}/${length}`), b)) length--;
         return Address.prefixOf(`${Address.host(a)}/${length}`);
     }
 
-    /** One entry for each address a VLAN interface answers ARP for, numbered in the config's order. */
     private static proxyArp(block: FortiOsNode, device: Device): void {
         let number = 0;
 
@@ -885,7 +835,6 @@ export class FortiOsRender {
         }
     }
 
-    /** A route lands in the routing table of the interface it leaves through. The default route's destination is the platform's default, and is not printed. */
     private static staticRoutes(ipv4: FortiOsNode, ipv6: FortiOsNode, device: Device, routes: readonly StaticRoute[]): void {
         const counters = { ipv4: 0, ipv6: 0 };
 
@@ -899,7 +848,6 @@ export class FortiOsRender {
 
             if (route.next_hop) entry.set("gateway", route.next_hop);
 
-            // In transparent mode a route names no interface: it carries only the management address's own traffic.
             const outgoing = route.interface ?? (route.next_hop ? FortiOsNames.interfaceFor(device, route.next_hop, route.vrf) : undefined);
             if (outgoing && !route.blackhole && !FortiOsNames.isTransparent(device))
                 entry.set("device", FortiOsTree.quote(FortiOsNames.of(device, outgoing)));
@@ -911,7 +859,6 @@ export class FortiOsRender {
         }
     }
 
-    /** Strict source checks, `strict-src-check`, cover every interface of a VDOM and both families (TRAPS.md). So they are set only when every interface of the root VDOM with an address checks strict in each family it has. `gaps` says why not. */
     static sourceCheck(device: Device): { strict: boolean; setting: string[]; gaps: string[] } {
         const inRoot = (name: string) => FortiOsVdoms.of(device, name) === FortiOsVdoms.ROOT;
         const holders = Derive.holders(device).filter(({ kind }) => kind !== "bridge" && kind !== "loopback");
@@ -919,11 +866,12 @@ export class FortiOsRender {
         const root = setting.filter(({ name }) => inRoot(name));
         const gaps = setting
             .filter(({ name }) => !inRoot(name))
-            .map(({ where }) => `${where}.urpf in the management VDOM, whose settings Circuit leaves as they are`);
+            .map(({ where }) => `${where}.urpf: Circuit does not change the settings of the management VDOM. Remove urpf.`);
 
         const loose = root.flatMap(({ where, settings }) =>
             FortiOsRender.FAMILIES.filter(([family]) => settings.urpf?.[family] === "loose").map(
-                ([family]) => `${where}.urpf.${family} loose, FortiOS has no loose mode: it checks feasible paths unless strict`
+                ([family]) =>
+                    `${where}.urpf.${family} loose: FortiOS has no loose mode. If the mode is not strict, FortiOS checks the feasible paths (RFC 3704). Write strict, or remove urpf.`
             )
         );
         const missing = FortiOsRender.FAMILIES.flatMap(([family, label]) => {
@@ -937,13 +885,12 @@ export class FortiOsRender {
         if (!loose.length && missing.length)
             for (const { where } of root)
                 gaps.push(
-                    `${where}.urpf, FortiOS checks strict for the whole VDOM and both families: write strict for each family on every interface in it with an address of that family (missing: ${missing.join("; ")})`
+                    `${where}.urpf: The strict mode of FortiOS applies to all of the VDOM, for IPv4 and IPv6. Write strict for each address family of each interface in the VDOM. These do not have it: ${missing.join(", and ")}.`
                 );
 
         return { strict: root.length > 0 && !gaps.length, setting: root.map(({ where }) => `${where}.urpf`), gaps };
     }
 
-    /** BFD runs once a route or a session uses it, or the config sets its timers, which the device shows only while it runs. */
     private static bfd(settings: FortiOsNode, device: Device): void {
         const timers = device.routing?.bfd;
         if (!FortiOsRouting.usesBfd(device) && !timers) return;
@@ -957,7 +904,6 @@ export class FortiOsRender {
             .set("bfd-detect-mult", timers.multiplier);
     }
 
-    /** Only the helpers the config lists run, each on the factory's protocols and ports. */
     private static helpers(block: FortiOsNode, device: Device): void {
         let number = 0;
 

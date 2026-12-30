@@ -1,4 +1,3 @@
-<!-- Studio's tools: trace an address through the project, find the cables that carry a VLAN between two devices, and test a packet against a firewall chain or a route against a route policy. Each keeps what was asked in the page's address. -->
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -22,41 +21,38 @@ const TOOLS = [
 ] as const;
 const tool = computed(() => TOOLS.find((item) => item.id === route.name)?.id ?? "trace");
 
-// A trace has its own address, such as `/tools/trace/192.0.2.5`, to bookmark or send.
 const address = computed(() => (tool.value === "trace" ? paramOf(route, "address") : ""));
 const typed = ref(address.value);
 const traced = computed(() => (address.value ? Tools.trace(props.data, address.value) : undefined));
 const traceFailed = computed(() => Boolean(address.value) && !traced.value);
 
-/** Where the traced address is, in a sentence. */
 const placed = computed(() => {
     const place = traced.value?.place;
     if (!place) return "";
     if (place.segment && place.space?.prefix === place.segment.prefix) return `In ${place.segment.prefix}: ${place.space.owner}.`;
-    if (place.segment) return `In ${place.segment.prefix}${place.space ? `, inside ${place.space.prefix}: ${place.space.owner}` : ""}.`;
+    if (place.segment) return `In ${place.segment.prefix}${place.space ? `, in ${place.space.prefix}: ${place.space.owner}` : ""}.`;
     if (place.block) return `In ${place.block.prefix}: ${place.block.what}.`;
-    if (place.space) return `In ${place.space.prefix}: ${place.space.owner}. Nothing uses it yet.`;
-    return "No segment or block of the project holds it.";
+    if (place.space) return `In ${place.space.prefix}: ${place.space.owner}. No device uses it.`;
+    return "No segment and no block of the project contains it.";
 });
 
-// The VLAN path keeps what was picked in the address, such as `/tools/vlan?vlan=users&from=core-01&to=acc-04`.
 const vlans = computed(() => [...new Set(props.data.devices.flatMap((device) => Object.keys(device.switching?.vlans ?? {})))].sort());
 const devices = computed(() => props.data.devices.map((device) => device.name));
 const asked = computed(() => queryOf(route));
-const picked = reactive({ vlan: "", from: "", to: "" });
+const selected = reactive({ vlan: "", from: "", to: "" });
 
 watch(
     asked,
     (params) => {
-        picked.vlan = params.get("vlan") ?? vlans.value[0] ?? "";
-        picked.from = params.get("from") ?? devices.value[0] ?? "";
-        picked.to = params.get("to") ?? devices.value[1] ?? "";
+        selected.vlan = params.get("vlan") ?? vlans.value[0] ?? "";
+        selected.from = params.get("from") ?? devices.value[0] ?? "";
+        selected.to = params.get("to") ?? devices.value[1] ?? "";
     },
     { immediate: true }
 );
 
 function findPath(): void {
-    void router.push({ name: "vlan", query: { vlan: picked.vlan, from: picked.from, to: picked.to } });
+    void router.push({ name: "vlan", query: { vlan: selected.vlan, from: selected.from, to: selected.to } });
 }
 
 const question = computed(() => {
@@ -70,7 +66,6 @@ const path = computed(() =>
     question.value ? Tools.vlanPath(props.data, question.value.vlan, question.value.from, question.value.to) : undefined
 );
 
-/** Light the path's cables on the VLANs layer: each line between two of its devices that carries the VLAN. */
 function showPath(): void {
     const pairOf = (a: string, b: string) => [a, b].sort().join("|");
     const pairs = new Set((path.value ?? []).map((hop) => pairOf(`device:${hop.device}`, `device:${hop.farDevice}`)));
@@ -96,12 +91,12 @@ function showPath(): void {
     <PolicyTest v-else-if="tool === 'policy'" :data="data" />
 
     <template v-else-if="tool === 'trace'">
-        <p class="muted">BGP and OSPF routes aren't in the project.</p>
+        <p class="muted">The project does not contain the routes from BGP and OSPF.</p>
         <form class="tool-form" @submit.prevent="router.push({ name: 'trace', params: { address: typed.trim() } })">
             <label class="field">Address <input v-model="typed" placeholder="192.0.2.5" /></label>
             <button class="primary" type="submit">Trace</button>
         </form>
-        <p v-if="traceFailed" class="verdict reject">That is not one address, such as 192.0.2.5 or 2001:db8::5.</p>
+        <p v-if="traceFailed" class="verdict reject">Enter one address, such as 192.0.2.5 or 2001:db8::5.</p>
         <template v-if="traced">
             <p>{{ placed }}</p>
             <DataTable
@@ -109,14 +104,14 @@ function showPath(): void {
                 :head="['Address', 'Used by']"
                 :rows="traced.place.uses.map((use) => ({ cells: [use.address, use.what] }))"
             />
-            <h3>Held by</h3>
+            <h3>Devices with the address</h3>
             <DataTable
-                :head="['Device', 'On', 'Address']"
+                :head="['Device', 'Interface', 'Address']"
                 :rows="traced.held.map((entry) => ({ cells: [{ device: entry.device }, entry.holder, entry.address] }))"
             />
-            <h3>How each device reaches it</h3>
+            <h3>Routes to the address</h3>
             <DataTable
-                :head="['Device', 'Table', 'How', 'Prefix', 'Via', 'Through', 'Note']"
+                :head="['Device', 'Table', 'Type', 'Prefix', 'Next hop', 'Interface', 'Note']"
                 :rows="
                     traced.routes.map((route) => ({
                         muted: route.kind === 'none',
@@ -133,9 +128,9 @@ function showPath(): void {
                 "
                 csv="trace"
             />
-            <h3>Rules that name it</h3>
+            <h3>Rules with the address</h3>
             <DataTable
-                :head="['Device', 'Where', 'Rule', 'Matches its', 'Then', 'Description']"
+                :head="['Device', 'List', 'Rule', 'Match', 'Then', 'Description']"
                 :rows="
                     traced.rules.map((rule) => ({
                         cells: [{ device: rule.device }, rule.where, rule.rule, rule.side, rule.then, rule.description],
@@ -149,19 +144,19 @@ function showPath(): void {
         <form class="tool-form" @submit.prevent="findPath">
             <label class="field"
                 >VLAN
-                <select v-model="picked.vlan">
+                <select v-model="selected.vlan">
                     <option v-for="name in vlans" :key="name">{{ name }}</option>
                 </select>
             </label>
             <label class="field"
                 >From
-                <select v-model="picked.from">
+                <select v-model="selected.from">
                     <option v-for="name in devices" :key="name">{{ name }}</option>
                 </select>
             </label>
             <label class="field"
                 >To
-                <select v-model="picked.to">
+                <select v-model="selected.to">
                     <option v-for="name in devices" :key="name">{{ name }}</option>
                 </select>
             </label>
@@ -169,9 +164,9 @@ function showPath(): void {
         </form>
         <template v-if="question">
             <p v-if="!path" class="verdict reject">
-                No path of cables carries {{ question.vlan }} from {{ question.from }} to {{ question.to }}.
+                There is no path of cables for the VLAN {{ question.vlan }} from {{ question.from }} to {{ question.to }}.
             </p>
-            <p v-else-if="!path.length" class="muted">Pick two different devices.</p>
+            <p v-else-if="!path.length" class="muted">Select two different devices.</p>
             <template v-else>
                 <p><button type="button" class="link" @click="showPath">Show in the graph</button></p>
                 <DataTable

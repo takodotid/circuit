@@ -1,5 +1,3 @@
-// IEEE 802.1ad's TPID on ports, and VLAN interfaces that end an inner VLAN. The RouterOS lines are as a CHR with RouterOS 7.24.6 exported them (routeros-chr-qinq.test.ts).
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, Port } from "../../src/model";
@@ -7,7 +5,6 @@ import { Platforms } from "../../src/platforms";
 
 const options = { secrets: false, rollback: 10 };
 
-/** A switch with a customer's QinQ port and a trunk toward a BNG, both with `tpid`, and a VLAN interface that ends the customer's VLAN 1001 inside hall-2. */
 function provider(platform: string, model: string, ports: [string, string], tpid: Port["tpid"] = "0x88a8"): Device {
     const [qinq, trunk] = ports;
     return {
@@ -38,7 +35,7 @@ const sent = (desired: string, current: string) => routeros.plan(desired, curren
 
 const messages = (devices: Device[]) => Checks.run(devices, undefined, { experimental: true }).map((finding) => finding.message);
 
-test("RouterOS sets 802.1ad's TPID on its bridge, and each VLAN interface on the bridge uses the service tag", () => {
+test("RouterOS sets the TPID of 802.1ad on its bridge, and each VLAN interface on the bridge uses the service tag", () => {
     const device = ccr();
     const desired = routeros.render(device);
 
@@ -53,7 +50,6 @@ test("RouterOS sets 802.1ad's TPID on its bridge, and each VLAN interface on the
         expect(desired).toContain(line);
     expect(sent(desired, desired)).toEqual([]);
 
-    // Back to 802.1Q: the bridge and the VLAN interfaces are set, not rebuilt.
     const plain = routeros.render(ccr("0x8100"));
     expect(plain).toContain("add interface=hall-2 name=cust-1001 vlan-id=1001");
     expect(sent(plain, desired)).toEqual(
@@ -64,7 +60,7 @@ test("RouterOS sets 802.1ad's TPID on its bridge, and each VLAN interface on the
     );
 });
 
-test("RouterOS ends an inner VLAN on the VLAN's own VLAN interface when there is one, and under its MAC", () => {
+test("RouterOS terminates an inner VLAN on the VLAN interface of the outer VLAN when there is one, and with its MAC", () => {
     const device = ccr("0x8100");
     device.interfaces!.vlan_interface!["hall-2-gw"] = { vlan: "hall-2", mac: "02:00:00:00:06:00" };
     const desired = routeros.render(device);
@@ -74,7 +70,7 @@ test("RouterOS ends an inner VLAN on the VLAN's own VLAN interface when there is
     expect(desired.indexOf("name=hall-2-gw-vlan")).toBeLessThan(desired.indexOf("name=cust-1001"));
 });
 
-test("RouterOS removes a VLAN interface on another before that one, which it would leave on nothing", () => {
+test("RouterOS removes an inner VLAN interface before its outer VLAN interface, because the inner interface uses the outer interface", () => {
     const current = `/interface vlan
 add interface=bridge name=hall-2 vlan-id=600
 add interface=hall-2 name=cust-1001 vlan-id=1001
@@ -85,28 +81,28 @@ add interface=hall-2 name=cust-1001 vlan-id=1001
     ]);
 });
 
-test("RouterOS wants one TPID on every switched port, and refuses what is untested on an 802.1ad bridge", () => {
+test("RouterOS accepts one TPID on all switched ports, and rejects the settings that are not tested on an 802.1ad bridge", () => {
     const mixed = ccr();
     mixed.interfaces!.ethernet!["25g-5"] = { access_vlan: "servers", stp: false };
     mixed.switching!.dhcp_snooping = true;
 
     expect(routeros.unsupported(mixed)).toEqual(
         expect.arrayContaining([
-            `interfaces.ethernet.25g-5 without tpid 0x88a8, RouterOS has one TPID for every switched port and LAG, its bridge's ether-type, and interfaces.ethernet.25g-3 has 0x88a8: write tpid: "0x88a8" here too`,
-            "switching.dhcp_snooping, not tested on a bridge with tpid 0x88a8 yet",
-            "interfaces.ethernet.25g-5.stp false, not tested on a bridge with tpid 0x88a8 yet",
+            'interfaces.ethernet.25g-5 without tpid 0x88a8: RouterOS has one TPID for all switched ports and LAGs, the ether-type of its bridge, and interfaces.ethernet.25g-3 has 0x88a8. Write tpid: "0x88a8" here also.',
+            "switching.dhcp_snooping: This was not tested on a bridge with tpid 0x88a8. Remove this key, or remove the tpid.",
+            "interfaces.ethernet.25g-5.stp false: This was not tested on a bridge with tpid 0x88a8. Remove this key, or remove the tpid.",
         ])
     );
 });
 
-test("RouterOS refuses an inner VLAN interface with a MAC, and a VLAN whose name another interface has", () => {
+test("RouterOS rejects an inner VLAN interface with a MAC, and a VLAN with the name of a different interface", () => {
     const device = ccr("0x8100");
     device.interfaces!.vlan_interface!["cust-1001"]!.mac = "02:00:00:00:10:01";
     device.interfaces!.loopback = { "hall-2": { addresses: ["192.0.2.1/32"] } };
 
     expect(routeros.unsupported(device)).toEqual([
-        "interfaces.vlan_interface.cust-1001.mac beside inner_vlan_id, not tested on a device yet",
-        "switching.vlans.hall-2: RouterOS names the VLAN interface of its outer tag after the VLAN, and interfaces.loopback.hall-2 has that name. Rename one, or write a plain VLAN interface on hall-2",
+        "interfaces.vlan_interface.cust-1001.mac with inner_vlan_id: This was not tested on a device. Remove mac.",
+        "switching.vlans.hall-2: The VLAN interface of its outer tag gets the name of the VLAN, and interfaces.loopback.hall-2 has that name. Rename one, or write a plain VLAN interface on hall-2.",
     ]);
 
     const own = ccr("0x8100");
@@ -115,41 +111,39 @@ test("RouterOS refuses an inner VLAN interface with a MAC, and a VLAN whose name
     own.interfaces!.ethernet!["25g-4"] = { trunk_vlans: ["lo", "servers"] };
     own.interfaces!.vlan_interface!["cust-1001"]!.vlan = "lo";
     expect(routeros.unsupported(own)).toEqual([
-        "switching.vlans.lo: RouterOS names the VLAN interface of its outer tag after the VLAN, and RouterOS's own loopback has that name. Rename one, or write a plain VLAN interface on lo",
+        "switching.vlans.lo: The VLAN interface of its outer tag gets the name of the VLAN, and the loopback of RouterOS has that name. Rename one, or write a plain VLAN interface on lo.",
     ]);
 });
 
-test("Junos can't set the TPID on 21.4, VRP on a QinQ port, VRP and Raisecom ROS end no inner VLAN, and FortiOS builds neither key yet", () => {
+test("Junos and FortiOS reject the TPID, VRP rejects it on a QinQ port, and all platforms other than RouterOS reject an inner VLAN", () => {
     const junos = provider("junos", "QFX5100-48S-6Q", ["10g-1", "10g-2"]);
     expect(Platforms.get("junos").unsupported(junos)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-1.tpid 0x88a8, which Junos 21.4 on a QFX5100 can't set: Juniper lists it from 22.4R1",
-            "interfaces.vlan_interface.cust-1001.inner_vlan_id, which a QFX5100 doesn't route: Juniper supports two tags with family inet on no QFX5000 switch",
+            "interfaces.ethernet.10g-1.tpid 0x88a8: Junos 21.4 cannot set this on a QFX5100. Juniper gives it from 22.4R1. Remove it.",
+            "interfaces.vlan_interface.cust-1001.inner_vlan_id: A QFX5100 does not route it. Juniper gives two tags with family inet to no QFX5000 switch. Remove it.",
         ])
     );
     expect(Platforms.get("vrp").unsupported(provider("vrp", "CE6855-48S6Q-HI", ["10g-1", "10g-2"]))).toEqual(
         expect.arrayContaining([
-            'interfaces.ethernet.10g-1.tpid on a QinQ port, which takes no TPID on the switch: "the type of the port is dot1q-tunnel"',
-            "interfaces.vlan_interface.cust-1001.inner_vlan_id, a VLAN interface on V200R005 ends no inner VLAN, and a sub-interface of a routed port is not built yet",
+            'interfaces.ethernet.10g-1.tpid on a QinQ port: The switch rejects a TPID there with "the type of the port is dot1q-tunnel". Remove tpid.',
+            "interfaces.vlan_interface.cust-1001.inner_vlan_id: A VLAN interface on V200R005 cannot terminate an inner VLAN, and Circuit cannot write a sub-interface of a routed port at this time. Remove inner_vlan_id.",
         ])
     );
     expect(Platforms.get("fortios").unsupported(provider("fortios", "FG-3700D", ["10g-1", "10g-2"]))).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-2.tpid, which only RouterOS builds for now",
-            "interfaces.vlan_interface.cust-1001.inner_vlan_id, which only RouterOS builds for now",
+            "interfaces.ethernet.10g-2.tpid: Circuit builds this only on RouterOS at this time. Remove it.",
+            "interfaces.vlan_interface.cust-1001.inner_vlan_id: Circuit builds this only on RouterOS at this time. Remove it.",
         ])
     );
-    // Raisecom ROS sets the TPID on each port, and its VLAN interface takes one VLAN ID.
     expect(Platforms.get("raisecom-ros").unsupported(provider("raisecom-ros", "RAX721-C-6C48", ["10g-1", "10g-2"]))).toEqual([
-        "interfaces.vlan_interface.cust-1001.inner_vlan_id, a VLAN interface here is on one VLAN ID",
+        "interfaces.vlan_interface.cust-1001.inner_vlan_id: A VLAN interface on this platform has only one VLAN ID. Remove inner_vlan_id.",
     ]);
-    // 802.1Q's TPID is every platform's own, so it writes nothing there.
-    expect(Platforms.get("junos").unsupported(provider("junos", "QFX5100-48S-6Q", ["10g-1", "10g-2"], "0x8100"))).not.toContain(
-        "interfaces.ethernet.10g-1.tpid 0x88a8, which Junos 21.4 on a QFX5100 can't set: Juniper lists it from 22.4R1"
+    expect(Platforms.get("junos").unsupported(provider("junos", "QFX5100-48S-6Q", ["10g-1", "10g-2"], "0x8100"))).not.toContainEqual(
+        expect.stringContaining("interfaces.ethernet.10g-1.tpid")
     );
 });
 
-test("validate keeps a TPID to switched ports, and one VLAN interface to each inner VLAN", () => {
+test("validate accepts a TPID only on switched ports, and one VLAN interface for each inner VLAN", () => {
     const device = ccr();
     device.interfaces!.ethernet!["25g-5"] = { addresses: ["192.0.2.9/30"], tpid: "0x88a8" };
     device.interfaces!.ethernet!["25g-6"] = { in_lag: "uplink", tpid: "0x88a8" };
@@ -159,17 +153,16 @@ test("validate keeps a TPID to switched ports, and one VLAN interface to each in
 
     expect(messages([device])).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.25g-5.tpid is on a port that switches no VLAN: write it where access_vlan, trunk_vlans, or qinq_vlan is",
-            "interfaces.ethernet.25g-6.tpid is on a member of uplink: write it on the LAG",
-            "interfaces.vlan_interface.again ends inner VLAN 1001 of hall-2, as interfaces.vlan_interface.cust-1001 does: keep one",
-            "interfaces.vlan_interface.huge.inner_vlan_id 4095 is outside 1-4094",
+            "interfaces.ethernet.25g-5.tpid is on a port that has no VLAN. Write access_vlan, trunk_vlans, or qinq_vlan, or remove tpid.",
+            "interfaces.ethernet.25g-6.tpid is on a member of uplink. Write it on the LAG.",
+            "interfaces.vlan_interface.again has inner VLAN 1001 of hall-2, and interfaces.vlan_interface.cust-1001 has the same. Remove one of them.",
+            "interfaces.vlan_interface.huge.inner_vlan_id 4095 is not an integer from 1 to 4094.",
         ])
     );
-    // An inner VLAN interface may end a customer's VLAN on a QinQ VLAN of its own device.
     expect(messages([ccr()])).toEqual([]);
 });
 
-test("validate wants the same TPID at both ends of a link", () => {
+test("validate accepts only the same TPID at the two ends of a link", () => {
     const near = ccr();
     const far = ccr("0x8100");
     far.name = "sw-02";
@@ -179,6 +172,6 @@ test("validate wants the same TPID at both ends of a link", () => {
     far.interfaces!.ethernet!["25g-4"]!.description = "sw-01 sfp28-4";
 
     expect(messages([near, far])).toContain(
-        "interfaces.ethernet.25g-4.link: interfaces.ethernet.25g-4 tags with TPID 0x88a8, and sw-02 interfaces.ethernet.25g-4 with 0x8100: write the same tpid at both ends"
+        "interfaces.ethernet.25g-4.link: interfaces.ethernet.25g-4 has TPID 0x88a8, but sw-02 interfaces.ethernet.25g-4 has 0x8100. Write the same tpid at the two ends."
     );
 });

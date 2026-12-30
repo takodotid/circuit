@@ -1,5 +1,3 @@
-// MPLS with LDP. RouterOS 7.24.6 ran it on three CHRs (test/platforms/routeros-chr-mpls.test.ts). Junos 21.4R3 took the statements in a `commit check` on a QFX5100, nothing committed (TRAPS.md), so it is experimental there.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import { DeviceChecks } from "../../src/checks/device";
@@ -9,7 +7,6 @@ import { Fixtures } from "../fixtures";
 
 const options = { secrets: false, rollback: 10 };
 
-/** A fixture's device with `mpls`, its loopback announced by OSPF. */
 function withMpls(fixture: string, mpls: Mpls): Device {
     const device = Fixtures.device(fixture);
     const ospf = device.routing!.ospf!;
@@ -18,7 +15,6 @@ function withMpls(fixture: string, mpls: Mpls): Device {
     return { ...device, routing: { ...device.routing, ospf: { ...ospf, areas }, mpls } };
 }
 
-/** What the device checks find, before any platform's own. */
 const errors = (device: Device) =>
     DeviceChecks.run(device)
         .filter((finding) => finding.level === "error")
@@ -29,10 +25,9 @@ const sent = (platform: string, desired: string, current: string) =>
         .plan(desired, current, options)
         .steps.flatMap((step) => step.send);
 
-/** The router's loopback, its router ID, and its LAG toward another LDP router. */
 const ROUTER: Mpls = { ldp: { lsr_id: "192.0.2.255", interfaces: ["uplink"] } };
 
-test("RouterOS enables MPLS on each LDP interface, then runs LDP from the LSR ID, and removes them in the reverse order", () => {
+test("RouterOS enables MPLS on each LDP interface, then starts LDP from the LSR ID, and removes them in the opposite sequence", () => {
     const routeros = Platforms.get("routeros");
     const device = withMpls("platforms--example-router", ROUTER);
     const desired = routeros.render(device);
@@ -49,7 +44,6 @@ test("RouterOS enables MPLS on each LDP interface, then runs LDP from the LSR ID
         "/mpls interface remove [ find interface=uplink ]",
     ]);
 
-    // As the CHRs printed theirs, with this router's names.
     const printed = `${without}/mpls interface
 add interface=uplink
 /mpls ldp
@@ -60,12 +54,11 @@ add interface=uplink
     expect(sent("routeros", desired, printed)).toEqual([]);
 });
 
-test("Junos puts the MPLS family on each LDP interface, runs MPLS and LDP there, and deletes them whole", () => {
+test("Junos puts the MPLS family on each LDP interface, enables MPLS and LDP there, and deletes them fully", () => {
     const junos = Platforms.get("junos");
     const device = withMpls("platforms--example-aggregation-switch", { ldp: { lsr_id: "203.0.113.65", interfaces: ["10g-48"] } });
     const desired = junos.render(device);
 
-    // As `show | display set` printed them in the candidate of a `commit check`. Nothing was committed.
     for (const statement of [
         "set interfaces xe-0/0/47 unit 0 family mpls",
         "set protocols mpls interface xe-0/0/47.0",
@@ -81,29 +74,28 @@ test("Junos puts the MPLS family on each LDP interface, runs MPLS and LDP there,
     ]);
 });
 
-// Nothing was committed, and the switch has no license to run MPLS or LDP.
 test("MPLS on Junos is experimental", () => {
     const device = withMpls("platforms--example-aggregation-switch", { ldp: { lsr_id: "203.0.113.65", interfaces: ["10g-48"] } });
 
     expect(Platforms.get("junos").experimental!(device)).toEqual(["routing.mpls"]);
 });
 
-test("Junos refuses an LSR ID other than the router ID, which LDP takes as its own", () => {
+test("Junos rejects an LSR ID that is not the router ID, because LDP uses the router ID", () => {
     const device = withMpls("platforms--example-aggregation-switch", { ldp: { lsr_id: "203.0.113.66", interfaces: ["10g-48"] } });
 
     expect(Platforms.get("junos").unsupported(device)).toContain(
-        "routing.mpls.ldp.lsr_id 203.0.113.66, Junos takes the LSR ID from routing.router_id: write the same address in both"
+        "routing.mpls.ldp.lsr_id 203.0.113.66: Junos uses routing.router_id as the LSR ID. Write the same address in the two keys."
     );
 });
 
-test("FortiOS and Raisecom ROS refuse MPLS", () => {
+test("FortiOS and Raisecom ROS reject MPLS", () => {
     const device = withMpls("platforms--example-router", ROUTER);
 
     expect(Platforms.get("fortios").unsupported({ ...device, platform: "fortios", model: "FG-3700D" })).toContain(
-        "routing.mpls, FortiOS has no MPLS"
+        "routing.mpls: FortiOS has no MPLS. Remove mpls."
     );
     expect(Platforms.get("raisecom-ros").unsupported({ ...device, platform: "raisecom-ros" } as Device)).toContain(
-        "routing.mpls, not built yet"
+        "routing.mpls: Circuit does not build this on Raisecom ROS at this time. Remove routing.mpls."
     );
 });
 
@@ -111,47 +103,47 @@ test("the LSR ID is the address of a loopback that OSPF or IS-IS announces", () 
     expect(errors(withMpls("platforms--example-router", ROUTER))).toEqual([]);
 
     expect(errors(withMpls("platforms--example-router", { ldp: { lsr_id: "192.0.2.254", interfaces: ["uplink"] } }))).toContain(
-        "routing.mpls.ldp.lsr_id 192.0.2.254 is no address of a loopback, and LDP sessions run between LSR IDs. Write the address of a loopback, such as 192.0.2.255"
+        "routing.mpls.ldp.lsr_id 192.0.2.254 is not an address of a loopback, but LDP uses it for its sessions. Write the address of a loopback, such as 192.0.2.255."
     );
 
     const unannounced = { ...Fixtures.device("platforms--example-router") };
     unannounced.routing = { ...unannounced.routing, mpls: ROUTER };
     expect(errors(unannounced)).toContain(
-        "routing.mpls.ldp.lsr_id 192.0.2.255 is on loopback loopback, which neither OSPF nor IS-IS announces, so other LDP routers can't reach it. Add loopback to routing.isis.interfaces, or to an area of routing.ospf, with passive: true"
+        "routing.mpls.ldp.lsr_id 192.0.2.255 is on loopback loopback, but OSPF and IS-IS do not announce it. Thus other LDP routers cannot connect to it. Add loopback to routing.isis.interfaces, or to an area of routing.ospf, with passive: true."
     );
 });
 
-test("an LDP interface is a link in the main table, with an IPv4 address, and listed once", () => {
+test("an LDP interface is a link in the main routing table with an IPv4 address, and it is in the list one time", () => {
     const device = withMpls("platforms--example-router", {
         ldp: { lsr_id: "192.0.2.255", interfaces: ["uplink", "uplink", "loopback", "guests"] },
     });
 
     expect(errors(device)).toEqual([
-        "routing.mpls.ldp.interfaces uplink is listed twice. Remove one",
-        "routing.mpls.ldp.interfaces loopback is a loopback, and LDP runs on links to other routers. Remove it",
-        "routing.mpls.ldp.interfaces guests routes in VRF guests, and MPLS runs in the main table. Remove it",
+        "routing.mpls.ldp.interfaces uplink is in the list two times. Remove one of them.",
+        "routing.mpls.ldp.interfaces loopback is a loopback, but LDP runs on links to other routers. Remove it.",
+        "routing.mpls.ldp.interfaces guests is in VRF guests, but MPLS runs in the main routing table. Remove it.",
     ]);
 
     const switchDevice = withMpls("platforms--example-aggregation-switch", { ldp: { lsr_id: "203.0.113.65", interfaces: ["40g-1"] } });
     expect(errors(switchDevice)).toContain(
-        "routing.mpls.ldp.interfaces 40g-1 has no IPv4 address, which LDP needs to find its neighbors. Give it one, or remove it"
+        "routing.mpls.ldp.interfaces 40g-1 has no IPv4 address, thus LDP cannot find its neighbors. Give the interface an IPv4 address, or remove it."
     );
 });
 
-test("a targeted LDP session runs to another router's LSR ID, listed once", () => {
+test("a targeted LDP session goes to the LSR ID of a different router, and it is in the list one time", () => {
     expect(errors(withMpls("platforms--example-router", { ldp: { ...ROUTER.ldp, targets: ["192.0.2.2", "192.0.2.3"] } }))).toEqual([]);
 
     const device = withMpls("platforms--example-router", {
         ldp: { ...ROUTER.ldp, targets: ["192.0.2.2", "192.0.2.2", "192.0.2.255", "192.0.2.256"] },
     });
     expect(errors(device)).toEqual([
-        "routing.mpls.ldp.targets 192.0.2.2 is listed twice. Remove one",
-        "routing.mpls.ldp.targets 192.0.2.255 is this router's own LSR ID. Write the far router's",
-        "routing.mpls.ldp.targets 192.0.2.256 is not an IPv4 address. Write the far router's LSR ID, such as 192.0.2.2",
+        "routing.mpls.ldp.targets 192.0.2.2 is in the list two times. Remove one of them.",
+        "routing.mpls.ldp.targets 192.0.2.255 is the LSR ID of this router. Write the LSR ID of the far router.",
+        "routing.mpls.ldp.targets 192.0.2.256 is not an IPv4 address. Write the LSR ID of the far router, such as 192.0.2.2.",
     ]);
 });
 
-test("a target that is another of our routers has a target back there, which RouterOS needs before it answers", async () => {
+test("a target on a different router of the network needs a target back, because RouterOS does not answer without one", async () => {
     const devices = await Fixtures.example("mpls-core");
     const pe01 = devices["pe-01"]!;
     const pe03 = devices["pe-03"]!;
@@ -163,11 +155,11 @@ test("a target that is another of our routers has a target back there, which Rou
 
     const oneWay = { ...pe03, routing: { ...pe03.routing, mpls: { ldp: { ...pe03.routing!.mpls!.ldp, targets: [] } } } };
     expect(crossErrors([pe01, devices["pe-02"]!, oneWay])).toEqual([
-        "pe-01: routing.mpls.ldp.targets 10.255.0.3 is pe-03's LSR ID, and pe-03 has no target back to 10.255.0.1, so it may ignore this router's targeted hellos. Write 10.255.0.1 in its routing.mpls.ldp.targets",
+        "pe-01: routing.mpls.ldp.targets 10.255.0.3 is the LSR ID of pe-03, but pe-03 has no target to 10.255.0.1. Thus it can ignore the targeted hellos of this router. Write 10.255.0.1 in routing.mpls.ldp.targets of pe-03.",
     ]);
 });
 
-test("RouterOS writes each target as a static LDP neighbor that sends targeted hellos, and removes only those it wrote", () => {
+test("RouterOS writes each target as a static LDP neighbor that sends targeted hellos, and removes only the neighbors that it wrote", () => {
     const routeros = Platforms.get("routeros");
     const device = withMpls("platforms--example-router", { ldp: { ...ROUTER.ldp, targets: ["192.0.2.2"] } });
     const desired = routeros.render(device);
@@ -175,22 +167,20 @@ test("RouterOS writes each target as a static LDP neighbor that sends targeted h
 
     expect(desired).toContain("/mpls ldp neighbor\nadd send-targeted=yes transport=192.0.2.2\n");
     expect(sent("routeros", desired, without)).toEqual(["/mpls ldp neighbor add send-targeted=yes transport=192.0.2.2"]);
-    // LDP lists the neighbors it finds beside those it was told, and refuses to remove one it found.
     expect(sent("routeros", without, desired)).toEqual(["/mpls ldp neighbor remove [ find transport=192.0.2.2 and !dynamic ]"]);
     expect(sent("routeros", desired, desired)).toEqual([]);
 });
 
-test("Junos refuses targeted LDP while its MPLS is experimental", () => {
+test("Junos rejects targeted LDP while its MPLS is experimental", () => {
     const device = withMpls("platforms--example-aggregation-switch", {
         ldp: { lsr_id: "203.0.113.65", interfaces: ["10g-48"], targets: ["203.0.113.66"] },
     });
 
     expect(Platforms.get("junos").unsupported(device)).toContain(
-        "routing.mpls.ldp.targets, not built for Junos yet: its MPLS is experimental, untested on a router that runs it"
+        "routing.mpls.ldp.targets: Circuit does not build this on Junos at this time. MPLS was not tested on a Junos router."
     );
 });
 
-/** The example router with LDP's policies, and the policies and prefix sets they use beside its own. */
 function withLdpPolicies(
     ldp: Pick<Mpls["ldp"], "import_policy" | "export_policy" | "neighbors">,
     policies: Record<string, PolicyRule[]>
@@ -207,19 +197,17 @@ function withLdpPolicies(
     };
 }
 
-/** What RouterOS refuses of a device's policies that LDP uses, without what it refuses of the example router itself. */
 const ldpGaps = (device: Device) =>
     Platforms.get("routeros")
         .unsupported(device)
         .filter((refused) => refused.includes("LDP"));
 
-/** Labels for the loopbacks, which a policy LDP calls holds. */
 const LOOPBACKS: Record<string, PolicyRule[]> = {
     loopbacks: [{ if: { prefix_set: "loopbacks" }, then: "accept" }],
     own: [{ if: { prefix: "192.0.2.255/32" }, then: "accept" }, { call: "loopbacks" }, { if: { family: "ipv6" }, then: "accept" }],
 };
 
-test("an LDP policy matches a label's prefix only, and sets nothing, nor does a policy it calls", () => {
+test("an LDP policy only matches the prefix of a label, sets no value, and calls only policies that do the same", () => {
     expect(errors(withLdpPolicies({ import_policy: "loopbacks", export_policy: "own" }, LOOPBACKS))).toEqual([]);
 
     const device = withLdpPolicies(
@@ -230,18 +218,17 @@ test("an LDP policy matches a label's prefix only, and sets nothing, nor does a 
         }
     );
     expect(errors(device)).toEqual([
-        "routing.mpls.ldp.export_policy labels: routing.policies.labels[0].if has as_path_length, and an LDP label has only a prefix. Match family, prefix, prefix_set, prefix_length",
-        'routing.mpls.ldp.export_policy labels: routing.policies.more[0].set, and an LDP label has nothing to set. Remove set, and write then: "accept" or "reject"',
+        "routing.mpls.ldp.export_policy labels: routing.policies.labels[0].if has as_path_length, but an LDP label has only a prefix. Use only family, prefix, prefix_set, prefix_length.",
+        'routing.mpls.ldp.export_policy labels: routing.policies.more[0] has the key set, but an LDP label has no attributes. Remove set, and write then: "accept" or "reject".',
     ]);
 });
 
-test("RouterOS writes an LDP policy as label filters in its order, a called policy's in its place, and a last filter that rejects the rest", () => {
+test("RouterOS writes an LDP policy as label filters in sequence, puts the filters of each call in position, and rejects all other labels", () => {
     const routeros = Platforms.get("routeros");
     const device = withLdpPolicies({ import_policy: "loopbacks", export_policy: "own" }, LOOPBACKS);
     expect(ldpGaps(device)).toEqual([]);
 
     const desired = routeros.render(device);
-    // IPv6 has no labels: LDP runs for IPv4 only.
     expect(desired).toContain("/mpls ldp accept-filter\nadd accept=yes prefix=192.0.2.0/24\nadd accept=no prefix=0.0.0.0/0\n");
     expect(desired).toContain(
         "/mpls ldp advertise-filter\nadd advertise=yes prefix=192.0.2.255/32\nadd advertise=yes prefix=192.0.2.0/24\nadd advertise=no prefix=0.0.0.0/0\n"
@@ -251,7 +238,7 @@ test("RouterOS writes an LDP policy as label filters in its order, a called poli
     expect(routeros.render(decided)).toContain("/mpls ldp advertise-filter\nadd advertise=yes prefix=0.0.0.0/0\n/");
 });
 
-test("RouterOS refuses an LDP policy's rule that a label filter can't hold", () => {
+test("RouterOS rejects a rule in an LDP policy that a label filter cannot contain", () => {
     const device = withLdpPolicies(
         { import_policy: "labels" },
         {
@@ -266,14 +253,14 @@ test("RouterOS refuses an LDP policy's rule that a label filter can't hold", () 
     );
 
     expect(ldpGaps(device)).toEqual([
-        "routing.policies.labels[0].if.prefix 192.0.2.0/24 in an LDP policy: a RouterOS label filter matches the prefixes inside it too. Write a prefix set, which matches so",
-        "routing.policies.labels[1].if, prefix and prefix_set at once in an LDP policy: a RouterOS label filter matches one prefix",
-        "routing.policies.labels[2].if.prefix_length in an LDP policy: a RouterOS label filter matches a prefix only",
-        "routing.policies.fetched[0].if.prefix_set upstream-origins, from a registry, in an LDP policy: RouterOS writes a label filter for each prefix. Write the prefixes",
+        "routing.policies.labels[0].if.prefix 192.0.2.0/24 in an LDP policy: A RouterOS label filter also matches the longer prefixes in this prefix. Write a prefix set, because it also matches them.",
+        "routing.policies.labels[1].if with prefix and prefix_set in an LDP policy: A RouterOS label filter matches only one prefix. Remove one of the two keys.",
+        "routing.policies.labels[2].if.prefix_length in an LDP policy: A RouterOS label filter matches only a prefix. Remove prefix_length.",
+        "routing.policies.fetched[0].if.prefix_set upstream-origins in an LDP policy: The set comes from a registry, and each of its prefixes must have a label filter. Write the prefixes.",
     ]);
 });
 
-test("Junos refuses LDP's policies while its MPLS is experimental", () => {
+test("Junos rejects LDP policies while its MPLS is experimental", () => {
     const device = withMpls("platforms--example-aggregation-switch", {
         ldp: {
             lsr_id: "203.0.113.65",
@@ -286,14 +273,14 @@ test("Junos refuses LDP's policies while its MPLS is experimental", () => {
 
     expect(Platforms.get("junos").unsupported(device)).toEqual(
         expect.arrayContaining([
-            "routing.mpls.ldp.import_policy, not built for Junos yet: its MPLS is experimental, untested on a router that runs it",
-            "routing.mpls.ldp.export_policy, not built for Junos yet: its MPLS is experimental, untested on a router that runs it",
-            "routing.mpls.ldp.neighbors, not built for Junos yet: its MPLS is experimental, untested on a router that runs it",
+            "routing.mpls.ldp.import_policy: Circuit does not build this on Junos at this time. MPLS was not tested on a Junos router.",
+            "routing.mpls.ldp.export_policy: Circuit does not build this on Junos at this time. MPLS was not tested on a Junos router.",
+            "routing.mpls.ldp.neighbors: Circuit does not build this on Junos at this time. MPLS was not tested on a Junos router.",
         ])
     );
 });
 
-test("a neighbor's label policies are for another router's LSR ID, at least one, and match a label's prefix only", () => {
+test("the label policies of a neighbor are for the LSR ID of a different router, and match only the prefix of a label", () => {
     const fine = withLdpPolicies(
         { import_policy: "loopbacks", neighbors: { "192.0.2.2": { import_policy: "own", export_policy: "own" } } },
         LOOPBACKS
@@ -312,14 +299,14 @@ test("a neighbor's label policies are for another router's LSR ID, at least one,
         { ...LOOPBACKS, set: [{ set: { local_pref: 200 }, then: "accept" }] }
     );
     expect(errors(device)).toEqual([
-        "routing.mpls.ldp.neighbors.192.0.2.255: 192.0.2.255 is this router's own LSR ID. Write a neighbor's",
-        "routing.mpls.ldp.neighbors.192.0.2.256: 192.0.2.256 is not an IPv4 address. Write the neighbor's LSR ID, such as 192.0.2.2",
-        "routing.mpls.ldp.neighbors.192.0.2.3 has no policy. Write import_policy or export_policy, or remove it",
-        'routing.mpls.ldp.neighbors.192.0.2.4.export_policy set: routing.policies.set[0].set, and an LDP label has nothing to set. Remove set, and write then: "accept" or "reject"',
+        "routing.mpls.ldp.neighbors.192.0.2.255: 192.0.2.255 is the LSR ID of this router. Write the LSR ID of a neighbor.",
+        "routing.mpls.ldp.neighbors.192.0.2.256: 192.0.2.256 is not an IPv4 address. Write the LSR ID of the neighbor, such as 192.0.2.2.",
+        "routing.mpls.ldp.neighbors.192.0.2.3 has no policy. Write import_policy or export_policy, or remove the neighbor.",
+        'routing.mpls.ldp.neighbors.192.0.2.4.export_policy set: routing.policies.set[0] has the key set, but an LDP label has no attributes. Remove set, and write then: "accept" or "reject".',
     ]);
 });
 
-test("RouterOS writes a neighbor's label policy as filters held to its LSR ID, before the device's, which then decide for every other neighbor", () => {
+test("RouterOS writes the label policy of a neighbor as filters for its LSR ID, before the filters for all other neighbors", () => {
     const routeros = Platforms.get("routeros");
     const device = withLdpPolicies(
         { import_policy: "loopbacks", export_policy: "loopbacks", neighbors: { "192.0.2.2": { import_policy: "own" } } },
@@ -332,20 +319,18 @@ test("RouterOS writes a neighbor's label policy as filters held to its LSR ID, b
         "/mpls ldp accept-filter\nadd accept=yes neighbor=192.0.2.2 prefix=192.0.2.255/32\nadd accept=yes neighbor=192.0.2.2 prefix=192.0.2.0/24\nadd accept=no neighbor=192.0.2.2 prefix=0.0.0.0/0\nadd accept=yes prefix=192.0.2.0/24\nadd accept=no prefix=0.0.0.0/0\n"
     );
     expect(desired).toContain("/mpls ldp advertise-filter\nadd advertise=yes prefix=192.0.2.0/24\nadd advertise=no prefix=0.0.0.0/0\n");
-    // As a CHR printed them.
     expect(routeros.plan(desired, desired, options).steps).toEqual([]);
 
-    // A neighbor's policy that RouterOS can't hold is refused as the device's is.
     const wide = withLdpPolicies(
         { neighbors: { "192.0.2.2": { export_policy: "wide" } } },
         { wide: [{ if: { prefix: "192.0.2.0/24" }, then: "accept" }] }
     );
     expect(ldpGaps(wide)).toEqual([
-        "routing.policies.wide[0].if.prefix 192.0.2.0/24 in an LDP policy: a RouterOS label filter matches the prefixes inside it too. Write a prefix set, which matches so",
+        "routing.policies.wide[0].if.prefix 192.0.2.0/24 in an LDP policy: A RouterOS label filter also matches the longer prefixes in this prefix. Write a prefix set, because it also matches them.",
     ]);
 });
 
-test("RouterOS rewrites the label filters in order, then restarts LDP so its sessions take them, and leaves it running when they don't change", () => {
+test("RouterOS writes changed label filters again in sequence, then restarts LDP, and does not restart LDP when they do not change", () => {
     const routeros = Platforms.get("routeros");
     const device = withLdpPolicies({ export_policy: "own" }, LOOPBACKS);
     const desired = routeros.render(device);
@@ -366,14 +351,12 @@ test("RouterOS rewrites the label filters in order, then restarts LDP so its ses
     ]);
     expect(sent("routeros", without, desired).slice(-restart.length)).toEqual(restart);
 
-    // As a CHR printed them, after a restart that left `disabled=no` on the instance.
     const printed = desired.replace("add afi=ip lsr-id=", "add afi=ip disabled=no lsr-id=");
     expect(sent("routeros", desired, printed)).toEqual([]);
     const noMpls = routeros.render({ ...device, routing: { ...device.routing, mpls: undefined } });
     expect(sent("routeros", noMpls, desired).filter((line) => line.includes("disabled="))).toEqual([]);
 });
 
-/** The example router with LDP for both families, its loopback's IPv6 address the transport address, which OSPFv3 announces. */
 function withLdpIpv6(ldp: Partial<Mpls["ldp"]> = {}): Device {
     const device = withMpls("platforms--example-router", {
         ldp: { ...ROUTER.ldp, address_families: ["ipv4", "ipv6"], ipv6_transport_address: "2001:db8:ffff::255", ...ldp },
@@ -386,35 +369,34 @@ function withLdpIpv6(ldp: Partial<Mpls["ldp"]> = {}): Device {
     };
 }
 
-test("LDP for IPv6 runs its sessions from an IPv6 address of a loopback that OSPFv3 or IS-IS announces, and labels IPv4 routes too", () => {
+test("LDP for IPv6 uses an IPv6 address of a loopback that OSPFv3 or IS-IS announces, and gives labels to IPv4 routes also", () => {
     expect(errors(withLdpIpv6())).toEqual([]);
 
     expect(errors(withLdpIpv6({ ipv6_transport_address: undefined }))).toEqual([
-        "routing.mpls.ldp.address_families has ipv6, and LDP runs its IPv6 sessions from an IPv6 address of the device, as it has no IPv6 LSR ID. Write ipv6_transport_address, the IPv6 address of a loopback, such as 2001:db8:ffff::255",
+        "routing.mpls.ldp.address_families has ipv6, but the device has no ipv6_transport_address for the IPv6 sessions of LDP. Write ipv6_transport_address, with the IPv6 address of a loopback, such as 2001:db8:ffff::255.",
     ]);
     expect(errors(withLdpIpv6({ ipv6_transport_address: "2001:db8:ffff::254" }))).toEqual([
-        "routing.mpls.ldp.ipv6_transport_address 2001:db8:ffff::254 is no address of a loopback, and LDP runs its IPv6 sessions from it. Write the address of a loopback, such as 2001:db8:ffff::255",
+        "routing.mpls.ldp.ipv6_transport_address 2001:db8:ffff::254 is not an address of a loopback, but LDP uses it for its IPv6 sessions. Write the address of a loopback, such as 2001:db8:ffff::255.",
     ]);
     expect(errors(withLdpIpv6({ ipv6_transport_address: "192.0.2.255" as never }))).toEqual([
-        "routing.mpls.ldp.ipv6_transport_address 192.0.2.255 is not an IPv6 address. Write the IPv6 address of a loopback, such as 2001:db8::1",
+        "routing.mpls.ldp.ipv6_transport_address 192.0.2.255 is not an IPv6 address. Write the IPv6 address of a loopback, such as 2001:db8::1.",
     ]);
     expect(errors(withLdpIpv6({ address_families: ["ipv6"] }))).toEqual([
-        'routing.mpls.ldp.address_families has no ipv4, and LDP here labels IPv4 routes always: its LSR ID, targets, and pseudowires are IPv4. Write ["ipv4", "ipv6"]',
+        'routing.mpls.ldp.address_families has no ipv4, but the LSR ID, the targets, and the pseudowires of LDP are IPv4. Write ["ipv4", "ipv6"].',
     ]);
     expect(errors(withLdpIpv6({ address_families: ["ipv4", "ipv4"] }))).toEqual([
-        "routing.mpls.ldp.address_families lists ipv4 twice. Remove one",
-        "routing.mpls.ldp.ipv6_transport_address 2001:db8:ffff::255 is where LDP runs its IPv6 sessions from, and routing.mpls.ldp.address_families has no ipv6. Add ipv6 there, or remove ipv6_transport_address",
+        "routing.mpls.ldp.address_families has ipv4 two times. Remove one of them.",
+        "routing.mpls.ldp.ipv6_transport_address 2001:db8:ffff::255 is only for the IPv6 sessions of LDP, but routing.mpls.ldp.address_families has no ipv6. Add ipv6 there, or remove ipv6_transport_address.",
     ]);
 
-    // OSPF announces the loopback for IPv4 only.
     const device = withLdpIpv6();
     const v2Only = { ...device, routing: { ...device.routing, ospf: { ...device.routing!.ospf!, address_families: ["ipv4"] as const } } };
     expect(errors(v2Only)).toEqual([
-        "routing.mpls.ldp.ipv6_transport_address 2001:db8:ffff::255 is on loopback loopback, which neither OSPF nor IS-IS announces for IPv6, so other LDP routers can't reach it. Add loopback to routing.isis.interfaces, or to an area of routing.ospf, with passive: true, and ipv6 to its address_families",
+        "routing.mpls.ldp.ipv6_transport_address 2001:db8:ffff::255 is on loopback loopback, but OSPF and IS-IS do not announce it for IPv6. Thus other LDP routers cannot connect to it. Add loopback to routing.isis.interfaces, or to an area of routing.ospf, with passive: true. Add ipv6 to the address_families of that protocol.",
     ]);
 });
 
-test("RouterOS runs LDP for both families from the LSR ID and the IPv6 transport address, and back to IPv4 alone", () => {
+test("RouterOS enables LDP for the two families from the LSR ID and the IPv6 transport address, and changes back to only IPv4", () => {
     const routeros = Platforms.get("routeros");
     const device = withLdpIpv6();
     expect(routeros.unsupported(device).filter((refused) => refused.includes("mpls"))).toEqual([]);
@@ -429,7 +411,7 @@ test("RouterOS runs LDP for both families from the LSR ID and the IPv6 transport
     expect(sent("routeros", ipv4, desired)).toContain("/mpls ldp set [ find (vrf=main or !vrf) ] afi=ip transport-addresses=192.0.2.255");
 });
 
-test("with LDP for IPv6, RouterOS writes an LDP policy's IPv6 prefixes as label filters too, and ends each family's in one that rejects the rest", () => {
+test("with LDP for IPv6, RouterOS also writes IPv6 label filters, and the last filter of each family rejects all other labels", () => {
     const routeros = Platforms.get("routeros");
     const base = withLdpIpv6({ import_policy: "loopbacks", export_policy: "own" });
     const device = {
@@ -446,7 +428,6 @@ test("with LDP for IPv6, RouterOS writes an LDP policy's IPv6 prefixes as label 
     expect(desired).toContain(
         "/mpls ldp accept-filter\nadd accept=yes prefix=192.0.2.0/24\nadd accept=yes prefix=2001:db8::/32\nadd accept=no prefix=0.0.0.0/0\nadd accept=no prefix=::/0\n"
     );
-    // `own` accepts every IPv6 label last, so IPv6 needs no filter after it.
     expect(desired).toContain(
         "/mpls ldp advertise-filter\nadd advertise=yes prefix=192.0.2.255/32\nadd advertise=yes prefix=192.0.2.0/24\nadd advertise=yes prefix=2001:db8::/32\nadd advertise=yes prefix=::/0\nadd advertise=no prefix=0.0.0.0/0\n"
     );
@@ -459,34 +440,33 @@ test("with LDP for IPv6, RouterOS writes an LDP policy's IPv6 prefixes as label 
         },
     } as Device;
     expect(ldpGaps(wide)).toEqual([
-        "routing.policies.own[0].if.prefix 2001:db8::/32 in an LDP policy: a RouterOS label filter matches the prefixes inside it too. Write a prefix set, which matches so",
+        "routing.policies.own[0].if.prefix 2001:db8::/32 in an LDP policy: A RouterOS label filter also matches the longer prefixes in this prefix. Write a prefix set, because it also matches them.",
     ]);
 });
 
-test("Junos refuses LDP for IPv6 while its MPLS is experimental", () => {
+test("Junos rejects LDP for IPv6 while its MPLS is experimental", () => {
     const device = withMpls("platforms--example-aggregation-switch", {
         ldp: { lsr_id: "203.0.113.65", interfaces: ["10g-48"], address_families: ["ipv4", "ipv6"], ipv6_transport_address: "2001:db8::65" },
     });
 
     expect(Platforms.get("junos").unsupported(device)).toEqual(
         expect.arrayContaining([
-            "routing.mpls.ldp.address_families ipv6, not built for Junos yet: its MPLS is experimental, untested on a router that runs it",
-            "routing.mpls.ldp.ipv6_transport_address, not built for Junos yet: its MPLS is experimental, untested on a router that runs it",
+            "routing.mpls.ldp.address_families ipv6: Circuit does not build this on Junos at this time. MPLS was not tested on a Junos router.",
+            "routing.mpls.ldp.ipv6_transport_address: Circuit does not build this on Junos at this time. MPLS was not tested on a Junos router.",
         ])
     );
 });
 
-test("with LDP for IPv6, RouterOS holds sessions over IPv4 only when told, and refuses a target or a pseudowire to an LSR ID without it", () => {
+test("with LDP for IPv6, RouterOS uses IPv4 sessions only when the config selects them, and rejects a target or a pseudowire without them", () => {
     const routeros = Platforms.get("routeros");
     const why =
-        "with ipv6 in routing.mpls.ldp.address_families: RouterOS 7.24 then holds LDP sessions over IPv6, as RFC 7552 prefers, and kept a session to an LSR ID down. Write routing.mpls.ldp.prefer_ipv4_transport: true, here and on every LDP router this one holds a session with";
-    expect(ldpGaps(withLdpIpv6({ targets: ["192.0.2.2"] }))).toEqual([`routing.mpls.ldp.targets, ${why}`]);
+        "with ipv6 in routing.mpls.ldp.address_families: RouterOS 7.24 then holds LDP sessions through IPv6, as RFC 7552 prefers. In a test, a session to an LSR ID stayed down. Write routing.mpls.ldp.prefer_ipv4_transport: true here and on each LDP router that has a session with this router.";
+    expect(ldpGaps(withLdpIpv6({ targets: ["192.0.2.2"] }))).toEqual([`routing.mpls.ldp.targets ${why}`]);
 
     const preferred = withLdpIpv6({ targets: ["192.0.2.2"], prefer_ipv4_transport: true });
     expect(errors(preferred)).toEqual([]);
     expect(ldpGaps(preferred)).toEqual([]);
     const desired = routeros.render(preferred);
-    // As a CHR printed it.
     expect(desired).toContain(
         '/mpls ldp\nadd afi="ip,ipv6" lsr-id=192.0.2.255 preferred-afi=ip transport-addresses="192.0.2.255,2001:db8:ffff::255"\n'
     );
@@ -495,11 +475,11 @@ test("with LDP for IPv6, RouterOS holds sessions over IPv4 only when told, and r
     );
 
     expect(errors(withMpls("platforms--example-router", { ldp: { ...ROUTER.ldp, prefer_ipv4_transport: true } }))).toEqual([
-        "routing.mpls.ldp.prefer_ipv4_transport picks a family for sessions with neighbors that run LDP for both, and routing.mpls.ldp.address_families has no ipv6. Remove it",
+        "routing.mpls.ldp.prefer_ipv4_transport is only for neighbors that run LDP for the two families, but routing.mpls.ldp.address_families has no ipv6. Remove prefer_ipv4_transport.",
     ]);
 });
 
-test("Junos refuses the IPv4 transport preference while its MPLS is experimental", () => {
+test("Junos rejects the IPv4 transport preference while its MPLS is experimental", () => {
     const device = withMpls("platforms--example-aggregation-switch", {
         ldp: {
             lsr_id: "203.0.113.65",
@@ -511,6 +491,6 @@ test("Junos refuses the IPv4 transport preference while its MPLS is experimental
     });
 
     expect(Platforms.get("junos").unsupported(device)).toContain(
-        "routing.mpls.ldp.prefer_ipv4_transport, not built for Junos yet: its MPLS is experimental, untested on a router that runs it"
+        "routing.mpls.ldp.prefer_ipv4_transport: Circuit does not build this on Junos at this time. MPLS was not tested on a Junos router."
     );
 });

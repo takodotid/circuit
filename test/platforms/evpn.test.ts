@@ -1,5 +1,3 @@
-// EVPN over VXLAN: a VXLAN segment in EVPN, a port of a VLAN, and the iBGP sessions that carry its routes. RouterOS 7.24.6 ran it on three CHRs (test/platforms/routeros-chr-evpn.test.ts), and the lines it printed there are fed to the adapter here. Junos builds it experimentally (junos-evpn.test.ts), and every other platform refuses it.
-
 import { beforeAll, expect, test } from "bun:test";
 import type { Device, EvpnVxlan, Neighbor } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -8,20 +6,16 @@ import { Fixtures } from "../fixtures";
 const options = { secrets: false, rollback: 10 };
 const routeros = Platforms.get("routeros");
 
-/** pe-03 of the MPLS core example, with the school's segment and its EVPN session to pe-02. */
 let pe03: Device;
 
 beforeAll(async () => {
     pe03 = (await Fixtures.example("mpls-core"))["pe-03"]!;
 });
 
-/** The school's segment on pe-03. */
 const school = (): EvpnVxlan => pe03.interfaces!.vxlan!["vxlan-school"] as EvpnVxlan;
 
-/** pe-03 with these VXLAN segments. */
 const withSegments = (vxlan: Record<string, EvpnVxlan>): Device => ({ ...pe03, interfaces: { ...pe03.interfaces, vxlan } });
 
-/** pe-03 with its session to pe-02 changed. */
 function withSession(settings: Partial<Neighbor>): Device {
     const bgp = pe03.routing!.bgp!;
     return { ...pe03, routing: { ...pe03.routing, bgp: { ...bgp, neighbors: { "pe-02": { ...bgp.neighbors!["pe-02"]!, ...settings } } } } };
@@ -29,7 +23,7 @@ function withSession(settings: Partial<Neighbor>): Device {
 
 const sent = (desired: string, current: string) => routeros.plan(desired, current, options).steps.flatMap((step) => step.send);
 
-test("RouterOS makes a segment a VXLAN interface on the bridge, untagged in its VLAN, and an EVPN entry of its VNI", () => {
+test("RouterOS writes a segment as a VXLAN interface on the bridge, untagged in its VLAN, and as an EVPN entry for its VNI", () => {
     expect(routeros.unsupported(pe03)).toEqual([]);
     const desired = routeros.render(pe03);
 
@@ -39,15 +33,12 @@ test("RouterOS makes a segment a VXLAN interface on the bridge, untagged in its 
     expect(desired).toContain(
         "/routing bgp evpn\nadd export.route-targets=64500:10301 import.route-targets=64500:10301 instance=default name=vxlan-school rd=10.255.0.3:301 vni=10301\n"
     );
-    // A session that carries EVPN routes only has no filter chain: route targets pick its routes.
     expect(desired).toContain(
         'add afi=evpn as=64500 comment="pe-02, EVPN routes" instance=default local.address=10.255.0.3 local.role=ibgp name=pe-02 remote.address=10.255.0.2/32 remote.as=64500\n'
     );
     expect(desired).not.toContain("/interface vxlan vteps");
-    // The segment's port is the bridge's own, made by the VXLAN interface: the render adds no bridge port for it.
     expect(desired).not.toContain("interface=vxlan-school");
 
-    // As the CHRs printed them: the MAC each VXLAN interface made up for itself, which the plan leaves alone, and a connection's `.role` and `.as`.
     const printed = desired
         .replace("local-address=10.255.0.3 name=vxlan-school", "local-address=10.255.0.3 mac-address=5E:2A:C1:0C:89:1D name=vxlan-school")
         .replace(
@@ -57,7 +48,7 @@ test("RouterOS makes a segment a VXLAN interface on the bridge, untagged in its 
     expect(routeros.plan(desired, printed, options).steps).toEqual([]);
 });
 
-test("a device with only a segment in EVPN still gets the bridge", () => {
+test("a device with only an EVPN segment also gets the bridge", () => {
     const { ethernet, ...interfaces } = pe03.interfaces!;
     const routed = Object.fromEntries(Object.entries(ethernet!).filter(([, port]) => !port?.access_vlan));
     const desired = routeros.render({ ...pe03, interfaces: { ...interfaces, ethernet: routed } });
@@ -65,7 +56,7 @@ test("a device with only a segment in EVPN still gets the bridge", () => {
     expect(desired).toContain("/interface bridge\nadd name=bridge protocol-mode=none vlan-filtering=yes\n");
 });
 
-test("RouterOS removes a segment's EVPN entry before its VXLAN interface, and replaces the entry to change it, since a set stops it for good", () => {
+test("RouterOS removes the EVPN entry before its VXLAN interface, and replaces the entry to change it, because a set command stops it permanently", () => {
     const desired = routeros.render(pe03);
     const { vxlan: _vxlan, ...interfaces } = pe03.interfaces!;
     const without = routeros.render({ ...pe03, interfaces });
@@ -85,7 +76,7 @@ test("RouterOS removes a segment's EVPN entry before its VXLAN interface, and re
     ]);
 });
 
-test("RouterOS refuses two segments with one route target, EVPN routes beside others on one session, and a limit on them", () => {
+test("RouterOS rejects two segments with one route target, a session with EVPN routes and other routes, and a limit on EVPN routes", () => {
     const vlans = { ...pe03.switching!.vlans, guests: { id: 302 } };
     const twoSegments: Device = {
         ...withSegments({
@@ -100,23 +91,23 @@ test("RouterOS refuses two segments with one route target, EVPN routes beside ot
         switching: { vlans },
     };
     expect(routeros.unsupported(twoSegments)).toEqual([
-        "interfaces.vxlan.vxlan-guests.evpn.route_targets 64500:10301, interfaces.vxlan.vxlan-school's too: RouterOS 7.24 tells the segments' EVPN routes apart by their route targets alone. Give each segment targets of its own",
+        "interfaces.vxlan.vxlan-guests.evpn.route_targets 64500:10301: The target is also in interfaces.vxlan.vxlan-school. RouterOS 7.24 identifies the EVPN routes of each segment only by their route targets. Give each segment different targets.",
     ]);
 
     expect(routeros.unsupported(withSession({ address_families: ["ipv4", "l2vpn-evpn"] }))).toEqual([
-        "routing.bgp.neighbors.pe-02.address_families l2vpn-evpn beside ipv4, not built for RouterOS yet. Write a neighbor of its own for l2vpn-evpn",
+        "routing.bgp.neighbors.pe-02.address_families l2vpn-evpn with ipv4: Circuit does not build this for RouterOS. Write a different neighbor for l2vpn-evpn.",
     ]);
     expect(routeros.unsupported(withSession({ max_prefixes: 1000 }))).toEqual([
-        "routing.bgp.neighbors.pe-02.max_prefixes, with EVPN routes: RouterOS limits only ipv4 and ipv6 routes",
+        "routing.bgp.neighbors.pe-02.max_prefixes with EVPN routes: The limit of RouterOS counts only ipv4 and ipv6 routes. Remove max_prefixes.",
     ]);
     expect(routeros.unsupported(withSegments({ "vxlan-school": { ...school(), local_address: "2001:db8:255::3" } }))).toEqual([
-        "interfaces.vxlan.vxlan-school.local_address 2001:db8:255::3, an IPv6 VTEP in EVPN, not tested on RouterOS yet",
+        "interfaces.vxlan.vxlan-school.local_address 2001:db8:255::3: An IPv6 VTEP in EVPN was not tested on RouterOS. Write an IPv4 address.",
     ]);
 });
 
-test("FortiOS refuses EVPN, saying why, and Raisecom ROS refuses VXLAN and a BGP without its AS", () => {
+test("FortiOS rejects EVPN and gives the cause, and Raisecom ROS rejects VXLAN and a BGP without its AS", () => {
     const reasons: Record<string, string> = {
-        fortios: "EVPN: FortiOS 6.2 has none. EVPN over VXLAN needs 7.4",
+        fortios: "EVPN: FortiOS 6.2 has no EVPN. FortiOS 7.4 adds EVPN with VXLAN. Remove it.",
     };
 
     for (const platform of [...Object.keys(reasons), "raisecom-ros"]) {
@@ -134,7 +125,7 @@ test("FortiOS refuses EVPN, saying why, and Raisecom ROS refuses VXLAN and a BGP
         const reason = reasons[platform];
         if (!reason) {
             expect(refused).toContain("interfaces.vxlan.vxlan-school");
-            expect(refused).toContain("routing.bgp.asn, absent: write it here or in circuit.ts");
+            expect(refused).toContain("routing.bgp.asn: The AS number of the device is missing. Write it in this file or in circuit.ts.");
             continue;
         }
         for (const where of ["interfaces.vxlan.vxlan-school", "routing.bgp.neighbor_groups.vteps.address_families l2vpn-evpn"])

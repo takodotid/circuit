@@ -1,8 +1,5 @@
-/**
- * Whether a RouterOS line only reads. RouterOS runs every command on a line: after a `;`, inside `[ ]`, in a `do={ }` block, and in a `$[ ]` inside quotes. It also takes a command's name cut short, such as `rem` for `remove`. So each command on the line must start as one that only reads, and what this can't follow is refused.
- */
+/** Circuit runs only a command that this class identifies as a read. */
 export class RouterOsReads {
-    /** Words that change something, or print secrets. A line with any of them is refused, whatever else it holds. */
     private static readonly WRITES = [
         "set",
         "add",
@@ -26,27 +23,20 @@ export class RouterOsReads {
     ];
     private static readonly WRITTEN = new RegExp(String.raw`\b(?:${RouterOsReads.WRITES.join("|")})\b`);
 
-    /** `file=`, which writes one, `show-sensitive`, which prints secrets, and `do=` with text or a variable, which runs it. Each cut short too. */
     private static readonly ARGUMENTS = /\bf(?:i(?:le?)?)?=|\bexport\b.* s(?:h(?:o(?:w(?:-[a-z]*)?)?)?)?(?![\w=-])|\bdo?=(?!\{)/;
 
-    /** A menu's path, then a command that only reads: `/ip route print`, `/ip/route/print`, `find`. */
     private static readonly MENU =
         /^\/?((?:[a-z\d][a-z\d-]*[ /]+)*?)(print|monitor|monitor-traffic|ping|traceroute|torch|profile|test-as-path-regexp|snmp-get|export|get|find|(?<=sniffer[ /]+)quick)(?![\w-])/;
 
-    /** The scripting commands that only read, compute, or print. Not `:parse`, whose result can be run. */
     private static readonly SCRIPT = /^:(?:put|delay|local|len|pick|find|typeof|tostr|tonum|toarray|ping)(?![\w-])/;
 
-    /** Loops and conditions, which also run a text they are given in place of a block. */
     private static readonly FLOW = /^:(?:foreach|for|if|while|do)(?![\w-])/;
 
-    /** One part of a loop or a condition: its variables, a value, or the name before a value in brackets or a block. */
     private static readonly FLOW_PART =
         /^ *(?:[a-z][\w,]*(?= +(?:in|from)=)|(?:in|from|to|step)=(?:\$?\w+(?![\w"])|(?=[[(]))|(?:do|else|on-error)=(?=\{)|while=(?=\()|(?=[[({]))/;
 
-    /** What may follow a block's `}` in the same command. */
     private static readonly AFTER_BLOCK = /^ *(?:$|[;\]})]|(?:do|else|while|on-error)=)/;
 
-    /** A new command in the middle of another, with no `;` before it. */
     private static readonly INNER_COMMAND = /^ [/:][a-z]/;
 
     private static readonly CLOSES: Readonly<Record<string, string>> = { "[": "]", "{": "}", "(": ")" };
@@ -66,7 +56,6 @@ export class RouterOsReads {
         return this.line.slice(this.at);
     }
 
-    /** The commands up to `end`, or up to the end of the line. At least one, as an empty `[ ]` reads nothing. */
     private commands(end: string): boolean {
         let count = 0;
 
@@ -108,12 +97,10 @@ export class RouterOsReads {
         }
     }
 
-    /** Whether a word of the path is a changing command cut short, such as `rem`. */
     private static cutShort(path: string): boolean {
         return path.split(/[ /]+/).some((word) => word && RouterOsReads.WRITES.some((write) => write.startsWith(word)));
     }
 
-    /** What a command is given, up to one of `ends`, with every command inside it. */
     private values(ends: readonly string[]): boolean {
         while (this.at < this.line.length) {
             const char = this.line[this.at]!;
@@ -140,7 +127,6 @@ export class RouterOsReads {
         return open !== "{" || RouterOsReads.AFTER_BLOCK.test(this.rest);
     }
 
-    /** Text in quotes. `$[ ]` and `$( )` in it would run, so a text with one is refused. */
     private quoted(): boolean {
         const text = /^"(?:[^"\\$]|\\.|\$(?![[(]))*"/.exec(this.rest);
         this.at += text?.[0].length ?? 0;

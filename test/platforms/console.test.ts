@@ -1,5 +1,3 @@
-// Each fake console plays back what its device printed.
-
 import { EventEmitter } from "node:events";
 import { expect, test } from "bun:test";
 import { FortiOs } from "../../src/platforms/fortios/index";
@@ -11,7 +9,6 @@ import { Checks } from "../../src/checks";
 import type { Device } from "../../src/model";
 import { Fixtures } from "../fixtures";
 
-/** A console that answers each line from `answers`, and records what was written. */
 function fakeConsole(answers: Record<string, string | string[] | (() => string | string[])>) {
     const emitter = new EventEmitter();
     const written: string[] = [];
@@ -32,7 +29,7 @@ function fakeConsole(answers: Record<string, string | string[] | (() => string |
     return { channel, written };
 }
 
-test("a FortiOS console left inside a config level is left, logged out, and logged in again", async () => {
+test("when a FortiOS console is in a config level, Circuit goes out of the level, logs out, and logs in again", async () => {
     const { channel, written } = fakeConsole({
         "\n": "\r\nFortiGate-3700D (mgmt1) # ",
         "end\n": "end\r\nFortiGate-3700D # ",
@@ -45,7 +42,7 @@ test("a FortiOS console left inside a config level is left, logged out, and logg
     expect(written).toEqual(["\n", "end\n", "exit\n", "supertako\n", "secret\n"]);
 });
 
-test("a FortiOS console showing the pre-login banner is accepted before the login", async () => {
+test("Circuit accepts the banner of a FortiOS console before the login", async () => {
     const { channel, written } = fakeConsole({
         "\n": "\r\nAuthorised access only.\r\n(Press 'a' to accept):",
         a: "\r\nFortiGate-3700D login: ",
@@ -57,14 +54,14 @@ test("a FortiOS console showing the pre-login banner is accepted before the logi
     expect(written).toEqual(["\n", "a", "supertako\n", "secret\n"]);
 });
 
-test("a refused console login fails", async () => {
+test("a rejected console login is an error", async () => {
     const { channel } = fakeConsole({
         "\n": "\r\nFortiGate-3700D login: ",
         "supertako\n": "supertako\r\nPassword: ",
         "wrong\n": "*****\r\nLogin incorrect\r\nFortiGate-3700D login: ",
     });
 
-    await expect(SerialConsole.login(channel, FortiOs.CONSOLE, "supertako", "wrong")).rejects.toThrow("refused the login");
+    await expect(SerialConsole.login(channel, FortiOs.CONSOLE, "supertako", "wrong")).rejects.toThrow("rejected the login");
 });
 
 test("a RouterOS console logs in with its flags after the user", async () => {
@@ -78,7 +75,7 @@ test("a RouterOS console logs in with its flags after the user", async () => {
     expect(written).toEqual(["\n", "supertako+cwt\n", "secret\n"]);
 });
 
-test("a console command returns what it printed, without its wrapped echo or the prompt", async () => {
+test("a console command gives the text that it printed, without its wrapped echo and without the prompt", async () => {
     const command = '/interface ethernet print without-paging where name~"sfp28-1|ether1"';
     const { channel } = fakeConsole({
         [`${command}\n`]: [
@@ -92,7 +89,7 @@ test("a console command returns what it printed, without its wrapped echo or the
     expect(await shell.run(command)).toBe("Flags: X - DISABLED\n 0 X ether1");
 });
 
-test("an echo that does not match leaves the text as it is", () => {
+test("an echo that does not match does not change the text", () => {
     expect(SerialConsole.afterEcho("something else\nout", "/system print")).toBe("something else\nout");
 });
 
@@ -100,13 +97,13 @@ test("a device needs a management address or a console", () => {
     const firewall = Fixtures.device("platforms--example-firewall");
     const reach = (connection: Partial<Device["connection"]>) =>
         Checks.run([{ ...firewall, connection: { user: firewall.connection.user, ...connection } }], undefined);
-    const message = "connection has neither a host nor a console to reach the device through";
+    const message = "connection has no host and no console, thus Circuit cannot connect to the device. Write one of them.";
 
     expect(reach({}).map((finding) => finding.message)).toContain(message);
     expect(reach({ console: { port: "COM3", baud: 9600 } }).map((finding) => finding.message)).not.toContain(message);
 });
 
-test("a VRP console that asks for a username and a password logs in", async () => {
+test("Circuit logs in to a VRP console that needs a user name and a password", async () => {
     const { channel, written } = fakeConsole({
         "\n": "\r\nUsername:",
         "netops\n": "netops\r\nPassword:",
@@ -117,7 +114,7 @@ test("a VRP console that asks for a username and a password logs in", async () =
     expect(written).toEqual(["\n", "netops\n", "secret\n"]);
 });
 
-test("a VRP console that asks only for a password gets the password and no name", async () => {
+test("a VRP console with only a password prompt gets the password and no name", async () => {
     const { channel, written } = fakeConsole({
         "\n": "\r\nPassword:",
         "secret\n": "\r\n<tako-sw-01>",
@@ -127,7 +124,7 @@ test("a VRP console that asks only for a password gets the password and no name"
     expect(written).toEqual(["\n", "secret\n"]);
 });
 
-test("a VRP console left logged in is logged out and brought back to its password prompt", async () => {
+test("when a VRP console has an open session, Circuit logs out and gets the password prompt again", async () => {
     const screens = ["\r\n<tako-sw-01>", "\r\nUser interface con0 is available\r\n\r\nPlease Press ENTER.", "\r\nPassword:"];
     const { channel, written } = fakeConsole({
         "\n": () => screens.shift()!,
@@ -140,22 +137,24 @@ test("a VRP console left logged in is logged out and brought back to its passwor
     expect(written).toEqual(["\n", "quit\n", "\n", "secret\n"]);
 });
 
-test("a VRP console that refuses the password says so", async () => {
+test("the error shows that a VRP console rejected the password", async () => {
     const { channel } = fakeConsole({
         "\n": "\r\nPassword:",
         "wrong\n": "\r\nError: The password is invalid.\r\n\r\nUser interface con0 is available\r\n\r\nPlease Press ENTER.",
     });
 
-    await expect(SerialConsole.login(channel, Vrp.CONSOLE, "netops", "wrong", true)).rejects.toThrow("refused the password");
+    await expect(SerialConsole.login(channel, Vrp.CONSOLE, "netops", "wrong", true)).rejects.toThrow("rejected the password");
 });
 
-test("a console set to ask only for a password fails when it asks for a name", async () => {
+test("a console with a configured password prompt gives an error when its prompt is for a name", async () => {
     const { channel } = fakeConsole({ "\n": "\r\nUsername:" });
 
-    await expect(SerialConsole.login(channel, Vrp.CONSOLE, "netops", "secret", true)).rejects.toThrow("asks for a name");
+    await expect(SerialConsole.login(channel, Vrp.CONSOLE, "netops", "secret", true)).rejects.toThrow(
+        "the console shows a login prompt, but password_only is set for it"
+    );
 });
 
-test("a console line may wait longer for a slow command, or be sent only after a prompt", () => {
+test("a console line can wait longer for a slow command, and Circuit can send a line only after a prompt", () => {
     expect(ConsoleScript.parse("/system resource print")).toEqual({ text: "/system resource print", quiet: 1500 });
     expect(ConsoleScript.parse("@wait=4:secret")).toEqual({ text: "secret", quiet: 4000 });
     expect(ConsoleScript.parse("@if=(Press 'a' to accept):=>a")).toEqual({ text: "a", quiet: 1500, onlyAfter: "(Press 'a' to accept):" });
@@ -163,7 +162,7 @@ test("a console line may wait longer for a slow command, or be sent only after a
     expect(ConsoleScript.parse("@wait=x:y")).toEqual({ text: "@wait=x:y", quiet: 1500 });
 });
 
-test("console lines are sent one at a time; a line with @if is skipped unless the last answer ends with its text", async () => {
+test("Circuit sends console lines one at a time, and sends a line with `@if` only when the last answer ends with its text", async () => {
     const { channel, written } = fakeConsole({
         "\n": "\r\nFortiGate-3700D login: ",
         "admin\n": "admin\r\nPassword: ",
@@ -182,6 +181,6 @@ test("console lines are sent one at a time; a line with @if is skipped unless th
     expect(answers).toEqual(["\nFortiGate-3700D login: ", "admin\nPassword: ", "*******\nWelcome !\n\nFortiGate-3700D # "]);
 });
 
-test("every platform knows how its console asks for a login", () => {
+test("all platforms know the login prompts of their consoles", () => {
     expect(Platforms.all().filter((platform) => !platform.console)).toEqual([]);
 });

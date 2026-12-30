@@ -8,19 +8,15 @@ import { SecretsAgent } from "./secrets-agent";
 export class Remember {
     private static readonly MINUTE_MS = 60_000;
 
-    /** Passwords typed in this run, by the secrets file's full path. */
     private static readonly typed = new Map<string, string>();
-    /** When the process stops, while one runs. */
     private static until: number | undefined;
-    private static asked = false;
-    private static told = false;
+    private static offered = false;
+    private static toldTheEnd = false;
 
-    /** A password the person typed for a secrets file, to keep when they choose to. */
     static typedPassword(file: SecretsFile, password: string): void {
         Remember.typed.set(resolve(file.path), password);
     }
 
-    /** At the start of a command, takes what the process remembers. */
     static async load(): Promise<void> {
         if (!existsSync(SecretsAgent.infoPath())) return;
 
@@ -32,7 +28,6 @@ export class Remember {
         SecretsFile.hold(answer.passwords ?? {});
     }
 
-    /** The time it stops, and its date when that isn't today. */
     private static time(until: number): string {
         const end = new Date(until);
         const time = end.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -41,32 +36,25 @@ export class Remember {
         return `${end.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} ${time}`;
     }
 
-    /** What would be kept, said for the warning. */
     private static what(values: number, passwords: number): string {
         const parts = [];
-        if (values)
-            parts.push(
-                values === 1 ? "the value Circuit just read from 1Password" : `the ${values} values Circuit just read from 1Password`
-            );
-        if (passwords) parts.push(passwords === 1 ? "the password you typed" : "the passwords you typed");
-        return parts.join(", and ");
+        if (values) parts.push(values === 1 ? "the value that it read from 1Password" : `the ${values} values that it read from 1Password`);
+        if (passwords) parts.push(passwords === 1 ? "the password that you typed" : "the passwords that you typed");
+        return parts.join(" and ");
     }
 
     private static warning(what: string): string {
         return [
-            `Circuit can keep ${what}, so the next commands don't ask again.`,
+            `Circuit can keep ${what}. Then the next commands do not show a prompt.`,
             "",
             "While Circuit keeps them:",
-            "- any program running as you on this computer can get them, and 1Password does not ask you",
-            "- locking 1Password does not make Circuit forget them",
+            "- All programs that run as your user can read them, and 1Password does not show a prompt.",
+            "- If you lock 1Password, Circuit continues to keep them.",
             "",
-            "They stay in memory, never in a file, and are gone when the time is up, when the computer restarts, or with circuit secrets forget.",
+            "Circuit keeps them only in memory, not in a file. Circuit removes them at the end of the time, when the computer restarts, or when you run `circuit secrets forget`.",
         ].join("\n");
     }
 
-    /**
-     * After a command read secrets: keep the new ones when Circuit remembers, or, the first time in a run, ask the person whether it should. In a script nothing is asked.
-     */
     static async offer(): Promise<void> {
         const values = OnePassword.unheld();
         const passwords = Object.fromEntries([...Remember.typed].filter(([path, password]) => !SecretsFile.holds(path, password)));
@@ -74,8 +62,8 @@ export class Remember {
 
         if (count.values + count.passwords > 0) {
             if (Remember.until === undefined) {
-                if (!Ui.interactive || Remember.asked) return;
-                Remember.asked = true;
+                if (!Ui.interactive || Remember.offered) return;
+                Remember.offered = true;
 
                 const minutes = await Remember.choose(Remember.warning(Remember.what(count.values, count.passwords)));
                 if (!minutes || !(await Remember.turnOn(minutes))) return;
@@ -92,21 +80,22 @@ export class Remember {
             return;
         }
 
-        if ((OnePassword.usedHeld || SecretsFile.usedHeld) && Remember.until !== undefined && !Remember.told && Ui.interactive) {
-            Remember.told = true;
+        if ((OnePassword.usedHeld || SecretsFile.usedHeld) && Remember.until !== undefined && !Remember.toldTheEnd && Ui.interactive) {
+            Remember.toldTheEnd = true;
             console.error(
-                Ui.dim(`Used secrets remembered until ${Remember.time(Remember.until)}. Forget them with circuit secrets forget.`)
+                Ui.dim(
+                    `Circuit used the secrets that it keeps until ${Remember.time(Remember.until)}. To remove them, run \`circuit secrets forget\`.`
+                )
             );
         }
     }
 
-    /** Minutes to remember, or undefined for no. */
     private static async choose(warning: string): Promise<number | undefined> {
-        Ui.note(warning, "Remember secrets?");
+        Ui.note(warning, "Keep the secrets?");
         const minutes = await Ui.select(
-            "Remember them?",
+            "Select how long Circuit keeps them.",
             [
-                { value: 0, label: "No" },
+                { value: 0, label: "Do not keep them" },
                 { value: 10, label: "For 10 minutes" },
                 { value: 30, label: "For 30 minutes" },
                 { value: SecretsAgent.LONGEST_MINUTES, label: "For 24 hours" },
@@ -118,21 +107,20 @@ export class Remember {
 
     private static async turnOn(minutes: number): Promise<boolean> {
         const until = Date.now() + minutes * Remember.MINUTE_MS;
-        if (!(await Ui.wait("Remembering the secrets", () => SecretsAgent.start(until)))) {
-            Ui.warn("Circuit could not start the process that remembers secrets, so nothing is remembered.");
+        if (!(await Ui.wait("Keep the secrets in memory", () => SecretsAgent.start(until)))) {
+            Ui.warn("Circuit cannot start the process that keeps the secrets. Thus Circuit does not keep them.");
             return false;
         }
 
         Remember.until = until;
-        Ui.done(`Remembering secrets until ${Remember.time(until)}. Forget them with circuit secrets forget.`);
+        Ui.done(`Circuit keeps the secrets until ${Remember.time(until)}. To remove them, run \`circuit secrets forget\`.`);
         return true;
     }
 
-    /** `circuit secrets forget`: stop the process, and with it everything it kept. */
     static async forget(): Promise<void> {
         const stopped = await SecretsAgent.ask({ op: "stop" });
         rmSync(SecretsAgent.infoPath(), { force: true });
         Remember.until = undefined;
-        Ui.done(stopped ? "Forgot every remembered secret." : "No secret was remembered.");
+        Ui.done(stopped ? "Circuit removed all secrets from memory." : "Circuit had no secrets in memory.");
     }
 }

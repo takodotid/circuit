@@ -1,12 +1,9 @@
-// Circuit 0.x's examples, templates, and use cases validated with no error, with the built-in checks each network turned on. Each still does in v1, with nothing its platform cannot express. A field a platform renders nothing for is an error, so it never goes missing without a word.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { NetworkChecks } from "../../src/checks";
 import type { Device } from "../../src/model";
 import { Fixtures } from "../fixtures";
 
-/** The built-in checks each 0.x network turned on, and the VLANs its `trustBoundary` called untrusted, which v1 writes `untrusted: true`. */
 const CHECKS: Record<string, { checks: NetworkChecks; untrusted: string[] }> = {
     colocation: {
         checks: { exports_end_in_reject: true, native_vlans_are_dead_ends: true, untrusted_vlans: { filtering_devices: ["edge-01"] } },
@@ -35,7 +32,6 @@ const CHECKS: Record<string, { checks: NetworkChecks; untrusted: string[] }> = {
     },
 };
 
-/** The device with each of these VLANs written `untrusted: true`, as v1 marks them. */
 const markUntrusted = (device: Device, untrusted: readonly string[]): Device => ({
     ...device,
     switching: device.switching && {
@@ -49,20 +45,20 @@ const markUntrusted = (device: Device, untrusted: readonly string[]): Device => 
     },
 });
 
-/** Each fixture group, the part of a fixture's name before `--`, with its fixtures. */
 const groups = new Map<string, string[]>();
 for (const name of Fixtures.names()) {
     const group = name.split("--")[0]!;
     groups.set(group, [...(groups.get(group) ?? []), name]);
 }
 
-/** Errors a device has shown since 0.x: RouterOS refuses a VRF with the name of an interface (TRAPS.md). */
 const REFUSED_SINCE: Record<string, string[]> = {
-    platforms: ["routeros cannot express routing.vrfs.guests, the name of an interface: RouterOS makes an interface named after each VRF"],
+    platforms: [
+        "routeros cannot use routing.vrfs.guests: An interface has this name, and RouterOS makes an interface with the name of each VRF. Give one of them a different name.",
+    ],
 };
 
 for (const [group, names] of groups) {
-    test(`${group} validates with no error`, () => {
+    test(`${group} has no validation errors`, () => {
         const { checks, untrusted } = CHECKS[group] ?? { checks: undefined, untrusted: [] };
         const devices = names.map((name) => markUntrusted(Fixtures.device(name), untrusted));
 
@@ -71,19 +67,17 @@ for (const [group, names] of groups) {
     });
 }
 
-// Each path is 0.x's in v1's groups and names (`scripts/from-v0.ts`), and each reason as 0.x wrote it, with each field it gives by its v1 name.
-test("a field a platform renders nothing for is unsupported", () => {
+test("a field that the platform does not render is an error", () => {
     const router = Fixtures.device("platforms--example-router");
     const switchDevice = Fixtures.device("platforms--example-switch");
     const coreSwitch = Fixtures.device("platforms--example-core-switch");
     const aggregationSwitch = Fixtures.device("platforms--example-aggregation-switch");
     const firewall = Fixtures.device("platforms--example-firewall");
 
-    /** What validation says the device's platform cannot express. */
     const unsupported = (device: Device) =>
         Checks.run([device], undefined)
-            .filter((finding) => finding.device === device.name && finding.message.startsWith(`${device.platform} cannot express `))
-            .map((finding) => finding.message.slice(`${device.platform} cannot express `.length));
+            .filter((finding) => finding.device === device.name && finding.message.startsWith(`${device.platform} cannot use `))
+            .map((finding) => finding.message.slice(`${device.platform} cannot use `.length));
 
     const switchGaps = (device: Device): Device => ({
         ...device,
@@ -102,18 +96,16 @@ test("a field a platform renders nothing for is unsupported", () => {
     for (const device of [switchDevice, coreSwitch]) {
         expect(unsupported(switchGaps(device))).toEqual(
             expect.arrayContaining([
-                "management.ssh.allow, every service takes management.allow",
-                // VRP and Raisecom ROS both give SNMP sources of their own, so neither refuses monitoring.snmp.allow.
+                "management.ssh.allow: On this platform, each service uses management.allow. Remove it.",
                 "management.ssh.port",
                 "system.users.operator.description",
                 "system.ip_stack",
             ])
         );
-        // Raisecom ROS takes no key; VRP takes RSA only, and this one is ed25519.
         expect(unsupported(switchGaps(device))).toContain(
             device.platform === "vrp"
-                ? "system.users.operator.ssh_keys[0], not RSA: the platform takes RSA keys only"
-                : "system.users.operator.ssh_keys, a key here belongs to no user, and one setting turns password logins off for all"
+                ? "system.users.operator.ssh_keys[0]: The switch accepts only RSA keys. Write an RSA key."
+                : "system.users.operator.ssh_keys: A key on this platform belongs to no user, and one setting disables password logins for all users. Remove ssh_keys."
         );
     }
 
@@ -133,9 +125,9 @@ test("a field a platform renders nothing for is unsupported", () => {
         expect.arrayContaining([
             "switching.vlans.servers.description",
             "interfaces.vlan_interface.management.mtu",
-            "interfaces.vlan_interface.management.addresses 2001:db8::3/64, only IPv4 here",
-            "routing.static_routes 2001:db8:1::/48, only an IPv4 next_hop or blackhole",
-            "routing.static_routes 2001:db8:1::/48 description and distance",
+            "interfaces.vlan_interface.management.addresses 2001:db8::3/64: Circuit writes only IPv4 addresses on Raisecom ROS. Remove this address.",
+            "routing.static_routes 2001:db8:1::/48: A static route on this platform has only an IPv4 next_hop or blackhole. Write one of them, or remove this route.",
+            "routing.static_routes 2001:db8:1::/48 description and distance: Circuit does not build them on Raisecom ROS at this time. Remove them.",
         ])
     );
 
@@ -173,13 +165,13 @@ test("a field a platform renders nothing for is unsupported", () => {
     };
     expect(unsupported(junos)).toEqual(
         expect.arrayContaining([
-            "system.users.operator, a name the platform keeps for a system account",
-            "switching.acls.by-vlan matching a VLAN, on port 10g-4",
-            "interfaces.ethernet.10g-4.storm_control in pps, the platform takes percent",
-            "services.dhcp_server.management.interface, which a DHCP relay also uses",
-            "routing.static_routes 192.0.2.128/25 description",
-            "routing.bgp.neighbors.transit-1.role, which Junos 21.4 lacks: Juniper builds BGP roles from 25.2R1, and a QFX5100 refuses otc-local-role",
-            "routing.bgp.neighbors.transit-1.keepalive, the platform keeps it at a third of hold_time",
+            "system.users.operator: Junos keeps this name for a system account. Write a different name.",
+            "switching.acls.by-vlan: A rule matches a VLAN, and a filter on port 10g-4 cannot do this. Remove vlan from the rule.",
+            "interfaces.ethernet.10g-4.storm_control: Junos accepts a limit in percent, not in pps. Write percent.",
+            "services.dhcp_server.management.interface: The interface also has a DHCP relay, and Junos cannot run the two there. Remove one of them.",
+            "routing.static_routes 192.0.2.128/25 description: Circuit does not write it on Junos. Remove it.",
+            "routing.bgp.neighbors.transit-1.role: Junos 21.4 has no BGP roles, and a QFX5100 rejects otc-local-role. Juniper has them from 25.2R1. Remove role.",
+            "routing.bgp.neighbors.transit-1.keepalive: Junos always uses a third of hold_time. Remove it.",
         ])
     );
 
@@ -187,7 +179,7 @@ test("a field a platform renders nothing for is unsupported", () => {
         ...router,
         interfaces: { ...router.interfaces, lag: { ...router.interfaces?.lag, uplink: { stp: { cost: 10 } } } },
     };
-    expect(unsupported(bonded)).toContain("interfaces.lag.uplink.stp, on a LAG");
+    expect(unsupported(bonded)).toContain("interfaces.lag.uplink.stp: Circuit does not build this key on a LAG. Remove stp.");
 
     const fortios: Device = {
         ...firewall,
@@ -209,14 +201,14 @@ test("a field a platform renders nothing for is unsupported", () => {
     };
     expect(unsupported(fortios)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-3.access_vlan, ports are routed",
-            "interfaces.ethernet.10g-4.trunk_vlans servers, which another port or LAG also carries",
-            "interfaces.vlan_interface.servers, VLAN servers must be carried tagged by exactly one port or LAG",
-            "interfaces.gre.tunnel.addresses, an IPv4 address on a tunnel takes its peer",
-            "interfaces.wireguard.peers, a wireguard: the platform has no WireGuard",
-            "management.console, the console logs in with the device's users",
-            "firewall.filter.output, the platform filters no traffic it sends itself",
-            "firewall.untracked, every session is tracked",
+            "interfaces.ethernet.10g-3.access_vlan: FortiOS routes all ports, and does not switch. Remove it.",
+            "interfaces.ethernet.10g-4.trunk_vlans servers: A different port or LAG also has this VLAN. Keep it on only one of them.",
+            "interfaces.vlan_interface.servers: Exactly one port or LAG must have VLAN servers in its trunk_vlans. Write the VLAN on only that port or LAG.",
+            "interfaces.gre.tunnel.addresses: An IPv4 address on a tunnel must have a peer. Write address and peer_address.",
+            "interfaces.wireguard.peers, a wireguard: FortiOS has no WireGuard. Use interfaces.ipsec.",
+            "management.console: The console of FortiOS uses the users of the device. Remove console.",
+            "firewall.filter.output: FortiOS does not filter the traffic that the device sends. Remove output.",
+            "firewall.untracked: FortiOS tracks all sessions. Remove untracked.",
         ])
     );
 
@@ -263,14 +255,14 @@ test("a field a platform renders nothing for is unsupported", () => {
     };
     expect(unsupported(narrow)).toEqual(
         expect.arrayContaining([
-            "interfaces.gre.partner.addresses, a peer on an IPv6 address",
-            "management.native_protocol.port, FortiManager access listens on 541",
-            "monitoring.flow_export.sampling, required and from 10 to 99999: the platform samples",
-            "monitoring.flow_export.interfaces partner, a tunnel: the platform samples the interface it leaves through",
-            "routing.ospf on bare, which has no IPv4 address for OSPF to run on",
-            "routing.policies.MIXED[0].if.prefix with prefix_set",
-            "firewall.filter.forward.rules[0].if, a prefix and a set on one side",
-            "firewall.nat.source[0].to_port, without if.src_port",
+            "interfaces.gre.partner.addresses: FortiOS has no peer for an IPv6 address. Write only the address.",
+            "management.native_protocol.port: The access for FortiManager always uses port 541. Remove port.",
+            "monitoring.flow_export.sampling: On FortiOS, sFlow must have a sample rate from 10 to 99999. Write sampling.",
+            "monitoring.flow_export.interfaces partner, a tunnel: FortiOS cannot sample a tunnel. Write the interface through which the tunnel goes.",
+            "routing.ospf on bare: This interface has no IPv4 address, and OSPF must have one. Write an IPv4 address.",
+            "routing.policies.MIXED[0].if.prefix with prefix_set: Circuit writes only one of the two in a route map rule of FortiOS. Remove one.",
+            "firewall.filter.forward.rules[0].if: One side has a prefix and an address set. Write only one of the two.",
+            "firewall.nat.source[0].to_port without if.src_port: FortiOS changes a port only for a rule that matches a source port. Write if.src_port.",
         ])
     );
 });

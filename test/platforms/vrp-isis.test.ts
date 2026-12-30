@@ -1,5 +1,3 @@
-// IS-IS's process on VRP, tried on a CE6855 on V200R005C00SPC800 with no interface, so it formed no adjacency. Circuit's plan from nothing was committed with `commit trial`, and the plan after it was empty. A change and the removal went into a candidate during the trial. `PRINTED` is what the switch printed, with the names of this file.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, Isis, PolicyRule } from "../../src/model";
@@ -26,7 +24,6 @@ const policies: Record<string, PolicyRule[]> = {
     "other-loopbacks": [{ if: { prefix: "198.51.100.0/24" }, then: "accept" }, { then: "reject" }],
 };
 
-/** The single-site switch with this IS-IS. */
 function routed(isis: Isis): Device {
     return {
         ...base,
@@ -39,7 +36,6 @@ function routed(isis: Isis): Device {
     };
 }
 
-/** The process as the switch printed it: IPv6 in a section of its own, after ` #`, and its prefixes in capitals. */
 const PRINTED = `ip ip-prefix loopbacks index 10 permit 192.0.2.0 24 greater-equal 24 less-equal 32
 ip ipv6-prefix loopbacks index 10 permit 2001:DB8:FFFF:: 48 greater-equal 48 less-equal 128
 #
@@ -61,10 +57,9 @@ isis 1
 #
 `;
 
-/** The render with its IS-IS, policies, and lists as the switch printed them. */
 const printed = (render: string) => `${render.replace(/^ip ip-prefix [\s\S]*?^isis 1\n[\s\S]*?^#\n/m, "")}${PRINTED}`;
 
-test("VRP leaks level 2 routes into level 1 through the policy, and plans nothing against how the switch prints it", () => {
+test("VRP leaks level 2 routes into level 1 through the policy, and the output of the switch gives an empty plan", () => {
     const desired = vrp.render(routed(leak));
 
     expect(desired).toContain(
@@ -84,7 +79,7 @@ test("VRP leaks level 2 routes into level 1 through the policy, and plans nothin
     expect(vrp.experimental(routed(leak))).toEqual([]);
 });
 
-test("VRP writes the route-policy before the process, which refuses a policy that does not exist yet", () => {
+test("VRP writes the route policy before the IS-IS process that uses it", () => {
     const before = vrp.render(base);
 
     expect(sent(vrp.render(routed(leak)), before)).toEqual([
@@ -107,7 +102,7 @@ test("VRP writes the route-policy before the process, which refuses a policy tha
     ]);
 });
 
-test("VRP adds a new NET before it undoes the old one, changes a leak's policy and the topology in place, and removes the process before its policy", () => {
+test("VRP adds a new NET before it removes the previous one, changes the policy of a leak, and removes the process before its policy", () => {
     const desired = vrp.render(routed(leak));
     const changed: Isis = {
         ...leak,
@@ -138,7 +133,6 @@ test("VRP adds a new NET before it undoes the old one, changes a leak's policy a
         "undo route-policy loopbacks node 10",
     ]);
 
-    // The switch asks before it deletes the process, and the apply answers yes.
     expect(sent(vrp.render(base), printed(desired))).toEqual([
         "undo isis 1",
         "undo route-policy loopbacks node 20",
@@ -157,7 +151,7 @@ test("VRP adds a new NET before it undoes the old one, changes a leak's policy a
     );
 });
 
-test("VRP runs IS-IS on VLAN interfaces, with IPv6 on there first, and lets go of both before the process goes", () => {
+test("VRP runs IS-IS on VLAN interfaces after it enables IPv6 there, and removes the two before the process", () => {
     const isis: Isis = {
         ...leak,
         level_capability: "level-2",
@@ -173,7 +167,6 @@ test("VRP runs IS-IS on VLAN interfaces, with IPv6 on there first, and lets go o
     );
     expect(vrp.unsupported(routed(isis))).toEqual([]);
     expect(vrp.experimental(routed(isis))).toEqual([]);
-    // Each VLAN interface lets go of the process before it goes.
     expect(sent(vrp.render(base), desired)).toEqual([
         "interface Vlanif10",
         "undo isis silent",
@@ -190,7 +183,7 @@ test("VRP runs IS-IS on VLAN interfaces, with IPv6 on there first, and lets go o
     ]);
 });
 
-test("VRP refuses an algorithm it lacks, a key for each level on a point-to-point link, and IS-IS on a port", () => {
+test("VRP rejects an unknown algorithm, a key for each level on a point-to-point link, and IS-IS on a port", () => {
     const refused: Isis = {
         ...leak,
         authentication: { algorithm: "hmac-sha-1", key_id: 1, key: { secret: "ISIS_KEY" } },
@@ -202,13 +195,13 @@ test("VRP refuses an algorithm it lacks, a key for each level on a point-to-poin
     };
 
     expect(vrp.unsupported(routed(refused))).toEqual([
-        "routing.isis.authentication.algorithm hmac-sha-1, the platform signs IS-IS with hmac-md5 or hmac-sha-256",
-        "routing.isis.interfaces.mgmt.network point-to-point with a key for each level: the platform signs the one hello it sends there for both levels with one key. Write routing.isis.authentication",
-        "routing.isis.interfaces.10g-2, neither a VLAN interface nor a routed port: the platform runs IS-IS on those",
+        "routing.isis.authentication.algorithm hmac-sha-1: The switch signs IS-IS only with hmac-md5 or hmac-sha-256. Write one of these.",
+        "routing.isis.interfaces.mgmt.network point-to-point with a key for each level: The switch sends one hello there for the two levels, and signs it with one key. Write routing.isis.authentication.",
+        "routing.isis.interfaces.10g-2: On VRP, Circuit writes IS-IS only on a VLAN interface or a routed port. Write one of these.",
     ]);
 });
 
-test("only a router on both levels leaks, through a policy that picks prefixes and sets nothing", () => {
+test("only a router on the two levels leaks routes, through a policy that selects prefixes and sets no value", () => {
     const device: Device = {
         ...routed({ ...leak, level_capability: "level-2" }),
         routing: {
@@ -225,13 +218,13 @@ test("only a router on both levels leaks, through a policy that picks prefixes a
         .map((finding) => finding.message)
         .filter((message) => message.startsWith("routing.isis"));
     expect(messages).toEqual([
-        'routing.isis.level2_to_level1: level_capability is level-2, and only a router on both levels leaks level 2 routes into level 1. Remove it, or write level_capability: "level-1-2"',
-        "routing.isis.level2_to_level1.import_policy loopbacks: routing.policies.loopbacks[0].if has as_path_length, and a leak picks level 2 routes by their prefix only. Match family, prefix, prefix_set, prefix_length",
-        'routing.isis.level2_to_level1.import_policy loopbacks: routing.policies.loopbacks[0].set, and a leaked route keeps what level 2 gave it. Remove set, and write then: "accept" or "reject"',
+        'routing.isis.level2_to_level1: level_capability is level-2, but only a router on the two levels can leak level 2 routes into level 1. Remove it, or write level_capability: "level-1-2".',
+        "routing.isis.level2_to_level1.import_policy loopbacks: routing.policies.loopbacks[0].if has as_path_length, but a leak selects level 2 routes only by their prefix. Use only family, prefix, prefix_set, prefix_length.",
+        'routing.isis.level2_to_level1.import_policy loopbacks: routing.policies.loopbacks[0] has the key set, but a leak does not change a route. Remove set, and write then: "accept" or "reject".',
     ]);
 });
 
-test("RouterOS refuses leaking between levels, and FortiOS builds it experimentally", () => {
+test("RouterOS rejects a leak between levels, and FortiOS has it as an experimental function", () => {
     const withLeak = (fixture: string, link: string): Device => {
         const device = Fixtures.device(fixture);
         return {
@@ -245,7 +238,7 @@ test("RouterOS refuses leaking between levels, and FortiOS builds it experimenta
     };
 
     expect(Platforms.get("routeros").unsupported(withLeak("platforms--example-router", "uplink"))).toContain(
-        "routing.isis.level2_to_level1, RouterOS 7.24 leaks every level 2 route into level 1, and l1.out-filter-chain holds none back (TRAPS.md)"
+        "routing.isis.level2_to_level1: RouterOS 7.24 leaks all level 2 routes into level 1, and l1.out-filter-chain does not stop them. Remove level2_to_level1."
     );
     const fortios = withLeak("platforms--example-firewall", "10g-2");
     expect(

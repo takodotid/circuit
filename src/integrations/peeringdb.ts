@@ -1,13 +1,8 @@
-// Each port or interface whose `exchange` names a `peeringdb_ixlan` is one record at PeeringDB (a `netixlan`).
-//
-// Only global addresses are published: an exchange reached over a tunnel often lands on private or shared space, a dead end for others. A record the project doesn't hold is listed, never deleted. Circuit never changes `operational`, since leaving an exchange is decided outside the project.
-
 import { Address } from "../core/address";
 import { Topology } from "../core/topology";
 import type { Device, Routed } from "../model";
 import type { SyncChange, SyncNetwork, SyncPlan, SyncTarget } from "./sync";
 
-/** A network's presence at one exchange LAN, as PeeringDB holds it. */
 type NetIxLan = {
     id: number;
     net_id: number;
@@ -20,9 +15,7 @@ type NetIxLan = {
     operational: boolean;
 };
 
-/** One record as the project describes it. */
 type Wanted = {
-    /** The device and its port or interface, for what is printed. */
     where: string;
     name: string;
     ixlan_id: number;
@@ -32,7 +25,6 @@ type Wanted = {
     is_rs_peer: boolean;
 };
 
-/** A record to send: `id` when it exists and is changed in place. */
 type Send = { what: string; id?: number; body: Record<string, unknown> };
 
 export type PeeringDbPlan = SyncPlan & { sends: Send[] };
@@ -43,7 +35,6 @@ export class PeeringDb implements SyncTarget<PeeringDbPlan> {
     private static readonly TIMEOUT_MS = 30_000;
     private static readonly REASON_CHARS = 300;
 
-    /** Whether an address may be published: a global one, which another network can reach. A test swaps it, to publish documentation addresses. */
     static publishable: (address: string) => boolean = Address.isGlobal;
 
     readonly name = "PeeringDB";
@@ -53,11 +44,11 @@ export class PeeringDb implements SyncTarget<PeeringDbPlan> {
     private readonly asn: number;
     private readonly networks: readonly SyncNetwork[];
 
-    /** `networks` all run the same AS; the first one's key sends. */
     constructor(networks: readonly SyncNetwork[]) {
         const [first] = networks;
-        if (!first?.integrations.peeringdb) throw new Error("No network sets integrations.peeringdb.");
-        if (first.asn === undefined) throw new Error(`${first.name}: integrations.peeringdb needs asn in circuit.ts.`);
+        if (!first?.integrations.peeringdb) throw new Error("No network has `integrations.peeringdb`.");
+        if (first.asn === undefined)
+            throw new Error(`${first.name}: \`asn\` in \`circuit.ts\` is necessary for \`integrations.peeringdb\`.`);
 
         this.asn = first.asn;
         this.networks = networks;
@@ -65,7 +56,6 @@ export class PeeringDb implements SyncTarget<PeeringDbPlan> {
         this.where = `PeeringDB for AS${this.asn}`;
     }
 
-    /** Reads the public API, which needs no key. */
     async plan(): Promise<PeeringDbPlan> {
         const existing = await PeeringDb.read<NetIxLan>(`netixlan?asn=${this.asn}`);
         const leftAlone: string[] = [];
@@ -78,7 +68,6 @@ export class PeeringDb implements SyncTarget<PeeringDbPlan> {
 
         for (const record of desired) {
             const sameLan = existing.filter((candidate) => candidate.ixlan_id === record.ixlan_id && !taken.has(candidate.id));
-            // Two routers at one exchange are two records on one LAN: each is matched by its address first.
             const current =
                 sameLan.find(
                     (candidate) =>
@@ -87,9 +76,10 @@ export class PeeringDb implements SyncTarget<PeeringDbPlan> {
                 ) ?? sameLan[0];
             if (current) taken.add(current.id);
 
-            // PeeringDB takes no presence without an address, and Circuit never empties one it holds.
             if (record.ipaddr4 === null && record.ipaddr6 === null) {
-                leftAlone.push(`${record.where}: ${record.name} has no global address, so it is not sent to PeeringDB.`);
+                leftAlone.push(
+                    `${record.where}: Circuit does not send ${record.name} to PeeringDB, because the interface has no global address.`
+                );
                 continue;
             }
 
@@ -104,10 +94,9 @@ export class PeeringDb implements SyncTarget<PeeringDbPlan> {
             };
 
             if (!current) {
-                // The network's record at PeeringDB, which every presence belongs to.
                 netId ??= (await PeeringDb.read<{ id: number }>(`net?asn=${this.asn}`))[0]?.id;
                 if (netId === undefined)
-                    throw new Error(`PeeringDB has no network record for AS${this.asn}. Make it at peeringdb.com first.`);
+                    throw new Error(`PeeringDB has no network record for AS${this.asn}. First create the record at peeringdb.com.`);
 
                 const what = `${record.name}: ${record.speed} Mbit/s, route server ${record.is_rs_peer ? "yes" : "no"}, ${PeeringDb.addresses(record)}`;
                 sends.push({ what, body: { net_id: netId, ...body } });
@@ -131,7 +120,7 @@ export class PeeringDb implements SyncTarget<PeeringDbPlan> {
 
         for (const record of existing.filter((candidate) => !taken.has(candidate.id)))
             leftAlone.push(
-                `${record.name} (${PeeringDb.addresses(record)}) is on PeeringDB but not in the project. Remove it there by hand if you left.`
+                `${record.name} (${PeeringDb.addresses(record)}) is on PeeringDB, but not in the project. If you do not use this exchange, remove the record there manually.`
             );
 
         return { changes, summary: [], leftAlone, sends };
@@ -151,23 +140,21 @@ export class PeeringDb implements SyncTarget<PeeringDbPlan> {
 
             if (!response.ok) {
                 const reason = (await response.text()).slice(0, PeeringDb.REASON_CHARS);
-                throw new Error(`${change.what}: PeeringDB answered ${response.status} ${reason}`);
+                throw new Error(`${change.what}: PeeringDB sent the status ${response.status}: ${reason}`);
             }
         }
     }
 
-    /** One list from PeeringDB's public API. */
     private static async read<T>(query: string): Promise<T[]> {
         const response = await fetch(`${PeeringDb.API}/${query}`, {
             headers: { Accept: "application/json" },
             signal: AbortSignal.timeout(PeeringDb.TIMEOUT_MS),
         });
-        if (!response.ok) throw new Error(`PeeringDB answered ${response.status} to ${query}`);
+        if (!response.ok) throw new Error(`PeeringDB sent the status ${response.status} for ${query}`);
 
         return ((await response.json()) as { data?: T[] }).data ?? [];
     }
 
-    /** Every exchange presence the project writes with a PeeringDB exchange LAN. What is not published is listed, with why. */
     private wanted(leftAlone: string[]): Wanted[] {
         const records: Wanted[] = [];
 
@@ -179,13 +166,15 @@ export class PeeringDb implements SyncTarget<PeeringDbPlan> {
 
                     const where = `${device.name} ${name}`;
                     if (exchange.peeringdb_ixlan === undefined) {
-                        leftAlone.push(`${where}: ${exchange.name} has no exchange.peeringdb_ixlan, so it is not on PeeringDB.`);
+                        leftAlone.push(
+                            `${where}: Circuit does not send ${exchange.name} to PeeringDB, because it has no \`exchange.peeringdb_ixlan\`.`
+                        );
                         continue;
                     }
 
                     const hosts = PeeringDb.addressesOf(settings).map(Address.host);
                     for (const address of hosts.filter((host) => !PeeringDb.publishable(host)))
-                        leftAlone.push(`${where}: ${address} is not a global address, so it is not published.`);
+                        leftAlone.push(`${where}: Circuit does not publish ${address}, because it is not a global address.`);
 
                     const published = hosts.filter((host) => PeeringDb.publishable(host));
                     records.push({
@@ -208,7 +197,6 @@ export class PeeringDb implements SyncTarget<PeeringDbPlan> {
         return (settings.addresses ?? []).map((entry) => (typeof entry === "string" ? entry : entry.address));
     }
 
-    /** Whether the device has a BGP neighbor with the role `rs`, itself or from its group, on this interface's subnets. */
     private static peersWithRouteServer(device: Device, settings: Routed): boolean {
         const bgp = device.routing?.bgp;
         const subnets = PeeringDb.addressesOf(settings).filter(Address.isCidr);
@@ -221,7 +209,6 @@ export class PeeringDb implements SyncTarget<PeeringDbPlan> {
         });
     }
 
-    /** Two addresses as one, in any spelling. */
     private static same(a: string | null, b: string | null): boolean {
         return (a === null ? null : Address.canonical(a)) === (b === null ? null : Address.canonical(b));
     }

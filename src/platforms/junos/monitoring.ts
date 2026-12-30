@@ -5,24 +5,18 @@ import type { Device } from "../../model";
 import type { JunosNames } from "./names";
 import { JunosStatements } from "./statements";
 
-/** SNMP, its traps, sFlow, and probes. */
 export class JunosMonitoring {
-    /** The owner of every probe: RPM, as RFC 4560, keeps a test under an owner and its name. */
     static readonly PROBE_OWNER = "circuit";
 
-    /** The longest test name the platform takes (21.4R3-S8.5). */
     static readonly TEST_NAME_CHARS = 32;
 
     private static readonly SNMP_AUTH = { sha1: "authentication-sha", sha256: "authentication-sha256" } as const;
     private static readonly SNMP_PRIVACY = { aes128: "privacy-aes128", des: "privacy-des" } as const;
 
-    /** The SNMPv3 group every user joins, with read access to everything. Version 3 traps go out under this name too, as the tag of their receivers. */
     private static readonly SNMP_GROUP = "circuit";
 
-    /** The SNMP trap port (RFC 3417). */
     private static readonly TRAP_PORT = 162;
 
-    /** The sFlow collector port (RFC 3176). */
     private static readonly SFLOW_PORT = 6343;
 
     static snmp(out: JunosStatements, device: Device): void {
@@ -34,7 +28,6 @@ export class JunosMonitoring {
         if (snmp.community) out.set("snmp community", Secrets.marker(snmp.community), "authorization read-only");
 
         const traps = snmp.traps ?? [];
-        // A version 2c trap group is named by the community its traps carry.
         for (const target of traps) {
             if (!target.community) continue;
 
@@ -57,7 +50,6 @@ export class JunosMonitoring {
         const access = `snmp v3 vacm access group ${JunosMonitoring.SNMP_GROUP} default-context-prefix security-model usm security-level privacy`;
         out.set(access, "read-view all");
 
-        // A version 3 receiver is a target address named by its address, which sends as its user.
         const receivers = traps.flatMap(({ user, address, port }) => (user ? [{ user, address, port }] : []));
         if (!receivers.length) return;
 
@@ -101,7 +93,6 @@ export class JunosMonitoring {
         }
     }
 
-    /** RPM's ICMP tests. An IPv6 target is `icmp6-ping` to an `inet6-address`, its source under `inet6-options` (TRAPS.md). */
     static probes(out: JunosStatements, device: Device): void {
         for (const [name, probe] of Object.entries(device.monitoring?.probes ?? {})) {
             const test = `services rpm probe ${JunosMonitoring.PROBE_OWNER} test ${name}`;

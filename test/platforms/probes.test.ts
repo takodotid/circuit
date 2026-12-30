@@ -1,5 +1,3 @@
-// ICMP probes. RouterOS's ran on the CI CHRs (7.24.6). Junos's passed `commit check` in a candidate on a QFX5100 (21.4R3-S8.5). FortiOS's were set, changed, and removed on a FortiGate 3700D (6.2.2). VRP's ran on a CE6855 (V200R005C00SPC800) committed with `commit trial`, and their change and removal went into a candidate. The lines each device printed are fed to the adapters.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, Probe } from "../../src/model";
@@ -8,7 +6,6 @@ import { Fixtures } from "../fixtures";
 
 const options = { secrets: false, rollback: 10 };
 
-/** A fixture's device with these probes. */
 function probing(fixture: string, probes: Record<string, Probe>): Device {
     const device = Fixtures.device(fixture);
     return { ...device, monitoring: { ...device.monitoring, probes } };
@@ -26,7 +23,7 @@ const PROBES: Record<string, Probe> = {
     v6: { target: "2001:0db8:0:1:0:0:0:2", interval: 10, source_address: "2001:db8:0:1::1" },
 };
 
-test("a probe pings an address, from one of its family, every whole number of seconds", () => {
+test("a probe pings an address from an address of the same family, at an interval in full seconds", () => {
     const device = probing("platforms--example-router", {
         half: { target: "192.0.2.2", interval: 1.5 },
         none: { target: "192.0.2.256", interval: 0 },
@@ -37,14 +34,14 @@ test("a probe pings an address, from one of its family, every whole number of se
         .filter((message) => message.startsWith("monitoring.probes"));
 
     expect(found).toEqual([
-        "monitoring.probes.half.interval 1.5: write a whole number of seconds, from 1",
-        "monitoring.probes.none.target: '192.0.2.256' is not an address",
-        "monitoring.probes.none.interval 0: write a whole number of seconds, from 1",
-        "monitoring.probes.mixed.source_address 192.0.2.1 and target 2001:db8::2 differ in family",
+        "monitoring.probes.half.interval 1.5 is not an integer of 1 or more, in seconds.",
+        "monitoring.probes.none.target: '192.0.2.256' is not an address.",
+        "monitoring.probes.none.interval 0 is not an integer of 1 or more, in seconds.",
+        "monitoring.probes.mixed.source_address 192.0.2.1 and target 2001:db8::2 are of different families. Write two IPv4 addresses or two IPv6 addresses.",
     ]);
 });
 
-test("RouterOS runs each probe as a Netwatch ICMP probe, and plans nothing against how the CHR printed them", () => {
+test("RouterOS writes each probe as a Netwatch ICMP probe, and the plan against the config that a CHR printed is empty", () => {
     const routeros = Platforms.get("routeros");
     const device = probing("platforms--example-router", PROBES);
     const desired = routeros.render(device);
@@ -60,12 +57,10 @@ test("RouterOS runs each probe as a Netwatch ICMP probe, and plans nothing again
     );
     expect(routeros.unsupported(device)).toEqual(routeros.unsupported(Fixtures.device("platforms--example-router")));
 
-    // As the CHR printed them in the 5 minutes after it booted, when Netwatch starts no probe.
     const waiting = "# Warning: probe waiting startup-delay=5m; 4m33s remaining";
     const printed = desired.replace(/^(add host=.* type=icmp)$/gm, `${waiting}\n$1`);
     expect(sent("routeros", desired, printed)).toEqual([]);
 
-    // A source the config doesn't write is unset, as an empty one prints `src-address=""`.
     const sourced = desired.replace(
         "add host=192.0.2.2 interval=5s name=to-b",
         "add host=192.0.2.2 interval=5s name=to-b src-address=192.0.2.9"
@@ -81,7 +76,7 @@ test("RouterOS runs each probe as a Netwatch ICMP probe, and plans nothing again
     ]);
 });
 
-test("Junos runs each probe as an RPM test of owner circuit, experimental, and plans nothing against the candidate's printout", () => {
+test("Junos writes each probe as an RPM test with the owner circuit, with `--experimental`, and the plan against the candidate is empty", () => {
     const junos = Platforms.get("junos");
     const device = probing("platforms--example-aggregation-switch", PROBES);
     const desired = junos.render(device);
@@ -107,17 +102,16 @@ test("Junos runs each probe as an RPM test of owner circuit, experimental, and p
     expect(junos.experimental!(device)).toEqual(expect.arrayContaining(Object.keys(PROBES).map((name) => `monitoring.probes.${name}`)));
     expect(sent("junos", desired, desired)).toEqual([]);
 
-    // A test whose source and VRF go, as the QFX5100's candidate took it.
     const plain = probing("platforms--example-aggregation-switch", { ...PROBES, "from-src": { target: "192.0.2.2", interval: 90 } });
     expect(sent("junos", junos.render(plain), desired)).toEqual(["delete services rpm probe circuit test from-src source-address"]);
 
     const long = "a-test-name-of-thirty-three-chars";
     expect(junos.unsupported(probing("platforms--example-aggregation-switch", { [long]: PROBES["to-b"]! }))).toContain(
-        `monitoring.probes.${long}, the platform takes a test name of 32 characters at most`
+        `monitoring.probes.${long}: Junos accepts a test name of a maximum of 32 characters. Write a shorter name.`
     );
 });
 
-test("FortiOS runs each probe as a link monitor that follows the routing table and changes nothing when it fails", () => {
+test("FortiOS writes each probe as a link monitor that obeys the routing table and changes no route when it gets no answer", () => {
     const fortios = Platforms.get("fortios");
     const { "in-vrf": _inVrf, ...probes } = PROBES;
     const device = probing("platforms--example-firewall", probes);
@@ -149,7 +143,6 @@ test("FortiOS runs each probe as a link monitor that follows the routing table a
 end`);
     expect(fortios.unsupported(device)).toEqual(fortios.unsupported(Fixtures.device("platforms--example-firewall")));
 
-    // As the FG-3700D printed an IPv6 link monitor: its source after the rest.
     const printed = desired.replace(
         "        set source-ip6 2001:db8:0:1::1\n        set interval 10000\n        set update-cascade-interface disable\n        set update-static-route disable\n",
         "        set interval 10000\n        set update-cascade-interface disable\n        set update-static-route disable\n        set source-ip6 2001:db8:0:1::1\n"
@@ -164,20 +157,19 @@ end`);
         })
     );
     expect(refused.filter((gap) => gap.startsWith("monitoring.probes"))).toEqual([
-        "monitoring.probes.in-vrf.vrf, the platform's link monitor has no VRF setting: it probes in the main table",
-        "monitoring.probes.a-link-monitor-name-of-36-characters, the platform takes a link monitor name of 35 characters at most",
-        "monitoring.probes.a-link-monitor-name-of-36-characters.interval 3601, from 1 to 3600 seconds",
+        "monitoring.probes.in-vrf.vrf: A FortiOS link monitor has no VRF setting, and uses the default routing table. Remove vrf.",
+        "monitoring.probes.a-link-monitor-name-of-36-characters: The name of a FortiOS link monitor has a maximum of 35 characters. Write a shorter name.",
+        "monitoring.probes.a-link-monitor-name-of-36-characters.interval 3601: FortiOS accepts 1 to 3600 seconds. Write a number in that range.",
     ]);
 });
 
-test("Raisecom ROS refuses a probe, and says why", () => {
+test("Raisecom ROS rejects a probe, and the error gives the cause", () => {
     const raisecom = Platforms.get("raisecom-ros").unsupported(probing("platforms--example-core-switch", { "to-b": PROBES["to-b"]! }));
     expect(raisecom).toContain(
-        "monitoring.probes.to-b, ROS 6.5.2 has no ICMP probe: its SLA operations measure Ethernet (Y.1731), MPLS, and TWAMP"
+        "monitoring.probes.to-b: ROS 6.5.2 has no ICMP probe. Its SLA operations measure Ethernet (Y.1731), MPLS, and TWAMP. Remove this probe."
     );
 });
 
-/** VRP's tests of `VRP_PROBES`, as a CE6855 on V200R005C00SPC800 printed them, committed with `commit trial` and run. */
 const VRP_PROBES: Record<string, Probe> = {
     from_src: { target: "198.51.100.1", interval: 60, source_address: "192.0.2.1" },
     in_vrf: { target: "192.0.2.40", interval: 30, vrf: "lab" },
@@ -199,7 +191,7 @@ nqa test-instance circuit in_vrf
 #
 `;
 
-test("VRP runs an NQA test for each probe, and plans nothing against how a CE6855 printed them", () => {
+test("VRP writes an NQA test for each probe, and the plan against the config that a CE6855 printed is empty", () => {
     const vrp = Platforms.get("vrp");
     const device = probing("platforms--example-switch", VRP_PROBES);
     device.routing = { ...device.routing, vrfs: { ...device.routing?.vrfs, lab: {} } };
@@ -210,7 +202,7 @@ test("VRP runs an NQA test for each probe, and plans nothing against how a CE685
     expect(sent("vrp", desired, desired)).toEqual([]);
 });
 
-test("VRP stops a test before it changes it and starts it again, and stops one before it deletes it, last", () => {
+test("VRP stops a test before it changes it and starts it again, and it stops and deletes a removed test last", () => {
     const vrp = Platforms.get("vrp");
     const before = vrp.render(probing("platforms--example-switch", { from_src: VRP_PROBES.from_src! }));
     const changed = vrp.render(probing("platforms--example-switch", { from_src: { target: "198.51.100.3", interval: 90 } }));
@@ -240,11 +232,11 @@ test("VRP stops a test before it changes it and starts it again, and stops one b
     ]);
 });
 
-test("VRP refuses a test name the switch refuses, and IPv6", () => {
+test("VRP rejects IPv6, and a test name that the switch rejects", () => {
     const refused = Platforms.get("vrp").unsupported(probing("platforms--example-switch", { "to-b": PROBES["to-b"]!, v6: PROBES.v6! }));
     expect(refused.filter((gap) => gap.startsWith("monitoring.probes"))).toEqual([
-        "monitoring.probes.to-b, a test name of letters, digits, and '_', 32 characters at most: the switch refuses a '-'",
-        "monitoring.probes.v6.target, IPv6 is not tested",
-        "monitoring.probes.v6.source_address, IPv6 is not tested",
+        "monitoring.probes.to-b: The name of a test has only letters, digits, and '_', and a maximum of 32 characters. The switch rejects a '-'. Write a different name.",
+        "monitoring.probes.v6.target: IPv6 is not tested on a switch. Write an IPv4 address.",
+        "monitoring.probes.v6.source_address: IPv6 is not tested on a switch. Write an IPv4 address.",
     ]);
 });

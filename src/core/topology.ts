@@ -1,5 +1,3 @@
-// What `circuit studio` draws: cables, the VLANs they carry, shared segments, BGP sessions, OSPF adjacencies, and tunnels.
-
 import type { Device, Gre, Ipsec, PolicyIpsec, Port, Routed, Switched, Vrrp, Vxlan, WireGuardPeer } from "../model";
 import { Derive } from "./derive";
 import { Address } from "./address";
@@ -7,21 +5,14 @@ import type { CarriedVlan, Graph, GraphEdge, GraphNode } from "./graph";
 
 export type { CarriedVlan, Graph, GraphEdge, GraphNode, Layer } from "./graph";
 
-/** An address one of the devices holds on a port or interface. */
 export type Holder = {
     device: Device;
-    /** The port or interface. */
     name: string;
-    /** The port or interface, as a path: `interfaces.ethernet.10g-1`, `interfaces.loopback.lo`. */
     where: string;
-    /** Whether it is a loopback, which may hold an address another loopback holds, for anycast. */
     loopback: boolean;
-    /** With its length. */
     address: string;
-    /** The far end of a point-to-point address. */
     peer?: string;
     vrrp: readonly Vrrp[];
-    /** The VRF the address is in. The main table when absent. */
     vrf?: string;
 };
 
@@ -29,7 +20,6 @@ class Builder {
     readonly nodes = new Map<string, GraphNode>();
     readonly edges: GraphEdge[] = [];
 
-    /** Add a node, or add the lines it does not hold yet to the one with that id. */
     node(id: string, kind: GraphNode["kind"], label: string, detail: string[] = []): string {
         const existing = this.nodes.get(id);
 
@@ -46,16 +36,13 @@ class Builder {
 }
 
 export class Topology {
-    /** An edge label names up to this many VLANs, and counts more. */
     private static readonly MOST_VLANS_NAMED = 3;
-    /** A VRRP router's priority when the config gives none (RFC 5798). */
     private static readonly VRRP_PRIORITY = 100;
 
     static deviceId(name: string): string {
         return `device:${name}`;
     }
 
-    /** An address as a key, so two spellings of one address compare equal. Undefined when it is not an address. */
     static keyOf(address: string | undefined): string | undefined {
         if (!address || !Address.isValid(address)) return undefined;
         return `${Address.family(address)}:${Address.toNumber(address)}`;
@@ -66,7 +53,6 @@ export class Topology {
         return len === Address.bits(family);
     }
 
-    /** Ports, then every other interface, that can hold an address. */
     static routedOf(device: Device): [string, Routed][] {
         return [
             ...Derive.ports(device).map(([name, port]) => [name, port] as [string, Routed]),
@@ -74,7 +60,6 @@ export class Topology {
         ];
     }
 
-    /** Every valid address the devices hold. An invalid one is left for `validate` to report. */
     static holders(devices: readonly Device[]): Holder[] {
         return devices.flatMap((device) =>
             [
@@ -103,7 +88,6 @@ export class Topology {
         );
     }
 
-    /** Who holds each address: the first holder of it. */
     static owners(holders: readonly Holder[]): Map<string, Holder> {
         const owners = new Map<string, Holder>();
         for (const holder of holders) {
@@ -126,12 +110,11 @@ export class Topology {
 
         return [
             `${device.platform} ${device.model}`,
-            device.connection.host ? `reached at ${device.connection.host}` : "reached through its console",
+            device.connection.host ? `connection to ${device.connection.host}` : "connection through the console",
             ...addresses,
         ];
     }
 
-    /** The VLANs a port or LAG carries, by ID. */
     static carriedBy(device: Device, settings: Switched | undefined): CarriedVlan[] {
         const vlan = (name: string | undefined, untagged: boolean): CarriedVlan[] => {
             const id = name ? device.switching?.vlans?.[name]?.id : undefined;
@@ -147,7 +130,6 @@ export class Topology {
         ].sort((a, b) => a.id - b.id);
     }
 
-    /** What carries a port's VLANs: the LAG it is in, or the port itself. */
     static carrierOf(device: Device, port: Port): Switched | undefined {
         return port.in_lag ? device.interfaces?.lag?.[port.in_lag] : port;
     }
@@ -159,7 +141,6 @@ export class Topology {
         return `${vlans.length} VLANs`;
     }
 
-    /** `l1`, every cable, with a LAG's member cables as one edge; and `l2`, the VLANs each one carries. */
     private static cables(devices: readonly Device[], graph: Builder): void {
         const byName = new Map(devices.map((device) => [device.name, device]));
         const drawn = new Set<string>();
@@ -170,7 +151,6 @@ export class Topology {
                 const link = port.link;
                 if (!link) continue;
 
-                // The far end drew this cable already when both ends name each other.
                 const here = `${device.name} ${portName}`;
                 const there = `${link.device} ${link.port}`;
                 if (drawn.has(`${there}|${here}`)) continue;
@@ -182,12 +162,13 @@ export class Topology {
 
                 const to = far
                     ? Topology.deviceId(far.name)
-                    : graph.node(`missing:${link.device}`, "outside", link.device, ["named by a link, and not in the network"]);
+                    : graph.node(`missing:${link.device}`, "outside", link.device, [
+                          "a link gives this device, but the network does not have it",
+                      ]);
 
                 const through = link.through ? `, through ${link.through}` : "";
                 const cableLine = `${here} to ${there}${through}`;
 
-                // A LAG's member cables to one LAG on the far side are one edge.
                 const lag = port.in_lag;
                 const farLag = farPort?.in_lag;
                 const bundleKey = `${device.name} ${lag}|${link.device} ${farLag}`;
@@ -232,7 +213,6 @@ export class Topology {
         }
     }
 
-    /** `l3`: prefixes several devices hold an address in, and point-to-point addresses whose far end is another device. */
     private static segments(holders: Holder[], owners: Map<string, Holder>, graph: Builder): void {
         const bySegment = new Map<string, Holder[]>();
         const pairs = new Set<string>();
@@ -256,7 +236,6 @@ export class Topology {
                 continue;
             }
 
-            // A host route, such as a loopback's, is no segment.
             if (Topology.isHostRoute(holder.address)) continue;
 
             const segment = Address.prefixOf(holder.address);
@@ -274,7 +253,6 @@ export class Topology {
                 )
             );
 
-            // Two ends are a line between them; more share a segment drawn as its own node.
             if (members.length === 2) {
                 const [a, b] = members as [Holder, Holder];
 
@@ -302,7 +280,6 @@ export class Topology {
         }
     }
 
-    /** Every BGP session of every device, with what it takes from its neighbor group. */
     static sessionsOf(devices: readonly Device[]) {
         return devices.flatMap((device) => {
             const bgp = device.routing?.bgp;
@@ -330,7 +307,6 @@ export class Topology {
         });
     }
 
-    /** `bgp`: sessions between our devices, matched by the address each uses, and to every AS outside. */
     private static sessions(devices: readonly Device[], owners: Map<string, Holder>, graph: Builder): void {
         const all = Topology.sessionsOf(devices);
         type Session = (typeof all)[number];
@@ -340,8 +316,8 @@ export class Topology {
                 session.address,
                 session.remoteAs ? `AS${session.remoteAs}` : "no remote AS",
                 session.role,
-                session.import ? `import ${session.import}` : "imports nothing",
-                session.export ? `export ${session.export}` : "exports nothing",
+                session.import ? `import ${session.import}` : "no import policy",
+                session.export ? `export ${session.export}` : "no export policy",
             ];
 
             return `${session.device.name} ${session.name}: ${parts.filter(Boolean).join(", ")}`;
@@ -356,7 +332,6 @@ export class Topology {
             const far = ownerOf(session);
 
             if (far && far !== session.device) {
-                // The far device's session back: one of the same family that uses an address this device holds.
                 const back = all.find(
                     (other) =>
                         other.device === far &&
@@ -371,7 +346,7 @@ export class Topology {
                     from: Topology.deviceId(session.device.name),
                     to: Topology.deviceId(far.name),
                     label: session.remoteAs === session.ownAs ? "iBGP" : "eBGP",
-                    detail: [describe(session), ...(back ? [describe(back)] : [`${far.name} has no session back`])],
+                    detail: [describe(session), ...(back ? [describe(back)] : [`${far.name} has no session to ${session.device.name}`])],
                     ...(back ? {} : { oneSided: true as const }),
                 });
                 continue;
@@ -381,7 +356,6 @@ export class Topology {
                 ? graph.node(`as:${session.remoteAs}`, "outside", `AS${session.remoteAs}`, session.description ? [session.description] : [])
                 : graph.node(`address:${session.address}`, "outside", session.address, ["a BGP neighbor without a remote AS"]);
 
-            // A session inside our own AS should reach one of our devices.
             const internal = session.remoteAs === session.ownAs;
 
             graph.edge({
@@ -389,13 +363,12 @@ export class Topology {
                 from: Topology.deviceId(session.device.name),
                 to: outside,
                 label: [session.name, session.role].filter(Boolean).join(", "),
-                detail: [describe(session), ...(internal ? ["internal, and no device in the network holds the address"] : [])],
+                detail: [describe(session), ...(internal ? ["internal, but no device in the network has the address"] : [])],
                 ...(internal ? { oneSided: true as const } : {}),
             });
         }
     }
 
-    /** `ospf`: two devices with OSPF on interfaces in one area and one prefix, neither passive. */
     private static adjacencies(devices: readonly Device[], graph: Builder): void {
         const byKey = new Map<string, { device: Device; name: string; line: string }[]>();
 
@@ -440,12 +413,10 @@ export class Topology {
         }
     }
 
-    /** `host:port` or `[host]:port` to the host. */
     private static endpointHost(endpoint: string): string {
         return endpoint.replace(/:\d+$/, "").replace(/^\[(.*)\]$/, "$1");
     }
 
-    /** `tunnels`: GRE, VXLAN, and IPsec tunnels, route-based and policy-based, matched by their endpoints, and WireGuard peers matched to the device at the far end. */
     private static tunnels(devices: readonly Device[], owners: Map<string, Holder>, graph: Builder): void {
         type End = {
             device: Device;
@@ -459,14 +430,12 @@ export class Topology {
             ...Object.entries(device.interfaces?.gre ?? {}).flatMap(([name, iface]) =>
                 iface ? [{ device, name, kind: "GRE" as const, iface }] : []
             ),
-            // A VXLAN segment in EVPN has no far end of its own: BGP finds its VTEPs.
             ...Object.entries(device.interfaces?.vxlan ?? {}).flatMap(([name, iface]) =>
                 iface && !iface.evpn ? [{ device, name, kind: "VXLAN" as const, iface, vni: iface.vni }] : []
             ),
             ...Object.entries(device.interfaces?.ipsec ?? {}).flatMap(([name, iface]) =>
                 iface ? [{ device, name, kind: "IPsec" as const, iface }] : []
             ),
-            // A policy-based tunnel has no interface, but its ends are linked as a route-based tunnel's are.
             ...Object.entries(device.firewall?.ipsec ?? {}).flatMap(([name, tunnel]) =>
                 tunnel ? [{ device, name, kind: "IPsec" as const, iface: tunnel }] : []
             ),
@@ -506,7 +475,6 @@ export class Topology {
                 continue;
             }
 
-            // The far endpoint is one of our devices, which declares no tunnel back.
             const owner = owners.get(Topology.keyOf(end.iface.remote_address) ?? "")?.device;
 
             if (owner && owner !== end.device) {
@@ -515,7 +483,7 @@ export class Topology {
                     from: Topology.deviceId(end.device.name),
                     to: Topology.deviceId(owner.name),
                     label: `${end.kind} ${end.name}`,
-                    detail: [describe(end), `${owner.name} declares no tunnel back`],
+                    detail: [describe(end), `${owner.name} has no tunnel to ${end.device.name}`],
                     oneSided: true,
                 });
                 continue;
@@ -545,7 +513,6 @@ export class Topology {
             Object.entries(device.interfaces?.wireguard ?? {}).flatMap(([name, iface]) => (iface ? [{ device, name, iface }] : []))
         );
 
-        // A peer is another of our devices when it may send from that device's tunnel address, or when its endpoint is that device's.
         const farEndOf = (device: Device, peer: WireGuardPeer) =>
             interfaces.find(({ device: other, iface }) => {
                 if (other === device) return false;
@@ -601,13 +568,12 @@ export class Topology {
                     from: Topology.deviceId(device.name),
                     to: outside,
                     label: `WireGuard ${name}`,
-                    detail: [`${device.name} ${name} peer ${peer.name}, allowed ${peer.allowed_addresses.join(", ")}`],
+                    detail: [`${device.name} ${name} peer ${peer.name}, permitted addresses ${peer.allowed_addresses.join(", ")}`],
                 });
             }
 
             if (!clients.length) continue;
 
-            // Peers that dial in are drawn as one node, so a VPN with many clients stays readable.
             const outside = graph.node(
                 `clients:${device.name}:${name}`,
                 "outside",
@@ -620,12 +586,11 @@ export class Topology {
                 from: Topology.deviceId(device.name),
                 to: outside,
                 label: `WireGuard ${name}`,
-                detail: [`peers that dial in to ${device.name} ${name}`],
+                detail: [`peers that connect to ${device.name} ${name}`],
             });
         }
     }
 
-    /** It reads the project only, never a device, and works on a project that does not validate. */
     static of(devices: readonly Device[]): Graph {
         const graph = new Builder();
 

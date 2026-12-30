@@ -1,35 +1,25 @@
-// NetFlow v9 on VRP, which Huawei calls NetStream (RFC 3954): the IPv4 and IPv6 flows each watched port receives, sampled, exported to the collectors. A CE6855 on V200R005C00SPC800 committed it on a spare port (TRAPS.md).
-
 import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
 import type { Device } from "../../model";
 
 export class VrpNetStream {
-    /** The families the switch keeps flows of, as it spells them. */
     private static readonly FAMILIES = ["ip", "ipv6"] as const;
 
-    /** The collector's UDP port when the config sets none: NetFlow v9's common one, as the language has it. */
-    private static readonly PORT = 2055;
+    private static readonly DEFAULT_PORT = 2055;
 
-    /** The most collectors of each family: the switch refused a third, "has reached the upper limit (2)". */
-    private static readonly COLLECTORS = 2;
+    private static readonly MAX_COLLECTORS = 2;
 
-    /** The timeouts the switch uses when the config sets none, in seconds: 30 minutes for a flow still running, and 30 seconds without a packet. They are not printed. */
     private static readonly DEFAULT_S = { active: 1800, idle: 30 };
 
-    /** The timeouts the switch takes, in seconds: it takes the active one in whole minutes, from 1 to 60. */
     private static readonly ACTIVE_S = { min: 60, max: 3600 };
     private static readonly IDLE_S = { min: 5, max: 600 };
 
     private static readonly SECONDS_PER_MINUTE = 60;
 
-    /** The sampling rates the switch takes. */
     private static readonly SAMPLING = { min: 1, max: 65535 };
 
-    /** A collector's line, one of a list. */
     private static readonly COLLECTOR = /^netstream export (ip|ipv6) host /;
 
-    /** Version 9, each collector, and the timeouts the config sets, for each family. Then a separator. Nothing without NetFlow v9. */
     static lines(device: Device): string[] {
         const flow = device.monitoring?.flow_export;
         if (flow?.protocol !== "netflow-v9") return [];
@@ -38,7 +28,7 @@ export class VrpNetStream {
         for (const family of VrpNetStream.FAMILIES) {
             lines.push(`netstream export ${family} version 9`);
             for (const collector of flow.collectors)
-                lines.push(`netstream export ${family} host ${collector.address} ${collector.port ?? VrpNetStream.PORT}`);
+                lines.push(`netstream export ${family} host ${collector.address} ${collector.port ?? VrpNetStream.DEFAULT_PORT}`);
 
             const { active, idle } = VrpNetStream.DEFAULT_S;
             if (flow.active_timeout !== undefined && flow.active_timeout !== active)
@@ -50,7 +40,6 @@ export class VrpNetStream {
         return [...lines, "#"];
     }
 
-    /** What a watched port keeps flows of, and how it samples them. */
     static portLines(device: Device, port: string): string[] {
         const flow = device.monitoring?.flow_export;
         if (flow?.protocol !== "netflow-v9" || (flow.interfaces && !flow.interfaces.includes(port))) return [];
@@ -58,7 +47,6 @@ export class VrpNetStream {
         return ["netstream inbound ip", "netstream inbound ipv6", `netstream sampler random-packets ${flow.sampling} inbound`];
     }
 
-    /** What the switch can't export as the config says. */
     static unsupported(device: Device): string[] {
         const flow = device.monitoring?.flow_export;
         if (flow?.protocol !== "netflow-v9") return [];
@@ -70,16 +58,22 @@ export class VrpNetStream {
 
         if (sampling === undefined || !VrpNetStream.inRange(sampling, VrpNetStream.SAMPLING))
             found.push(
-                `${where}.sampling, required and from ${min} to ${max} on the platform: whether the switch keeps every packet without a sampler is not known`
+                `${where}.sampling: The switch accepts ${min} to ${max}. It is not known if the switch counts each packet without a sampler. Write a number in that range.`
             );
-        if (flow.collectors.length > VrpNetStream.COLLECTORS)
-            found.push(`${where}.collectors, ${VrpNetStream.COLLECTORS} at most on the platform`);
+        if (flow.collectors.length > VrpNetStream.MAX_COLLECTORS)
+            found.push(
+                `${where}.collectors: The switch accepts a maximum of ${VrpNetStream.MAX_COLLECTORS} collectors. Remove the others.`
+            );
         for (const collector of flow.collectors)
-            if (Address.family(collector.address) === "ipv6") found.push(`${where}.collectors ${collector.address}, IPv6 is not tested`);
+            if (Address.family(collector.address) === "ipv6")
+                found.push(`${where}.collectors ${collector.address}: IPv6 is not tested on a switch. Write an IPv4 address.`);
 
         const ports = new Set(Derive.ports(device).map(([name]) => name));
         for (const name of flow.interfaces ?? [])
-            if (!ports.has(name)) found.push(`${where}.interfaces ${name}, the platform watches ports: NetStream elsewhere is not tested`);
+            if (!ports.has(name))
+                found.push(
+                    `${where}.interfaces ${name}: On VRP, Circuit monitors only ports. NetStream is not tested on other interfaces. Write a port.`
+                );
 
         const active = flow.active_timeout;
         const { min: fewest, max: most } = VrpNetStream.ACTIVE_S;
@@ -87,22 +81,24 @@ export class VrpNetStream {
             active !== undefined &&
             (active % VrpNetStream.SECONDS_PER_MINUTE !== 0 || !VrpNetStream.inRange(active, VrpNetStream.ACTIVE_S))
         )
-            found.push(`${where}.active_timeout, whole minutes from ${fewest} to ${most} seconds on the platform`);
+            found.push(
+                `${where}.active_timeout: The switch accepts an integer number of minutes, from ${fewest} to ${most} seconds. Write a multiple of ${VrpNetStream.SECONDS_PER_MINUTE} in that range.`
+            );
         const idle = flow.idle_timeout;
         if (idle !== undefined && !VrpNetStream.inRange(idle, VrpNetStream.IDLE_S))
-            found.push(`${where}.idle_timeout, from ${VrpNetStream.IDLE_S.min} to ${VrpNetStream.IDLE_S.max} seconds on the platform`);
+            found.push(
+                `${where}.idle_timeout: The switch accepts ${VrpNetStream.IDLE_S.min} to ${VrpNetStream.IDLE_S.max} seconds. Write a number in that range.`
+            );
 
         return found;
     }
 
-    /** The undo of a version or a timeout takes no value, and of a port's sampler no rate. Undefined for a line undone whole. */
     static undo(line: string): string | undefined {
         const setting = /^(netstream (?:export \S+ version|timeout \S+ (?:active|inactive))) \d+$/.exec(line);
         if (setting) return `undo ${setting[1]}`;
         return line.startsWith("netstream sampler random-packets ") ? "undo netstream sampler inbound" : undefined;
     }
 
-    /** Each collector is one of a list, and a new rate replaces the port's sampler. */
     static head(line: string): string | undefined {
         if (VrpNetStream.COLLECTOR.test(line)) return line;
         return line.startsWith("netstream sampler random-packets ") ? "netstream sampler random-packets" : undefined;

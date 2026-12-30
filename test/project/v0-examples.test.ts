@@ -1,5 +1,3 @@
-// The devices of Circuit 0.x's examples, written as a v1 project, one file per device.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -10,6 +8,7 @@ import { Project } from "../../src/project";
 import type { ProjectRead } from "../../src/project";
 import { Fixtures } from "../fixtures";
 
+const COMPILER_TIMEOUT_MS = 30_000;
 const folder = mkdtempSync(join(tmpdir(), "circuit-examples-"));
 let read: ProjectRead;
 
@@ -17,7 +16,6 @@ beforeAll(async () => {
     const names = Fixtures.names();
     const sites = [...new Set(names.map((name) => name.split("--")[0]!))];
 
-    // One network per example, as two examples may name a device alike. Each network's one site is the example.
     const network = (site: string) => site.replaceAll("-", "_");
     writeFileSync(
         join(folder, "circuit.ts"),
@@ -35,7 +33,6 @@ beforeAll(async () => {
         );
     }
 
-    // Each certificate file, where its device names it.
     cpSync(Fixtures.FOLDER, folder, { recursive: true, filter: (source) => !/\.(json|txt)$/.test(source) });
 
     EditorTypes.write(folder);
@@ -45,19 +42,21 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-// TypeScript 7, and TypeScript 6, which VS Code bundles: the editor checks a project with its own TypeScript, whatever the project has.
 for (const [version, tsc] of [
     ["7", join(import.meta.dir, "..", "..", "node_modules", "typescript", "bin", "tsc")],
     ["6", join(import.meta.dir, "..", "..", "node_modules", "typescript-6", "bin", "tsc")],
 ] as const) {
-    // TypeScript 6 can take longer than bun's five seconds on a slower machine.
-    test(`the editor's types take every device, in TypeScript ${version}`, () => {
-        const run = spawnSync("bun", [tsc, "--noEmit", "-p", folder], { encoding: "utf8" });
-        expect(run.stdout + run.stderr).toBe("");
-    }, 30_000);
+    test(
+        `all devices agree with the types of the editor, in TypeScript ${version}`,
+        () => {
+            const run = spawnSync("bun", [tsc, "--noEmit", "-p", folder], { encoding: "utf8" });
+            expect(run.stdout + run.stderr).toBe("");
+        },
+        COMPILER_TIMEOUT_MS
+    );
 }
 
-describe("each device is in the model as written", () => {
+describe("each device in the model is the same as in its file", () => {
     for (const name of Fixtures.names()) {
         test(name, () => {
             const device = Fixtures.device(name);

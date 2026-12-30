@@ -1,5 +1,3 @@
-// A customer's router on an RB5009. Each printed line below is how an RB5009 on RouterOS 7.24.6 printed what the render writes, so a device that runs the config plans nothing.
-
 import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -76,7 +74,7 @@ const router: Device = {
 
 const rendered = adapter.render(router);
 
-test("the render writes each new field as the platform takes it", () => {
+test("The render writes each new field in the format that the platform accepts", () => {
     expect(adapter.unsupported(router)).toEqual([]);
     expect(rendered).toContain('add default-route-tables="wan1:1,main:200" interface=ether2 name=ether2 use-peer-dns=no use-peer-ntp=no');
     expect(rendered).toContain("forced-mac-address=02:00:00:6B:31:01");
@@ -94,7 +92,7 @@ test("the render writes each new field as the platform takes it", () => {
     expect(rendered).toContain('add action=accept chain=forward comment="opened by UPnP" connection-nat-state=dstnat');
 });
 
-test("a device that prints what the render wrote plans nothing for it", () => {
+test("If the device prints the lines of the render, the plan has no changes for it", () => {
     const printed = [
         "/ip dhcp-client",
         "add default-route-tables=wan1:1,main:200 interface=ether2 name=ether2 use-peer-dns=no use-peer-ntp=no",
@@ -114,8 +112,7 @@ test("a device that prints what the render wrote plans nothing for it", () => {
     expect(plan.steps.filter((step) => menus.has(step.title))).toEqual([]);
 });
 
-// The device refuses a second client on the interface.
-test("a DHCP client made by hand is changed in place, by its interface", () => {
+test("The plan changes a manual DHCP client and does not remove it, because the interface identifies the client", () => {
     const printed = [
         "/ip dhcp-client",
         'add comment="WAN-1" default-route-tables=wan1:1,main:200 interface=ether2 name=wan1-dhcp script=":log info bound" use-peer-dns=no use-peer-ntp=no',
@@ -127,7 +124,7 @@ test("a DHCP client made by hand is changed in place, by its interface", () => {
     expect(sent).toEqual(['/ip dhcp-client set [ find interface=ether2 ] name=ether2 comment="" script=""']);
 });
 
-test("an empty list of default routes adds none", () => {
+test("An empty list of default routes adds no default routes", () => {
     const none: Device = {
         ...router,
         interfaces: { ...router.interfaces, ethernet: { ...router.interfaces?.ethernet, "1g-1": { dhcp_client: { default_routes: [] } } } },
@@ -135,28 +132,26 @@ test("an empty list of default routes adds none", () => {
     expect(adapter.render(none)).toContain("add add-default-route=no interface=ether2 name=ether2 use-peer-dns=no use-peer-ntp=no");
 });
 
-test("a platform that does not build them refuses each new field by name", () => {
+test("A platform that cannot build a new field rejects it with its name", () => {
     expect(Derive.unbuilt(router)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.1g-1.dhcp_client, which the platform does not build",
-            "interfaces.ethernet.1g-1.shaping, which the platform does not build",
-            "interfaces.lag.lag1.mac, which the platform does not build",
-            "interfaces.wireguard.wg1.routing_table, which the platform does not build",
-            "services.upnp, which the platform does not build",
-            "firewall.filter.forward.rules[1].if.connection_nat_state, which the platform does not build",
+            "interfaces.ethernet.1g-1.dhcp_client: Circuit does not have this for this platform. Remove it.",
+            "interfaces.ethernet.1g-1.shaping: Circuit does not have this for this platform. Remove it.",
+            "interfaces.lag.lag1.mac: Circuit does not have this for this platform. Remove it.",
+            "interfaces.wireguard.wg1.routing_table: Circuit does not have this for this platform. Remove it.",
+            "services.upnp: Circuit does not have this for this platform. Remove it.",
+            "firewall.filter.forward.rules[1].if.connection_nat_state: Circuit does not have this for this platform. Remove it.",
         ])
     );
 });
 
-// A disabled route in the main table has no table: `find routing-table=main` matched nothing, and the change was never made.
-test("a disabled route in the main table is found by a selector that allows no table", () => {
+test("A selector without a table finds a disabled route in the main routing table", () => {
     const printed = [
         "/ip route",
         "add comment=old disabled=yes distance=1 dst-address=0.0.0.0/0 gateway=10.101.3.1 pref-src=203.0.113.60",
     ].join("\n");
     const desired = ["/ip route", "add dst-address=0.0.0.0/0 gateway=10.81.1.1"].join("\n");
 
-    // Another gateway is another route: the new one is added, then the old one removed.
     const sent = adapter.plan(desired, printed, options).steps.flatMap((step) => step.send);
     expect(sent).toEqual([
         "/ip route add dst-address=0.0.0.0/0 gateway=10.81.1.1",
@@ -169,8 +164,7 @@ test("a disabled route in the main table is found by a selector that allows no t
     ]);
 });
 
-// With a key, RouterOS refuses the user's password over SSH unless told otherwise, and Circuit logs in by password.
-test("a user with a key keeps logging in by password", () => {
+test("A user with a key can continue to log in with a password", () => {
     expect(rendered).not.toContain("password-authentication");
     const keyed: Device = {
         ...router,
@@ -179,8 +173,7 @@ test("a user with a key keeps logging in by password", () => {
     expect(adapter.render(keyed)).toContain("/ip ssh\nset password-authentication=yes strong-crypto=yes");
 });
 
-// RouterOS prints only a key's fingerprint, and `/user export` leaves keys out, so keys are compared by fingerprint.
-test("an SSH key the device holds plans nothing, and another is replaced", () => {
+test("An SSH key that the device holds is not in the plan, and a different key replaces it", () => {
     const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGVzc2VudGlhbGx5IGFuIGV4YW1wbGUga2V5IG9ubHk= test";
     const desired = ["/user ssh-keys", `add key="${key}" user=admin`].join("\n");
     const held = ["/user ssh-keys", `add fingerprint=${RouterOsExport.fingerprint(key)} user=admin`].join("\n");
@@ -192,4 +185,21 @@ test("an SSH key the device holds plans nothing, and another is replaced", () =>
         `/user ssh-keys add key="${key}" user=admin`,
         '/user ssh-keys remove [ find user=admin and fingerprint="SHA256:b3RoZXIga2V5IGZpbmdlcnByaW50IGhlcmUgb2s=" ]',
     ]);
+});
+
+test("On RouterOS, a rate limit on a LAG is experimental, and a rate limit on a port is not", () => {
+    const adapter = Platforms.get("routeros");
+    const limited = (interfaces: Device["interfaces"]) =>
+        adapter.experimental?.({
+            name: "chr",
+            site: "lab",
+            platform: "routeros",
+            model: "CHR",
+            connection: { host: "192.0.2.1", user: "admin" },
+            interfaces,
+        } as Device);
+    const addresses = ["198.51.100.1/30"] as const;
+
+    expect(limited({ lag: { uplink: { addresses, rate_limit: { input: "1G" } } } })).toEqual(["interfaces.lag.uplink.rate_limit"]);
+    expect(limited({ ethernet: { "virtual-2": { addresses, rate_limit: { input: "1G" } } } })).toEqual([]);
 });

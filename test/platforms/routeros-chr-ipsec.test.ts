@@ -1,5 +1,3 @@
-// Policy-based IPsec on the three CHRs of the devices workflow. The first is the internet, and counts what it forwards. The second and the third each hold a network, and encrypt what goes between them: with a key, then other algorithms, then certificates, then a revoked one. Then the tunnel goes. No selector holds a management network. Skipped without the three CHRs.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -8,7 +6,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Ssh } from "../../src/transport/ssh";
 
-/** Each CHR's SSH, as `host:port`. Each has the user `operator`, with the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const internetChr = process.env.CIRCUIT_TEST_CHR;
 const firstChr = process.env.CIRCUIT_TEST_CHR_B;
 const secondChr = process.env.CIRCUIT_TEST_CHR_C;
@@ -17,13 +14,10 @@ const password = process.env.CIRCUIT_TEST_CHR_PASSWORD ?? "";
 const repo = join(import.meta.dir, "..", "..");
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-chr-ipsec-")));
 
-/** A test applies to three routers, and waits for IKE. */
 const TEST_MS = 300_000;
-/** How long a tunnel has to come up. */
 const WAIT_MS = 60_000;
 const POLL_MS = 3000;
 
-/** One office: its router, its CHR, its management network, its link to the internet, and its network behind the tunnel. */
 type Office = {
     name: string;
     chr: string;
@@ -63,13 +57,11 @@ const SECOND: Office = {
 };
 const OFFICES = [FIRST, SECOND];
 
-/** The internet's ends of each office's link. */
 const GATEWAY: Record<string, { v4: string; v6: string }> = {
     [FIRST.name]: { v4: "192.0.2.17", v6: "2001:db8:ab::1" },
     [SECOND.name]: { v4: "192.0.2.21", v6: "2001:db8:ac::1" },
 };
 
-/** The algorithms the tunnel starts with, then those it changes to: AES-GCM in ESP without PFS, other IKE algorithms, and no liveness checks. */
 const ALGORITHMS = {
     first: `ike: { encryption: "aes-256-cbc", integrity: "hmac-sha2-256-128", prf: "hmac-sha2-256", dh_group: 14, lifetime: 28800 },
                 esp: { encryption: "aes-256-cbc", integrity: "hmac-sha2-256-128", pfs_group: 14, lifetime: 3600 },`,
@@ -78,19 +70,14 @@ const ALGORITHMS = {
                 liveness_check: false,`,
 };
 
-/** How each office authenticates. */
 type Authentication = "key" | "certificates";
 
-/** What the lab writes beside the tunnel: whether office-01 has the CA's list of revoked certificates, and office-02's certificate. */
 type Revocation = { crl?: boolean; certificate?: string };
 
-/** office-02's certificate that the CA revokes. */
 const REVOKED = "office-02-revoked";
 
-/** Where the runner serves the CA's list, which each CHR reaches at .2 of its management network, QEMU's address for the runner. */
 const CRL_PORT = 8000;
 
-/** Runs Circuit from the sources in the lab project, and prints what it printed, so the job's log shows each plan. */
 function circuit(...args: string[]): { status: number | null; output: string } {
     const run = spawnSync("bun", [join(repo, "src", "cli", "index.ts"), ...args], {
         cwd: folder,
@@ -102,14 +89,12 @@ function circuit(...args: string[]): { status: number | null; output: string } {
     return { status: run.status, output };
 }
 
-/** A command on the runner, printed for the job's log. */
 function shell(command: string): void {
     const run = spawnSync("sh", ["-c", command], { cwd: folder, encoding: "utf8" });
     console.log(`$ ${command}\n${run.stdout}${run.stderr}`);
     expect(run.status).toBe(0);
 }
 
-/** A command on a CHR as a person would type it, which `circuit exec` refuses when it changes something. */
 async function onChr(chr: string, command: string): Promise<string> {
     const [host, port] = chr.split(":");
     const client = await Ssh.connect({ host: host!, port: Number(port), user: "operator+ct", password: () => password });
@@ -122,7 +107,6 @@ async function onChr(chr: string, command: string): Promise<string> {
     }
 }
 
-/** Whether `check` holds within `WAIT_MS`, asking every `POLL_MS`. */
 function eventually(check: () => boolean): boolean {
     const deadline = Date.now() + WAIT_MS;
     while (!check()) {
@@ -132,15 +116,11 @@ function eventually(check: () => boolean): boolean {
     return true;
 }
 
-/** A file of the lab project. */
 function write(path: string, text: string): void {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
 }
 
-/**
- * A CA for the offices, a certificate for each office, and one more for office-02 that the CA revokes, each as `certificates/<name>.pem` with its key beside it. The CA's list of what it revoked is `certificates/lab-ca.crl`, as RFC 5280 writes one: DER, with the CA's key identifier.
- */
 function writeCertificates(): void {
     write(
         "certificates/ca/ca.cnf",
@@ -187,7 +167,6 @@ function writeCertificates(): void {
     );
 }
 
-/** internet-01, the internet between the offices. It routes their links, not their networks, and counts the ESP it forwards, and what an office's network sends in the clear. */
 function writeInternet(): void {
     const [host, port] = internetChr!.split(":");
     write(
@@ -225,13 +204,11 @@ export default lab.device({
     );
 }
 
-/** An office's router: its network on a loopback, routes to the other office through the internet, and, unless `authentication` is left out, the tunnel. */
 function writeOffice(office: Office, authentication?: Authentication, algorithms = ALGORITHMS.first, revocation: Revocation = {}): void {
     const [host, port] = office.chr.split(":");
     const far = office === FIRST ? SECOND : FIRST;
     const gateway = GATEWAY[office.name]!;
     const own = (office === SECOND && revocation.certificate) || office.name;
-    // Only office-01 holds the list: the end that refuses a revoked certificate, which the test proves.
     const list = revocation.crl && office === FIRST ? `, crl_url: "http://${office.management}.2:${CRL_PORT}/lab-ca.crl"` : "";
     const certificates =
         authentication === "certificates"
@@ -292,30 +269,25 @@ export default lab.device({
     );
 }
 
-/** The lab with the tunnel authenticated so, or without it. */
 function writeLab(authentication?: Authentication, algorithms = ALGORITHMS.first, revocation: Revocation = {}): void {
     writeInternet();
     for (const office of OFFICES) writeOffice(office, authentication, algorithms, revocation);
 }
 
-/** Applies to each router, and finds nothing to change after. */
 function applyAll(): void {
     for (const name of ["internet-01", ...OFFICES.map((office) => office.name)]) {
-        // A diff first: the first export after a boot leaves out what the apply's read would then miss (TRAPS.md).
         circuit("diff", name);
         expect(circuit("apply", name, "--confirm").status).toBe(0);
         expect(circuit("diff", name).status).toBe(0);
     }
 }
 
-/** What `exec` printed for `commands` on `device`. */
 function exec(device: string, ...commands: string[]): string {
     const { status, output } = circuit("exec", device, ...commands);
     expect(status).toBe(0);
     return output;
 }
 
-/** Whether office-01's network reaches office-02's, from address to address. When it doesn't, the job's log shows what each router holds. */
 function reaches(from: string, to: string): boolean {
     const reached = eventually(() => /received=[1-9]/.test(exec(FIRST.name, `/ping ${to} src-address=${from} count=3`)));
     if (!reached) {
@@ -333,17 +305,14 @@ function reaches(from: string, to: string): boolean {
     return reached;
 }
 
-/** The packets internet-01 forwarded that the rule with this description counted, in the firewall of `menu`, `/ip` or `/ipv6`. */
 async function counted(description: string, menu = "/ip"): Promise<number> {
     return Number((await onChr(internetChr!, `:put [${menu} firewall filter get [find comment="${description}"] packets]`)).trim());
 }
 
-/** Tears down the offices' SAs, so IKE makes them again with what the config now says. */
 async function rekey(): Promise<void> {
     for (const office of OFFICES) await onChr(office.chr, "/ip ipsec active-peers kill-connections; /ip ipsec installed-sa flush");
 }
 
-/** What each office holds of its tunnel, for the job's log. */
 function logTunnels(): void {
     for (const { name } of OFFICES)
         exec(
@@ -355,8 +324,7 @@ function logTunnels(): void {
         );
 }
 
-describe.skipIf(!internetChr || !firstChr || !secondChr)("policy-based IPsec between two CHRs", () => {
-    /** The runner's web server, which serves the CA's list of revoked certificates. It runs on its own: the tests wait without yielding, so a server of their own would answer nothing. Its log of each request goes to the job's log. */
+describe.skipIf(!internetChr || !firstChr || !secondChr)("Policy-based IPsec between two CHRs", () => {
     let server: ChildProcess | undefined;
 
     beforeAll(() => {
@@ -378,7 +346,7 @@ describe.skipIf(!internetChr || !firstChr || !secondChr)("policy-based IPsec bet
     });
 
     test(
-        "two offices with a key both share encrypt what their networks send each other, of both families, and the internet between them sees only ESP",
+        "Two offices with one shared key encrypt the IPv4 and IPv6 traffic between their networks, and only ESP goes across the internet between them",
         async () => {
             applyAll();
             await onChr(internetChr!, "/ip firewall filter reset-counters-all; /ipv6 firewall filter reset-counters-all");
@@ -393,14 +361,13 @@ describe.skipIf(!internetChr || !firstChr || !secondChr)("policy-based IPsec bet
             expect(await counted("office-01 in the clear")).toBe(0);
             expect(await counted("office-01 in the clear, IPv6", "/ipv6")).toBe(0);
 
-            // Neither the SAs nor the counters change anything to plan.
             for (const { name } of OFFICES) expect(circuit("diff", name).status).toBe(0);
         },
         TEST_MS
     );
 
     test(
-        "both ends change to AES-GCM without PFS in ESP, to other IKE algorithms, and to no liveness checks, and IKE makes the SAs again with them",
+        "The two ends change to AES-GCM without PFS in ESP, to different IKE algorithms, and to no liveness checks. Then IKE makes the SAs again with them",
         async () => {
             writeLab("key", ALGORITHMS.changed);
             for (const { name } of OFFICES) {
@@ -418,7 +385,7 @@ describe.skipIf(!internetChr || !firstChr || !secondChr)("policy-based IPsec bet
     );
 
     test(
-        "both ends change to certificates of one CA, and each takes the other's",
+        "The two ends change to certificates of one CA, and each accepts the certificate of the other",
         async () => {
             writeLab("certificates", ALGORITHMS.changed);
             for (const { name } of OFFICES) {
@@ -435,14 +402,13 @@ describe.skipIf(!internetChr || !firstChr || !secondChr)("policy-based IPsec bet
     );
 
     test(
-        "with the CA's list of revoked certificates, office-01 refuses office-02's revoked certificate, then takes its good one again",
+        "With the revocation list of the CA, office-01 rejects the revoked certificate of office-02. Then it accepts the good certificate again",
         async () => {
             writeLab("certificates", ALGORITHMS.changed, { crl: true, certificate: REVOKED });
             for (const { name } of OFFICES) {
                 expect(circuit("apply", name, "--confirm").status).toBe(0);
                 expect(circuit("diff", name).status).toBe(0);
             }
-            // The list holds one revoked certificate once office-01 has fetched it.
             expect(eventually(() => /revoked=1\b/.test(exec(FIRST.name, "/certificate crl print detail")))).toBe(true);
             await rekey();
 
@@ -465,7 +431,7 @@ describe.skipIf(!internetChr || !firstChr || !secondChr)("policy-based IPsec bet
     );
 
     test(
-        "without the tunnel and the certificates in the config, each apply removes their entries and the list, and diff then finds nothing to change",
+        "Without the tunnel and the certificates in the config, each apply removes their entries and the list, and then the diff has no changes",
         () => {
             writeLab();
             for (const { name } of OFFICES) {

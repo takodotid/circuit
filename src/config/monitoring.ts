@@ -3,103 +3,107 @@ import type { Service } from "./management";
 
 /** One SNMPv3 user. */
 export type SnmpUser = {
-    /** How messages are authenticated. */
+    /** The algorithm that authenticates messages. */
     auth: "sha1" | "sha256";
-    /** The authentication passphrase. */
+    /** The passphrase for authentication. */
     auth_password: Secret;
-    /** How messages are encrypted. */
+    /** The algorithm that encrypts messages. */
     privacy: "aes128" | "des";
-    /** The encryption passphrase. */
+    /** The passphrase for encryption. */
     privacy_password: Secret;
 };
 
-/** One receiver of SNMP traps (RFC 3416). It gets every trap the platform sends. Write `community` for version 2c, or `user` for version 3. */
+/** One receiver of SNMP traps (RFC 3416). It gets all traps that the platform sends. For version 2c, write `community`. For version 3, write `user`. Do not write the two fields together. */
 export type SnmpTrapTarget = {
-    /** Where the receiver listens. */
+    /** The address of the receiver. */
     address: IP;
-    /** UDP port. 162 when absent. */
+    /** The UDP port. The default is 162. */
     port?: number;
-    /** Version 2c: the community each trap carries. */
+    /** The community in each trap, for version 2c. */
     community?: Secret;
-    /** Version 3: one of `users`, whose passphrases authenticate and encrypt each trap. */
+    /** One of `users`, for version 3. The passphrases of this user authenticate and encrypt each trap. */
     user?: string;
 };
 
-/** One syslog collector. `C` is the device's certificate names, `F` its VRFs. */
+/** One syslog collector. `C` is the certificate names of the device, and `F` is its VRFs. */
 export type SyslogServer<C extends string = string, F extends string = string> = {
-    /** Where the collector listens. */
+    /** The address of the collector. */
     address: IP;
-    /** The VRF the device reaches the collector through, from `routing.vrfs`. The main table when absent. */
+    /** The VRF that the device uses to connect to the collector, from `routing.vrfs`. The default is the main routing table. */
     vrf?: F;
-    /** The port. 514 when absent, or 6514 with `transport_security`. */
+    /** The port. The default is 514. With `transport_security`, the default is 6514. */
     port?: number;
-    /** The least severe message sent. */
+    /** The lowest severity that the device sends. */
     level: Severity;
-    /** Send over TLS (RFC 5425) instead of UDP. */
+    /** Send the messages through TLS (RFC 5425), not through UDP. */
     transport_security?: {
-        /** The CA that signed the collector's certificate: one of `system.certificates`, without its private key. */
+        /** The CA that signed the certificate of the collector. It is one of `system.certificates`, without its private key. */
         ca_certificate: C;
     };
 };
 
-/** Export flow records or packet samples to collectors. */
+/** The export of flow records or packet samples to collectors. */
 export type FlowExport<I extends string> = {
-    /** The record format. */
+    /** The format of the records. */
     protocol: "sflow" | "netflow-v9" | "ipfix";
-    /** Where records are sent. */
+    /** The collectors that get the records. */
     collectors: readonly {
-        /** Where the collector listens. */
+        /** The address of the collector. */
         address: IP;
-        /** The UDP port. When absent, 6343 for sFlow and 4739 for IPFIX (their IANA ports), or 2055 for NetFlow v9 (the common choice). */
+        /** The UDP port. The default is 6343 for sFlow and 4739 for IPFIX, which are the IANA ports. The default for NetFlow v9 is 2055, which is the usual port. */
         port?: number;
     }[];
-    /** Sample one packet in this many. When absent, every packet, on a platform that can export every packet. */
+    /** The sample rate. For example, `1000` is one packet in each 1000 packets. If you do not write it, and the platform can do this, the device exports all packets. */
     sampling?: number;
-    /** The ports and interfaces to watch. Every interface when absent. */
+    /** The ports and interfaces to monitor. The default is all interfaces. */
     interfaces?: readonly I[];
-    /** Seconds after which a flow still running is exported (RFC 6728 `activeTimeout`). NetFlow v9 and IPFIX only. */
+    /** The time after which the device exports a flow that stays open (`activeTimeout` in RFC 6728). It is an integer in seconds, 1 or more. Use it only with NetFlow v9 and IPFIX. */
     active_timeout?: number;
-    /** Seconds without a packet after which a flow ends and is exported (RFC 6728 `idleTimeout`). NetFlow v9 and IPFIX only. */
+    /** The time without a packet after which a flow ends (`idleTimeout` in RFC 6728). The device then exports the flow. It is an integer in seconds, 1 or more. Use it only with NetFlow v9 and IPFIX. */
     idle_timeout?: number;
 };
 
-/**
- * An ICMP echo probe the device runs on its own and keeps the results of: RFC 4560's ping test, which vendors call Netwatch, RPM, NQA, or a link monitor. How many echo requests a test sends, and when the target counts as down, is the platform's own. `F` is the device's VRFs.
- */
+/** An ICMP echo probe of the device. The device keeps the results. This is the ping test of RFC 4560. Vendors give it different names: Netwatch, RPM, NQA, or link monitor. The platform sets the number of echo requests in a test, and the condition for a target that does not reply. `F` is the VRFs of the device. */
 export type Probe<F extends string = string> = {
-    /** The address the device sends echo requests to (RFC 4560's `pingCtlTargetAddress`). */
+    /** The address that gets the echo requests (`pingCtlTargetAddress` in RFC 4560). */
     target: IP;
-    /** Seconds from one test to the next (RFC 4560's `pingCtlFrequency`). */
+    /** The time from one test to the next (`pingCtlFrequency` in RFC 4560). It is an integer in seconds, 1 or more. */
     interval: number;
-    /** The device's own address the requests come from (RFC 4560's `pingCtlSourceAddress`). The platform picks one when absent. */
+    /** The address of the device that sends the requests (`pingCtlSourceAddress` in RFC 4560). If you do not write it, the platform selects an address. */
     source_address?: IP;
-    /** The VRF the device reaches the target through, from `routing.vrfs`. The main table when absent. */
+    /** The VRF that the device uses to connect to the target, from `routing.vrfs`. The default is the main routing table. */
     vrf?: F;
 };
 
-/** What the device reports to collectors, and the probes it runs. `I` is the device's ports and interfaces, `C` its certificates, `F` its VRFs. */
+/** The data that the device sends to collectors, and the probes of the device. `I` is the ports and interfaces of the device, `C` is its certificates, and `F` is its VRFs. */
 export type Monitoring<I extends string, C extends string = string, F extends string = string> = {
-    /** SNMP polling. */
+    /** The access for SNMP collectors. You must write `community`, `users`, or the two fields. */
     snmp?: Service<F> & {
-        /** Read-only community for version 2c. Version 2c is off when absent. */
+        /** The read-only community for version 2c. If you do not write it, version 2c is off. */
         community?: Secret;
-        /** Version 3 users, keyed by name. */
+        /** The version 3 users, by name. */
         users?: Record<string, SnmpUser>;
-        /** Who to contact about the device. */
+        /** The person or the team to contact about the device. */
         contact?: string;
-        /** Where the device is. */
+        /** The location of the device. */
         location?: string;
-        /** Receivers of SNMP traps. */
+        /** The receivers of SNMP traps. */
         traps?: readonly SnmpTrapTarget[];
     };
-    /** Log messages sent to syslog collectors, each from its own `level` up. */
+    /** The syslog collectors that get the log messages. Each collector gets the messages of its `level` and of higher severities. */
     syslog?: readonly SyslogServer<C, F>[];
-    /** Flow records or packet samples sent to collectors. */
+    /** The flow records or packet samples that the device sends to collectors. */
     flow_export?: FlowExport<I>;
-    /** Read the optics' temperature, power, and voltage. */
+    /** Read the temperature, the power, and the voltage of the optics. */
     transceivers?: boolean;
     /**
-     * ICMP echo probes, by the name the device shows each under. Circuit only sets them up: nothing acts on a result. Read them on RouterOS with `/tool netwatch print`, on Junos with `show services rpm probe-results` or SNMP's DISMAN-PING-MIB (owner `circuit`, the name as test), and on FortiOS with `diagnose sys link-monitor status`. VRP shows them with `display nqa results test-instance circuit <name>`, and EOS with `show monitor connectivity`.
+     * ICMP echo probes, by their names on the device. Circuit only configures the probes. The results do not cause an action. To read the results, use:
+     *
+     * - RouterOS: `/tool netwatch print`.
+     * - Junos: `show services rpm probe-results`, or the DISMAN-PING-MIB of SNMP. The owner is `circuit`, and the test is the name of the probe.
+     * - FortiOS: `diagnose sys link-monitor status`.
+     * - VRP: `display nqa results test-instance circuit <name>`.
+     * - EOS: `show monitor connectivity`.
      */
     probes?: Record<string, Probe<F>>;
 };

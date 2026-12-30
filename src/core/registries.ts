@@ -1,17 +1,12 @@
 import type { Device, Family } from "../model";
 import { Address } from "./address";
 
-/** A registry Circuit fetches prefixes from. */
 export type Registry = "ripe-stat";
 
 export class Registries {
-    /** More is a wrong query, such as a transit's AS, not a customer's. */
     static readonly MAX_PREFIXES = 100_000;
     private static readonly FETCH_TIMEOUT_MS = 90_000;
 
-    /**
-     * The device with each prefix set a registry fills written out as its prefixes. `diff` and `apply` then plan it like any list: each prefix added or removed, never the list emptied first. `told` hears each set fetched. A registry that can't be reached, an empty answer, or too long a one stops it, so a list is never emptied by mistake.
-     */
     static async resolve(device: Device, told: (line: string) => void = () => {}): Promise<Device> {
         const sets = device.routing?.prefix_sets;
         if (!sets || !Object.values(sets).some((set) => set && "source" in set)) return device;
@@ -34,13 +29,15 @@ export class Registries {
                 );
             }
             if (!prefixes.length)
-                throw new Error(`routing.prefix_sets.${name}: ${registry} gave no ${family} prefix for ${query}, so nothing was sent`);
+                throw new Error(
+                    `routing.prefix_sets.${name}: ${registry} gave no ${family} prefix for ${query}. Circuit sent no commands to the device.`
+                );
             if (prefixes.length > Registries.MAX_PREFIXES)
                 throw new Error(
-                    `routing.prefix_sets.${name}: ${registry} gave ${prefixes.length} prefixes for ${query}, more than ${Registries.MAX_PREFIXES}: check the query`
+                    `routing.prefix_sets.${name}: ${registry} gave ${prefixes.length} prefixes for ${query}. The limit is ${Registries.MAX_PREFIXES}. Make sure that the query is correct.`
                 );
 
-            told(`${name}: ${prefixes.length} ${family} prefix(es) from ${registry} ${query}`);
+            told(`${name}: ${registry} ${query} gave ${prefixes.length} ${family} ${prefixes.length === 1 ? "prefix" : "prefixes"}`);
             resolved[name] = { prefixes: prefixes.map((prefix) => Address.prefixOf(prefix)) };
         }
 
@@ -52,13 +49,12 @@ export class Registries {
         return sources[name](query, family);
     }
 
-    /** Prefixes an origin AS announces, from RIPEstat. */
     private static async ripeStat(query: string, family: Family): Promise<string[]> {
-        if (!/^AS\d+$/i.test(query)) throw new Error(`ripe-stat takes an AS number, got '${query}'`);
+        if (!/^AS\d+$/i.test(query)) throw new Error(`ripe-stat accepts an AS number, such as AS64500, and not '${query}'.`);
         const res = await fetch(`https://stat.ripe.net/data/announced-prefixes/data.json?resource=${query.toUpperCase()}`, {
             signal: AbortSignal.timeout(Registries.FETCH_TIMEOUT_MS),
         });
-        if (!res.ok) throw new Error(`ripe-stat answered ${res.status}`);
+        if (!res.ok) throw new Error(`ripe-stat replied with status ${res.status}.`);
         const data = (await res.json()) as { data: { prefixes: { prefix: string }[] } };
         return [
             ...new Set(data.data.prefixes.map((entry) => entry.prefix).filter((entry) => entry.includes(":") === (family === "ipv6"))),

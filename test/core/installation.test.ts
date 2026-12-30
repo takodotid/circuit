@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Installation } from "../../src/core/installation";
 
-test("a package's marker beside the binary gives the package manager's commands, and no marker means the installer's Circuit", () => {
+test("a marker file near the binary selects the commands of the package manager, and no marker selects the installer", () => {
     const prefix = mkdtempSync(join(tmpdir(), "circuit-prefix-"));
     const binary = join(prefix, "bin", "circuit");
 

@@ -1,5 +1,3 @@
-// DSCP and PCP marking (RFC 2474, IEEE 802.1Q). RouterOS is applied on CHRs in CI, and what leaves is counted on the next router (routeros-chr-marking.test.ts).
-
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,7 +9,6 @@ import { Project } from "../../src/project";
 
 const options = { secrets: false, rollback: 10 };
 
-/** A router of `platform` with a VLAN interface `phones`, and these groups. */
 function device(platform: string, model: string, more: object): Device {
     const written = {
         name: "edge-01",
@@ -31,7 +28,7 @@ function device(platform: string, model: string, more: object): Device {
 
 const marking = (found: string[]) => found.filter((field) => field.includes("marking"));
 
-test("RouterOS marks in the mangle table's forward chain, each rule ending the chain for what it marks", () => {
+test("RouterOS marks packets in the forward chain of the mangle table, and each rule stops the chain for its packets", () => {
     const sample = device("routeros", "CHR", {
         qos: {
             marking: [
@@ -62,7 +59,7 @@ test("RouterOS marks in the mangle table's forward chain, each rule ending the c
     );
 });
 
-test("RouterOS refuses marking that packets would skip", () => {
+test("RouterOS rejects a mark if packets can bypass the mangle table", () => {
     const sample = device("routeros", "CCR2216-1G-12XS-2XQ", {
         system: { users: {}, hardware_offload: true },
         interfaces: {
@@ -81,20 +78,20 @@ test("RouterOS refuses marking that packets would skip", () => {
     });
 
     expect(marking(Platforms.get("routeros").unsupported(sample))).toEqual([
-        "qos.marking beside a fast_path rule, whose flows skip the mangle table: take fast_path off",
-        "qos.marking[1] while system.hardware_offload is on, whose routed traffic skips the mangle table: match in if.in_interface or if.out_interface a VLAN interface with hardware_offload: false",
-        "qos.marking[1].if.dscp, a list: write one rule for each",
+        "qos.marking with a fast_path rule: The flows of that rule skip the mangle table. Remove fast_path.",
+        "qos.marking[1] with system.hardware_offload: The traffic that the switch chip routes skips the mangle table. In if.in_interface or if.out_interface, match a VLAN interface with hardware_offload: false.",
+        "qos.marking[1].if.dscp with a list: Write one rule for each value.",
     ]);
 });
 
-test("Raisecom ROS refuses marking, as its traffic policy marks what a port switches too", () => {
+test("Raisecom ROS rejects marking, because its traffic policy also marks the frames that a port switches", () => {
     const rules = { qos: { marking: [{ then: { dscp: "cs0" } }] } };
     expect(marking(Platforms.get("raisecom-ros").unsupported(device("raisecom-ros", "RAX721-C-6C48", rules)))).toEqual([
-        "qos.marking, not built: the switch marks with a traffic policy on the port a packet arrives on, which marks what it switches within a VLAN as well as what it routes",
+        "qos.marking: Circuit does not build this on Raisecom ROS. The switch marks with a traffic policy on the input port, and this policy marks the packets that the port routes and also those that it switches in a VLAN. Remove qos.marking.",
     ]);
 });
 
-test("validate says what is wrong in a marking rule", () => {
+test("validate finds each error in a marking rule", () => {
     const sample = device("routeros", "CHR", {
         qos: {
             marking: [
@@ -109,13 +106,13 @@ test("validate says what is wrong in a marking rule", () => {
 
     const messages = Checks.run([sample], undefined).map((finding) => finding.message);
     expect(messages.filter((message) => message.includes("qos.marking"))).toEqual([
-        "qos.marking: src and dst differ in family, so no packet matches both",
-        'qos.marking[0].then.dscp "af44" is no DSCP name. Did you mean af41?',
-        'qos.marking[0].if.dscp "EF" is no DSCP name. Did you mean ef?',
-        "qos.marking[1].then marks nothing: write dscp, pcp, class, or several",
-        'qos.marking[2].then "ef" is no marking: write it as { dscp: "ef" }, { pcp: 5 }, { class: "voice" }, or several',
-        "qos.marking[3].then.pcp 8 is not a whole number from 0 to 7",
-        "qos.marking[3].if.dscp is an empty list, which matches no packet: leave it out",
+        "qos.marking: src and dst are of different families, thus no packet can match the rule. Write two IPv4 prefixes or two IPv6 prefixes.",
+        'qos.marking[0].then.dscp "af44" is not a DSCP name. The nearest name is af41.',
+        'qos.marking[0].if.dscp "EF" is not a DSCP name. The nearest name is ef.',
+        "qos.marking[1].then has no mark. Write one or more of dscp, pcp, and class.",
+        'qos.marking[2].then "ef" is not a marking. Write one or more of dscp, pcp, and class, such as { dscp: "ef" }, { pcp: 5 }, or { class: "voice" }.',
+        "qos.marking[3].then.pcp 8 is not an integer from 0 to 7.",
+        "qos.marking[3].if.dscp is an empty list, thus the rule matches no packet. Write a DSCP, or remove dscp.",
     ]);
 });
 
@@ -143,7 +140,7 @@ beforeAll(async () => {
     read = await Project.read(folder);
 });
 
-test("a list or an interface set in a marking rule makes one rule for each value: interfaces first, the DSCP last", () => {
+test("a list or an interface set in a marking rule makes one rule for each value, with the interfaces first and the DSCP last", () => {
     expect(read.networks[0]?.devices["edge-01"]?.qos?.marking).toEqual([
         { description: "Remark", if: { in_interface: "phones", dscp: "af11" }, then: { dscp: "cs1" } },
         { description: "Remark", if: { in_interface: "phones", dscp: "af12" }, then: { dscp: "cs1" } },

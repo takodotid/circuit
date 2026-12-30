@@ -1,64 +1,58 @@
-// BGP large communities, `asn:code:value` (RFC 8092), used as RFC 8195 describes. Circuit writes the catalog from the scheme in `circuit({ communities })`. It writes each `{ communities }` policy rule as the rules it means for the neighbors that use the policy.
-
 import type { Community } from "./network";
 import type { LargeCommunity, StandardCommunity } from "./routing";
 
 /** One option of the scheme. */
 export type CommunityOption = {
-    /** The middle number of `asn:code:value` (RFC 8195 calls it the function). */
+    /** The second number of `asn:code:value`. RFC 8195 calls it the function. */
     code: number;
-    /** Your own words for it in the catalog, instead of Circuit's. Each option says which line they replace. */
+    /** Your text for the option in the catalog. It replaces the text of Circuit. The documentation of each option shows the line that this text replaces. */
     description?: string;
 };
 
 /** A group of neighbors, such as `transit`. */
 export type CommunityGroup = {
-    /** The last number of a community about the group, such as the `2` of `64500:1:2`. Neighbors write it into their routers, so don't change it. */
+    /** The last number of a community for the group, such as the `2` of `64500:1:2`. Do not change it, because the neighbors write it into their routers. */
     value: number;
-    /** How the catalog describes the group, such as `an IP transit`. When absent, its name with `a` or `an`, such as `a transit`. */
+    /** The text for the group in the catalog, such as `an IP transit`. The default is its name with `a` or `an`, such as `a transit`. */
     description?: string;
 };
 
-/**
- * The network's large communities, `asn:code:value`. Write the options the network offers, and leave out the rest. Each option is an object with its `code`, and may have its own `description` for the catalog.
- */
+/** The large communities of the network, `asn:code:value` (RFC 8092), as RFC 8195 uses them. Write only the options that the network has. Each option is an object with a `code`. It can also have a `description` for the catalog. */
 export type CommunityScheme = {
-    /** The first number of every community. The network's `asn` when absent. */
+    /** The first number of all communities. The default is the `asn` of the network. */
     asn?: number;
-    /** Groups of neighbors, by name, such as `{ transit: { value: 1 }, exchange: { value: 2 } }`. A neighbor group says which groups it is in. The `_group` options need it. */
+    /** The groups of neighbors, by name, such as `{ transit: { value: 1 }, exchange: { value: 2 } }`. A neighbor group shows the groups that it is in. The `_group` options need this field. */
     groups?: Readonly<Record<string, CommunityGroup>>;
-    /** A tag for the groups of the neighbor a route was learned from: `asn:code:<group value>`. `description` is the words before the group. `Learned from` when absent. */
+    /** A tag for the groups of the neighbor that sent the route: `asn:code:<group value>`. `description` is the text before the group. The default is `Learned from`. */
     learned_from_group?: CommunityOption;
-    /** A tag for the site a route was learned at: `asn:code:<site number>`, with the site's `number` from `sites`. `description` is the line for `nnn`. `Learned at site $0` when absent. */
+    /** A tag for the site that learned the route: `asn:code:<site number>`, with the `number` of the site from `sites`. `description` is the line for `nnn`. The default is `Learned at site $0`. */
     learned_at_site?: CommunityOption;
-    /** A tag for the AS a route was learned from: `asn:code:<asn>`. Circuit never adds it to a customer's routes, so customers can share one import policy. `description` is the line for `nnn`. `Learned from AS$0` when absent. */
+    /** A tag for the AS that sent the route: `asn:code:<asn>`. Circuit does not add it to the routes of a customer. Thus all customers can use one import policy. `description` is the line for `nnn`. The default is `Learned from AS$0`. */
     learned_from_as?: CommunityOption;
-    /** A request not to announce a route to an AS, `asn:code:<asn>`, or to anyone, `asn:code:0`. `description` is the line for `nnn`. `Do not announce to AS$0` when absent. */
+    /** A request not to announce a route to an AS, `asn:code:<asn>`, or to other networks, `asn:code:0`. `description` is the line for `nnn`. The default is `Do not announce to AS$0`. */
     do_not_announce_to_as?: CommunityOption;
-    /** A request not to announce a route to the neighbors of a group: `asn:code:<group value>`. `description` is the words before the group. `Do not announce to` when absent. */
+    /** A request not to announce a route to the neighbors of a group: `asn:code:<group value>`. `description` is the text before the group. The default is `Do not announce to`. */
     do_not_announce_to_group?: CommunityOption;
-    /** A request to prepend our AS once, twice, or three times toward an AS: `asn:code:<asn>`. Each `description` is the line for its `nnn`. `Prepend once to AS$0` when absent. */
+    /** A request to prepend your AS one, two, or three times to an AS: `asn:code:<asn>`. Each `description` is the line for its `nnn`. The default is `Prepend once to AS$0`. */
     prepend?: { once?: CommunityOption; twice?: CommunityOption; three_times?: CommunityOption };
-    /** A request to drop all traffic to the route: `asn:code:0`. A neighbor with its own `blackhole` community gets the route with that community, so it drops the traffic too. Other neighbors never get the route. `description` is its line. `Blackhole: dropped in AS<asn>` when absent. */
+    /** A request to discard all traffic to the route: `asn:code:0`. A neighbor with a `blackhole` community gets the route with that community, and thus it also discards the traffic. Other eBGP neighbors do not get the route. `description` is the line for this request. The default is `Blackhole: dropped in AS<asn>`. */
     blackhole?: CommunityOption;
-    /** Your own words for single lines of the catalog, keyed by the community as the catalog writes it: `{ "64500:2:0": "Learned at site-a" }`. */
+    /** Your text for some lines of the catalog. The key is the community as the catalog writes it: `{ "64500:2:0": "Learned at site-a" }`. */
     custom_descriptions?: Readonly<Record<string, string>>;
 };
 
-/** The options a neighbor sends to ask us for something. An import can accept them. */
+/** The options that a neighbor can use to send a request to your network. An import can accept them. */
 export type CommunityRequest = "do_not_announce_to_as" | "do_not_announce_to_group" | "prepend" | "blackhole";
 
-/** The requests a scheme `C` offers. */
+/** The requests of a scheme `C`. */
 export type RequestsOf<C> = C extends object ? Extract<keyof C, CommunityRequest> : never;
 
-/** The group names a scheme `C` writes. */
+/** The group names of a scheme `C`. */
 export type GroupsOf<C> = C extends { readonly groups: infer G } ? keyof G & string : never;
 
-/**
- * The scheme as written, `C`, with an error at each option that lacks what it needs. A `_group` option needs `groups`, and `learned_at_site` needs a site with a `number` (`Numbered`). The editor still offers them. A key that is no option is an error too.
- */
+/** The scheme `C`, with an error at each option without its related setting, and at each unknown key. A `_group` option needs `groups`. `learned_at_site` needs a site with a `number` (`Numbered`). The editor continues to show these options. */
 export type SchemeCheck<C, Numbered extends boolean> = {
-    [K in Exclude<keyof C, keyof CommunityScheme> & string]: `${K} is no option of communities`;
+    [K in Exclude<keyof C, keyof CommunityScheme> & string]: `${K} is not an option of communities`;
 } & (C extends {
     readonly groups: object;
 }
@@ -67,48 +61,54 @@ export type SchemeCheck<C, Numbered extends boolean> = {
           learned_from_group?: "learned_from_group needs communities.groups";
           do_not_announce_to_group?: "do_not_announce_to_group needs communities.groups";
       }) &
-    (Numbered extends true ? unknown : { learned_at_site?: "learned_at_site needs a number on a site, in sites" });
+    (Numbered extends true ? unknown : { learned_at_site?: "learned_at_site needs a site with a number, in sites" });
 
-/** What a neighbor, or its group, says about communities. `G` is the scheme's groups. */
+/** The communities of a neighbor or its group. `G` is the groups of the scheme. */
 export type NeighborCommunities<G extends string> = {
-    /** The groups it is in, from the network's `communities.groups`. Its routes get a tag for each group, and a request about a group applies to it. */
-    groups?: readonly ([G] extends [never] ? "needs communities.groups in circuit.ts" : G)[];
-    /** Its own blackhole community, if it takes blackhole routes from us, such as `64501:666`. A route that asks to be blackholed is sent to it with this community. */
+    /** The groups that the neighbor is in, from the `communities.groups` of the network. Its routes get a tag for each group. A request for a group applies to this neighbor. */
+    groups?: readonly ([G] extends [never] ? "write communities.groups in circuit.ts" : G)[];
+    /** The blackhole community of the neighbor, if it accepts blackhole routes from your network, such as `64501:666`. The neighbor gets each route with a blackhole request, and this community is on that route. */
     blackhole?: StandardCommunity | LargeCommunity;
 };
 
 /**
- * A route policy rule for an import, which Circuit writes out as several rules. It removes the requests the neighbor may not send and the tags only we set. Then it tags the route with where it was learned. `R` is the requests the scheme offers.
+ * A route policy rule for an import. Circuit writes it as two or more rules:
+ *
+ * 1. Remove the requests that the neighbor cannot send, the tags of your network, and your standard communities, `<asn>:*`.
+ * 2. Tag the route with its source.
+ *
+ * `R` is the requests of the scheme.
  */
 export type CommunitiesImport<R extends string> = {
     /** The rules for an import. */
     communities: "import";
-    /** The requests this neighbor may send, which stay on the route. When absent, every request is removed (RFC 7454). */
+    /** The requests that this neighbor can send. They stay on the route. Without this field, the rule removes all requests (RFC 7454). */
     accept_requests?: readonly R[];
-    /** Tag the route with where it was learned: the neighbor's groups, the site, and its AS (not for a customer). `true` when absent. `false` keeps the tags as they came, for iBGP, where our own router set them. */
+    /** Tag the route with its source: the groups of the neighbor, the site, and the AS of the neighbor (not for a customer). The default is `true`. With `false`, the route keeps the tags that it has. Use `false` for iBGP, where a different router of your network set the tags. */
     add_tags?: boolean;
-    /** A communities rule holds nothing else. */
+    /** A communities rule contains no other fields. */
     call?: never;
 };
 
 /**
- * A route policy rule for an export, which Circuit writes out as several rules. It goes before the rules that accept. It does what each route asks toward the neighbor (do not announce, prepend, blackhole), then removes our communities.
+ * A route policy rule for an export. Circuit writes it as two or more rules. Write it before the rules that accept. It obeys the requests on each route for this neighbor (do not announce, prepend, blackhole). Then it removes your communities.
+ *
+ * For a customer, the rule ignores a request for one AS, such as a prepend. For an iBGP neighbor, the rule only removes your communities, because your other routers obey the requests.
  */
 export type CommunitiesExport = {
     /** The rules for an export. */
     communities: "export";
-    /** Keep our communities on the route. `false` when absent. `true` passes every tag and request on as it is. Toward iBGP you must write it, or `circuit validate` stops. */
+    /** Keep your communities on the route. The default is `false`. With `true`, the route keeps all tags and requests. An iBGP neighbor needs this field, and without it `circuit validate` fails. */
     keep_ours?: boolean;
-    /** Keep our tags on the route, for a neighbor that wants to see where a route was learned. The requests are still removed. `false` when absent. */
+    /** Keep your tags on the route, for a neighbor that must know the source of the route. The rule continues to remove the requests. The default is `false`. */
     send_tags?: boolean;
-    /** A communities rule holds nothing else. */
+    /** A communities rule contains no other fields. */
     call?: never;
 };
 
-/** A route policy rule Circuit writes out from the scheme, when the network writes `communities`. */
+/** A route policy rule that Circuit writes from the scheme, if the network has `communities`. */
 export type CommunitiesRule<R extends string> = CommunitiesImport<R> | CommunitiesExport;
 
-// The network and a device's JSON, walked without their types.
 type Json = any;
 
 const PREPENDS = [
@@ -121,13 +121,11 @@ const TAGS = ["learned_from_group", "learned_at_site", "learned_from_as"];
 
 const article = (word: string) => `${/^[aeiou]/i.test(word) ? "an" : "a"} ${word}`;
 
-/** The codes of the options named, a prepend's three included. */
 const codesOf = (s: Json, names: string[]): number[] =>
     names.flatMap((n) =>
         n === "prepend" ? PREPENDS.flatMap(([p]) => (s.prepend?.[p] ? [s.prepend[p].code] : [])) : s[n] ? [s[n].code] : []
     );
 
-/** Every community of the scheme as the catalog lists it, `nnn` for any number, with the scheme's own words where it has them. */
 export function catalog(network: Json): Community[] {
     const s = network.communities;
     if (!s) return [];
@@ -155,7 +153,7 @@ export function catalog(network: Json): Community[] {
         ...(o.learned_from_as ? [line(o.learned_from_as, "nnn", o.learned_from_as.description ?? "Learned from AS$0")] : []),
         ...(o.do_not_announce_to_as
             ? [
-                  line(o.do_not_announce_to_as, 0, "Do not announce to anyone"),
+                  line(o.do_not_announce_to_as, 0, "Do not announce to other networks"),
                   line(o.do_not_announce_to_as, "nnn", o.do_not_announce_to_as.description ?? "Do not announce to AS$0"),
               ]
             : []),
@@ -176,7 +174,6 @@ export function catalog(network: Json): Community[] {
     return lines.map((l) => ({ ...l, description: s.custom_descriptions?.[l.community] ?? l.description }));
 }
 
-/** What is wrong with the scheme, which the editor may have missed. */
 export function schemeProblems(network: Json): string[] {
     const s = network.communities;
     if (!s) return [];
@@ -184,27 +181,21 @@ export function schemeProblems(network: Json): string[] {
     for (const option of ["learned_from_group", "do_not_announce_to_group"])
         if (s[option] && !s.groups) found.push(`communities.${option} needs communities.groups.`);
     if (s.learned_at_site && !Object.values<Json>(network.sites ?? {}).some((site) => site.number !== undefined))
-        found.push("communities.learned_at_site needs a number on a site, in sites.");
+        found.push("communities.learned_at_site needs a site with a number, in sites.");
     const listed = new Set(catalog(network).map((l) => l.community));
     for (const community of Object.keys(s.custom_descriptions ?? {}))
         if (!listed.has(community))
             found.push(
-                `communities.custom_descriptions: ${community} is no community of the scheme. The catalog has ${[...listed].join(", ")}.`
+                `communities.custom_descriptions: ${community} is not a community of the scheme. The catalog has ${[...listed].join(", ")}.`
             );
     return found;
 }
 
-/** One neighbor, as a communities rule sees it. */
 type Peer = { asn: number; groups: string[]; blackhole?: string; customer: boolean; ibgp: boolean };
 
-/**
- * The rules one communities rule becomes toward one neighbor. A policy one AS uses takes `all`, in place. A policy several ASes use takes `shared`, the same for every AS. `own` is the rules of this AS, which run first in a policy of their own.
- */
+/** The rules for one neighbor. If one AS uses the policy, `all` has its rules. If more ASes use it, `own` runs before `shared`. */
 type Written = { all: Json[]; own: Json[]; shared: Json[] };
 
-/**
- * An import: removes the requests it doesn't accept and any tags, adds our tags, and blackholes a route that asks, when accepted. A customer's routes get no `learned_from_as` tag (decision 50), so the customers share one import policy.
- */
 function importRules(s: Json, asn: number, rule: Json, to: Peer, site: number | undefined, groupsShared: boolean): Written {
     const accepted: string[] = rule.accept_requests ?? [];
     const tags = rule.add_tags !== false;
@@ -237,7 +228,6 @@ function importRules(s: Json, asn: number, rule: Json, to: Peer, site: number | 
                   },
               ]
             : [];
-    // The tag belongs to one AS when it holds the AS number, or groups that differ between the ASes.
     const ownTag = tags && (asTag || (!!s.learned_from_group && to.groups.length > 0 && !groupsShared));
     const tag = {
         description: !tags ? "Requests it may not send taken off" : ownTag ? `Learned from AS${to.asn}` : "Where it was learned",
@@ -250,9 +240,6 @@ function importRules(s: Json, asn: number, rule: Json, to: Peer, site: number | 
     };
 }
 
-/**
- * An export, which goes before the rules that accept. A blackholed route is rejected, or passed on to a neighbor that takes it. A route asked not to go anywhere, to this AS, or to one of its groups is rejected. Then come the prepends it asks for, and our communities are removed. Rejects come first, so "do not announce" always wins over a prepend. Toward a customer, no request about one AS applies (decision 39). Toward iBGP, our other routers act on the requests themselves, so only our communities are removed, unless `keep_ours`.
- */
 function exportRules(s: Json, asn: number, rule: Json, to: Peer, groupsShared: boolean): Written {
     const requests = codesOf(s, REQUESTS);
     const ours = rule.keep_ours
@@ -299,7 +286,6 @@ function exportRules(s: Json, asn: number, rule: Json, to: Peer, groupsShared: b
     if (to.ibgp) return { all: strip, own: [], shared: strip };
     return {
         all: [...(passOn.length ? [] : blackholed), ...anywhere, ...toAs, ...toGroups, ...passOn, ...prepends, ...strip],
-        // A route passed on as a blackhole is accepted in the AS's own policy, so what must reject it first comes with it there.
         own: passOn.length
             ? [...anywhere, ...toAs, ...toGroups, ...passOn, ...prepends]
             : [...toAs, ...(groupsShared ? [] : toGroups), ...prepends],
@@ -307,7 +293,6 @@ function exportRules(s: Json, asn: number, rule: Json, to: Peer, groupsShared: b
     };
 }
 
-/** Each BGP neighbor of a device, with what it takes from its group. */
 function neighborsOf(d: Json) {
     const bgp = d.routing?.bgp ?? {};
     return Object.entries<Json>(bgp.neighbors ?? {}).map(([name, x]) => {
@@ -329,9 +314,7 @@ function neighborsOf(d: Json) {
 
 const isCommunities = (rule: Json) => !!rule && typeof rule === "object" && "communities" in rule;
 
-/**
- * Writes out each `{ communities }` rule of a device for the neighbors that use its policy. A policy one AS uses gets the rules in place. A policy several ASes use keeps what they share. Each AS with rules of its own gets a policy `<policy>-as<asn>` that holds them and then calls the shared one, and its neighbors use it. Then it removes the `communities` block from each neighbor and group, because only Circuit reads it. Returns the problems, each starting with `at`.
- */
+/** Replaces each `{ communities }` rule of a device with the rules for its neighbors, and gives the problems that it finds. */
 export function writeCommunities(network: Json, d: Json, at: (map: object | undefined, kind: string, key: string) => string): string[] {
     const found: string[] = [];
     const policies = d.routing?.policies ?? {};
@@ -346,15 +329,14 @@ export function writeCommunities(network: Json, d: Json, at: (map: object | unde
         if (!x.communities) continue;
         const where = `${kind}.${n}`;
         const here = at(bgp[kind], kind, n);
-        if (!s) found.push(`${here}routing.bgp.${where}.communities: needs communities in circuit.ts.`);
+        if (!s) found.push(`${here}routing.bgp.${where}.communities: also write communities in circuit.ts.`);
         else
             for (const g of x.communities.groups ?? [])
                 if (!s.groups?.[g])
                     found.push(
-                        `${here}routing.bgp.${where}.communities: no group ${g} in communities.groups. The groups: ${Object.keys(s.groups ?? {}).join(", ") || "none"}.`
+                        `${here}routing.bgp.${where}.communities: no group ${g} in communities.groups. The groups are: ${Object.keys(s.groups ?? {}).join(", ") || "none"}.`
                     );
     }
-    // A policy is written out only from blocks that are right.
     if (found.length) {
         for (const [, , x] of blocks) delete x.communities;
         return found;
@@ -363,35 +345,38 @@ export function writeCommunities(network: Json, d: Json, at: (map: object | unde
     for (const [p, rules] of Object.entries<Json[]>(policies)) {
         const written = rules.filter(isCommunities);
         if (!written.length) continue;
-        const here = `${at(policies, "policies", p)}routing.policies.${p}: `;
+        const here = `${at(policies, "policies", p)}routing.policies.${p}`;
         if (!s) {
-            found.push(`${here}a communities rule needs communities in circuit.ts.`);
+            found.push(`${here}: for a communities rule, also write communities in circuit.ts.`);
             continue;
         }
         const start = found.length;
         const kinds = [...new Set(written.map((r) => r.communities))];
-        if (kinds.length > 1) found.push(`${here}holds an import and an export communities rule. A policy is one or the other.`);
+        if (kinds.length > 1)
+            found.push(
+                `${here}: this policy has communities rules for import and for export. Write one policy for import and one policy for export.`
+            );
         const kind: "import" | "export" = kinds[0];
         const other = kind === "import" ? "export" : "import";
         const wrong = neighbors.filter((n) => n[other] === p);
         if (wrong.length)
             found.push(
-                `${here}has a communities ${kind} rule, but ${wrong.map((n) => n.name).join(", ")} use it as their ${other} policy.`
+                `${here}: this policy has a communities ${kind} rule, but it is the ${other} policy of ${wrong.map((n) => n.name).join(", ")}.`
             );
         const users = neighbors.filter((n) => n[kind] === p);
         if (!users.length)
             found.push(
-                `${here}no neighbor uses it as its ${kind} policy. Circuit writes a communities rule for the neighbors that use its policy, so it goes in a policy a neighbor names, not one another policy calls.`
+                `${here}: this policy has a communities rule, but it is not the ${kind} policy of a neighbor. Put the rule in the policy that the neighbor names, and not in a policy that a different policy calls.`
             );
         for (const rule of written) {
             for (const r of rule.accept_requests ?? [])
                 if (!REQUESTS.includes(r) || !(r === "prepend" ? s.prepend : s[r]))
                     found.push(
-                        `${here}accept_requests: ${r} is no request of communities. It has: ${REQUESTS.filter((q) => (q === "prepend" ? s.prepend : s[q])).join(", ") || "none"}.`
+                        `${here}: accept_requests: ${r} is not a request of communities. The requests are: ${REQUESTS.filter((q) => (q === "prepend" ? s.prepend : s[q])).join(", ") || "none"}.`
                     );
             if (kind === "import" && rule.add_tags !== false && s.learned_at_site && network.sites?.[d.site]?.number === undefined)
                 found.push(
-                    `${here}learned_at_site tags each route with the site's number, but ${d.site} has none. Write number on it, in sites.`
+                    `${here}: learned_at_site tags each route with the number of the site, but the site ${d.site} has no number. Write its number in sites.`
                 );
         }
         const ours = bgp.asn ?? network.asn;
@@ -399,9 +384,9 @@ export function writeCommunities(network: Json, d: Json, at: (map: object | unde
             for (const n of users)
                 if (n.asn === ours && written.some((r) => r.keep_ours === undefined))
                     found.push(
-                        `${here}${n.name} is iBGP (AS${ours}), and its communities export doesn't write keep_ours. Write keep_ours: true to send our tags and requests on inside the network, or false to take them off.`
+                        `${here}: ${n.name} is iBGP (AS${ours}), but its communities export rule has no keep_ours. Write true to keep your tags and requests on the routes. Write false to remove them.`
                     );
-        for (const n of users) if (n.asn === undefined) found.push(`${here}${n.name} has no remote_as, which a communities rule needs.`);
+        for (const n of users) if (n.asn === undefined) found.push(`${here}: ${n.name} has no remote_as, and a communities rule needs it.`);
 
         const byAs = new Map<number, typeof users>();
         for (const n of users) byAs.set(n.asn, [...(byAs.get(n.asn) ?? []), n]);
@@ -412,12 +397,12 @@ export function writeCommunities(network: Json, d: Json, at: (map: object | unde
         for (const [asn, ns] of byAs)
             if (new Set(ns.map((n) => JSON.stringify([n.groups, n.blackhole, n.customer]))).size > 1)
                 found.push(
-                    `${here}the neighbors of AS${asn} that use it (${ns.map((n) => n.name).join(", ")}) differ in their communities or role. Give them one neighbor group.`
+                    `${here}: the neighbors of AS${asn} that use this policy (${ns.map((n) => n.name).join(", ")}) have different communities or roles. Give them one neighbor group.`
                 );
         const ases = [...byAs.keys()];
         if (ases.length > 1 && (written.length > 1 || !isCommunities(rules[0])))
             found.push(
-                `${here}several ASes use it (${ases.map((a) => `AS${a}`).join(", ")}), so each one's own rules run first, in a policy of its own that then calls this one. Write its communities rule first, and once.`
+                `${here}: more than one AS uses this policy (${ases.map((a) => `AS${a}`).join(", ")}). Thus its communities rule must be the first rule, and you can write only one.`
             );
         if (found.length > start) continue;
 
@@ -427,29 +412,28 @@ export function writeCommunities(network: Json, d: Json, at: (map: object | unde
         const expand = (rule: Json, to: Peer) =>
             kind === "import" ? importRules(s, asn, rule, to, site, groupsShared) : exportRules(s, asn, rule, to, groupsShared);
 
-        // A policy one AS uses: the rules in place.
         if (ases.length === 1) {
             policies[p] = rules.flatMap((r) => (isCommunities(r) ? expand(r, peer(ases[0]!)).all : [r]));
             continue;
         }
 
-        // Several ASes: what they share once, in the policy, and each AS's own rules in a policy that runs first, then calls it.
         const parts = ases.map((a) => ({ asn: a, ...expand(rules[0], peer(a)) }));
         if (new Set(parts.map((x) => JSON.stringify(x.shared))).size > 1) {
-            found.push(`${here}its ASes share no common rules. Give each AS a policy of its own.`);
+            found.push(`${here}: the rules of its ASes are different. Write one policy for each AS.`);
             continue;
         }
         policies[p] = [...parts[0]!.shared, ...rules.slice(1)];
         const field = kind === "import" ? "import_policy" : "export_policy";
-        // The ASes of the neighbors that take the policy from each group, before any of them changes.
         const fromGroup = new Map<object, Set<number>>();
         for (const u of users) if (u.x[field] === undefined) fromGroup.set(u.group, (fromGroup.get(u.group) ?? new Set()).add(u.asn));
         for (const { asn: a, own } of parts) {
             if (!own.length) continue;
             const name = `${p}-as${a}`;
-            if (policies[name]) found.push(`${here}AS${a}'s own policy would be ${name}, which is taken.`);
+            if (policies[name])
+                found.push(
+                    `${here}: Circuit must make the policy ${name} for AS${a}, but the device has a different policy with that name.`
+                );
             policies[name] = [...own, { call: p }];
-            // Its neighbors use it: on their group, when every neighbor that takes the policy from the group is of this AS.
             for (const n of byAs.get(a)!) {
                 if (n.x[field] !== undefined || fromGroup.get(n.group)!.size > 1) n.x[field] = name;
                 else n.group[field] = name;

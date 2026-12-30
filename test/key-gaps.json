@@ -202,7 +202,7 @@
         },
         "junos": {
             "silent": [],
-            "untried": ["interfaces.gre.*.addresses[].peer_address"]
+            "untried": []
         },
         "fortios": {
             "silent": [],

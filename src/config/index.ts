@@ -1,5 +1,3 @@
-// Circuit puts these values on `globalThis` before it reads a project, and circuit.d.ts declares them for the editor, so a project never imports them. `lib/` may import the types: `import type { Prefix } from "circuit"`.
-
 export { bgpNeighbors, circuit, literal, merge, part, secret, secretFile } from "./define";
 export { presets } from "./presets";
 export { address } from "./address";

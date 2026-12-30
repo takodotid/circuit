@@ -2,62 +2,81 @@ import type { IP, Named, Secret, Severity } from "./common";
 import type { StaticRoute } from "./routing";
 import type { TimeZone } from "./time-zones";
 
-/** A software release channel, with RouterOS's names. `long-term` changes least. `development` is the newest and least tested. */
+/** A software release channel, with the names from RouterOS. `long-term` has the smallest number of changes. `development` is the newest channel, with the smallest number of tests. */
 export type ReleaseChannel = "long-term" | "stable" | "testing" | "development";
 
-/** How bad an alarm is, most severe first, as ITU-T X.733 ranks them. */
+/** The severity of an alarm, from the highest to the lowest, as in ITU-T X.733. */
 export type AlarmSeverity = "critical" | "major" | "minor" | "warning";
 
-/** A login on the device. */
+/** A user of the device. */
 export type User = {
     /**
-     * What the user may do. `read-only` reads the configuration and the device's state, and runs ping and traceroute, which change nothing. `operator` also changes the configuration and reboots the device. Neither sees secrets, manages users, changes its own password, or captures traffic. `admin` may do everything. `management` decides which services answer. On FortiOS, VRP, and EOS a role gives more or less, as the [platform reference](https://circuit.tako.id/reference/platforms#management-and-monitoring) says. On VRP, a `read-only` or `operator` user moves some commands to another level for the whole switch. On EOS, both see the configuration only as `show running-config sanitized`, and no user of either has logged in on a switch yet.
+     * The permissions of the user:
+     *
+     * - `read-only` reads the configuration and the state of the device. It can also use ping and traceroute, which do not change the device.
+     * - `operator` can also change the configuration and reboot the device.
+     * - `admin` has all permissions.
+     *
+     * `read-only` and `operator` cannot read secrets, manage users, change their passwords, or capture traffic. `management` sets the services that reply.
+     *
+     * On FortiOS, VRP, and EOS, a role can give different permissions. For the differences, refer to the [platform reference](https://circuit.tako.id/reference/platforms#management-and-monitoring). On VRP, if you write a `read-only` or `operator` user, Circuit moves some commands to a different level for the full switch. On EOS, these two roles can show the configuration only with `show running-config sanitized`. At this time, these two EOS roles are not tested on a switch.
      */
     role: "admin" | "operator" | "read-only";
-    /** The login password. */
+    /** The password for the login. */
     password: Secret;
-    /** Who the account is for. */
+    /** The person or the tool that uses the account. */
     description?: string;
     /**
-     * Public keys that can log in over SSH, as well as the password. Write each as the one line `ssh-keygen` writes in the `.pub` file, such as `ssh-ed25519 AAAAC3Nza... alice@laptop`. Never a private key. Circuit also logs in with one of these keys if it finds the private key in an SSH agent (1Password's or the system's) or in `~/.ssh/` on your computer. Otherwise it uses the password.
+     * The public keys that can log in through SSH. The password can also log in. Write each key as the one line that `ssh-keygen` writes in the `.pub` file, for example `ssh-ed25519 AAAAC3Nza... alice@laptop`. Do not write a private key.
+     *
+     * Circuit can also log in with one of these keys. It finds the private key in an SSH agent (of 1Password or of the system), or in `~/.ssh/`. If it does not find a private key, it uses the password.
      */
     ssh_keys?: readonly SshPublicKey[];
 };
 
 /** A TACACS+ server (RFC 8907). */
 export type TacacsServer = {
+    /** The address of the server. */
     address: IP;
-    /** The key the device and the server share. */
+    /** The key that the device and the server have. */
     secret_key: Secret;
-    /** The device's own address it sends from. On FortiOS, every server's is the same, on an interface of the VDOM `root`. On VRP, every TACACS+ server's is the same. On EOS, every server's in a VRF is the same: the first IPv4 address, or the only IPv6 address, of an interface there. */
+    /**
+     * The address of the device that sends the requests. On some platforms, more than one server must have the same source address:
+     *
+     * - FortiOS: all servers. The address is on an interface of the VDOM `root`.
+     * - VRP: all TACACS+ servers.
+     * - EOS: all servers in one VRF. It is the first IPv4 address, or the only IPv6 address, of an interface in that VRF.
+     */
     source_address?: IP;
 };
 
-/** A RADIUS server (RFC 2865, RFC 2866). `F` is the device's VRFs. */
+/** A RADIUS server (RFC 2865, RFC 2866). `F` is the VRFs of the device. */
 export type RadiusServer<F extends string = string> = TacacsServer & {
-    /** The VRF the device reaches the server through, from `routing.vrfs`. The main table when absent. */
+    /** The VRF that the device uses to connect to the server, from `routing.vrfs`. The default is the main routing table. */
     vrf?: F;
-    /** The UDP port for logins. 1812 when absent. On FortiOS, every server's is the same. */
+    /** The UDP port for logins. The default is 1812. On FortiOS, all servers must have the same port. */
     auth_port?: number;
-    /** The UDP port for accounting. 1813 when absent. */
+    /** The UDP port for accounting. The default is 1813. */
     acct_port?: number;
 };
 
 /**
- * Logins checked with TACACS+ or RADIUS servers. A name in `system.users` logs in on the device first. Any other name is checked with the servers, in order: the next one is asked only when one does not answer. Accounting goes to the same servers.
+ * The logins that TACACS+ or RADIUS servers authenticate. Write `tacacs` or `radius`, with one server or more.
+ *
+ * The device first authenticates the names in `system.users`. For all other names, it sends a request to the servers in sequence. If a server does not reply, the device tries the next server. The same servers get the accounting.
  */
 export type Aaa<F extends string = string> = {
-    /** TACACS+ servers. Not with `radius`. */
+    /** The TACACS+ servers. Do not write them together with `radius`. */
     tacacs?: readonly TacacsServer[];
-    /** RADIUS servers. Not with `tacacs`. */
+    /** The RADIUS servers. Do not write them together with `tacacs`. */
     radius?: readonly RadiusServer<F>[];
-    /** The role of every user a server accepts. On VRP, a level the server sends comes first. */
+    /** The role of all users that a server accepts. On VRP, if the server sends a level, that level replaces the role. */
     remote_role: User["role"];
-    /** What the device reports to the servers: each `login` and logout, and each `command` typed. Nothing when absent. */
+    /** The events that the device reports to the servers. `login` is each login and logout, and `command` is each command of a user. The default is no events. */
     accounting_events?: readonly ("login" | "command")[];
 };
 
-/** An OpenSSH public key line: its type, the key, then an optional comment. */
+/** The line of an OpenSSH public key: its type, the key, and an optional comment. */
 export type SshPublicKey = `${
     | "ssh-ed25519"
     | "ssh-rsa"
@@ -67,44 +86,42 @@ export type SshPublicKey = `${
     | "sk-ssh-ed25519@openssh.com"
     | "sk-ecdsa-sha2-nistp256@openssh.com"} ${string}`;
 
-/** A certificate the device presents or trusts. */
+/** A certificate that the device sends or trusts. */
 export type Certificate = {
-    /** The certificate, as a PEM file (`.pem` or `.crt`), with the path from the project root. It is public, so keep it in the repository. */
+    /** The certificate, as a PEM file (`.pem` or `.crt`). The path starts at the project root. The certificate is public, thus keep it in the repository. */
     certificate_file: string;
-    /** Its private key. Use `secretFile` for a PEM file, or `secret` for the PEM base64-encoded as one line. A certificate the device only trusts, such as a CA, has no private key. */
+    /** The private key of the certificate. For a PEM file, use `secretFile`. For the PEM in base64 on one line, use `secret`. If the device only trusts the certificate, such as the certificate of a CA, do not write a private key. */
     private_key?: Secret;
-    /**
-     * Where this CA publishes its certificate revocation list (RFC 5280 §5), over HTTP. The device fetches the list, fetches it again as it ages, and refuses a certificate the CA has revoked, such as an IPsec peer's. A CA's certificate only, without a private key. No list is checked when absent.
-     */
+    /** The HTTP address where this CA publishes its certificate revocation list (RFC 5280 §5). The device downloads the list, and downloads it again after some time. It rejects a certificate that the CA revoked, such as the certificate of an IPsec peer. Use this field only for the certificate of a CA, without a private key. If you do not write it, the device does not use a list. */
     crl_url?: `http://${string}`;
 };
 
 /**
- * Virtual domains (VDOMs), on FortiOS. They keep the device's own traffic apart from the traffic it routes. Everything is in `root` when absent.
+ * The virtual domains (VDOMs) of FortiOS. They keep the traffic of the device apart from the traffic that it routes. By default, all settings are in `root`.
  *
- * Turn on multi-VDOM mode by hand, not with a plan. It moves the whole configuration into `root` and ends every session.
+ * Enable multi-VDOM mode manually, not with a plan. This change moves the full configuration into `root`, and ends all sessions.
  */
 export type Vdoms<I extends string> = {
-    /** A VDOM for the device's own traffic. FortiGuard, NTP, DNS, and logging leave from it, by its own routes, so they never follow the default route of the routed traffic. Everything not listed here stays in `root`. */
+    /** A VDOM for the traffic that the device sends. FortiGuard, NTP, DNS, and logs use the routes of this VDOM. Thus they do not use the default route of the routed traffic. All settings that are not here stay in `root`. */
     management: {
-        /** Its name, such as `mgmt`. Not `root`. */
+        /** The name of the VDOM, for example `mgmt`. It cannot be `root`. */
         name: string;
-        /** The device's ports and interfaces in this VDOM. A LAG's member ports go with the LAG. Firewall, NAT, marking, and policy routing rules go in `root`, so none names these. */
+        /** The ports and interfaces in this VDOM. The member ports of a LAG go with the LAG. Firewall, NAT, marking, and policy routing rules go in `root`. Thus a rule cannot use these interfaces. */
         interfaces: readonly I[];
-        /** Its static routes, such as its own default route. */
+        /** The static routes of this VDOM, for example its default route. */
         static_routes?: readonly StaticRoute<I, never, never>[];
     };
 };
 
-/** A limit in packets per second. */
+/** A limit in packets for each second. */
 export type PacketRate = {
-    /** Packets per second. */
+    /** The number of packets for each second. */
     pps: number;
 };
 
-/** What may reach the CPU, by kind of packet. */
+/** The limits for traffic to the CPU, by type of packet. */
 export type CpuProtection = {
-    /** TCP packets with SYN set, which open connections. */
+    /** TCP packets with the SYN flag, which open connections. */
     tcp_syn?: PacketRate;
     /** TCP packets. */
     tcp?: PacketRate;
@@ -118,75 +135,84 @@ export type CpuProtection = {
     esp?: PacketRate;
     /** Fragments of IP packets. */
     fragments?: PacketRate;
-    /** IP packets of any other protocol. */
+    /** IP packets of all other protocols. */
     other_ip?: PacketRate;
     /** ARP frames. */
     arp?: PacketRate;
-    /** Frames of any other ethertype. */
+    /** Frames of all other ethertypes. */
     other_l2?: PacketRate;
 };
 
-/** Device-wide settings: the box itself. `U` is the device's user names, `C` its certificate names, `I` its ports and interfaces, `F` its VRFs. */
+/**
+ * The settings for the full device.
+ *
+ * - `U` is the user names of the device.
+ * - `C` is the certificate names of the device.
+ * - `I` is the ports and interfaces of the device.
+ * - `F` is the VRFs of the device.
+ */
 export type System<U extends string, C extends string, I extends string, F extends string = string> = {
-    /** The IANA time zone, for example `Asia/Jakarta`. The editor suggests every name. UTC when absent. */
+    /** The IANA time zone, for example `Asia/Jakarta`. The editor shows all the names. The default is UTC. */
     timezone?: TimeZone;
-    /** Shown at login. */
+    /** The text that a user sees at login. */
     banner?: string;
-    /** The release channel the device updates from. `stable` when absent. */
+    /** The release channel for the updates of the device. The default is `stable`. At this time, only RouterOS has this field. */
     release_channel?: ReleaseChannel;
-    /** How the device's own IP stack behaves. */
+    /** The settings of the IP stack of the device. */
     ip_stack?: {
-        /** Send ICMP redirects. Off when absent. */
+        /** Send ICMP redirects. The default is off. */
         icmp_redirects?: boolean;
-        /** Answer a TCP SYN flood with SYN cookies. Off when absent. */
+        /** Reply to a TCP SYN flood with SYN cookies. The default is off. */
         syn_cookies?: boolean;
     };
-    /** Alarms to raise at a different severity than the platform's default. Each key is the alarm's name as the platform spells it, such as `hwOpticalUnAuthorized` on VRP. */
+    /** The alarms with a severity that is not the default of the platform. Each key is the name of the alarm on the platform, for example `hwOpticalUnAuthorized` on VRP. */
     alarms?: Record<
         string,
         {
-            /** The severity it is raised at. */
+            /** The severity of the alarm. */
             severity: AlarmSeverity;
         }
     >;
-    /** The DNS resolvers the device uses. To answer DNS queries from others, see `services.dns_server`. */
+    /** The DNS resolvers that the device uses. To reply to the DNS queries of other hosts, use `services.dns_server`. */
     dns?: {
-        /** Resolvers, in order of preference. */
+        /** The resolvers, in sequence of preference. */
         servers: readonly IP[];
-        /** The VRF the device reaches them through, from `routing.vrfs`. The main table when absent. */
+        /** The VRF that the device uses to connect to the resolvers, from `routing.vrfs`. The default is the main routing table. */
         vrf?: F;
     };
-    /** How the device keeps time. To answer time queries from others, see `services.ntp_server`. */
+    /** The time sources of the device. To reply to the time queries of other hosts, use `services.ntp_server`. */
     ntp?: {
-        /** Time sources, by address (alone or with its length) or name, in order of preference. */
+        /** The time sources, in sequence of preference. Each is a name, or an address with or without its length. */
         servers: readonly string[];
-        /** The VRF the device reaches them through, from `routing.vrfs`. The main table when absent. */
+        /** The VRF that the device uses to connect to the time sources, from `routing.vrfs`. The default is the main routing table. */
         vrf?: F;
     };
-    /** Log messages kept on the device itself. To send them to collectors, see `monitoring.syslog`. */
+    /** The log messages that the device keeps. To send them to collectors, use `monitoring.syslog`. */
     logging?: {
-        /** Logs kept on the device's own storage, from `level` up. */
+        /** The logs in the storage of the device. They contain the messages of `level` and of higher severities. */
         local?: {
-            /** The least severe message kept. */
+            /** The lowest severity that the device keeps. */
             level: Severity;
-            /** How many rotated files to keep. */
+            /** The number of previous log files that the device keeps. */
             files?: number;
-            /** Lines in each file before it rotates. */
+            /** The maximum number of lines in each file. After that, the device starts a new file. */
             lines_per_file?: number;
         };
     };
-    /** Forward in hardware where the platform can. An interface may override it. */
+    /** Forward traffic in hardware, if the platform can do it. An interface can have a different setting. */
     hardware_offload?: boolean;
     /**
-     * How many packets per second of each kind may reach the device's CPU from its ports, to keep a flood from filling it. What passes a limit is dropped before the CPU. Traffic the hardware forwards on its own is not counted. A kind left out keeps the device's own limit. The device's own protection when absent.
+     * Limits on the packets from the ports to the CPU of the device, by type of packet. Thus a flood cannot fill the CPU. The device discards the packets above a limit before the CPU. Traffic that the hardware forwards does not count.
+     *
+     * If you do not write a type, that type keeps the limit of the device. The default is the default protection of the device. At this time, only FortiOS has this field. EOS has it only for `arp`.
      */
     cpu_protection?: CpuProtection;
-    /** Logins, keyed by user name. Circuit removes users not listed here. */
+    /** The users, by user name. Circuit removes all users that are not here. */
     users?: Named<U, User>;
-    /** Logins checked with TACACS+ or RADIUS servers, for names not in `users`. */
+    /** The logins that TACACS+ or RADIUS servers authenticate, for names that are not in `users`. */
     aaa?: Aaa<F>;
-    /** Certificates the device presents or trusts, keyed by name. `management.https` and `management.api_tls` use one by name. */
+    /** The certificates that the device sends or trusts, by name. `management.https` and `management.api_tls` refer to them by name. */
     certificates?: Named<C, Certificate>;
-    /** Virtual domains, on FortiOS only. Use them for a management VDOM apart from the routed traffic. */
+    /** The virtual domains, only on FortiOS. Use them to keep a management VDOM apart from the routed traffic. */
     vdoms?: Vdoms<I>;
 };

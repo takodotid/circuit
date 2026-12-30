@@ -1,5 +1,3 @@
-// The first fabric switch: members, the route servers, and the way in for management. The switches have no address on the peering LAN: they only carry it.
-
 import { as64500 } from "../../circuit";
 import { members } from "../../members";
 import { ix_1 } from "./site";

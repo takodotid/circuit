@@ -1,11 +1,8 @@
-// LLDP neighbors from `show lldp remote detail`, which spells each port in full. The short form abbreviates ports, `TGE1/3/3`, and pads columns, so a name with a space cannot be told apart there.
-
 import type { Neighbor } from "../../core/cabling";
 import { Catalog } from "../../core/catalog";
 import type { Device } from "../../model";
 
 export class RaisecomRosLldp {
-    /** A `<port> has N remotes:` line per port, then a block per remote of `Key: value` lines. A long value wraps onto lines that start with spaces, cut mid-word. A remote without a system name is named by its chassis ID. A port the catalog does not have, such as the out-of-band port, is left out. */
     static remotes(text: string, device: Device): Neighbor[] {
         const tidy = (port: string) => port.replace(/\s+/g, "").toLowerCase();
         const ports = new Map(

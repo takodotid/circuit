@@ -1,5 +1,3 @@
-// The types read each platform's models from here, so a model or port that does not exist fails to compile.
-
 import { models as eos } from "../platforms/eos/models";
 import { models as fortios } from "../platforms/fortios/models";
 import { models as junos } from "../platforms/junos/models";
@@ -7,38 +5,38 @@ import { models as raisecom } from "../platforms/raisecom-ros/models";
 import { models as routeros } from "../platforms/routeros/models";
 import { models as vrp } from "../platforms/vrp/models";
 
-/** What a model's hardware holds, where a real device held less than its datasheet lists. `circuit validate` checks a config against it. */
+/** The limits of the hardware of a model. They are here only if a real device had a lower limit than its datasheet shows. `circuit validate` compares the config with these limits. */
 export type ModelLimits = {
-    /** The most member ports one LAG may have. More is an error. */
+    /** The maximum number of member ports in one LAG. A higher number is an error. */
     readonly lag_members?: number;
-    /** About how many switch rules the switch chip held. More is a warning: a rule the chip cannot hold is invalid, and so is every rule after it, without a log line. */
+    /** The approximate number of switch rules that the switch chip can hold. A higher number causes a warning. If the chip cannot hold a rule, that rule and all rules after it have no effect. The device does not log this problem. */
     readonly switch_rules?: number;
-    /** How many distinct port ranges the switch rules held. More is a warning, for the same reason. */
+    /** The number of different port ranges that the switch rules can hold. A higher number causes a warning, for the same cause. */
     readonly switch_port_ranges?: number;
 };
 
-/** One model: its ports per class, how the platform spells a port, and what its hardware holds. */
+/** One model: the number of ports in each class, the port names of the platform, and the limits of the hardware. */
 export type ModelSpec = {
-    /** How the platform spells a port of each class. `{n}` is the position within the class; `{n+4}` and `{n-1}` shift it, because some platforms number every port in one run or count from 0. */
+    /** The port name of the platform for each class. `{n}` is the position in the class. `{n+4}` and `{n-1}` move the number, because some platforms count all ports together, or start at 0. */
     readonly spelling: Readonly<Record<string, string>>;
-    /** What the hardware held, where a real device held less than its datasheet. */
+    /** The limits of the hardware, if a real device had a lower limit than its datasheet shows. */
     readonly limits?: ModelLimits;
-    /** `false` when the model has no serial console, such as the RB5009: nothing is set for one, and `connection.console` is refused. A model has one when absent. */
+    /** `false` if the model does not have a serial console, such as the RB5009. Circuit then writes no console settings, and rejects `connection.console`. If you do not write this field, the model has a serial console. */
     readonly serial_console?: false;
 } & (
     | {
-          /** How many ports of each speed class, such as `{ "10g": 48 }`. A port is `<class>-<position>`, such as `10g-4`. */
+          /** The number of ports in each speed class, for example `{ "10g": 48 }`. The name of a port is `<class>-<position>`, for example `10g-4`. */
           readonly ports: Readonly<Record<string, number>>;
           readonly virtual?: never;
       }
     | {
           readonly ports?: never;
-          /** A virtual machine, such as MikroTik's CHR. Its ports are the machine's network adapters, as many as it has, and it has no bootloader of its own, so nothing is set for one. */
+          /** A virtual machine, such as the CHR of MikroTik. Its ports are the network adapters of the machine, and Circuit has no limit on their number. It does not have a bootloader, thus Circuit writes no bootloader settings. */
           readonly virtual: true;
       }
 );
 
-/** Every model of every platform: each platform's own list, in its folder under `src/platforms/`. */
+/** All models of all platforms. The list of each platform is in its folder in `src/platforms/`. */
 export const MODELS = { routeros, vrp, "raisecom-ros": raisecom, junos, fortios, eos } as const satisfies Record<
     string,
     Record<string, ModelSpec>
@@ -46,10 +44,10 @@ export const MODELS = { routeros, vrp, "raisecom-ros": raisecom, junos, fortios,
 
 type Models = typeof MODELS;
 
-/** The operating system of a device. It decides which adapter renders and applies the device. */
+/** The operating system of a device. It sets the adapter that renders and applies the config. */
 export type Platform = keyof Models;
 
-/** A hardware model the platform runs on. It decides which port names exist. */
+/** A hardware model of the platform. It sets the names of the ports. */
 export type Model<P extends Platform> = P extends Platform ? keyof Models[P] & string : never;
 
 type Upto<N extends number, A extends unknown[] = [], R = never> = A["length"] extends N
@@ -59,7 +57,7 @@ type SpecOf<P extends Platform, M extends string> = P extends Platform ? (M exte
 type PortsOf<P extends Platform, M extends string> = SpecOf<P, M> extends { ports: infer Ports } ? Ports : never;
 type SpellingOf<P extends Platform, M extends string> = SpecOf<P, M> extends { spelling: infer Spelling } ? Spelling : never;
 
-/** A port of the model, `<class>-<position>`: `10g-1` to `10g-48` on a model with 48 10G ports. On a virtual model, any position. */
+/** A port of the model, `<class>-<position>`. For example, a model with 48 ports of 10G has `10g-1` to `10g-48`. On a virtual model, all positions are correct. */
 export type PortName<P extends Platform, M extends string> =
     SpecOf<P, M> extends { virtual: true }
         ? `${keyof SpellingOf<P, M> & string}-${number}`
@@ -70,13 +68,13 @@ export type PortName<P extends Platform, M extends string> =
 const specOf = (platform: string, model: string): ModelSpec | undefined =>
     (MODELS as Record<string, Record<string, ModelSpec>>)[platform]?.[model];
 
-/** Every port a model has, in order. None for a virtual model, whose ports are the machine's adapters. */
+/** All ports of a model, in sequence. For a virtual model, the list is empty, because the ports are the adapters of the machine. */
 export function portsOf(platform: string, model: string): string[] {
     const ports = specOf(platform, model)?.ports ?? {};
     return Object.entries(ports).flatMap(([speed, count]) => Array.from({ length: count }, (_, i) => `${speed}-${i + 1}`));
 }
 
-/** Whether a name is a port of the model: one it has, or on a virtual model `<class>-<position>` of a class it spells. */
+/** True if the model has a port with this name. On a virtual model, all positions of a known class are correct. */
 export function isPort(platform: string, model: string, port: string): boolean {
     const spec = specOf(platform, model);
     if (!spec?.virtual) return portsOf(platform, model).includes(port);
@@ -85,12 +83,12 @@ export function isPort(platform: string, model: string, port: string): boolean {
     return kind !== undefined && kind in spec.spelling;
 }
 
-/** A port as the platform prints it, from the model's `spelling`: `10g-2` on a FG-3700D is `port6`. The port as written when the model has no spelling for it. */
+/** The port name of the platform. For example, `10g-2` on an FG-3700D is `port6`. If the model has no name for the port, the result is the initial name. */
 export function spell(platform: string, model: string, port: string): string {
     const [kind = "", n = ""] = port.split("-");
     const pattern = specOf(platform, model)?.spelling[kind];
     return pattern ? pattern.replace(/\{n([+-]\d+)?\}/g, (_, shift: string | undefined) => String(Number(n) + Number(shift ?? 0))) : port;
 }
 
-/** The platforms where a VLAN has no description: on Raisecom ROS and FortiOS it is only its number, and on EOS its number and its name. A VLAN interface holds its own. Circuit drops a VLAN's `description` there, as their renderers do. */
+/** The platforms where a VLAN does not have a description. In Raisecom ROS and FortiOS, a VLAN has only a number. In EOS, a VLAN has a number and a name. */
 export const VLANS_WITHOUT_DESCRIPTION: readonly Platform[] = ["raisecom-ros", "fortios", "eos"];

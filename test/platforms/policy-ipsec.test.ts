@@ -1,12 +1,9 @@
-// Policy-based IPsec tunnels, `firewall.ipsec`. RouterOS was proven on two CHRs with 7.24.6 (test/platforms/routeros-chr-ipsec.test.ts). FortiOS was proven on a FG-3700D with 6.2.2, against a second VDOM. The switches refuse them.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, PolicyIpsec } from "../../src/model";
 import { Platforms } from "../../src/platforms";
 import { Fixtures } from "../fixtures";
 
-/** A tunnel from the router fixture's uplink, for its servers' prefixes of both families. */
 const TUNNEL: PolicyIpsec = {
     description: "Branch office",
     local_address: "203.0.113.2",
@@ -20,7 +17,6 @@ const TUNNEL: PolicyIpsec = {
     esp: { encryption: "aes-256-cbc", integrity: "hmac-sha2-256-128", pfs_group: 19, lifetime: 3600 },
 };
 
-/** A fixture's device with these tunnels. */
 function withTunnels(fixture: string, ipsec: Record<string, PolicyIpsec>): Device {
     const device = Fixtures.device(fixture);
     return { ...device, firewall: { ...device.firewall, ipsec } };
@@ -30,7 +26,7 @@ const routeros = Platforms.get("routeros");
 const options = { secrets: false, rollback: 10 };
 const messages = (device: Device) => Checks.run([device], undefined).map((finding) => finding.message);
 
-test("RouterOS writes a profile, a proposal, a peer, and an identity of the tunnel's name, and a policy for each selector, and plans nothing against its own render", () => {
+test("RouterOS writes a profile, a proposal, a peer, an identity, and a policy for each selector, and the plan against its render is empty", () => {
     const desired = routeros.render(withTunnels("platforms--example-router", { "branch-1": TUNNEL }));
 
     expect(desired).toContain(`/ip ipsec profile
@@ -67,7 +63,7 @@ test("RouterOS writes AES-GCM in ESP without a hash, no PFS as none, certificate
     expect(routeros.plan(desired, desired, options).steps).toEqual([]);
 });
 
-test("RouterOS finds the policy of an IPv4 host by its whole prefix, which a bare address would miss", () => {
+test("RouterOS finds the policy of an IPv4 host by its full prefix, because a search for only the address fails", () => {
     const host = { ...TUNNEL, traffic_selectors: [{ local_prefix: "198.51.100.65/32", remote_prefix: "203.0.113.128/25" }] } as PolicyIpsec;
     const withHost = routeros.render(withTunnels("platforms--example-router", { "branch-1": host }));
     const without = routeros.render(Fixtures.device("platforms--example-router"));
@@ -77,7 +73,7 @@ test("RouterOS finds the policy of an IPv4 host by its whole prefix, which a bar
     );
 });
 
-test("RouterOS adds a tunnel's entries in order, and removes them in the reverse order", () => {
+test("RouterOS adds the entries of a tunnel in sequence, and removes them in the opposite sequence", () => {
     const without = routeros.render(Fixtures.device("platforms--example-router"));
     const withTunnel = routeros.render(withTunnels("platforms--example-router", { "branch-1": TUNNEL }));
 
@@ -102,7 +98,7 @@ test("RouterOS adds a tunnel's entries in order, and removes them in the reverse
     ]);
 });
 
-test("RouterOS refuses AES-GCM in IKE, an address it doesn't hold or holds in a VRF, and a CA beside another or not there", () => {
+test("RouterOS rejects AES-GCM in IKE, a missing address, an address in a VRF, a second CA, and a missing CA", () => {
     const device = withTunnels("platforms--example-router", {
         default: {
             ...TUNNEL,
@@ -141,17 +137,17 @@ test("RouterOS refuses AES-GCM in IKE, an address it doesn't hold or holds in a 
 
     expect(routeros.unsupported(device)).toEqual(
         expect.arrayContaining([
-            "firewall.ipsec.default: the name of RouterOS's own IPsec profile and proposal, which the tunnel's take. Write another name",
-            "firewall.ipsec.default.ike.encryption aes-256-gcm: RouterOS's IKE has no AES-GCM. Write aes-128-cbc or aes-256-cbc, with integrity",
-            "firewall.ipsec.branch-2.local_address 198.51.100.129, on interfaces.vlan_interface.guests in VRF guests: RouterOS runs IKE in the main table only (TRAPS.md)",
-            "firewall.ipsec.branch-3.local_address 192.0.2.77: no port or interface of the device holds it",
-            "firewall.ipsec.branch-4.ca_certificate missing-ca: no certificate of system.certificates has that name",
-            "firewall.ipsec.branch-3.ca_certificate branch-ca: RouterOS takes a peer's certificate that any certificate it holds signed, and it holds syslog-ca too. Keep branch-ca the only certificate without a private key",
+            "firewall.ipsec.default: The default IPsec profile and proposal of RouterOS have this name. Write a different name.",
+            "firewall.ipsec.default.ike.encryption aes-256-gcm: The IKE of RouterOS has no AES-GCM. Write aes-128-cbc or aes-256-cbc, with integrity.",
+            "firewall.ipsec.branch-2.local_address 198.51.100.129: interfaces.vlan_interface.guests has this address in VRF guests, and RouterOS runs IKE only in the main routing table. Write an address that is not in a VRF.",
+            "firewall.ipsec.branch-3.local_address 192.0.2.77: No port or interface of the device has this address. Write an address of the device.",
+            "firewall.ipsec.branch-4.ca_certificate missing-ca: No certificate in system.certificates has that name. Add the certificate, or correct the name.",
+            "firewall.ipsec.branch-3.ca_certificate branch-ca: RouterOS accepts the certificate of a peer if one of its certificates signed it. It also holds syslog-ca. Keep branch-ca the only certificate without a private key.",
         ])
     );
 });
 
-test("RouterOS refuses a policy-based tunnel beside a fast_path rule, whose flows would skip the tunnel's policies", () => {
+test("RouterOS rejects a policy-based tunnel in a config with a `fast_path` rule, because its flows bypass the policies of the tunnel", () => {
     const device = withTunnels("platforms--example-router", { "branch-1": TUNNEL });
     device.firewall = {
         ...device.firewall,
@@ -159,15 +155,15 @@ test("RouterOS refuses a policy-based tunnel beside a fast_path rule, whose flow
     };
 
     expect(routeros.unsupported(device)).toContain(
-        "firewall.ipsec beside a fast_path rule, whose flows skip IPsec's policies: take fast_path off"
+        "firewall.ipsec with a fast_path rule: The flows of that rule skip the IPsec policies. Remove fast_path."
     );
 });
 
-test("Junos, VRP, and Raisecom ROS refuse a policy-based tunnel, since the switches don't encrypt what they forward", () => {
+test("Junos, VRP, and Raisecom ROS reject a policy-based tunnel, because the switches do not encrypt transit traffic", () => {
     for (const fixture of ["platforms--example-aggregation-switch", "platforms--example-switch", "platforms--example-core-switch"]) {
         const device = withTunnels(fixture, { "branch-1": TUNNEL });
         expect(Platforms.get(device.platform).unsupported(device)).toContainEqual(
-            expect.stringMatching(/^firewall\.ipsec, IPsec: .* does not encrypt the traffic it forwards$/)
+            expect.stringMatching(/^firewall\.ipsec[:,] .*(?:cannot|does not) encrypt the traffic (?:that )?it forwards/)
         );
     }
 });
@@ -176,7 +172,6 @@ const fortios = Platforms.get("fortios");
 
 const sent = (desired: string, current: string) => fortios.plan(desired, current, options).steps.flatMap((step) => step.send);
 
-/** A tunnel from the firewall fixture's uplink, for its servers and its lab host. */
 const FORTIOS_TUNNEL: PolicyIpsec = {
     ...TUNNEL,
     local_address: "203.0.113.10",
@@ -186,7 +181,6 @@ const FORTIOS_TUNNEL: PolicyIpsec = {
     ],
 };
 
-/** The tunnel's phases as the FG-3700D on 6.2.2 printed them, with names and addresses replaced: `peertype any`, the key encrypted, no `keylife` at its default. */
 const FORTIOS_PRINTED = `config vpn ipsec phase1
     edit "branch-1"
         set interface "uplink"
@@ -222,8 +216,7 @@ end
 
 const phases = /^config vpn ipsec phase[12]\n[\s\S]*?^end\n/gm;
 
-// Against a second VDOM over a link between the two, both selectors' SAs came up, and pings crossed both ways in ESP, with a key, then with certificates.
-test("FortiOS writes a phase 1 and a phase 2 for each selector, and a policy that sends each selector's traffic into the tunnel, ahead of the forward chain", () => {
+test("FortiOS writes a phase 1, a phase 2 for each selector, and a policy that sends the traffic into the tunnel before the forward chain", () => {
     const device = withTunnels("platforms--example-firewall", { "branch-1": FORTIOS_TUNNEL });
     const desired = fortios.render(device);
 
@@ -284,8 +277,7 @@ end
     ).toEqual([]);
 });
 
-// With certificates, the firewall printed no `peertype peer`, as for a route-based tunnel.
-test("FortiOS writes a policy-based tunnel's certificate, its CA's user peer, and no liveness checks, and adds its entries before the policies that name them", () => {
+test("FortiOS writes the certificate of a policy-based tunnel, the user peer of its CA, and no liveness checks, before the policies that use them", () => {
     const tunnel = {
         ...FORTIOS_TUNNEL,
         pre_shared_key: undefined,
@@ -308,7 +300,7 @@ test("FortiOS writes a policy-based tunnel's certificate, its CA's user peer, an
     expect(titles).toEqual(["user peer", "vpn ipsec phase1", "vpn ipsec phase2", "firewall address", "firewall policy"]);
 });
 
-test("FortiOS refuses IPv6 in a policy-based tunnel, a local prefix no interface leads to, and a name too long for its phase 2s", () => {
+test("FortiOS rejects IPv6 in a policy-based tunnel, a local prefix without an interface, and a name that is too long for its phase 2 names", () => {
     const device = withTunnels("platforms--example-firewall", {
         "branch-1": TUNNEL,
         "branch-2": { ...FORTIOS_TUNNEL, traffic_selectors: [{ local_prefix: "10.20.0.0/16", remote_prefix: "203.0.113.0/26" }] },
@@ -319,14 +311,14 @@ test("FortiOS refuses IPv6 in a policy-based tunnel, a local prefix no interface
     });
 
     expect(fortios.unsupported(device).filter((gap) => gap.startsWith("firewall.ipsec"))).toEqual([
-        "firewall.ipsec.branch-1.local_address, no interface holds 203.0.113.2",
-        "firewall.ipsec.branch-1.traffic_selectors[1], IPv6: a FortiOS 6.2 policy-based tunnel carries IPv4 only. Write a route-based tunnel in interfaces.ipsec",
-        "firewall.ipsec.branch-2.traffic_selectors[0].local_prefix 10.20.0.0/16: no interface has a network in it or holding it, and no static route inside it leaves through one. FortiOS's policy for the tunnel names the interfaces this traffic arrives on",
-        "firewall.ipsec.a-tunnel-whose-name-has-34-letters, a name of 34 characters: its last phase 2, a-tunnel-whose-name-has-34-letters-1, passes the 35 the platform takes",
+        "firewall.ipsec.branch-1.local_address: No interface has the address 203.0.113.2. Write the address of an interface.",
+        "firewall.ipsec.branch-1.traffic_selectors[1]: A policy-based tunnel on FortiOS 6.2 transmits IPv4 only. For IPv6, write a route-based tunnel in interfaces.ipsec.",
+        "firewall.ipsec.branch-2.traffic_selectors[0].local_prefix 10.20.0.0/16: The FortiOS policy for the tunnel must name the interfaces from which this traffic comes. No interface has a network that overlaps this prefix, and no static route in it goes through an interface. Write a prefix of an interface or of a static route.",
+        "firewall.ipsec.a-tunnel-whose-name-has-34-letters: This name has 34 characters. The name of its last phase 2, a-tunnel-whose-name-has-34-letters-1, is longer than the maximum of 35. Write a shorter name.",
     ]);
 });
 
-test("validate takes whole prefixes of one family, at least one selector, and no traffic two selectors share", () => {
+test("validate accepts full prefixes of one family, one selector or more, and no overlap between two selectors", () => {
     const device = withTunnels("platforms--example-router", {
         "branch-1": {
             ...TUNNEL,
@@ -342,15 +334,15 @@ test("validate takes whole prefixes of one family, at least one selector, and no
 
     expect(messages(device)).toEqual(
         expect.arrayContaining([
-            "firewall.ipsec.branch-1.traffic_selectors[0].local_prefix 198.51.100.65/26 has bits past its length: write 198.51.100.64/26",
-            "firewall.ipsec.branch-1.traffic_selectors[1]: local_prefix 198.51.100.64/26 and remote_prefix 2001:db8:300::/48 differ in family",
-            "firewall.ipsec.branch-2.traffic_selectors is empty: write the local_prefix and remote_prefix whose traffic the tunnel carries",
-            "firewall.ipsec.branch-3.traffic_selectors[0] takes traffic that firewall.ipsec.branch-1.traffic_selectors[2] takes too, from 198.51.100.0/24 to 203.0.113.192/26: the device would send it through either. Narrow one of them",
+            "firewall.ipsec.branch-1.traffic_selectors[0].local_prefix 198.51.100.65/26 has bits after its length. Write 198.51.100.64/26.",
+            "firewall.ipsec.branch-1.traffic_selectors[1]: local_prefix 198.51.100.64/26 and remote_prefix 2001:db8:300::/48 are of different families. Write two IPv4 prefixes or two IPv6 prefixes.",
+            "firewall.ipsec.branch-2.traffic_selectors is empty. Write the local_prefix and the remote_prefix of the traffic that goes through the tunnel.",
+            "firewall.ipsec.branch-3.traffic_selectors[0] selects the traffic from 198.51.100.0/24 to 203.0.113.192/26, and firewall.ipsec.branch-1.traffic_selectors[2] also selects it. Only one tunnel can select a packet. Make one of the prefixes smaller.",
         ])
     );
 });
 
-test("a tunnel between two of our devices has the same selectors at the far end, each from its own side", () => {
+test("a tunnel between two devices has the same selectors at the far end, with the local and remote prefixes swapped", () => {
     const near = withTunnels("platforms--example-router", { "branch-1": TUNNEL });
     const far: Device = {
         ...Fixtures.device("platforms--example-router"),
@@ -369,6 +361,6 @@ test("a tunnel between two of our devices has the same selectors at the far end,
     } as Device;
 
     expect(Checks.run([near, far], undefined).map((finding) => finding.message)).toContain(
-        "firewall.ipsec.branch-1: traffic_selectors take 2001:db8:20::/64 to 2001:db8:300::/48, and branch-01 firewall.ipsec.hq has no selector from 2001:db8:300::/48 to 2001:db8:20::/64. Write the same selectors at both ends, each from its own side"
+        "firewall.ipsec.branch-1: traffic_selectors has 2001:db8:20::/64 to 2001:db8:300::/48, but branch-01 firewall.ipsec.hq has no selector from 2001:db8:300::/48 to 2001:db8:20::/64. Write the same selectors at the two ends, with local_prefix and remote_prefix interchanged."
     );
 });

@@ -1,5 +1,3 @@
-// dc-1: the facts its devices write.
-
 export const dc_1 = literal({
     timezone: "Asia/Jakarta",
     addresses: {

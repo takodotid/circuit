@@ -1,5 +1,3 @@
-// BPDU guard, root guard, a port out of spanning tree, DHCP snooping, ARP inspection, and RA guard (RFC 6105). The RouterOS lines are as a CCR2216 with RouterOS 7.24.6 exported them, and the edge ports as a CHR did. The Junos statements are as a QFX5100 with Junos 21.4R3 printed them after a commit. The VRP lines went into a CE6855's candidate (V200R005), which was cleared.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device } from "../../src/model";
@@ -7,7 +5,6 @@ import { Platforms } from "../../src/platforms";
 
 const options = { secrets: false, rollback: 10 };
 
-/** A switch with an access port toward a host and a trunk toward the router, both guarded. */
 function guarded(platform: string, model: string, access: string, trunk: string): Device {
     return {
         name: "sw-01",
@@ -37,7 +34,7 @@ const sent = (platform: string, desired: string, current: string) =>
 
 const messages = (device: Device) => Checks.run([device], undefined, { experimental: true }).map((finding) => finding.message);
 
-test("RouterOS sets them on the bridge and its ports, and sets them back to no when they go", () => {
+test("RouterOS sets the guards on the bridge and its ports, and sets them back to no when the config does not have them", () => {
     const routeros = Platforms.get("routeros");
     const device = guarded("routeros", "CCR2216-1G-12XS-2XQ", "25g-3", "25g-4");
     const desired = routeros.render(device);
@@ -64,7 +61,7 @@ test("RouterOS sets them on the bridge and its ports, and sets them back to no w
     ]);
 });
 
-test("RouterOS takes a port out of spanning tree as an edge port, and removes the bridge filter rules it wrote for that before", () => {
+test("RouterOS removes a port from spanning tree as an edge port, and removes the bridge filter rules that it wrote before", () => {
     const routeros = Platforms.get("routeros");
     const device = guarded("routeros", "CCR2216-1G-12XS-2XQ", "25g-3", "25g-4");
     device.interfaces!.ethernet!["25g-5"] = { access_vlan: "servers", stp: false };
@@ -75,7 +72,6 @@ test("RouterOS takes a port out of spanning tree as an edge port, and removes th
     expect(desired).toContain(port);
     expect(desired).not.toContain("/interface bridge filter");
 
-    // The bridge's own BPDUs pass both rules (TRAPS.md).
     const rule = 'comment="sfp28-5 out of spanning tree" dst-mac-address=01:80:C2:00:00:00/FF:FF:FF:FF:FF:FF';
     const before = [
         desired.replace(port, port.replace(" edge=yes", "")),
@@ -92,7 +88,7 @@ test("RouterOS takes a port out of spanning tree as an edge port, and removes th
     expect(sent("routeros", desired, desired)).toEqual([]);
 });
 
-test("Junos guards each port and VLAN, and names every port's DHCP trust, as the switch prints them", () => {
+test("Junos puts the guards on each port and VLAN, and writes the DHCP trust of all ports, as the switch prints them", () => {
     const junos = Platforms.get("junos");
     const device = guarded("junos", "QFX5100-48S-6Q", "10g-37", "10g-38");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
@@ -117,7 +113,7 @@ test("Junos guards each port and VLAN, and names every port's DHCP trust, as the
     expect(sent("junos", desired, desired)).toEqual([]);
 });
 
-test("VRP sends them only with --experimental, guards every edge port or none, and has no RA guard", () => {
+test("VRP sends the guards only with `--experimental`, puts them on all edge ports or on no port, and has no RA guard", () => {
     const vrp = Platforms.get("vrp");
     const device = guarded("vrp", "CE6855-48S6Q-HI", "10g-40", "10g-41");
     const desired = vrp.render(device);
@@ -133,25 +129,25 @@ test("VRP sends them only with --experimental, guards every edge port or none, a
         "interfaces.ethernet.10g-41.dhcp_trusted",
     ]);
     expect(vrp.unsupported(device)).toEqual([
-        "switching.ra_guard, V200R005 has no RA guard and no ND snooping",
-        "interfaces.ethernet.10g-41.ra_trusted, V200R005 has no RA guard and no ND snooping",
+        "switching.ra_guard: V200R005 has no RA guard and no ND snooping. Remove it.",
+        "interfaces.ethernet.10g-41.ra_trusted: V200R005 has no RA guard and no ND snooping. Remove it.",
     ]);
 
     device.interfaces!.ethernet!["10g-42"] = { access_vlan: "servers", stp: { edge: true } };
     expect(vrp.unsupported(device)).toContain(
-        "interfaces.ethernet.10g-42.stp without bpdu_guard, the platform guards every edge port or none: write it on each"
+        "interfaces.ethernet.10g-42.stp without bpdu_guard: The switch has one setting for all edge ports. Write bpdu_guard on each of them."
     );
 });
 
-test("Raisecom ROS sets root guard on the port, BPDU guard and DHCP snooping only with --experimental, and has no RA guard", () => {
+test("Raisecom ROS sets root guard on the port, sets BPDU guard and DHCP snooping only with `--experimental`, and has no RA guard", () => {
     const raisecom = Platforms.get("raisecom-ros");
     const device = guarded("raisecom-ros", "RAX721-C-6C48", "10g-1", "10g-2");
     const desired = raisecom.render(device);
 
     expect(raisecom.unsupported(device)).toEqual([
-        "interfaces.ethernet.10g-2.stp, BPDU guard shuts down any port the switch finds to be an edge port: write edge: true or false",
-        "switching.ra_guard, ROS 6.5.2 has no RA guard: its ND snooping checks router solicitations, not advertisements",
-        "interfaces.ethernet.10g-2.ra_trusted, ROS 6.5.2 has no RA guard: its ND snooping checks router solicitations, not advertisements",
+        "interfaces.ethernet.10g-2.stp with BPDU guard: BPDU guard disables each port that the switch finds to be an edge port. Write edge: true or edge: false.",
+        "switching.ra_guard: ROS 6.5.2 has no RA guard. Its ND snooping checks router solicitations, not router advertisements. Remove this field.",
+        "interfaces.ethernet.10g-2.ra_trusted: ROS 6.5.2 has no RA guard. Its ND snooping checks router solicitations, not router advertisements. Remove this field.",
     ]);
     expect(raisecom.experimental?.(device)).toEqual([
         "switching.dhcp_snooping",
@@ -163,13 +159,16 @@ test("Raisecom ROS sets root guard on the port, BPDU guard and DHCP snooping onl
     expect(desired).toContain("spanning-tree enable\nspanning-tree bpduguard enable\nip dhcp snooping\n");
 });
 
-test("FortiOS refuses them", () => {
+test("FortiOS rejects the guards", () => {
     expect(Platforms.get("fortios").unsupported(guarded("fortios", "FG-3700D", "10g-1", "10g-2"))).toEqual(
-        expect.arrayContaining(["switching.dhcp_snooping, ports are routed", "interfaces.ethernet.10g-2.ra_trusted, ports are routed"])
+        expect.arrayContaining([
+            "switching.dhcp_snooping: FortiOS routes all ports, and does not switch. Remove it.",
+            "interfaces.ethernet.10g-2.ra_trusted: FortiOS routes all ports, and does not switch. Remove it.",
+        ])
     );
 });
 
-test("validate says what each guard needs", () => {
+test("validate shows the settings that each guard needs", () => {
     const device = guarded("junos", "QFX5100-48S-6Q", "10g-37", "10g-38");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
     device.switching = { vlans: device.switching!.vlans };
@@ -179,16 +178,16 @@ test("validate says what each guard needs", () => {
 
     expect(messages(device)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-37.stp.bpdu_guard is for a port that faces hosts: write edge: true beside it",
-            "interfaces.ethernet.10g-37.stp guards a port while spanning tree is off on the device: write switching.stp",
-            "interfaces.ethernet.10g-38.dhcp_trusted needs switching.dhcp_snooping: write dhcp_snooping: true there",
-            "interfaces.ethernet.10g-38.ra_trusted needs switching.ra_guard: write ra_guard: true there",
-            "interfaces.ethernet.10g-39.dhcp_trusted is on a member of uplink: write it on the LAG",
+            "interfaces.ethernet.10g-37.stp.bpdu_guard is only for a port that connects to hosts. Write edge: true in stp.",
+            "interfaces.ethernet.10g-37.stp has a guard, but the device does not run spanning tree. Write switching.stp.",
+            "interfaces.ethernet.10g-38.dhcp_trusted has no effect without DHCP snooping. Write dhcp_snooping: true in switching.",
+            "interfaces.ethernet.10g-38.ra_trusted has no effect without RA guard. Write ra_guard: true in switching.",
+            "interfaces.ethernet.10g-39.dhcp_trusted is on a member of uplink. Write it on the LAG.",
         ])
     );
 });
 
-test("ARP inspection checks each VLAN that Junos snoops, needs snooping, is experimental on Raisecom ROS, and is refused where neither Junos nor VRP builds it", () => {
+test("ARP inspection runs on all VLANs on Junos, needs DHCP snooping, is experimental on Raisecom ROS, and is an error on RouterOS and FortiOS", () => {
     const device = guarded("junos", "QFX5100-48S-6Q", "10g-37", "10g-38");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
     device.switching!.arp_inspection = true;
@@ -204,7 +203,7 @@ test("ARP inspection checks each VLAN that Junos snoops, needs snooping, is expe
         ["fortios", "FG-3700D"],
     ] as const) {
         const refused = Platforms.get(platform).unsupported({ ...device, platform, model });
-        expect(refused.some((message) => message.startsWith("switching.arp_inspection, "))).toBe(true);
+        expect(refused.some((message) => message.startsWith("switching.arp_inspection: "))).toBe(true);
     }
     expect(Platforms.get("raisecom-ros").experimental?.({ ...device, platform: "raisecom-ros", model: "RAX721-C-6C48" })).toContain(
         "switching.arp_inspection"
@@ -212,5 +211,5 @@ test("ARP inspection checks each VLAN that Junos snoops, needs snooping, is expe
 
     device.switching = { vlans: device.switching!.vlans, arp_inspection: true };
     device.interfaces!.ethernet!["10g-38"] = { trunk_vlans: ["servers", "storage"] };
-    expect(messages(device)).toContain("switching.arp_inspection checks what DHCP snooping saw: write dhcp_snooping: true beside it");
+    expect(messages(device)).toContain("switching.arp_inspection uses the data of DHCP snooping. Write dhcp_snooping: true in switching.");
 });

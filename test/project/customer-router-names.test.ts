@@ -1,5 +1,3 @@
-// A DHCP client's default routes and a WireGuard interface's own packets name routing tables, and UPnP names interfaces.
-
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,16 +41,16 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-test("a table or an interface the device does not declare is named", () => {
+test("the error shows a table or an interface that the device does not declare", () => {
     expect(stopped).toEqual([
-        "sites/home/cpe-01.ts:24: cpe-01: interfaces.ethernet.1g-1.dhcp_client.default_routes[1].routing_table: no table biznet2. Did you mean biznet?",
-        "sites/home/cpe-01.ts:46: cpe-01: interfaces.wireguard.wg1.routing_table: no table biznet2. Did you mean biznet?",
-        "cpe-01: services.upnp.internal: no interface lan9",
+        "sites/home/cpe-01.ts:24: cpe-01: interfaces.ethernet.1g-1.dhcp_client.default_routes[1].routing_table: the device has no table biznet2. The nearest name is biznet.",
+        "sites/home/cpe-01.ts:46: cpe-01: interfaces.wireguard.wg1.routing_table: the device has no table biznet2. The nearest name is biznet.",
+        "cpe-01: services.upnp.internal: the device has no interface lan9.",
     ]);
 });
 
-test("a table only a DHCP client fills is not empty", () => {
+test("a table that only a DHCP client fills is not empty", () => {
     const device = { ...router(["biznet"]), interfaces: { ethernet: router(["biznet"]).interfaces.ethernet } };
     const findings = Checks.run([JSON.parse(JSON.stringify(device))], undefined).map((finding) => finding.message);
-    expect(findings.filter((message) => message.includes("nothing installs routes"))).toEqual([]);
+    expect(findings.filter((message) => message.includes("the table gets no routes"))).toEqual([]);
 });

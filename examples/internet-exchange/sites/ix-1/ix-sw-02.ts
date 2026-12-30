@@ -1,5 +1,3 @@
-// The second fabric switch: more members, and the link to the first.
-
 import { as64500 } from "../../circuit";
 import { members } from "../../members";
 import { ix_1 } from "./site";

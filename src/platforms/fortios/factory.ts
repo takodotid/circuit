@@ -1,7 +1,4 @@
-// What every FortiGate running 6.2 is shipped with, which the plan neither reads nor removes.
-
 export class FortiOsFactory {
-    /** Addresses that policies and profiles of the factory name. */
     static readonly ADDRESSES = [
         "none",
         "login.microsoftonline.com",
@@ -106,7 +103,6 @@ export class FortiOsFactory {
         "webproxy",
     ];
 
-    /** The device's own certificates, which the factory makes for each device. */
     static readonly CERTIFICATES = [
         "Fortinet_CA_SSL",
         "Fortinet_CA_Untrusted",

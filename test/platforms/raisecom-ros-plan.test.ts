@@ -4,8 +4,7 @@ import { Fixtures } from "../fixtures";
 
 const coreSwitch = Fixtures.device("platforms--example-core-switch");
 
-// Seen on a RAX721: an access group with its notify view, an SNMPv3 user as localized keys, and `portswitch` on a switched LAG.
-test("example-core-switch plans nothing against how the device prints it", () => {
+test("the plan of example-core-switch is empty for the output of the device", () => {
     const adapter = Platforms.get("raisecom-ros");
     const rendered = adapter.render(coreSwitch);
     const printed = rendered
@@ -25,8 +24,7 @@ test("example-core-switch plans nothing against how the device prints it", () =>
     expect(plan.steps.flatMap((step) => step.show)).toEqual([]);
 });
 
-// The device refuses `no storm-control mode`, and kbps is its default.
-test("a Raisecom port leaving storm control in pps returns to kbps", () => {
+test("a Raisecom port without storm control in pps goes back to kbps", () => {
     const adapter = Platforms.get("raisecom-ros");
     const current = ["interface tengigabitethernet 1/3/12", "storm-control mode pps", "storm-control broadcast pps 1000"].join("\n");
     const desired = ["interface tengigabitethernet 1/3/12", "shutdown"].join("\n");
@@ -36,8 +34,7 @@ test("a Raisecom port leaving storm control in pps returns to kbps", () => {
     expect(sent).not.toContain("no storm-control mode");
 });
 
-// A port set back to auto prints it, though auto is the default. The device refuses `no duplex auto`.
-test("a Raisecom port's speed and duplex at auto plan nothing", () => {
+test("the speed and duplex of a Raisecom port at auto give an empty plan", () => {
     const adapter = Platforms.get("raisecom-ros");
     const desired = ["interface tengigabitethernet 1/3/12", "shutdown"].join("\n");
     const current = ["interface tengigabitethernet 1/3/12", "duplex auto", "speed auto", "shutdown"].join("\n");

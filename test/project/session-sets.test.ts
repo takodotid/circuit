@@ -1,5 +1,3 @@
-// An interface set that a PPPoE server's sessions join stays a set in the model, since the device names each session's interface only when it comes up. Other sets are written out as their interfaces.
-
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -61,7 +59,7 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-test("a set the sessions join stays a set, and another is written out as its interfaces", () => {
+test("an interface set that the PPPoE sessions join stays a set, and a different set becomes its interfaces", () => {
     const firewall = read.networks[0]?.devices["bng-01"]?.firewall;
 
     expect(firewall?.interface_sets).toEqual({ subscribers: [] });

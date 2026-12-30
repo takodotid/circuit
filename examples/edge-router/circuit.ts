@@ -1,5 +1,3 @@
-// The network, AS64500: its own address space, its BGP communities, and the checks Circuit runs on it.
-
 import { importsFiltered } from "./lib/checks";
 
 export const as64500 = circuit({
@@ -15,16 +13,17 @@ export const as64500 = circuit({
     sites: {
         "pop-1": {
             description:
-                "The point of presence: a router with an IP transit and an internet exchange, and a broadband gateway for the homes nearby.",
+                "The first point of presence. One router connects to an IP transit and an internet exchange, and a broadband gateway connects the homes.",
         },
         "pop-2": {
-            description: "A second point of presence: one router at another internet exchange, with a transit customer and a few servers.",
+            description:
+                "The second point of presence. One router connects to a different internet exchange, a transit customer, and some servers.",
         },
         "pop-3": {
-            description: "A small point of presence in the next town: one router, linked to pop-1, with the homes of an apartment block.",
+            description: "The third point of presence. One router connects the homes of an apartment block to pop-1.",
         },
         "office-1": {
-            description: "A business customer's office on the OLT, whose router AS64500 runs for the customer.",
+            description: "The office. Its router connects to the OLT of pop-1.",
         },
     },
     checks: {

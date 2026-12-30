@@ -1,5 +1,3 @@
-// Hardware ACLs and the firewall's chains on VRP, against what a CE6855 on V200R005C00SPC800 printed. Addresses are from documentation ranges.
-
 import { expect, test } from "bun:test";
 import type { AclRule, Device } from "../../src/model";
 import { Vrp } from "../../src/platforms/vrp/index";
@@ -49,7 +47,6 @@ const rules: AclRule[] = [
     { description: "Anything else", then: "drop" },
 ];
 
-// What a CE6855 printed for these rules, committed with `commit trial` on a spare port.
 const printed = [
     "acl name ctest-acl advance",
     " rule 5 permit tcp source 192.0.2.0 0.0.0.255 destination 198.51.100.1 0 destination-port eq 22",
@@ -94,7 +91,7 @@ const printed = [
     "#",
 ];
 
-test("a hardware ACL renders as the switch prints it, one ACL for each family", () => {
+test("a hardware ACL renders as the switch prints it, with one ACL for each family", () => {
     const device = withAcl(rules);
     const rendered = vrp.render(device);
 
@@ -106,7 +103,7 @@ test("a hardware ACL renders as the switch prints it, one ACL for each family", 
     expect(vrp.experimental(device)).toEqual([]);
 });
 
-test("a port binds only the families its ACL has rules for, and a rule the other family can't match is left out", () => {
+test("a port binds only the families that its ACL has rules for, and each family gets only the rules that it can match", () => {
     const device = withAcl([{ if: { src: "192.0.2.0/24" }, then: "drop" }]);
     const rendered = vrp.render(device);
 
@@ -116,7 +113,7 @@ test("a port binds only the families its ACL has rules for, and a rule the other
     expect(rendered).not.toContain("traffic-filter ipv6");
 });
 
-test("a rule that repeats an earlier match is left out, since the switch refuses it and the earlier one decides", () => {
+test("VRP does not write a rule with the same match as a rule before it, because the switch uses the first rule", () => {
     const rendered = vrp.render(
         withAcl([
             { if: { protocol: "tcp", dst_port: 22 }, then: "accept" },
@@ -130,21 +127,20 @@ test("a rule that repeats an earlier match is left out, since the switch refuses
     );
 });
 
-test("the switch's printed ACL and port plan nothing against the render", () => {
+test("the ACL and the port that the switch printed give an empty plan", () => {
     const rendered = vrp.render(withAcl(rules));
     const port = rendered.slice(
         rendered.indexOf("interface 10GE1/0/1\n"),
         rendered.indexOf("#", rendered.indexOf("interface 10GE1/0/1\n")) + 1
     );
     const desired = `${printed.join("\n")}\n${port}\n`;
-    // The port's filters as the switch printed them, each with a space after it.
     const current = desired.replace(/^( traffic-filter .*)$/gm, "$1 ");
 
     expect(rendered).toContain(port);
     expect(vrp.plan(desired, current, options).steps).toEqual([]);
 });
 
-test("a rule that changes is undone first, and its description is sent again", () => {
+test("VRP removes a changed rule first, and sends its description again", () => {
     const current = "acl name ctest-acl advance\n rule 5 permit tcp destination-port eq 22\n rule 5 description SSH\n rule 10 deny ip\n#\n";
     const desired =
         "acl name ctest-acl advance\n rule 5 permit tcp destination-port eq 443\n rule 5 description SSH\n rule 10 deny ip\n#\n";
@@ -158,7 +154,7 @@ test("a rule that changes is undone first, and its description is sent again", (
     ]);
 });
 
-test("a description changes in place, and goes with the rule it belongs to", () => {
+test("VRP changes a description in the rule, and removes the description together with the rule", () => {
     const current = "acl name ctest-acl advance\n rule 5 permit tcp destination-port eq 22\n rule 5 description SSH\n rule 10 deny ip\n#\n";
 
     expect(sent(current.replace("description SSH", "description Secure shell"), current)).toEqual([
@@ -178,7 +174,7 @@ test("a description changes in place, and goes with the rule it belongs to", () 
     ]);
 });
 
-test("an ACL a port lets go of is removed by its name after the port", () => {
+test("VRP removes an ACL by its name after it removes the ACL from the port", () => {
     const current = [
         "acl name ctest-acl advance",
         " rule 5 deny ip",
@@ -202,7 +198,7 @@ test("an ACL a port lets go of is removed by its name after the port", () => {
     ]);
 });
 
-test("what a traffic filter can't hold is refused", () => {
+test("VRP rejects the settings that a traffic filter cannot have", () => {
     const device = withAcl(
         [
             { if: { vlan: "servers", src: "192.0.2.0/24" }, then: "drop" },
@@ -213,14 +209,14 @@ test("what a traffic filter can't hold is refused", () => {
     );
 
     expect(vrp.unsupported(device)).toEqual([
-        "switching.acls.ctest-acl[0].if.vlan, an IP ACL on the switch matches no VLAN",
-        "switching.acls.ctest-acl[1].rate, a traffic filter only permits or denies",
-        "switching.acls.ctest-acl[2].if, ports with protocol icmp: only TCP and UDP have ports",
-        "interfaces.ethernet.10g-1.ingress_acl with ethertypes, which the switch filters with a layer 2 ACL of its own",
+        "switching.acls.ctest-acl[0].if.vlan: An IP ACL on the switch cannot match a VLAN. Remove vlan.",
+        "switching.acls.ctest-acl[1].rate: A traffic filter on the switch only accepts or drops packets. Remove rate.",
+        "switching.acls.ctest-acl[2].if, ports with protocol icmp: Only TCP and UDP have ports. Remove the ports, or write tcp or udp.",
+        "interfaces.ethernet.10g-1.ingress_acl with ethertypes: The switch filters ethertypes with a different ACL, of layer 2. Remove one of the two.",
     ]);
 });
 
-test("a LAG member takes no ACL, and an ACL name the switch refuses is refused", () => {
+test("VRP rejects an ACL on a LAG member, and an ACL name that the switch rejects", () => {
     const device = withAcl([{ then: "drop" }]);
     const member: Device = {
         ...device,
@@ -232,12 +228,12 @@ test("a LAG member takes no ACL, and an ACL name the switch refuses is refused",
     };
 
     expect(vrp.unsupported(member)).toEqual([
-        "switching.acls.123, a name the switch refuses: up to 32 characters, starting with a letter or digit",
-        "interfaces.ethernet.40g-1.ingress_acl on a LAG member: the switch filters no port of a LAG",
+        "switching.acls.123: The switch does not accept this name. Write a maximum of 32 characters, with a letter or a digit first, and not only digits.",
+        "interfaces.ethernet.40g-1.ingress_acl on a LAG member: The switch does not filter the ports of a LAG. Remove ingress_acl.",
     ]);
 });
 
-test("each firewall chain is refused with what stands in its way", () => {
+test("VRP rejects each firewall chain and gives the cause", () => {
     const chains: Device = {
         ...switchDevice,
         firewall: {
@@ -249,9 +245,9 @@ test("each firewall chain is refused with what stands in its way", () => {
 
     expect(vrp.unsupported(chains)).toEqual([
         "firewall.address_sets",
-        "firewall.filter.input, V200R005 filters traffic to the switch only with a blacklist, which drops what it lists; management.allow guards SSH and SNMP",
-        "firewall.filter.forward, the switch's traffic filter checks what it switches as well as what it routes: use switching.acls on the ports",
-        "firewall.filter.output, the switch filters nothing it sends itself",
-        "firewall.tcp_mss, which the platform does not build",
+        "firewall.filter.input: V200R005 filters traffic to the switch only with a blacklist, which drops the traffic in its list. To control access to SSH and SNMP, use management.allow.",
+        "firewall.filter.forward: The traffic filter of the switch also applies to the traffic that it switches. Use switching.acls on the ports.",
+        "firewall.filter.output: The switch does not filter the traffic that it sends. Remove output.",
+        "firewall.tcp_mss: Circuit does not have this for this platform. Remove it.",
     ]);
 });

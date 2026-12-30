@@ -1,5 +1,3 @@
-// Junos users and the login classes Circuit writes for their roles (#484). The printed lines are how a QFX5100 on 21.4R3-S8.5 printed the classes with `display set`, committed with `commit confirmed` and a test user of each, with the test's names replaced.
-
 import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -37,7 +35,6 @@ set system login class circuit-operator deny-commands "(^clear)|(^file)|(^load (
 set system login class circuit-operator allow-configuration "system login message"
 set system login class circuit-operator deny-configuration "(snmp community)|(snmp trap-group)"`;
 
-/** The switch with an admin, a read-only user, and an operator, and TACACS+ logins as operators. */
 const withUsers: Device = {
     ...aggregationSwitch,
     system: {
@@ -47,7 +44,6 @@ const withUsers: Device = {
     },
 };
 
-/** The render as the switch prints it: passwords hashed, each user's number added. */
 function printed(rendered: string): string {
     return `set version 21.4R3-S8.5
 set system login user monitor uid 2001
@@ -60,7 +56,7 @@ ${rendered
 
 const sent = (desired: string, current: string) => platform.plan(desired, current, options).steps.flatMap((step) => step.send);
 
-test("a class is written for each role a user or a server's users take, admin aside, as the switch prints it", () => {
+test("Junos writes a class for each role of the users and of the AAA users, but not for admin, as the switch prints it", () => {
     const rendered = platform.render(withUsers);
     const classes = rendered
         .split("\n")
@@ -73,7 +69,6 @@ test("a class is written for each role a user or a server's users take, admin as
     expect(rendered).toContain("set system login user remote class circuit-operator\n");
     expect(rendered).toContain("set system login user netops class super-user\n");
 
-    // Admins alone take Junos's own super-user, and no class is written.
     const admins: Device = {
         ...aggregationSwitch,
         system: { ...aggregationSwitch.system, users: { root: aggregationSwitch.system!.users!.root! } },
@@ -81,12 +76,12 @@ test("a class is written for each role a user or a server's users take, admin as
     expect(platform.render(admins)).not.toContain("system login class");
 });
 
-test("a switch that runs the config plans nothing", () => {
+test("the plan is empty if the switch has the config", () => {
     const desired = platform.render(withUsers);
     expect(sent(desired, printed(desired))).toEqual([]);
 });
 
-test("users of Junos's own read-only and operator classes move to Circuit's", () => {
+test("users with the read-only and operator classes of Junos get the classes of Circuit", () => {
     const desired = platform.render(withUsers);
     const before = printed(desired)
         .split("\n")
@@ -106,7 +101,7 @@ test("users of Junos's own read-only and operator classes move to Circuit's", ()
     ]);
 });
 
-test("a hand change to a class is reset, and a class no role takes is removed", () => {
+test("Circuit resets a class that a person changed manually, and deletes a class that no role uses", () => {
     const desired = platform.render(withUsers);
     const changed = printed(desired)
         .replace('allow-commands "(^ping)|(^traceroute)"', 'allow-commands "(^ping)|(^traceroute)|(^ssh)"')

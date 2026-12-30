@@ -14,15 +14,11 @@ import { EosTunnels } from "./tunnels";
 import { portsOf } from "../../config/models";
 import type { Device, Lag, Port, Routed, Vrrp } from "../../model";
 
-/** The whole configuration, in the form `show running-config` prints it: blocks indented three spaces, lines in the order a session takes them. */
 export class EosRender {
-    /** The line that ends a banner's text. A banner can't hold it as a line of its own. */
     static readonly BANNER_END = "EOF";
 
-    /** The routing model the render is written for. */
     static readonly ROUTING_MODEL = "multi-agent";
 
-    /** A forced speed as EOS prints it, by Circuit's speed. */
     static readonly SPEEDS = {
         "100m": "100full",
         "1g": "1000full",
@@ -33,30 +29,23 @@ export class EosRender {
         "100g": "100gfull",
     } as const;
 
-    /** The VLAN a port is in when nothing says otherwise: the native VLAN of a trunk. */
     static readonly DEFAULT_VLAN = 1;
 
-    /** VLAN 1's name from the factory default. */
     static readonly DEFAULT_VLAN_NAME = "default";
 
-    /** A port's spanning-tree priority when not set, which EOS doesn't print. */
     static readonly DEFAULT_PORT_PRIORITY = 128;
 
-    /** A storm-control threshold that holds nothing back. */
     static readonly FULL_PERCENT = 100;
 
-    /** EOS's own router advertisements: the most seconds between two, and how long hosts use the router as their gateway. */
     static readonly RA_INTERVAL = 200;
     static readonly RA_LIFETIME = 1800;
     static readonly MS_PER_SECOND = 1000;
 
-    /** EOS's own VRRP priority and seconds between advertisements, as RFC 5798 has them. */
     static readonly VRRP_PRIORITY = 100;
     static readonly VRRP_INTERVAL = 1;
 
     private readonly lines: string[] = [];
 
-    /** The ports LLDP runs on. */
     private readonly lldp: Set<string>;
 
     private constructor(private readonly device: Device) {
@@ -68,13 +57,10 @@ export class EosRender {
         render.system();
         render.switching();
         render.vrfs();
-        // Lists, class maps, and policy maps exist before an interface takes them, and VRFs before the control plane's list names them.
         render.lines.push(...EosAcls.lines(device), ...EosQos.lines(device));
         render.interfaces();
         render.routing();
-        // A route-map exists before a routing protocol takes it.
         render.lines.push(...EosPolicies.lines(device), ...EosIgp.lines(device), ...EosBgp.lines(device));
-        // These name interfaces and VRFs, which exist by now.
         render.lines.push(...EosDhcpServer.lines(device), ...EosMonitoring.lines(device), ...EosAccess.lines(device));
         return `${render.lines.join("\n")}\n`;
     }
@@ -90,7 +76,6 @@ export class EosRender {
     private system(): void {
         const system = this.device.system;
 
-        // EVPN runs only under multi-agent, the only model from EOS 4.32. A switch on another model takes it at its next reload.
         this.line(`service routing protocols model ${EosRender.ROUTING_MODEL}`);
         this.line(`hostname ${this.device.name}`);
         if (system?.timezone) this.line(`clock timezone ${system.timezone}`);
@@ -102,18 +87,14 @@ export class EosRender {
 
         if (switching?.stp?.mode) this.line(`spanning-tree mode ${switching.stp.mode}`);
         if (switching?.stp?.priority !== undefined) {
-            // MSTP, the default mode, sets the priority of its instance 0, which every VLAN is in.
             const instance = (switching.stp.mode ?? "mstp") === "mstp" ? "mst 0 " : "";
             this.line(`spanning-tree ${instance}priority ${switching.stp.priority}`);
         }
 
-        // LLDP runs on every port unless it is turned off: off when it runs on none.
         if (!EosRender.lldpRuns(this.device)) this.line("no lldp run");
 
-        // A VLAN range for routed ports comes before any VLAN or routed port takes an ID from it.
         this.lines.push(...EosSwitching.lines(this.device));
 
-        // VLAN 1 is there from the factory default, named `default`, and doesn't print until it is named otherwise.
         for (const name of EosSwitching.vlanOrder(this.device)) {
             const vlan = switching!.vlans![name]!;
             if (!(vlan.id === EosRender.DEFAULT_VLAN && name === EosRender.DEFAULT_VLAN_NAME))
@@ -121,7 +102,6 @@ export class EosRender {
         }
     }
 
-    /** Every port of the model, in order: a port the config doesn't list is shut down. Then LAGs, loopbacks, and VLAN interfaces. */
     private interfaces(): void {
         const listed = new Map(Derive.ports(this.device));
         const lldpOff = EosRender.lldpRuns(this.device) ? ["no lldp transmit", "no lldp receive"] : [];
@@ -167,7 +147,6 @@ export class EosRender {
         this.lines.push(...EosTunnels.lines(this.device));
     }
 
-    /** What the routing protocols, sFlow, QoS, lists, and the DHCP server put in the block of a port, a LAG, or a VLAN interface. Each gives nothing where it has nothing. */
     private extras(name: string): string[] {
         return [
             ...EosIgp.interfaceLines(this.device, name),
@@ -178,7 +157,6 @@ export class EosRender {
         ];
     }
 
-    /** What routes on a port, a LAG, or an interface. Its VRF comes first, as EOS prints it, then its addresses, uRPF, router advertisements where the link has hosts, VRRP, and DHCP relay. */
     private routed(name: string, settings: Routed, onLink: boolean): string[] {
         const lines = [...(settings.vrf ? [`vrf ${settings.vrf}`] : []), ...EosRender.addresses(settings.addresses)];
 
@@ -188,7 +166,6 @@ export class EosRender {
                 lines.push(`${family === "ipv4" ? "ip" : "ipv6"} verify unicast source reachable-via ${mode === "strict" ? "rx" : "any"}`);
         }
 
-        // EOS advertises on every link with an IPv6 address until told not to.
         if (onLink && Derive.hasFamily(settings, "ipv6")) lines.push(...EosRender.routerAdvertisement(settings.ipv6_ra));
         for (const vrrp of settings.vrrp ?? []) lines.push(...EosRender.vrrp(vrrp));
 
@@ -205,7 +182,6 @@ export class EosRender {
         return lines;
     }
 
-    /** Router advertisements as EOS prints them: a value at EOS's own default doesn't print. */
     private static routerAdvertisement(ra: Routed["ipv6_ra"]): string[] {
         if (!ra) return ["ipv6 nd ra disabled"];
         if (ra === true) return [];
@@ -218,7 +194,6 @@ export class EosRender {
         if (ra.other_config) lines.push("ipv6 nd other-config-flag");
 
         for (const prefix of ra.prefixes ?? []) {
-            // EOS takes both lifetimes or neither: the unsupported check refuses one alone.
             const lifetimes = prefix.valid_lifetime === undefined ? "" : ` ${prefix.valid_lifetime} ${prefix.preferred_lifetime}`;
             lines.push(
                 `ipv6 nd prefix ${Address.canonical(prefix.prefix)}${lifetimes}${prefix.disable_autoconfiguration ? " no-autoconfig" : ""}`
@@ -230,7 +205,6 @@ export class EosRender {
         return lines;
     }
 
-    /** A VRRP group. EOS preempts unless told not to, and prints `no vrrp N peer authentication` for each group. */
     private static vrrp(vrrp: Vrrp): string[] {
         const { id } = vrrp;
         const lines: string[] = [];
@@ -243,7 +217,6 @@ export class EosRender {
         return lines;
     }
 
-    /** A port's lines. A LAG's member takes its LAG and nothing it carries: the LAG carries it. */
     private port(port: string, settings: Port): string[] {
         const lines = [...EosRender.description(settings.description)];
         if (settings.speed) lines.push(`speed forced ${EosRender.SPEEDS[settings.speed]}`);
@@ -256,13 +229,11 @@ export class EosRender {
         return [...lines, ...this.carries(port, settings)];
     }
 
-    /** What a port or a LAG carries: its MTU and what routes on it when it routes, or its VLANs, spanning tree, storm control, and MAC limit when it switches. A port or LAG that switches nothing is routed. */
     private carries(name: string, settings: Port | Lag): string[] {
         if (!EosNames.isSwitched(settings))
             return [...(settings.mtu === undefined ? [] : [`mtu ${settings.mtu}`]), "no switchport", ...this.routed(name, settings, true)];
 
         return [
-            // A QinQ port's VLAN lines are its tunnel's: EosSwitching writes them, and a trunk's translations after the trunk.
             ...(settings.qinq_vlan === undefined ? this.vlans(settings) : []),
             ...EosSwitching.interfaceLines(this.device, name),
             ...EosRender.stp(settings.stp),
@@ -276,7 +247,6 @@ export class EosRender {
         const idOf = (vlan: string) => vlans[vlan]!.id;
 
         if (settings.access_vlan !== undefined) {
-            // VLAN 1 is every port's own: EOS doesn't print it.
             const id = idOf(settings.access_vlan);
             return id === EosRender.DEFAULT_VLAN ? [] : [`switchport access vlan ${id}`];
         }
@@ -284,14 +254,12 @@ export class EosRender {
         const lines: string[] = [];
         const trunk = (settings.trunk_vlans ?? []).map(idOf);
         const native = settings.native_vlan === undefined ? undefined : idOf(settings.native_vlan);
-        // Untagged frames are in the native VLAN, VLAN 1 when none is set. When VLAN 1 is carried tagged, its frames stay tagged.
         if (native !== undefined && native !== EosRender.DEFAULT_VLAN) lines.push(`switchport trunk native vlan ${native}`);
         if (native === undefined && trunk.includes(EosRender.DEFAULT_VLAN)) lines.push("switchport trunk native vlan tag");
         lines.push(`switchport trunk allowed vlan ${trunk.length ? EosNames.runs(trunk).join(",") : "none"}`, "switchport mode trunk");
         return lines;
     }
 
-    /** A port's own spanning tree. `false` sends no BPDU and drops those that arrive. A port is an edge port when EOS finds no BPDU on it, unless `edge` says. */
     private static stp(stp: Port["stp"]): string[] {
         if (stp === false) return ["spanning-tree bpdufilter enable"];
         if (stp === undefined || stp === true) return [];
@@ -306,7 +274,6 @@ export class EosRender {
         return lines;
     }
 
-    /** A threshold in percent or in packets per second. At 100 percent nothing is held back, and EOS doesn't print it. */
     private static stormControl(storm: Port["storm_control"]): string[] {
         return (["broadcast", "multicast", "unknown_unicast"] as const).flatMap((kind) => {
             const threshold = storm?.[kind];
@@ -317,7 +284,6 @@ export class EosRender {
         });
     }
 
-    /** Port security in protect mode: frames from a MAC address past the limit are dropped, and the port stays up. EOS's own mode, shutdown, takes the port down. One address when no maximum is set. */
     private static macLimit(limit: number): string[] {
         return [
             "switchport port-security violation protect",
@@ -325,7 +291,6 @@ export class EosRender {
         ];
     }
 
-    /** The ports LLDP runs on: a port's own `lldp`, or else `switching.lldp`, where a LAG stands for its members. */
     private static lldpPorts(device: Device): Set<string> {
         const lldp = device.switching?.lldp;
         const listed = new Set(lldp === true || lldp === undefined ? [] : lldp.interfaces);
@@ -335,7 +300,6 @@ export class EosRender {
         return new Set(ports.map(([name]) => name));
     }
 
-    /** LLDP runs on the switch while it runs on any port. */
     private static lldpRuns(device: Device): boolean {
         return device.switching?.lldp === true || EosRender.lldpPorts(device).size > 0;
     }
@@ -344,7 +308,6 @@ export class EosRender {
         return text === undefined ? [] : [`description ${text}`];
     }
 
-    /** IPv4 first: EOS takes the first IPv4 address as primary and prints each later one as `secondary`. */
     private static addresses(addresses: Port["addresses"]): string[] {
         const plain = (addresses ?? []).flatMap((entry) => (typeof entry === "string" ? [entry] : []));
         const ipv4 = plain.filter((address) => Address.family(address) === "ipv4");
@@ -356,14 +319,12 @@ export class EosRender {
         ];
     }
 
-    /** Each VRF, which exists before an interface is put in it. */
     private vrfs(): void {
         for (const [name, vrf] of Object.entries(this.device.routing?.vrfs ?? {})) {
             if (vrf) this.block(`vrf instance ${name}`, EosRender.description(vrf.description));
         }
     }
 
-    /** IP routing is on in a table once an interface there other than the management port has an address of the family, or a static route there is for it. Then the static routes, and the relay's Option 82, which is one setting for every relay. */
     private routing(): void {
         const routes = this.device.routing?.static_routes ?? [];
         const holders = Derive.holders(this.device).filter(({ kind, name }) => !(kind === "ethernet" && EosNames.isManagement(name)));
@@ -384,7 +345,6 @@ export class EosRender {
             const through = route.interface === undefined ? [] : [EosNames.of(this.device, route.interface)];
             const hop = route.blackhole ? ["Null0"] : route.next_hop ? [Address.canonical(Address.host(route.next_hop))] : [];
             const distance = route.distance === undefined ? [] : [String(route.distance)];
-            // A route's name is one word: the unsupported check refuses a description with a space.
             const name = route.description === undefined ? [] : ["name", route.description];
             this.line(
                 [

@@ -149,3 +149,5 @@ MANRS
 CISA
 SLP
 PWid
+Rica
+Aluxis

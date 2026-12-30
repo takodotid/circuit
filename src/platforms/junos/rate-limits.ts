@@ -1,14 +1,9 @@
 import { Derive } from "../../core/derive";
 import type { Device, Rate } from "../../model";
 
-/** What a rate limit, and an ACL rule's rate, can't be here. */
 export class JunosRateLimits {
-    /** The burst a refusal suggests for a policer, in seconds at its rate. */
     private static readonly SUGGESTED_BURST_SECONDS = 0.01;
 
-    /**
-     * A policer needs a burst. What arrives is policed in the switching family's input filter, which a port has one of. What leaves is shaped on a port: on a LAG the QFX shapes each member to the rate, and a VLAN interface has no shaper (Juniper's QFX port shaping page).
-     */
     static gaps(device: Device): string[] {
         const found: string[] = [];
 
@@ -16,32 +11,44 @@ export class JunosRateLimits {
             const settings = kind === "lag" ? device.interfaces?.lag?.[name] : device.interfaces?.ethernet?.[name];
             const one = Derive.oneRate(rateLimit.input);
             const input = one && Derive.limit(one);
-            // Juniper's QFX pages on tricolor marking and on rewrite rules.
             if (rateLimit.input && !one)
                 found.push(
-                    `${where}.rate_limit.input, two rates: a QFX5100's two-rate policer gives what passes above cir a loss priority, and only a rewrite rule writes a DSCP by it, which rewrites every packet of each class. Write one rate`
+                    `${where}.rate_limit.input: The limit has two rates. A QFX5100 gives the packets above cir a loss priority. Only a rewrite rule writes a DSCP from it, and that rule changes all packets of each class. Write one rate.`
                 );
 
             if (input) {
-                if (kind === "vlan_interface") found.push(`${where}.rate_limit.input, on a VLAN interface, which is not built yet`);
+                if (kind === "vlan_interface")
+                    found.push(
+                        `${where}.rate_limit.input: Circuit does not build this on a VLAN interface at this time. Write it on the ports of the VLAN.`
+                    );
                 else if (!settings?.access_vlan && !settings?.trunk_vlans)
-                    found.push(`${where}.rate_limit.input, on a port or LAG that switches no VLAN, which is not built yet`);
+                    found.push(
+                        `${where}.rate_limit.input: The port or LAG switches no VLAN, and Circuit does not build this there at this time. Remove it.`
+                    );
 
                 const port = kind === "ethernet" ? device.interfaces?.ethernet?.[name] : undefined;
-                if (port?.ingress_acl) found.push(`${where}.rate_limit.input with an ingress_acl, the port takes one filter`);
-                if (settings?.ethertypes) found.push(`${where}.rate_limit.input with ethertypes, the port takes one filter`);
-                if (settings?.bound_to) found.push(`${where}.rate_limit.input with bound_to, the port takes one filter`);
+                if (port?.ingress_acl)
+                    found.push(
+                        `${where}.rate_limit.input: The port also has ingress_acl, and Junos accepts one filter on a port. Write only one of them.`
+                    );
+                if (settings?.ethertypes)
+                    found.push(
+                        `${where}.rate_limit.input: The port also has ethertypes, and Junos accepts one filter on a port. Write only one of them.`
+                    );
+                if (settings?.bound_to)
+                    found.push(
+                        `${where}.rate_limit.input: The port also has bound_to, and Junos accepts one filter on a port. Write only one of them.`
+                    );
                 if (input.burst === undefined) found.push(JunosRateLimits.noBurst(`${where}.rate_limit.input`, input.rate));
             }
 
-            // `commit check` passes a port's shaping-rate, but `show class-of-service` marks it ignored (TRAPS.md).
             if (rateLimit.output)
                 found.push(
-                    `${where}.rate_limit.output, which a QFX5100 doesn't keep: Junos ignores a port's shaping-rate there. Limit it where the traffic comes in, or on the far device`
+                    `${where}.rate_limit.output: On a QFX5100, Junos ignores the shaping-rate of a port. Limit the traffic on its input port, or on the device at the other end.`
                 );
             if (rateLimit.per_prefix)
                 found.push(
-                    `${where}.rate_limit.per_prefix, which a QFX5100 can't police: Junos ignores prefix-action, its policer for each prefix, there`
+                    `${where}.rate_limit.per_prefix: On a QFX5100, Junos ignores prefix-action, which is its policer for each prefix. Remove it.`
                 );
         }
 
@@ -55,9 +62,8 @@ export class JunosRateLimits {
         return found;
     }
 
-    /** A rate without the burst a policer needs, with a burst to write: 10 ms at the rate. */
     private static noBurst(where: string, rate: Rate): string {
         const burst = (Derive.bitsPerSecond(rate) * JunosRateLimits.SUGGESTED_BURST_SECONDS) / Derive.BITS_PER_BYTE;
-        return `${where} without bc, the platform's policer needs a burst: write { cir: "${rate}", bc: ${burst} }, 10 ms at the rate, or a burst of your own`;
+        return `${where}: The limit has no bc, and a Junos policer needs a burst. Write { cir: "${rate}", bc: ${burst} }, which is 10 ms at the rate, or use a different burst.`;
     }
 }

@@ -1,5 +1,3 @@
-// A metro router, a MikroTik CCR2216, linked to ring-02 by a short span of dark fiber, and to ring-03 by a long one. OSPF carries its loopback and the bandwidth and admin groups of its links, and LDP labels each loopback. Two pseudowires leave here, each in a tunnel whose path CSPF computes: the TV station's to studio 2 at ring-03, and the hospital's to its clinic at ring-02.
-
 import { as64500 } from "../../circuit";
 
 export default as64500.device({
@@ -40,7 +38,6 @@ export default as64500.device({
 
     switching: {
         vlans: {
-            // Each customer's port and its pseudowire, alone in one VLAN.
             tv: { id: 401, description: "TV station, studios 1 and 2" },
             hospital: { id: 402, description: "Hospital, main site and clinic" },
         },
@@ -48,7 +45,6 @@ export default as64500.device({
 
     routing: {
         router_id: "10.255.1.1",
-        // OSPF tells every router of the ring the bandwidth each link has left for tunnels, and its admin groups.
         ospf: {
             areas: {
                 "0.0.0.0": {
@@ -63,7 +59,6 @@ export default as64500.device({
         },
         mpls: {
             ldp: { lsr_id: "10.255.1.1", interfaces: ["100g-1", "100g-2"] },
-            // Tunnels may reserve 40G of each link. Every router of the ring writes the same admin groups.
             rsvp_te: {
                 admin_groups: { "dark-fiber": 0, wave: 1, protected: 2, "low-latency": 3 },
                 interfaces: {
@@ -71,7 +66,6 @@ export default as64500.device({
                     "100g-2": { bandwidth: "40G", admin_groups: ["dark-fiber"] },
                 },
                 tunnels: {
-                    // The TV station comes first: its tunnel takes the bandwidth of any other, and no other takes its own. It reserves 10G along the shortest path off the carrier's wave, the direct link. Should that link fail, it moves at once to its path around the ring, which it holds ready.
                     "ring-03": {
                         description: "TV station, to studio 2",
                         destination: "10.255.1.3",
@@ -91,7 +85,6 @@ export default as64500.device({
                         hold_priority: 0,
                         record_route: true,
                     },
-                    // The hospital's video consults keep to the short span. While it is down, the tunnel takes a path that shares no link with it.
                     "ring-02": {
                         description: "Hospital, to its clinic",
                         destination: "10.255.1.2",

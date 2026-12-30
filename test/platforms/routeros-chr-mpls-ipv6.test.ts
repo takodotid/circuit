@@ -1,12 +1,9 @@
-// LDP for IPv6 (RFC 7552) and vpnv6 (RFC 4659) on the three CHRs, the first linked to the other two. OSPF carries the IPv4 and IPv6 loopbacks, and the link to the third has link-local IPv6 addresses alone. LDP runs for IPv4, for both families, with policies, and over IPv4 with targets. The PEs carry a VRF as vpnv4 and vpnv6, then LDP runs for IPv4 again. Skipped without the three CHRs.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-/** Each CHR's SSH, as `host:port`. Each has the user `operator`, with the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const pChr = process.env.CIRCUIT_TEST_CHR;
 const firstPeChr = process.env.CIRCUIT_TEST_CHR_B;
 const secondPeChr = process.env.CIRCUIT_TEST_CHR_C;
@@ -15,10 +12,8 @@ const password = process.env.CIRCUIT_TEST_CHR_PASSWORD ?? "";
 const repo = join(import.meta.dir, "..", "..");
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-chr-mpls-ipv6-")));
 
-/** A test applies to three routers, and waits for OSPF and LDP. */
 const TEST_MS = 300_000;
 
-/** How long OSPF and LDP have to come up, or labels to go. */
 const WAIT_MS = 90_000;
 
 const POLL_MS = 3000;
@@ -26,14 +21,12 @@ const POLL_MS = 3000;
 const ROUTERS = ["p-01", "pe-01", "pe-02"] as const;
 type Router = (typeof ROUTERS)[number];
 
-/** Each router's loopback addresses: its LSR ID and its IPv6 transport address. */
 const LOOPBACK: Record<Router, { v4: string; v6: string }> = {
     "p-01": { v4: "192.0.2.101", v6: "2001:db8:ffff::101" },
     "pe-01": { v4: "192.0.2.102", v6: "2001:db8:ffff::102" },
     "pe-02": { v4: "192.0.2.103", v6: "2001:db8:ffff::103" },
 };
 
-/** Each router's links, by port, with their addresses. */
 const LINKS: Record<Router, Record<string, string[]>> = {
     "p-01": { "virtual-2": ["192.0.2.17/30", "2001:db8:0:12::1/64"], "virtual-3": ["192.0.2.21/30"] },
     "pe-01": { "virtual-2": ["192.0.2.18/30", "2001:db8:0:12::2/64"] },
@@ -44,32 +37,25 @@ const MANAGEMENT: Record<Router, string> = { "p-01": "10.0.0", "pe-01": "10.0.1"
 
 type Pe = "pe-01" | "pe-02";
 
-/** Each PE's addresses in the VRF bank, on a loopback there. */
 const BANK: Record<Pe, { v4: string; v6: string }> = {
     "pe-01": { v4: "198.51.100.1", v6: "2001:db8:101::1" },
     "pe-02": { v4: "198.51.100.2", v6: "2001:db8:101::2" },
 };
 
-/** The VRF's route distinguisher and its one route target. */
 const BANK_TARGET = "64500:101";
 
-/** p-01's IPv6 address on its link to pe-01, the first hop from pe-01. */
 const FIRST_HOP = "2001:db8:0:12::1";
 
-/** The prefixes LDP's policies tell apart, in both families: the loopbacks, and the links. */
 const PREFIXES = {
     loopbacks: ["192.0.2.96/27", "2001:db8:ffff::/64"],
     links: ["192.0.2.16/28", "2001:db8:0:12::/64"],
 };
 
-/** pe-01's link to p-01, IPv4 and IPv6, as `/mpls ldp remote-mapping` prints them. pe-02 gives a label for each too. */
 const FIRST_LINK_V4 = "192.0.2.16/30";
 const FIRST_LINK_V6 = "2001:db8:0:12::/64";
 
-/** The lowest label LDP gives: 0 to 15 are reserved (RFC 3032). */
 const FIRST_DYNAMIC_LABEL = 16;
 
-/** Runs Circuit from the sources in the lab project, and prints what it printed, so the job's log shows each plan. */
 function circuit(...args: string[]): { status: number | null; output: string } {
     const run = spawnSync("bun", [join(repo, "src", "cli", "index.ts"), ...args], {
         cwd: folder,
@@ -81,7 +67,6 @@ function circuit(...args: string[]): { status: number | null; output: string } {
     return { status: run.status, output };
 }
 
-/** Whether `check` holds within `WAIT_MS`, asking every `POLL_MS`. */
 function eventually(check: () => boolean): boolean {
     const deadline = Date.now() + WAIT_MS;
     while (!check()) {
@@ -91,16 +76,13 @@ function eventually(check: () => boolean): boolean {
     return true;
 }
 
-/** A file of the lab project. */
 function write(path: string, text: string): void {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
 }
 
-/** What LDP runs with: `ipv6` for both families, and `policies` for p-01 to take no label for a link, and pe-01 to give labels for the loopbacks only. With `targets`, every router holds its sessions over IPv4, and the PEs target each other's LSR ID. With `l3vpn`, the PEs carry the VRF bank's routes to each other: vpnv4 between their LSR IDs, vpnv6 between their IPv6 addresses. */
 type Lab = { ipv6: boolean; policies?: boolean; targets?: boolean; l3vpn?: boolean };
 
-/** A router of the lab: its loopback and links in OSPF for both families, and LDP on its links. */
 function writeRouter(name: Router, chr: string, { ipv6, policies = false, targets = false, l3vpn = false }: Lab): void {
     const [host, port] = chr.split(":");
     const ports = Object.entries(LINKS[name])
@@ -167,21 +149,18 @@ export default lab.device({
     );
 }
 
-/** The three routers. */
 function writeLab(lab: Lab): void {
     writeRouter("p-01", pChr!, lab);
     writeRouter("pe-01", firstPeChr!, lab);
     writeRouter("pe-02", secondPeChr!, lab);
 }
 
-/** What `exec` printed for `commands` on `device`. */
 function exec(device: string, ...commands: string[]): string {
     const { status, output } = circuit("exec", device, ...commands);
     expect(status).toBe(0);
     return output;
 }
 
-/** Applies to each router, and finds nothing to change after. */
 function applyAll(routers: readonly Router[] = ROUTERS): void {
     for (const device of routers) {
         expect(circuit("apply", device, "--confirm").status).toBe(0);
@@ -189,29 +168,26 @@ function applyAll(routers: readonly Router[] = ROUTERS): void {
     }
 }
 
-/** A router's LDP sessions that are up, flagged `O`, each with its flags and the transport address it runs to, by the neighbor's LSR ID. */
 function sessions(router: Router): Record<string, { flags: string; transport: string }> {
     return Object.fromEntries(
         exec(router, "/mpls ldp neighbor print detail without-paging")
             .split("\n")
             .flatMap((line) => {
                 const row = /^\s*\d+\s+([A-Za-z ]*?)\s*transport=(\S+).*?\bpeer=(\d+\.\d+\.\d+\.\d+):0/.exec(line);
-                return row && row[1]!.includes("O") ? [[row[3]!, { flags: row[1]!, transport: row[2]! }]] : [];
+                return row?.[1]!.includes("O") ? [[row[3]!, { flags: row[1]!, transport: row[2]! }]] : [];
             })
     );
 }
 
-/** The prefixes p-01 holds a label for from one PE, by its LSR ID, as `/mpls ldp remote-mapping` prints them: a host route without its length. */
 function labelsFrom(lsrId: string): string[] {
     return exec("p-01", "/mpls ldp remote-mapping print without-paging")
         .split("\n")
         .flatMap((line) => {
             const row = /\bmain\s+(\S+)\s.*\s(\d+\.\d+\.\d+\.\d+):0\s*$/.exec(line);
-            return row && row[2] === lsrId ? [row[1]!] : [];
+            return row?.[2] === lsrId ? [row[1]!] : [];
         });
 }
 
-/** The label p-01 put on a traceroute's probe from pe-01's IPv6 loopback to pe-02's, or nothing while it puts none. */
 function tracedLabel(): number | undefined {
     const output = exec("pe-01", `/tool traceroute ${LOOPBACK["pe-02"].v6} src-address=${LOOPBACK["pe-01"].v6} count=3`);
     const hop = output.split("\n").find((line) => line.includes(FIRST_HOP) && line.includes("MPLS:L="));
@@ -219,7 +195,6 @@ function tracedLabel(): number | undefined {
     return label ? Number(label[1]) : undefined;
 }
 
-/** The label a PE's VRF bank uses for the other PE's address there, of one family, or nothing while it has no such route. */
 function bankLabel(pe: Pe, family: "v4" | "v6"): number | undefined {
     const other: Pe = pe === "pe-01" ? "pe-02" : "pe-01";
     const length = family === "v4" ? 32 : 128;
@@ -228,14 +203,12 @@ function bankLabel(pe: Pe, family: "v4" | "v6"): number | undefined {
     return label ? Number(label[1]) : undefined;
 }
 
-/** Whether a PE reaches the other PE's address in the VRF bank, of one family, from its own. */
 function bankPings(pe: Pe, family: "v4" | "v6"): boolean {
     const other: Pe = pe === "pe-01" ? "pe-02" : "pe-01";
     const output = exec(pe, `/ping ${BANK[other][family]} src-address=${BANK[pe][family]} vrf=bank count=3`);
     return /received=[1-9]/.test(output);
 }
 
-/** What each PE holds of the L3VPN, for the job's log. */
 function logL3vpn(): void {
     for (const device of ["pe-01", "pe-02"])
         exec(
@@ -247,7 +220,6 @@ function logL3vpn(): void {
         );
 }
 
-/** What each router holds of LDP, for the job's log. */
 function logLdp(): void {
     for (const device of ROUTERS)
         exec(
@@ -271,10 +243,9 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("LDP for IPv6 between thre
     afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
     test(
-        "with LDP for IPv4 alone, each apply converges, and p-01 holds IPv4 labels only",
+        "With LDP only for IPv4, each apply converges, and p-01 holds only IPv4 labels",
         () => {
             for (const device of ROUTERS) {
-                // A diff first: the first export after a boot leaves out what the apply's read would then miss (TRAPS.md).
                 circuit("diff", device);
                 expect(circuit("apply", device, "--confirm").status).toBe(0);
                 expect(circuit("diff", device).status).toBe(0);
@@ -288,7 +259,7 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("LDP for IPv6 between thre
     );
 
     test(
-        "LDP for both families: each apply converges, IPv6 routes get labels, and traffic between the PEs' IPv6 loopbacks crosses p-01 by label",
+        "With LDP for IPv4 and IPv6, each apply converges, and IPv6 routes get labels. The traffic between the IPv6 loopbacks of the PEs goes through p-01 with a label",
         () => {
             writeLab({ ipv6: true });
             applyAll();
@@ -300,7 +271,6 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("LDP for IPv6 between thre
             );
             logLdp();
             expect(labeled).toBe(true);
-            // IPv4 keeps its labels, and the one session with each PE runs between the IPv6 addresses.
             expect(labelsFrom(LOOPBACK["pe-01"].v4)).toContain(LOOPBACK["pe-01"].v4);
             expect(sessions("p-01")[LOOPBACK["pe-01"].v4]?.transport).toBe(LOOPBACK["pe-01"].v6);
 
@@ -313,14 +283,13 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("LDP for IPv6 between thre
             ).toBe(true);
             expect(label).toBeGreaterThanOrEqual(FIRST_DYNAMIC_LABEL);
 
-            // LDP's own state, which an export leaves out, changes nothing to plan.
             for (const device of ROUTERS) expect(circuit("diff", device).status).toBe(0);
         },
         TEST_MS
     );
 
     test(
-        "LDP's policies hold for both families: p-01 takes no label for a link, IPv4 or IPv6, and pe-01 gives labels for its loopbacks only",
+        "The policies of LDP control IPv4 and IPv6. The router p-01 accepts no label for a link, and pe-01 gives labels only for its loopbacks",
         () => {
             writeLab({ ipv6: true, policies: true });
             applyAll(["p-01", "pe-01"]);
@@ -341,7 +310,6 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("LDP for IPv6 between thre
             expect(filtered).toBe(true);
             expect(eventually(() => tracedLabel() !== undefined)).toBe(true);
 
-            // Without them, LDP gives and takes every label again.
             writeLab({ ipv6: true });
             applyAll(["p-01", "pe-01"]);
             expect(eventually(() => labelsFrom(LOOPBACK["pe-02"].v4).includes(FIRST_LINK_V6))).toBe(true);
@@ -350,7 +318,7 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("LDP for IPv6 between thre
     );
 
     test(
-        "sessions over IPv4: each apply converges, the PEs hold a targeted session between their LSR IDs, and IPv6 routes keep their labels, until the sessions run over IPv6 again",
+        "With sessions through IPv4, each apply converges, and the PEs hold a targeted session between their LSR IDs. The IPv6 routes keep their labels until the sessions use IPv6 again",
         () => {
             writeLab({ ipv6: true, targets: true });
             applyAll();
@@ -368,7 +336,6 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("LDP for IPv6 between thre
             expect(eventually(() => tracedLabel() !== undefined)).toBe(true);
             for (const device of ROUTERS) expect(circuit("diff", device).status).toBe(0);
 
-            // Without the preference and the targets, the sessions run over IPv6 again.
             writeLab({ ipv6: true });
             applyAll();
             const back = eventually(
@@ -383,7 +350,7 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("LDP for IPv6 between thre
     );
 
     test(
-        "vpnv6: each apply converges, each VRF takes the other's IPv4 and IPv6 routes with a label, and the two VRFs reach each other in both families, both ways",
+        "With vpnv6, each apply converges, and each VRF gets the IPv4 and IPv6 routes of the other with a label. The two VRFs can ping each other with IPv4 and IPv6",
         () => {
             writeLab({ ipv6: true, l3vpn: true });
             applyAll(["pe-01", "pe-02"]);
@@ -397,10 +364,8 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("LDP for IPv6 between thre
             for (const pe of ["pe-01", "pe-02"] as const)
                 for (const family of ["v6", "v4"] as const) expect(eventually(() => bankPings(pe, family))).toBe(true);
 
-            // BGP's and LDP's own state, which an export leaves out, changes nothing to plan.
             for (const device of ROUTERS) expect(circuit("diff", device).status).toBe(0);
 
-            // Without the L3VPN, each apply converges, and the PEs hold no VRF and no BGP.
             writeLab({ ipv6: true });
             applyAll(["pe-01", "pe-02"]);
             for (const device of ["pe-01", "pe-02"]) expect(exec(device, "/routing bgp export", "/ip vrf export")).not.toMatch(/^add /m);
@@ -409,7 +374,7 @@ describe.skipIf(!pChr || !firstPeChr || !secondPeChr)("LDP for IPv6 between thre
     );
 
     test(
-        "back to LDP for IPv4 alone: each apply converges, and the IPv6 labels go",
+        "When LDP is only for IPv4 again, each apply converges and removes the IPv6 labels",
         () => {
             writeLab({ ipv6: false });
             applyAll();

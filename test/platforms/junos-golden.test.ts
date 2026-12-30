@@ -1,15 +1,11 @@
-// Each Junos device of Circuit 0.x's examples, templates, and use cases renders as 0.x rendered it. It is refused for the same fields, by their v1 paths.
-
 import { expect, test } from "bun:test";
 import { Platforms } from "../../src/platforms";
 import { Fixtures } from "../fixtures";
 
 const platform = Platforms.get("junos");
 
-/** Fixtures whose render differs from 0.x only in order, inside a section the plan treats as a set, each with why. None so far. */
 const ORDER_ONLY: Record<string, string> = {};
 
-/** The start of each path Junos names in 0.x and what v1 calls it, the longest first so a field is renamed before its group. */
 const PATHS: [RegExp, string][] = [
     [/^users without root/, "system.users without root"],
     [/^users\./, "system.users."],
@@ -37,7 +33,6 @@ const PATHS: [RegExp, string][] = [
     [/^flow_export\./, "monitoring.flow_export."],
 ];
 
-/** v1 gives read-only and operator users login classes of Circuit's own, as Junos's `read-only` runs no ping and its `operator` changes no configuration (#484). 0.x gave them `read-only` and `operator`, so v1's render is read with those, and without its classes. */
 function withBuiltInClasses(text: string): string {
     return text
         .split("\n")
@@ -46,7 +41,6 @@ function withBuiltInClasses(text: string): string {
         .replace(/ class circuit-(read-only|operator)$/gm, " class $1");
 }
 
-/** A 0.x path as v1 writes it. An interface's path gains its kind, which the device's v1 groups say. */
 function v1Path(found: string, device: ReturnType<typeof Fixtures.device>): string {
     const iface = /^interfaces\.([^.,\s]+)(.*)$/s.exec(found);
     if (iface && iface[1] !== "ethernet") {
@@ -54,19 +48,18 @@ function v1Path(found: string, device: ReturnType<typeof Fixtures.device>): stri
         if (kind) return `interfaces.${kind}.${iface[1]}${iface[2]}`;
     }
 
-    // Each 0.x path is renamed once, by the first that fits.
     for (const [old, now] of PATHS) if (old.test(found)) return found.replace(old, now);
     return found;
 }
 
 const fixtures = Fixtures.ofPlatform("junos");
 
-test("there are Junos fixtures", () => {
+test("there are fixtures for Junos", () => {
     expect(fixtures.length).toBeGreaterThan(0);
 });
 
 for (const name of fixtures) {
-    test(`${name} renders as 0.x did`, () => {
+    test(`${name} gives the same config as Circuit 0.x`, () => {
         const device = Fixtures.device(name);
         const rendered = withBuiltInClasses(platform.render(device));
         const before = Fixtures.render(name);
@@ -80,7 +73,7 @@ for (const name of fixtures) {
         expect(platform.plan(rendered, before, { secrets: false, rollback: 10 })).toEqual({ steps: [], problems: [] });
     });
 
-    test(`${name} is refused for what 0.x refused`, () => {
+    test(`Circuit rejects the same keys of ${name} as Circuit 0.x`, () => {
         const device = Fixtures.device(name);
         const before = Fixtures.unsupported(name).map((found) => v1Path(found, device));
 
@@ -88,7 +81,7 @@ for (const name of fixtures) {
     });
 }
 
-test("each 0.x path is written as its v1 path", () => {
+test("each path of Circuit 0.x becomes its path in version 1", () => {
     const device = Fixtures.device(fixtures[0]!);
 
     expect(

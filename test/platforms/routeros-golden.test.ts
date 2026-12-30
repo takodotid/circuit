@@ -1,5 +1,3 @@
-// Every RouterOS device of Circuit 0.x's examples, templates, and use cases, in the v1 model, renders what 0.x rendered and is refused for what 0.x refused.
-
 import { describe, expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -8,9 +6,6 @@ import { Fixtures } from "../fixtures";
 const platform = Platforms.get("routeros");
 const options = { secrets: false, rollback: 10 };
 
-/**
- * Fixtures whose render differs from 0.x's only in order, inside menus the plan treats as unordered. v1 groups interfaces by kind, so the loopback's addresses move down `/ip address` and `/ipv6 address`.
- */
 const ORDER_ONLY: Record<string, string> = {
     "platforms--example-router": "the loopback's address comes after every VLAN interface's in /ip address",
     "regional-provider--edge-a1":
@@ -21,9 +16,6 @@ const ORDER_ONLY: Record<string, string> = {
         "the loopback's and the tunnels' addresses come after every VLAN interface's in /ip address, the loopback's in /ipv6 address",
 };
 
-/**
- * v1 turns the platform's default router advertisement entry off, and gives each interface that sets `ipv6_ra` its own. 0.x left the default entry, which sends them on every interface. That menu is left out of the comparison.
- */
 function withoutRouterAdvertisements(text: string): string {
     const lines = text.split("\n");
     const start = lines.indexOf("/ipv6 nd");
@@ -34,7 +26,6 @@ function withoutRouterAdvertisements(text: string): string {
     return [...lines.slice(0, start), ...lines.slice(end)].join("\n");
 }
 
-/** What v1 writes that 0.x didn't, by menu: a BGP neighbor's description, a WireGuard interface's endpoint, and `disabled=no` on a DHCP relay, which RouterOS adds disabled. It is left out of the comparison. */
 const NEW_IN_V1: Record<string, string> = {
     "/routing bgp connection": "comment",
     "/interface wireguard peers": "client-endpoint",
@@ -53,17 +44,14 @@ function withoutNewInV1(text: string): string {
         .join("\n");
 }
 
-/** 0.x sent one AS fewer than each prepend asked for: `bgp-path-prepend` counts the AS the router always sends (TRAPS.md). */
 function withPrependAsAsked(text: string): string {
     return text.replace(/bgp-path-prepend (\d+)/g, (_, count: string) => `bgp-path-prepend ${Number(count) - 1}`);
 }
 
-/** 0.x wrote the gateway of a route in a VRF without the VRF, which RouterOS keeps inactive (TRAPS.md). It is left out of the comparison. */
 function withoutGatewayVrf(text: string): string {
     return text.replace(/( gateway="?[^\s"@]+)@[^\s"]+/g, "$1");
 }
 
-/** 0.x took a port out of spanning tree with bridge filter rules that drop BPDUs, which the bridge's own BPDUs pass. v1 makes the port an edge port, which sends none (TRAPS.md). So 0.x's render is read with the port an edge port, and without those rules. */
 function withStpOffAsEdge(text: string): string {
     const out = new Set([...text.matchAll(/ comment="(\S+) out of spanning tree" /g)].map(([, port]) => port));
     const lines = text.split("\n").filter((line) => !line.includes(' out of spanning tree" '));
@@ -78,12 +66,10 @@ function withStpOffAsEdge(text: string): string {
         .join("\n");
 }
 
-/** 0.x wrote an edge port as one without discovery, `edge=yes`, which sends no BPDUs and ignores those it gets. v1 writes one with discovery, which does both, as IEEE 802.1Q's edge port does (TRAPS.md). */
 function withEdgeDiscovering(text: string): string {
     return text.replaceAll(" edge=yes ", " edge=yes-discover ");
 }
 
-/** v1 gives read-only and operator users groups of Circuit's own, as RouterOS's `read` and `write` also reboot and see secrets (#467). 0.x gave them `read` and `write`, so v1's render is read with those, and without its groups. */
 function withBuiltInGroups(text: string): string {
     let menu = "";
     return text
@@ -103,7 +89,6 @@ function advertises(device: Device): boolean {
     );
 }
 
-/** A 0.x path in an unsupported message and its v1 path, first match wins. `$<kind>` is the group of `interfaces` the named interface is in. */
 const PATHS: [RegExp, string][] = [
     [/^ports\./, "interfaces.ethernet."],
     [/^interfaces\.([^.,\s]+)/, "interfaces.$<kind>.$1"],
@@ -119,9 +104,10 @@ const PATHS: [RegExp, string][] = [
     [/^routing\.bgp\.neighbors\.([^.]+)\.families/, "routing.bgp.neighbors.$1.address_families"],
 ];
 
-/** What v1 refuses and 0.x rendered, since a device refused it: a VRF with the name of an interface (TRAPS.md). */
-const REFUSED_SINCE: Record<string, string[]> = {
-    "platforms--example-router": ["routing.vrfs.guests, the name of an interface: RouterOS makes an interface named after each VRF"],
+const REJECTED_SINCE: Record<string, string[]> = {
+    "platforms--example-router": [
+        "routing.vrfs.guests: An interface has this name, and RouterOS makes an interface with the name of each VRF. Give one of them a different name.",
+    ],
 };
 
 function toV1(message: string, device: Device): string {
@@ -139,10 +125,10 @@ function toV1(message: string, device: Device): string {
     return message;
 }
 
-describe("RouterOS renders each 0.x device as 0.x did", () => {
+describe("RouterOS renders each 0.x device the same as 0.x did", () => {
     const names = Fixtures.ofPlatform("routeros");
 
-    test("there are fixtures, and each order-only exception is one of them", () => {
+    test("Fixtures are available, and each exception for a different sequence is one of them", () => {
         expect(names.length).toBeGreaterThan(0);
         for (const name of Object.keys(ORDER_ONLY)) expect(names).toContain(name);
     });
@@ -154,7 +140,7 @@ describe("RouterOS renders each 0.x device as 0.x did", () => {
             const old = withStpOffAsEdge(withEdgeDiscovering(Fixtures.render(name)));
 
             expect(platform.unsupported(device)).toEqual([
-                ...(REFUSED_SINCE[name] ?? []),
+                ...(REJECTED_SINCE[name] ?? []),
                 ...Fixtures.unsupported(name).map((message) => toV1(message, device)),
             ]);
 
@@ -163,9 +149,7 @@ describe("RouterOS renders each 0.x device as 0.x did", () => {
                 return;
             }
 
-            // The same lines, and nothing for the plan to do between the two, router advertisements aside.
             if (advertises(device)) expect(rendered).toContain("/ipv6 nd\nset [ find default=yes ] disabled=yes");
-            // A user with a key keeps its password for SSH too, which Circuit logs in by. 0.x left the platform's default.
             const keys = Object.values(device.system?.users ?? {}).some((user) => user?.ssh_keys?.length);
             if (keys) expect(rendered).toContain("/ip ssh\nset password-authentication=yes ");
             const compared = withoutGatewayVrf(withPrependAsAsked(withoutNewInV1(withoutRouterAdvertisements(rendered)))).replace(
@@ -182,7 +166,7 @@ describe("RouterOS renders each 0.x device as 0.x did", () => {
     }
 });
 
-test("what v1 writes and the platform does not render is refused, by its v1 path", () => {
+test("The platform rejects each v1 field that it does not render, and the error gives the v1 path", () => {
     const edge = Fixtures.device("edge-router--edge-01");
     const device = {
         ...edge,
@@ -199,15 +183,15 @@ test("what v1 writes and the platform does not render is refused, by its v1 path
     } as Device;
 
     expect(platform.unsupported(device)).toEqual([
-        "firewall.interface_sets.dynamic, an interface list RouterOS has: give the set another name",
-        "firewall.filter.input.rules[0].if.src, a list: write one rule for each",
-        "switching.acls.extra[0].if.vlan, a list: write one rule for each",
-        "management.allow admins, an address set by name: write its prefixes",
+        "firewall.interface_sets.dynamic: The router has an interface list with this name. Give the set a different name.",
+        "firewall.filter.input.rules[0].if.src with a list: Write one rule for each value.",
+        "switching.acls.extra[0].if.vlan with a list: Write one rule for each value.",
+        "management.allow admins: This is the name of an address set. Write its prefixes.",
         "routing.policies.TAGS[0].communities import",
     ]);
 });
 
-test("SNMP sha256 is refused, never written as SHA1", () => {
+test("The platform rejects SNMP sha256, and does not write it as SHA1", () => {
     const edge = Fixtures.device("edge-router--edge-01");
     const user = { auth_password: { secret: "SNMP_AUTH" }, privacy: "aes128", privacy_password: { secret: "SNMP_PRIVACY" } };
     const device = {
@@ -216,11 +200,11 @@ test("SNMP sha256 is refused, never written as SHA1", () => {
     } as Device;
 
     expect(platform.unsupported(device)).toContain(
-        "monitoring.snmp.users.librenms.auth sha256: Circuit writes SHA1 only on RouterOS (SHA-2 comes with RouterOS 7.26, not tested yet)"
+        'monitoring.snmp.users.librenms.auth sha256: On RouterOS, Circuit writes only SHA1. RouterOS 7.26 adds SHA-2, and that version was not tested. Write auth: "sha1".'
     );
 });
 
-test("a session in its own table that would announce nothing names v1's fields", () => {
+test("If a session in a different table has no prefix to announce, the error gives the v1 fields", () => {
     const edge = Fixtures.device("edge-router--edge-01");
     const bgp = edge.routing!.bgp!;
     const device: Device = {
@@ -235,13 +219,12 @@ test("a session in its own table that would announce nothing names v1's fields",
     const [finding, ...rest] = platform.checks!(device);
     expect(rest).toEqual([]);
     expect(finding?.level).toBe("error");
-    expect(finding?.message).toStartWith("routing.bgp.neighbors.hurricane-electric would announce nothing");
+    expect(finding?.message).toStartWith("routing.bgp.neighbors.hurricane-electric: The session has no prefix to announce");
     expect(finding?.message).toContain('routing_table: "transit" }');
-    expect(finding?.message).toEndWith("in routing.static_routes");
+    expect(finding?.message).toEndWith("in routing.static_routes.");
 });
 
-// On two CHRs (7.24.6), a passive multihop connection listened only on the router's loopback, and refused its peer on the link address.
-test("a passive multihop neighbor needs local_address; a passive one on a shared network does not", () => {
+test("A passive multihop neighbor needs local_address, but a passive neighbor on a shared network does not", () => {
     const edge = Fixtures.device("edge-router--edge-01");
     const bgp = edge.routing!.bgp!;
     const transit = bgp.neighbors!["hurricane-electric"]!;
@@ -255,14 +238,14 @@ test("a passive multihop neighbor needs local_address; a passive one on a shared
             level: "error",
             device: edge.name,
             message:
-                "routing.bgp.neighbors.hurricane-electric is passive and multihop without local_address: RouterOS then listens only on one address it picks, and refuses 203.0.113.1 if it connects to another. Write local_address, the address 203.0.113.1 connects to",
+                "routing.bgp.neighbors.hurricane-electric is passive and multihop, but it has no local_address. RouterOS then listens only on one address that it selects. If 203.0.113.1 connects to a different address, RouterOS rejects it. Write local_address, the address to which 203.0.113.1 connects.",
         },
     ]);
     expect(platform.checks!(withTransit({ passive: true, multihop: true, local_address: "198.51.100.1" }))).toEqual([]);
     expect(platform.checks!(withTransit({ passive: true }))).toEqual([]);
 });
 
-test("0.x paths are written as v1's", () => {
+test("Circuit writes 0.x paths as v1 paths", () => {
     const device = { interfaces: { lag: { members: {} } } } as unknown as Device;
 
     expect(toV1("ports.25g-2.mac_limit, no limit", device)).toBe("interfaces.ethernet.25g-2.mac_limit, no limit");
@@ -272,7 +255,7 @@ test("0.x paths are written as v1's", () => {
     expect(toV1("management.snmp.port", device)).toBe("monitoring.snmp.port");
 });
 
-test("hardware_offload is refused where RouterOS can't set it", () => {
+test("The platform rejects hardware_offload where RouterOS cannot set it", () => {
     const edge = Fixtures.device("edge-router--edge-01");
     const device = {
         ...edge,
@@ -288,6 +271,8 @@ test("hardware_offload is refused where RouterOS can't set it", () => {
     } as Device;
 
     const found = platform.unsupported(device);
-    expect(found).toContain("interfaces.loopback.lo0.hardware_offload, set on a VLAN interface");
-    expect(found).toContain("interfaces.vlan_interface.transit.hardware_offload true while system.hardware_offload is off");
+    expect(found).toContain("interfaces.loopback.lo0.hardware_offload: Write it on a VLAN interface.");
+    expect(found).toContain(
+        "interfaces.vlan_interface.transit.hardware_offload true: The key system.hardware_offload is off. Write system.hardware_offload: true, or remove this key."
+    );
 });

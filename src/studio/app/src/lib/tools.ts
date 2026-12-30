@@ -1,10 +1,7 @@
-// What Studio's tools work out from the project: where an address is, how each device would reach it, and which cables carry a VLAN between two devices. They say what the project means, not what a device did: a route learned from BGP or OSPF is not in the project.
-
 import type { Device } from "../../../../model";
 import type { AddressBlock, AddressSegment, StudioData } from "../../../types";
 import { Net } from "./net";
 
-/** How one device would reach an address, in one routing table. */
 export type RouteFound = {
     device: string;
     table: string;
@@ -15,10 +12,8 @@ export type RouteFound = {
     note?: string;
 };
 
-/** A rule that uses the address. */
 export type RuleFound = { device: string; where: string; rule: number; description?: string; then: string; side: string };
 
-/** Where an address is in the space the project uses: its segment or block, the space around it, and what else in the segment uses it. */
 export type Place = {
     segment?: AddressSegment;
     block?: AddressBlock;
@@ -34,7 +29,9 @@ export type Trace = {
 };
 
 export class Tools {
-    /** The addresses on a device's ports and interfaces, with the VRF each routes in. */
+    private static readonly LENGTH = { local: 129, peer: 128 };
+    private static readonly RANK = { local: 0, connected: 1, static: 2 };
+
     private static addressesOf(device: Device): { holder: string; address: string; peer?: string; vrf?: string }[] {
         const groups = Object.values(device.interfaces ?? {}) as (
             Record<string, { addresses?: readonly unknown[]; vrf?: string } | undefined> | undefined
@@ -56,7 +53,6 @@ export class Tools {
         );
     }
 
-    /** Where an address is, how each device would reach it from what the project says, and every rule that uses it. Undefined when the text is not one address. */
     static trace(data: StudioData, text: string): Trace | undefined {
         const target = Net.parseRange(text.trim());
         if (!target || target.first !== target.last) return undefined;
@@ -71,9 +67,8 @@ export class Tools {
         const routes: RouteFound[] = [];
 
         for (const device of data.devices) {
-            // The longest prefix wins in each table; on a tie, the device's own address, then a connected one, then a static route by its distance.
             const best = new Map<string, RouteFound & { length: number; rank: number }>();
-            const offer = (found: RouteFound & { length: number; rank: number }) => {
+            const keepIfBetter = (found: RouteFound & { length: number; rank: number }) => {
                 const current = best.get(found.table);
                 if (!current || found.length > current.length || (found.length === current.length && found.rank < current.rank))
                     best.set(found.table, found);
@@ -83,34 +78,34 @@ export class Tools {
                 const table = entry.vrf ? `VRF ${entry.vrf}` : "main";
 
                 if (Net.sameAddress(entry.address, address)) {
-                    offer({
+                    keepIfBetter({
                         device: device.name,
                         table,
                         kind: "local",
                         prefix: entry.address,
                         through: entry.holder,
-                        length: 129,
-                        rank: 0,
+                        length: Tools.LENGTH.local,
+                        rank: Tools.RANK.local,
                     });
                 } else if (entry.peer && Net.sameAddress(entry.peer, address)) {
-                    offer({
+                    keepIfBetter({
                         device: device.name,
                         table,
                         kind: "connected",
                         prefix: `${entry.peer}, the far end of ${entry.address}`,
                         through: entry.holder,
-                        length: 128,
-                        rank: 1,
+                        length: Tools.LENGTH.peer,
+                        rank: Tools.RANK.connected,
                     });
                 } else if (!entry.peer && Net.covers(entry.address, address)) {
-                    offer({
+                    keepIfBetter({
                         device: device.name,
                         table,
                         kind: "connected",
                         prefix: entry.address,
                         through: entry.holder,
                         length: Net.lengthOf(entry.address),
-                        rank: 1,
+                        rank: Tools.RANK.connected,
                     });
                 }
             }
@@ -119,16 +114,20 @@ export class Tools {
                 if (!Net.covers(route.prefix, address)) continue;
 
                 const table = route.vrf ? `VRF ${route.vrf}` : (route.routing_table ?? "main");
-                offer({
+                keepIfBetter({
                     device: device.name,
                     table,
                     kind: "static",
                     prefix: route.prefix,
                     ...(route.next_hop ? { via: route.next_hop } : {}),
                     ...(route.interface ? { through: route.interface } : {}),
-                    ...(route.blackhole ? { note: "dropped: a blackhole route" } : route.description ? { note: route.description } : {}),
+                    ...(route.blackhole
+                        ? { note: "A blackhole route drops the traffic." }
+                        : route.description
+                          ? { note: route.description }
+                          : {}),
                     length: Net.lengthOf(route.prefix),
-                    rank: 2 + (route.distance ?? 1),
+                    rank: Tools.RANK.static + (route.distance ?? 1),
                 });
             }
 
@@ -140,12 +139,11 @@ export class Tools {
 
         for (const device of data.devices) {
             const sets = (device.firewall?.address_sets ?? {}) as Record<string, readonly string[] | "external" | undefined>;
-            // A set whose members are written outside Circuit holds nothing Studio can know.
-            const members = (name: string) => {
+            const knownMembers = (name: string) => {
                 const set = sets[name];
                 return Array.isArray(set) ? set : [];
             };
-            const inSet = (name: unknown) => typeof name === "string" && members(name).some((entry) => Net.covers(entry, address));
+            const inSet = (name: unknown) => typeof name === "string" && knownMembers(name).some((entry) => Net.covers(entry, address));
             const covers = (value: unknown) =>
                 (Array.isArray(value) ? value : [value]).some((entry) => typeof entry === "string" && Net.covers(entry, address));
 
@@ -181,7 +179,6 @@ export class Tools {
         return { held, place: Tools.placeOf(data, address), routes, rules };
     }
 
-    /** The segment, block and space an address is in, and the uses in its segment that are this address or a range holding it. */
     private static placeOf(data: StudioData, address: string): Place {
         const { spaces, elsewhere } = data.addressSpace;
         const segment = [...spaces.flatMap((space) => space.segments), ...elsewhere.segments].find((candidate) =>
@@ -210,7 +207,6 @@ export class Tools {
         };
     }
 
-    /** Whether a port, or the LAG it is in, carries a VLAN. */
     private static carries(device: Device | undefined, portName: string, vlan: string): boolean {
         const port = device?.interfaces?.ethernet?.[portName];
         if (!port || !device) return false;
@@ -219,7 +215,6 @@ export class Tools {
         return carrier?.access_vlan === vlan || carrier?.native_vlan === vlan || Boolean(carrier?.trunk_vlans?.includes(vlan));
     }
 
-    /** The fewest cables that carry a VLAN from one device to another, at both ends of each. Undefined when no path carries it. */
     static vlanPath(
         data: StudioData,
         vlan: string,

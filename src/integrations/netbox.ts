@@ -1,5 +1,3 @@
-// Circuit writes, and NetBox only shows. Circuit tags what it makes `circuit`, and changes or deletes only objects with that tag. It uses an untagged object, such as a site the team made, as it is. Networks that name one NetBox are planned together, so neither deletes what the other made.
-
 import { Address } from "../core/address";
 import { AddressSpace } from "../core/address-space";
 import { Topology } from "../core/topology";
@@ -11,10 +9,8 @@ import { Catalog } from "../core/catalog";
 import { Derive } from "../core/derive";
 import type { SyncChange, SyncNetwork, SyncPlan, SyncTarget } from "./sync";
 
-/** Loose, since every kind of object has fields of its own. */
 type Json = Record<string, any>;
 
-/** Each kind of object Circuit writes, in the order they are made: each refers only to kinds before it, or waits for the next round. */
 export type NetBoxKind =
     | "tag"
     | "site"
@@ -31,18 +27,12 @@ export type NetBoxKind =
     | "ip"
     | "cable";
 
-/** One object to make, change, or delete. */
 export type NetBoxChange = {
     kind: NetBoxKind;
-    /** Where NetBox keeps it, such as `dcim/devices`. */
     path: string;
-    /** How Circuit knows it, built from its own fields, such as `edge-01/sfp28-1` for an interface. */
     key: string;
-    /** What is sent. References to other objects are filled in with their ids when sent. */
     fields: Record<string, unknown>;
-    /** NetBox's id, for an object that exists. */
     id?: number;
-    /** For a change, each field that differs, as `field: before to after`. */
     diff: string[];
 };
 
@@ -52,7 +42,6 @@ export type NetBoxPlan = SyncPlan & {
     deletes: NetBoxChange[];
 };
 
-/** Another object, by kind and key, sent as its id once NetBox has it. */
 class NetBoxRef {
     constructor(
         readonly kind: NetBoxKind,
@@ -61,7 +50,6 @@ class NetBoxRef {
 }
 
 export class NetBox implements SyncTarget<NetBoxPlan> {
-    /** The tag on everything Circuit makes. */
     static readonly TAG = "circuit";
 
     private static readonly TIMEOUT_MS = 60_000;
@@ -69,10 +57,8 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
     private static readonly NO_CONTENT = 204;
     private static readonly REASON_CHARS = 500;
 
-    /** How many rounds `send` takes at most: a field that refers to an object made in the same round, such as a device's primary address, is set in the next. */
     private static readonly ROUNDS = 3;
 
-    /** Where each kind is kept, and how an object NetBox answers with is known by its key. */
     private static readonly KINDS: Record<NetBoxKind, { path: string; key: (object: Json) => string }> = {
         tag: { path: "extras/tags", key: (o) => o.slug },
         site: { path: "dcim/sites", key: (o) => o.name },
@@ -98,13 +84,10 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
 
     private static readonly ORDER = Object.keys(NetBox.KINDS) as NetBoxKind[];
 
-    /** Fields sent when an object is made and never compared after: its tags, which people may add to, and a cable's ends, which its key already holds. */
     private static readonly CREATE_ONLY = new Set(["tags", "a_terminations", "b_terminations"]);
 
-    /** Fields that hold an address, compared in one spelling. */
     private static readonly ADDRESS_FIELDS = new Set(["address", "prefix", "start_address", "end_address"]);
 
-    /** Who makes the hardware each platform runs on: the project names the platform, not the vendor. */
     private static readonly VENDORS: Record<PlatformName, string> = {
         routeros: "MikroTik",
         vrp: "Huawei",
@@ -114,7 +97,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         eos: "Arista",
     };
 
-    /** NetBox's type for a port, by the speed in Circuit's port name. */
     private static readonly PORT_TYPES: Record<string, string> = {
         "100g": "100gbase-x-qsfp28",
         "50g": "50gbase-x-sfp56",
@@ -126,7 +108,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         "100m": "100base-tx",
     };
 
-    /** NetBox's type for every interface that is not a port. */
     private static readonly INTERFACE_TYPES: Record<InterfaceKind, string> = {
         lag: "lag",
         bridge: "bridge",
@@ -141,7 +122,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         pppoe_client: "virtual",
     };
 
-    /** A port's fixed speed in kbit/s, as NetBox counts it. */
     private static readonly SPEEDS: Record<NonNullable<Port["speed"]>, number> = {
         "100m": 100_000,
         "1g": 1_000_000,
@@ -159,24 +139,19 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
     private readonly base: string;
     private readonly headers: Record<string, string>;
     private readonly devices: Device[];
-    /** Every object the project asks for, by kind and key. */
     private readonly wanted = new Map<NetBoxKind, Map<string, Record<string, unknown>>>(NetBox.ORDER.map((kind) => [kind, new Map()]));
-    /** What NetBox can't show, or Circuit won't make, each with its reason. */
     private readonly notes: string[] = [];
-    /** NetBox's id for each object it holds, by kind and key. */
     private readonly ids = new Map<string, number>();
 
-    /** `networks` all name the same NetBox; the first one's token is used. */
     constructor(networks: readonly SyncNetwork[]) {
         const [first] = networks;
         const settings = first?.integrations.netbox;
-        if (!first || !settings) throw new Error("No network sets integrations.netbox.");
+        if (!first || !settings) throw new Error("No network has `integrations.netbox`.");
 
         const url = settings.url.replace(/\/+$/, "");
         this.where = `NetBox at ${url}`;
         this.base = `${url}/api`;
 
-        // A version 2 token, NetBox 4.5 and later, starts with `nbt_` and goes after `Bearer`; an older one after `Token`.
         const token = first.reveal(settings.api_token);
         this.headers = {
             Authorization: `${token.startsWith("nbt_") ? "Bearer" : "Token"} ${token}`,
@@ -196,7 +171,7 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         this.wantUnassigned(holders);
 
         const sessions = this.devices.reduce((count, device) => count + Object.keys(device.routing?.bgp?.neighbors ?? {}).length, 0);
-        if (sessions) this.notes.push(`BGP sessions (${sessions}): NetBox has no place for them without a plugin.`);
+        if (sessions) this.notes.push(`BGP sessions (${sessions}): NetBox cannot contain them without a plugin.`);
     }
 
     async plan(): Promise<NetBoxPlan> {
@@ -206,7 +181,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         const untagged: string[] = [];
         const existing = new Map<NetBoxKind, Map<string, Json>>();
 
-        // Every id first, so a field can refer to any kind.
         this.ids.clear();
 
         for (const kind of NetBox.ORDER) {
@@ -231,7 +205,9 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
                 }
 
                 if (kind !== "tag" && !NetBox.isTagged(found)) {
-                    untagged.push(`${path} ${key}: in NetBox without the tag ${NetBox.TAG}, so Circuit uses it as it is.`);
+                    untagged.push(
+                        `${path} ${key}: Circuit uses this object, but does not change it, because it does not have the tag ${NetBox.TAG}.`
+                    );
                     continue;
                 }
 
@@ -263,14 +239,13 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
             const count = (list: NetBoxChange[]) => list.filter((change) => change.kind === kind).length;
             const [made, changed, deleted] = [count(creates), count(updates), count(deletes)];
             return made || changed || deleted
-                ? [`${NetBox.KINDS[kind].path}: ${made} to create, ${changed} to change, ${deleted} to delete`]
+                ? [`${NetBox.KINDS[kind].path}: ${made} to add, ${changed} to change, ${deleted} to delete`]
                 : [];
         });
 
         return { changes, summary, leftAlone: [...untagged, ...this.notes], creates, updates, deletes };
     }
 
-    /** Send the plan, then plan again and send what is left, until NetBox matches or `ROUNDS` rounds are done. */
     async send(plan: NetBoxPlan): Promise<void> {
         let left = plan;
 
@@ -281,7 +256,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
     }
 
     private async apply(plan: NetBoxPlan): Promise<void> {
-        // Deletes go first, the last kind first, so nothing still refers to what goes.
         const deletes = [...plan.deletes].sort((a, b) => NetBox.ORDER.indexOf(b.kind) - NetBox.ORDER.indexOf(a.kind));
         for (const change of deletes) await this.call("DELETE", `${change.path}/${change.id}/`);
 
@@ -297,7 +271,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         }
     }
 
-    /** Ask for an object. The first to ask for a key wins; a later one only fills fields still empty. */
     private want(kind: NetBoxKind, key: string, fields: Record<string, unknown>): void {
         const known = this.wanted.get(kind)!.get(key);
 
@@ -311,15 +284,15 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         }
     }
 
-    /** A device, its site, VLANs, VRFs, ports, interfaces, addresses, and cables. */
     private wantDevice(device: Device, siteDescription: string | undefined, holders: readonly Holder[]): void {
         const ref = (kind: NetBoxKind, key: string) => new NetBoxRef(kind, key);
         const site = device.site;
         const role = device.role;
 
-        // `circuit validate` stops on this already; here it is only never guessed.
         if (!role) {
-            this.notes.push(`${device.name} has no role, so it is not in NetBox. Write role, such as role: "Edge router".`);
+            this.notes.push(
+                `${device.name}: Circuit does not add this device, because it has no \`role\`. Write a role, such as \`role: "Edge router"\`.`
+            );
             return;
         }
 
@@ -327,7 +300,7 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         try {
             ports = Catalog.devicePorts(device);
         } catch {
-            this.notes.push(`${device.name}: ${device.platform} has no model ${device.model}, so it is not in NetBox.`);
+            this.notes.push(`${device.name}: Circuit does not add this device, because ${device.platform} has no model ${device.model}.`);
             return;
         }
 
@@ -367,7 +340,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         const interfaceRef = (name: string) => ref("interface", `${device.name}/${named(name)}`);
         const vlanRef = (name: string) => ref("vlan", `${site}/${device.switching?.vlans?.[name]?.id}`);
 
-        // How a port, LAG or VLAN interface is switched, in NetBox's terms.
         const switching = (settings: Switched) => {
             if (settings.access_vlan) return { mode: "access", untagged_vlan: vlanRef(settings.access_vlan), tagged_vlans: [] };
 
@@ -388,7 +360,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
             )
         );
 
-        // LAGs come first in `Derive.interfaces`, so a port made in the same round can name its LAG.
         for (const { name, kind, settings } of Derive.interfaces(device)) {
             const bridge = bridgeOf.get(name);
             const how =
@@ -400,7 +371,7 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
 
             if (kind === "eoip" && "in_lag" in settings && settings.in_lag)
                 this.notes.push(
-                    `${device.name} ${name} is in LAG ${settings.in_lag}: NetBox puts no virtual interface in a LAG, so it is shown on its own.`
+                    `${device.name} ${name}: NetBox does not show this interface in LAG ${settings.in_lag}, because it accepts no virtual interface in a LAG.`
                 );
 
             this.want("interface", `${device.name}/${name}`, {
@@ -419,7 +390,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
             });
         }
 
-        // Every port of the model. One the file doesn't write is shut, as on the device.
         for (const portName of ports) {
             const port = device.interfaces?.ethernet?.[portName];
 
@@ -439,7 +409,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
             });
         }
 
-        // The addresses on them. The one Circuit reaches the device at is its primary address.
         let primary: { address: string; key: string } | undefined;
 
         for (const holder of holders.filter((candidate) => candidate.device === device)) {
@@ -475,7 +444,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
             primary_ip6: primaryOf("ipv6"),
         });
 
-        // A cable for each link. Both ends write it, so it is known by its two ends in order.
         for (const [portName, port] of Derive.ports(device)) {
             const link = port.link;
             if (!link) continue;
@@ -483,7 +451,7 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
             const far = this.devices.find((candidate) => candidate.name === link.device);
             if (!far) {
                 this.notes.push(
-                    `${device.name} ${portName} links to ${link.device}, which is not in the networks that use this NetBox, so no cable.`
+                    `${device.name} ${portName}: Circuit does not add a cable, because ${link.device} is not in the networks that use this NetBox.`
                 );
                 continue;
             }
@@ -495,7 +463,9 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
 
             if (link.through) {
                 if (a.startsWith(`${device.name}/`))
-                    this.notes.push(`${a} to ${b} goes through ${link.through}, so no cable: NetBox keeps a carrier's line as a circuit.`);
+                    this.notes.push(
+                        `${a} to ${b}: Circuit does not add a cable, because the link goes through ${link.through}. In NetBox, the line of a carrier is a circuit.`
+                    );
                 continue;
             }
 
@@ -504,7 +474,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         }
     }
 
-    /** A prefix for each subnet an interface is on, and a container for each prefix the network originates in BGP. */
     private wantPrefixes(holders: readonly Holder[]): void {
         for (const holder of holders) {
             const { len, family } = Address.split(holder.address);
@@ -545,7 +514,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         }
     }
 
-    /** Addresses the project knows that sit on no interface of ours, as `circuit addresses` lists them: neighbors, next hops, reservations, VRRP, and DHCP pools as ranges. */
     private wantUnassigned(holders: readonly Holder[]): void {
         const held = new Set(holders.map((holder) => Address.canonical(Address.host(holder.address))));
         const report = AddressSpace.report(this.devices);
@@ -573,16 +541,14 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
             }
         }
 
-        // A loopback's or a point-to-point address is on an interface already; what is left is routed elsewhere, on no link of ours.
         const elsewhere = blocks.filter((block) => !held.has(Address.canonical(Address.host(block.prefix))));
         const [example] = elsewhere;
         if (example)
             this.notes.push(
-                `${elsewhere.length} prefix(es) on no interface of ours, such as ${example.prefix} (${example.what}), so they are not in NetBox.`
+                `Circuit does not add ${elsewhere.length} prefix(es), such as ${example.prefix} (${example.what}), because they are not on an interface of the project.`
             );
     }
 
-    /** A value with every reference replaced by its id, or by `<kind key>` while the object does not exist. */
     private resolve(value: unknown): unknown {
         if (value instanceof NetBoxRef) return this.ids.get(NetBox.idKey(value.kind, value.key)) ?? `<${value.kind} ${value.key}>`;
         if (Array.isArray(value)) return value.map((item) => this.resolve(item));
@@ -592,7 +558,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         return value;
     }
 
-    /** The fields NetBox can take now. A reference to an object not made yet waits for the next round. */
     private sendable(fields: Record<string, unknown>, update: boolean): Record<string, unknown> {
         return Object.fromEntries(
             Object.entries(fields).flatMap(([field, value]) => {
@@ -612,18 +577,16 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
             signal: AbortSignal.timeout(NetBox.TIMEOUT_MS),
         });
 
-        // An object deleted with its parent, such as a device's interfaces, is already gone.
         if (response.status === NetBox.NOT_FOUND && method === "DELETE") return undefined;
 
         if (!response.ok) {
             const reason = (await response.text()).slice(0, NetBox.REASON_CHARS);
-            throw new Error(`NetBox answered ${response.status} to ${method} ${path}: ${reason}`);
+            throw new Error(`NetBox sent the status ${response.status} for ${method} ${path}: ${reason}`);
         }
 
         return response.status === NetBox.NO_CONTENT ? undefined : ((await response.json()) as Json);
     }
 
-    /** Every object of a kind, page by page. */
     private async list(path: string): Promise<Json[]> {
         const all: Json[] = [];
 
@@ -631,14 +594,12 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
             const page = (await this.call("GET", next)) as { results: Json[]; next: string | null };
             all.push(...page.results);
 
-            // The next page's link is absolute and may name another host behind a proxy, so only its path is kept.
             next = page.next ? page.next.slice(page.next.indexOf("/api/") + "/api/".length) : null;
         }
 
         return all;
     }
 
-    /** NetBox's answer in the shape Circuit sends. A nested object becomes its id, a choice its value, a cable end its type and id, and an address one spelling. */
     private static normalize(value: unknown, field = ""): unknown {
         if (value === undefined || value === null || value === "") return null;
 
@@ -663,7 +624,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         return (object.tags ?? []).some((tag: Json) => tag.slug === NetBox.TAG);
     }
 
-    /** A port's name on the device, such as `sfp28-1` for `25g-1`, as NetBox shows it. Any other interface keeps its name from the project. */
     private static interfaceName(device: Device, name: string): string {
         if (Derive.interfaces(device).some((entry) => entry.name === name)) return name;
 
@@ -678,13 +638,11 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         return `${Address.canonical(prefix)}${vrf ? ` in ${vrf}` : ""}`;
     }
 
-    /** ` on <device>/<interface>` for an address on an interface, or nothing. */
     private static assignedTo(ip: Json): string {
         const holder = ip.assigned_object;
         return holder ? ` on ${holder.device?.name ?? holder.virtual_machine?.name}/${holder.name}` : "";
     }
 
-    /** One end of a cable, as `<device>/<interface>`, or by its type and id when it is not an interface. */
     private static endOf(end: Json): string {
         return end.object?.device ? `${end.object.device.name}/${end.object.name}` : `${end.object_type} ${end.object_id}`;
     }
@@ -693,7 +651,6 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         return `${kind} ${key}`;
     }
 
-    /** A name as NetBox's slugs write it: `Core switch` to `core-switch`. */
     private static slug(text: string): string {
         return text
             .toLowerCase()

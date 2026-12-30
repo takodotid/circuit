@@ -1,8 +1,5 @@
-// This network's own checks, beside Circuit's built-in ones. circuit.ts turns them on in `checks`.
-
 import type { Check } from "circuit";
 
-/** No two networks on one device overlap, such as two tenants' blocks: each address belongs to one tenant. */
 export const blocksApart: Check = (network) =>
     network.devices.flatMap((device) => {
         const networks = Object.entries(device.interfaces?.vlan_interface ?? {}).flatMap(([name, vlan_interface]) =>
@@ -16,7 +13,7 @@ export const blocksApart: Check = (network) =>
                 .map((other) => ({
                     device: device.name,
                     path: `interfaces.vlan_interface.${other.name}`,
-                    message: `${other.prefix} overlaps ${one.prefix} on ${one.name}. Give each its own block.`,
+                    message: `${other.prefix} overlaps ${one.prefix} on ${one.name}. Give a different block to each.`,
                 }))
         );
     });

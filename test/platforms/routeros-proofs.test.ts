@@ -1,5 +1,3 @@
-// What a CCR2216 on RouterOS 7.23.5, or on 7.24.6 where a test says so, printed, with names and addresses replaced, fed to the adapter.
-
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { BgpWait } from "../../src/platforms/bgp-wait";
 import { Platforms } from "../../src/platforms";
@@ -18,16 +16,12 @@ const withPorts = (ports: Record<string, Port>): Device => ({
     interfaces: { ...edge.interfaces, ethernet: { ...ethernet, ...ports } },
 });
 
-/** The `:foreach` over `/routing bgp session`, as the router printed it. The transit's renamed connection keeps its session's old name. A session that never established prints `established` empty and no uptime. */
 const SESSIONS = [
     "transit-global-v4-1|203.0.113.1|true|1099935|13:35:26.440",
     "sgix-rs-v4-1|192.0.2.1|true|9204|13:35:04.930",
     "sgix-rs-v6-1|2001:db8:ffff::1||0|",
 ].join("\n");
 
-/**
- * The same script after a leak on an exchange, as the router printed it: two route servers' IPv6 sessions closed on their limit nine seconds apart. The last line is the form the script writes for a disabled connection, which the router had none of.
- */
 const LEAK = [
     "sgix-rs-v4-1|192.0.2.1|true|9204|13:35:04.930|||",
     "sgix-rs-v6-1|2001:db8:ffff::1||0||true|6000|2026-10-24 21:57:06",
@@ -38,11 +32,9 @@ const LEAK = [
 let sessions = SESSIONS;
 const sent: string[] = [];
 
-/** A BGP log line as the router printed it, trailing space included. */
 const LOG_LINE =
     "2026-10-24 04:50:03 route,bgp,warning sgix-rs-v6-1 {l_addr: 2001:db8:ffff::10, r_addr: 2001:db8:ffff::1} Starter {openOk: false} Received Notification [ code: (6,5), msg: (cease: connection rejected)] ";
 
-/** The LLDP neighbors script, as the router printed it: a switch that sends its vendor as its system name, and a firewall port in a LAG. The far port is its description. */
 const NEIGHBORS = ["qsfp28-1-1;bridge|Vendor|edge-01 uplink", "sfp28-1;lag-fw;bridge|fw-01|edge-01 sfp28-1"].join("\n");
 
 const fake = new FakeSshDevice("operator+ct300w", (command) => {
@@ -69,7 +61,7 @@ afterAll(() => {
     fake.close();
 });
 
-test("circuit bgp reads the router's sessions: a renamed connection by its address, one never established as down", async () => {
+test("The circuit bgp command reads the sessions of the router. It finds a renamed connection by its address, and shows a session as down if it did not start", async () => {
     const session = await platform.session(device);
 
     try {
@@ -87,7 +79,7 @@ test("circuit bgp reads the router's sessions: a renamed connection by its addre
     }
 });
 
-test("a VLAN interface that keeps its name and takes a new VLAN ID is changed with a set, and its address stays", () => {
+test("If a VLAN interface keeps its name but has a new VLAN ID, the plan changes it with a set, and its address stays", () => {
     const withVlan = (id: number): Device => ({
         ...edge,
         switching: { ...edge.switching, vlans: { ...edge.switching!.vlans, test: { id } } },
@@ -97,7 +89,6 @@ test("a VLAN interface that keeps its name and takes a new VLAN ID is changed wi
         },
     });
 
-    // The export as the router printed it, wrapped, after the interface was added on VLAN 3990.
     const running = platform.render(withVlan(3990)).replace("name=test-vlan01 vlan-id=3990", "name=test-vlan01 vlan-id=\\\n    3990");
     expect(running).toContain("vlan-id=\\\n    3990");
 
@@ -112,7 +103,7 @@ test("a VLAN interface that keeps its name and takes a new VLAN ID is changed wi
     ]);
 });
 
-test("LLDP neighbors: our port by Circuit's name, and the far port by the description it reports", async () => {
+test("For LLDP neighbors, the near port has its name in Circuit, and the far port has the description from its device", async () => {
     const firewall: Device = {
         ...edge,
         name: "fw-01",
@@ -125,7 +116,6 @@ test("LLDP neighbors: our port by Circuit's name, and the far port by the descri
     ]);
 });
 
-/** The edge router with a multihop session to a controller, with BFD, and BFD timers when given. */
 function withMultihopBfd(bfd?: { interval: number; multiplier: number }, sessionBfd = true): Device {
     const routing = edge.routing!;
     const controller = { address: "198.51.100.7", remote_as: 64512, multihop: true, bfd: sessionBfd || undefined } as const;
@@ -136,10 +126,9 @@ function withMultihopBfd(bfd?: { interval: number; multiplier: number }, session
     };
 }
 
-test("BFD timers and a multihop session: the configuration names the session's address, and its timers read back as the router printed them", () => {
+test("With BFD timers and a multihop session, the configuration has the address of the session. The plan reads its timers as the router printed them", () => {
     const desired = platform.render(withMultihopBfd({ interval: 300, multiplier: 3 }));
 
-    // As the router printed it. Without a configuration naming the address, its BFD session was `BFD forbidden for destination address`.
     expect(desired).toContain("/routing bfd configuration\nadd addresses=198.51.100.7/32 min-rx=300ms min-tx=300ms multiplier=3\n");
     expect(desired).not.toContain("interfaces=all");
 
@@ -149,7 +138,7 @@ test("BFD timers and a multihop session: the configuration names the session's a
     );
 });
 
-test("timers the config no longer states are set back to the router's own, which it then prints", () => {
+test("If the config has no timers, the plan sets them back to the defaults of the router, and the router then prints the defaults", () => {
     const running = platform.render(withMultihopBfd({ interval: 300, multiplier: 3 }));
     const plan = platform.plan(platform.render(withMultihopBfd()), running, options);
 
@@ -162,7 +151,7 @@ test("timers the config no longer states are set back to the router's own, which
     expect(platform.plan(platform.render(withMultihopBfd()), printed, options).steps).toEqual([]);
 });
 
-test("BFD taken off a session sets use-bfd=no, which the router then prints", () => {
+test("Without BFD on a session, the plan sets use-bfd=no, and the router then prints it", () => {
     const running = platform.render(withMultihopBfd());
     const sent = platform.plan(platform.render(withMultihopBfd(undefined, false)), running, options).steps.flatMap((step) => step.send);
 
@@ -177,7 +166,7 @@ test("BFD taken off a session sets use-bfd=no, which the router then prints", ()
     expect(platform.plan(desired, printed, options).steps).toEqual([]);
 });
 
-test("BFD timers and multihop BFD are no longer refused; BFD on a static route is, for the reason the router gave", () => {
+test("Circuit accepts BFD timers and multihop BFD. It rejects BFD on a static route, because the router rejects it", () => {
     const route = { prefix: "192.0.2.0/24", next_hop: "203.0.113.1", bfd: true } as const;
     const device: Device = {
         ...withMultihopBfd({ interval: 300, multiplier: 3 }),
@@ -185,11 +174,10 @@ test("BFD timers and multihop BFD are no longer refused; BFD on a static route i
     };
 
     expect(platform.unsupported(device)).toEqual([
-        "routing.static_routes 192.0.2.0/24 bfd, a static route's check-gateway takes arp, none or ping on 7.23",
+        "routing.static_routes 192.0.2.0/24 bfd: On 7.23, the check-gateway of a static route accepts only arp, none, or ping. Remove bfd.",
     ]);
 });
 
-/** The edge router with a neighbor in a group, each with the description given. */
 function withDescriptions(neighbor?: string, group?: string): Device {
     const bgp = edge.routing!.bgp!;
     const test: Neighbor = { address: "198.51.100.1", neighbor_group: "test", ...(neighbor ? { description: neighbor } : {}) };
@@ -201,7 +189,7 @@ function withDescriptions(neighbor?: string, group?: string): Device {
     };
 }
 
-test("a BGP neighbor's description, or else its group's, is its connection's comment, which reads back as the router printed it (7.24.6)", () => {
+test("The description of a BGP neighbor, or of its group, is the comment of its connection. Circuit reads it as the router printed it (7.24.6)", () => {
     const desired = platform.render(withDescriptions("Circuit test neighbor", "Circuit test group"));
     expect(desired).toContain(
         'add as=64500 comment="Circuit test neighbor" input.filter=REJECT-ALL-V4 instance=default local.role=ebgp name=test '
@@ -212,7 +200,7 @@ test("a BGP neighbor's description, or else its group's, is its connection's com
     expect(platform.plan(desired, printed, options).steps).toEqual([]);
 });
 
-test('a new description is one set, and none is comment="" (7.24.6)', () => {
+test('A new description is one set, and no description is comment="" (7.24.6)', () => {
     const sent = (desired: Device, current: Device) =>
         platform.plan(platform.render(desired), platform.render(current), options).steps.flatMap((step) => step.send);
 
@@ -226,7 +214,6 @@ test('a new description is one set, and none is comment="" (7.24.6)', () => {
     ]);
 });
 
-/** The edge router with a WireGuard interface and one peer, and the interface's endpoint when given. */
 function withWireGuard(endpoint?: "203.0.113.1/24" | "203.0.113.2"): Device {
     const peer = {
         name: "client",
@@ -240,7 +227,7 @@ function withWireGuard(endpoint?: "203.0.113.1/24" | "203.0.113.2"): Device {
     return { ...edge, interfaces: { ...edge.interfaces, wireguard } };
 }
 
-test("an OSPF instance and its backbone plan nothing as the router prints them, without version=2 and area-id=0.0.0.0 (7.24.6)", () => {
+test("The router prints an OSPF instance and its backbone without version=2 and area-id=0.0.0.0, and the plan has no changes for them (7.24.6)", () => {
     const desired = platform.render(Fixtures.device("platforms--example-router"));
     const printed = desired
         .replace("add name=ospf-v2 router-id=192.0.2.255 version=2", "add name=ospf-v2 router-id=192.0.2.255")
@@ -250,7 +237,7 @@ test("an OSPF instance and its backbone plan nothing as the router prints them, 
     expect(platform.plan(desired, printed, options).steps).toEqual([]);
 });
 
-test("a WireGuard interface without an MTU reads back as the router printed it, with mtu=1420 (7.24.6)", () => {
+test("Circuit reads a WireGuard interface without an MTU as the router printed it, with mtu=1420 (7.24.6)", () => {
     const desired = platform.render(withWireGuard());
     const printed = desired.replace(
         'add listen-port=51899 name=wg-test private-key="<secret:WG_TEST_KEY>"',
@@ -263,12 +250,11 @@ test("a WireGuard interface without an MTU reads back as the router printed it, 
     expect(plan.steps).toEqual([]);
 });
 
-test("a WireGuard interface's endpoint is each peer's client-endpoint, which the router's client config ends with the listen port (7.24.6)", () => {
+test("The endpoint of a WireGuard interface is the client-endpoint of each peer. The client config of the router adds the listen port after it (7.24.6)", () => {
     const desired = platform.render(withWireGuard("203.0.113.1/24"));
     expect(desired).toContain(
         'add allowed-address=192.0.2.2/32 client-endpoint=203.0.113.1 interface=wg-test name=wg-test-client public-key="BQEfqiXI2qhli4vtMsyLf2PA2zME9/H/LHUOb74xbKA="'
     );
-    // The router printed `Endpoint = 203.0.113.1:51899` in the peer's client config.
     expect(platform.plan(desired, desired.replace(/ private-key="[^"]*"/, " mtu=1420"), options).steps).toEqual([]);
 
     const sent = (desired: Device, current: Device) =>
@@ -276,13 +262,12 @@ test("a WireGuard interface's endpoint is each peer's client-endpoint, which the
     expect(sent(withWireGuard("203.0.113.2"), withWireGuard("203.0.113.1/24"))).toEqual([
         "/interface wireguard peers set [ find name=wg-test-client ] client-endpoint=203.0.113.2",
     ]);
-    // Without one, the client config has no `Endpoint` line.
     expect(sent(withWireGuard(), withWireGuard("203.0.113.2"))).toEqual([
         '/interface wireguard peers set [ find name=wg-test-client ] client-endpoint=""',
     ]);
 });
 
-test("an ethertype filter: a switch rule per kind after the port's ACL, then a drop, as the router printed them", () => {
+test("An ethertype filter is one switch rule for each type after the ACL of the port, and then a drop rule. The router printed the same rules", () => {
     const filtered = withPorts({ "25g-2": { ...ethernet["25g-2"]!, ethertypes: ["ipv4", "ipv6", "arp"] } });
     const desired = platform.render(filtered);
     const rules = desired.slice(desired.indexOf("/interface ethernet switch rule\n")).split("\n/")[0]!.split("\n").slice(1);
@@ -294,7 +279,6 @@ test("an ethertype filter: a switch rule per kind after the port's ACL, then a d
         'add comment="sfp28-2 takes nothing else" new-dst-ports="" ports=sfp28-2 switch=switch1',
     ]);
 
-    // The export wraps them as it wraps every long line.
     const printed = desired
         .replace("mac-protocol=ip ports=sfp28-2 switch=switch1", "mac-protocol=ip ports=sfp28-2 switch=\\\n    switch1")
         .replace('new-dst-ports="" ports=sfp28-2 switch=switch1', 'new-dst-ports="" ports=sfp28-2 \\\n    switch=switch1');
@@ -304,7 +288,7 @@ test("an ethertype filter: a switch rule per kind after the port's ACL, then a d
     expect(platform.switchRules!(filtered).count).toBe(platform.switchRules!(edge).count + 4);
 });
 
-test("a switch rule names ESP, AH, and an IPv6 rule's ICMP as the switch chip lists them (7.24.8)", () => {
+test("A switch rule uses the names of the switch chip for ESP, AH, and the ICMP of an IPv6 rule (7.24.8)", () => {
     const rendered = platform.render({
         ...edge,
         switching: {
@@ -326,20 +310,19 @@ test("a switch rule names ESP, AH, and an IPv6 rule's ICMP as the switch chip li
     expect(rendered).toContain("comment=ICMP dst-address=198.51.100.0/255.255.255.0 mac-protocol=ip ports=sfp28-1 protocol=icmp");
 });
 
-test("a MAC limit stays refused, for the reason the router gave, and an ethertype filter on a LAG as untested", () => {
+test("Circuit rejects a MAC limit, because the router has no such limit. It also rejects an ethertype filter on a LAG, because it was not tested on a device", () => {
     const ported = withPorts({ "25g-2": { ...ethernet["25g-2"]!, mac_limit: 1, ethertypes: ["ipv4"] } });
     const device: Device = { ...ported, interfaces: { ...ported.interfaces, lag: { members: { mac_limit: 1, ethertypes: ["ipv4"] } } } };
     const noLimit =
-        "RouterOS 7.24 has no MAC limit for a port: a bridge port takes none, and the bridge's max-learned-entries counts all its ports together and only stops learning, so a host past it still gets through";
+        "RouterOS 7.24 has no MAC limit for a port. A bridge port accepts no limit. The max-learned-entries of the bridge counts all its ports together, and only stops new entries. Thus a host above that limit can continue to send traffic. Remove mac_limit.";
 
     expect(platform.unsupported(device)).toEqual([
-        `interfaces.ethernet.25g-2.mac_limit, ${noLimit}`,
-        `interfaces.lag.members.mac_limit, ${noLimit}`,
-        "interfaces.lag.members.ethertypes, on a LAG, which is not tested on a device yet",
+        `interfaces.ethernet.25g-2.mac_limit: ${noLimit}`,
+        `interfaces.lag.members.mac_limit: ${noLimit}`,
+        "interfaces.lag.members.ethertypes: This key was not tested on a LAG. Remove ethertypes.",
     ]);
 });
 
-/** A port bound to two hosts, the second by a prefix routed to it. */
 const bound = withPorts({
     "25g-4": {
         access_vlan: "ix",
@@ -350,7 +333,6 @@ const bound = withPorts({
     },
 });
 
-/** Its chain of the bridge NAT, as a CHR on 7.24.6 printed one. */
 const BOUND_NAT = [
     "/interface bridge nat",
     'add action=jump chain=dstnat comment="sfp28-4 bound to its hosts" in-interface=sfp28-4 jump-target=bound-sfp28-4',
@@ -368,14 +350,13 @@ const BOUND_NAT = [
     'add action=drop chain=bound-sfp28-4 comment="sfp28-4 bound to its hosts"',
 ];
 
-test("a port bound to its hosts is a chain of the bridge NAT, off the switch chip, which plans nothing as a CHR printed it (7.24.6)", () => {
+test("A port with bound_to is a chain of the bridge NAT that does not use the switch chip. The plan has no changes for the lines that a CHR printed (7.24.6)", () => {
     const rendered = platform.render(bound);
 
     expect(platform.unsupported(bound)).toEqual([]);
     expect(rendered).toContain(`${BOUND_NAT.join("\n")}\n`);
     expect(rendered).toContain("add bridge=bridge frame-types=admit-only-untagged-and-priority-tagged hw=no interface=sfp28-4 pvid=200");
 
-    // The CHR broke its long lines, as `/export` does.
     const printed = rendered
         .replace(" jump-target=bound-sfp28-4", " \\\n    jump-target=bound-sfp28-4")
         .replace("src-address=192.0.2.10/32 ", "src-address=\\\n    192.0.2.10/32 ");
@@ -388,18 +369,18 @@ test("a port bound to its hosts is a chain of the bridge NAT, off the switch chi
     expect(sent).toContain('/interface bridge nat remove [ find chain="bound-sfp28-4" ]');
 });
 
-test("a bound LAG, or a bound member of one, is refused as untested", () => {
+test("Circuit rejects bound_to on a LAG or on a member of a LAG, because it was not tested on a device", () => {
     const host = [{ mac: "02:00:00:00:00:01", addresses: ["192.0.2.10"] }] as const;
     const ported = withPorts({ "25g-4": { in_lag: "members", bound_to: host } });
     const device: Device = { ...ported, interfaces: { ...ported.interfaces, lag: { members: { access_vlan: "ix", bound_to: host } } } };
 
     expect(platform.unsupported(device)).toEqual([
-        "interfaces.ethernet.25g-4.bound_to, on a LAG, which is not tested on a device yet",
-        "interfaces.lag.members.bound_to, on a LAG, which is not tested on a device yet",
+        "interfaces.ethernet.25g-4.bound_to: This key was not tested on a LAG. Remove bound_to.",
+        "interfaces.lag.members.bound_to: This key was not tested on a LAG. Remove bound_to.",
     ]);
 });
 
-test("circuit bgp says why a session is down: closed on its limit with the limit and when, admin down, connecting", async () => {
+test("The circuit bgp command shows the cause of a session that is down: a limit with its value and time, admin down, or `connecting`", async () => {
     const bgp = device.routing!.bgp!;
     const withRs2 = {
         ...device,
@@ -420,10 +401,8 @@ test("circuit bgp says why a session is down: closed on its limit with the limit
             { neighbor: "sgix-rs2-v6", reason: "limit exceeded", max: 6000, stopped: "2026-10-24 21:57:15" },
         ]);
 
-        // Two limits nine seconds apart are one burst.
         expect(BgpWait.limitBursts(read).map((burst) => burst.map((one) => one.neighbor))).toEqual([["sgix-rs-v6", "sgix-rs2-v6"]]);
 
-        // Clearing names each session by its address, and only while it is closed on its limit.
         await platform.bgpClearLimit!(
             session,
             read.filter((one) => one.limit)

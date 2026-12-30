@@ -1,5 +1,3 @@
-// RSVP-TE tunnels (RFC 3209) beside LDP, and OSPF's traffic engineering (RFC 3630). RouterOS 7.24.6 ran them on three CHRs (test/platforms/routeros-chr-rsvp-te.test.ts), and the lines it printed there are fed to the adapter here. Junos refuses them while its MPLS is experimental, and every other platform refuses them.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import { DeviceChecks } from "../../src/checks/device";
@@ -10,10 +8,8 @@ import { Fixtures } from "../fixtures";
 const options = { secrets: false, rollback: 10 };
 const routeros = Platforms.get("routeros");
 
-/** The router's LSR ID and its LAG toward another router, which runs LDP and RSVP-TE. */
 const LDP: Mpls["ldp"] = { lsr_id: "192.0.2.255", interfaces: ["uplink"] };
 
-/** A tunnel along an explicit path, one CSPF computes, and the link they reserve on. */
 const RSVP_TE: RsvpTe = {
     interfaces: { uplink: { bandwidth: "10G" } },
     tunnels: {
@@ -29,7 +25,6 @@ const RSVP_TE: RsvpTe = {
     },
 };
 
-/** A fixture's device with `rsvpTe` beside LDP, its loopback announced by OSPF, and its backbone with traffic engineering when `te`. */
 function withRsvpTe(rsvpTe: RsvpTe | undefined, te = true, fixture = "platforms--example-router"): Device {
     const device = Fixtures.device(fixture);
     const ospf = device.routing!.ospf!;
@@ -39,7 +34,6 @@ function withRsvpTe(rsvpTe: RsvpTe | undefined, te = true, fixture = "platforms-
     return { ...device, routing: { ...device.routing, ospf: { ...ospf, areas }, mpls: { ldp: LDP, rsvp_te: rsvpTe } } };
 }
 
-/** What the device checks find, before any platform's own. */
 const errors = (device: Device) =>
     DeviceChecks.run(device)
         .filter((finding) => finding.level === "error")
@@ -47,12 +41,11 @@ const errors = (device: Device) =>
 
 const sent = (desired: string, current: string) => routeros.plan(desired, current, options).steps.flatMap((step) => step.send);
 
-test("the device validates, and RouterOS writes OSPF's traffic engineering, RSVP-TE on each link, and a path and a tunnel for each tunnel", () => {
+test("the device has no errors, and RouterOS writes OSPF traffic engineering, RSVP-TE on each link, and a path and a tunnel for each tunnel", () => {
     const device = withRsvpTe(RSVP_TE);
     expect(errors(device)).toEqual([]);
 
     const desired = routeros.render(device);
-    // The LSR ID is OSPF's router address, which CSPF finds the tunnel's far end by, and where each tunnel starts (TRAPS.md).
     expect(desired).toContain("add mpls-te-address=192.0.2.255 mpls-te-area=0.0.0.0 name=ospf-v2");
     expect(desired).toContain(
         '/mpls traffic-eng interface\nadd bandwidth=10G interface=uplink\n/mpls traffic-eng path\nadd hops="192.0.2.9/strict,192.0.2.2/loose" name=pe-02\nadd name=pe-03 use-cspf=yes\n'
@@ -61,7 +54,6 @@ test("the device validates, and RouterOS writes OSPF's traffic engineering, RSVP
         '/mpls traffic-eng tunnel\nadd bandwidth=1500M from-address=192.0.2.255 name=pe-02 primary-path=pe-02 to-address=192.0.2.2\nadd comment="pe-03, the clinic\'s pseudowire" from-address=192.0.2.255 name=pe-03 primary-path=pe-03 to-address=192.0.2.3\n'
     );
 
-    // As the CHRs printed them: each bandwidth in the unit it was given, with `bps`.
     const without = routeros.render(withRsvpTe(undefined, false));
     const printed = desired.replace("bandwidth=10G ", "bandwidth=10000Mbps ").replace("bandwidth=1500M ", "bandwidth=1500000kbps ");
     expect(sent(desired, printed)).toEqual([]);
@@ -74,7 +66,6 @@ test("the device validates, and RouterOS writes OSPF's traffic engineering, RSVP
         "/mpls traffic-eng tunnel add bandwidth=1500M from-address=192.0.2.255 name=pe-02 primary-path=pe-02 to-address=192.0.2.2",
         '/mpls traffic-eng tunnel add comment="pe-03, the clinic\'s pseudowire" from-address=192.0.2.255 name=pe-03 primary-path=pe-03 to-address=192.0.2.3',
     ]);
-    // OSPF keeps its traffic engineering, which the plan doesn't turn off (TRAPS.md).
     const ospfTeAlone = routeros.render(withRsvpTe(undefined));
     expect(routeros.plan(ospfTeAlone, desired, options)).toEqual({
         steps: [
@@ -90,11 +81,11 @@ test("the device validates, and RouterOS writes OSPF's traffic engineering, RSVP
     });
 });
 
-test("RouterOS stops a plan that turns OSPF's traffic engineering off, which crashed its routing process each way it was tried", () => {
+test("RouterOS stops a plan that disables OSPF traffic engineering, because each method crashed its routing process", () => {
     const device = withRsvpTe(RSVP_TE);
     const desired = routeros.render(device);
     const problem =
-        "/routing ospf instance ospf-v2: Circuit doesn't turn OSPF's traffic engineering off, since RouterOS 7.24's routing process crashed each way that was tried (TRAPS.md). Keep traffic_engineering on the area, or turn it off by hand when every routing protocol of the router may restart, then apply";
+        "/routing ospf instance ospf-v2: Circuit does not disable the traffic engineering of OSPF. In each test, this change crashed the routing process of RouterOS 7.24. Keep traffic_engineering on the area. As an alternative, disable it manually when all routing protocols of the router can restart. Then apply.";
     expect(routeros.plan(routeros.render(withRsvpTe(undefined, false)), desired, options).problems).toEqual([problem]);
     expect(
         routeros.plan(routeros.render({ ...device, routing: { ...device.routing, ospf: undefined, mpls: undefined } }), desired, options)
@@ -102,7 +93,7 @@ test("RouterOS stops a plan that turns OSPF's traffic engineering off, which cra
     ).toEqual([problem]);
 });
 
-test("RouterOS changes a tunnel in place: CSPF in place of its hops, and back, and without its bandwidth", () => {
+test("RouterOS changes a tunnel without a new tunnel, from its hops to CSPF and back, and removes its bandwidth", () => {
     const explicit = routeros.render(withRsvpTe(RSVP_TE));
     const pe02 = RSVP_TE.tunnels!["pe-02"]!;
     const computed = routeros.render(
@@ -120,16 +111,16 @@ test("RouterOS changes a tunnel in place: CSPF in place of its hops, and back, a
     ]);
 });
 
-test("RSVP-TE runs on links with an IPv4 address and a bandwidth, and its tunnels end at another router along a path", () => {
+test("RSVP-TE uses links with an IPv4 address and a bandwidth, and its tunnels end at a different router along a path", () => {
     const loopback = withRsvpTe({ interfaces: { loopback: { bandwidth: "1G" } } });
     expect(errors(loopback)).toContain(
-        "routing.mpls.rsvp_te.interfaces.loopback is a loopback, and RSVP-TE runs on links to other routers. Remove it"
+        "routing.mpls.rsvp_te.interfaces.loopback is a loopback, but RSVP-TE runs on links to other routers. Remove it."
     );
 
     const none = withRsvpTe({ interfaces: { uplink: { bandwidth: "0M" } }, tunnels: { self: { destination: "192.0.2.255", cspf: true } } });
     expect(errors(none)).toEqual([
-        "routing.mpls.rsvp_te.interfaces.uplink.bandwidth 0M is not a rate above 0, such as 200M, 1.5G, or 64k",
-        "routing.mpls.rsvp_te.tunnels.self.destination 192.0.2.255 is this router's own LSR ID. Write the far router's",
+        "routing.mpls.rsvp_te.interfaces.uplink.bandwidth 0M is not a rate of more than 0, such as 200M, 1.5G, or 64k.",
+        "routing.mpls.rsvp_te.tunnels.self.destination 192.0.2.255 is the LSR ID of this router. Write the LSR ID of the far router.",
     ]);
 
     const pathless = withRsvpTe({
@@ -140,47 +131,46 @@ test("RSVP-TE runs on links with an IPv4 address and a bandwidth, and its tunnel
         },
     });
     expect(errors(pathless)).toEqual([
-        "routing.mpls.rsvp_te.tunnels.both has explicit_path and cspf. Write one",
-        "routing.mpls.rsvp_te.tunnels.both.explicit_path has no hop. Write the routers the tunnel crosses, the one it ends at last",
-        "routing.mpls.rsvp_te.tunnels.neither has no path. Write explicit_path, the routers it crosses, or cspf: true, for one the router computes",
+        "routing.mpls.rsvp_te.tunnels.both has explicit_path and cspf. Remove one of them.",
+        "routing.mpls.rsvp_te.tunnels.both.explicit_path has no hop. Write each router on the path. The last hop is the router at the end of the tunnel.",
+        "routing.mpls.rsvp_te.tunnels.neither has no path. Write explicit_path, which gives each hop, or write cspf: true, and the router calculates the path.",
     ]);
 });
 
-test("CSPF needs OSPF's traffic engineering, which needs OSPFv2 and the main table", () => {
+test("CSPF needs OSPF traffic engineering, which needs OSPFv2 and the main routing table", () => {
     expect(errors(withRsvpTe(RSVP_TE, false))).toEqual([
-        "routing.mpls.rsvp_te.tunnels.pe-03.cspf computes the path from each link's bandwidth, which OSPF tells the routers. Write traffic_engineering: true on the OSPF area of routing.mpls.rsvp_te.interfaces",
+        "routing.mpls.rsvp_te.tunnels.pe-03.cspf calculates the path from the bandwidth of each link, but OSPF does not announce this data. Write traffic_engineering: true on the OSPF area of routing.mpls.rsvp_te.interfaces.",
     ]);
     expect(errors(withRsvpTe(undefined))).toEqual([]);
 
     const ipv6 = withRsvpTe(RSVP_TE);
     const ospf = { ...ipv6.routing!.ospf!, address_families: ["ipv6" as const] };
     expect(errors({ ...ipv6, routing: { ...ipv6.routing, ospf } })).toContain(
-        "routing.ospf.areas.0.0.0.0.traffic_engineering is OSPFv2's (RFC 3630), and routing.ospf.address_families has no ipv4. Add ipv4, or remove it"
+        "routing.ospf.areas.0.0.0.0.traffic_engineering is a function of OSPFv2 (RFC 3630), but routing.ospf.address_families has no ipv4. Add ipv4 there, or remove traffic_engineering."
     );
 });
 
-test("RouterOS runs OSPF's traffic engineering in one area", () => {
+test("RouterOS uses OSPF traffic engineering in only one area", () => {
     const device = withRsvpTe(RSVP_TE);
     const ospf = device.routing!.ospf!;
     const areas = { ...ospf.areas, "0.0.0.1": { traffic_engineering: true as const, interfaces: {} } };
     expect(routeros.unsupported({ ...device, routing: { ...device.routing, ospf: { ...ospf, areas } } })).toContain(
-        "routing.ospf.areas.0.0.0.1.traffic_engineering, a second area with it: RouterOS runs traffic engineering in one OSPF area. Write it on one area"
+        "routing.ospf.areas.0.0.0.1.traffic_engineering on a second area: RouterOS runs traffic engineering only in one OSPF area. Write it on one area."
     );
 });
 
-test("Junos refuses RSVP-TE while its MPLS is experimental, and every platform but RouterOS refuses OSPF's traffic engineering", () => {
+test("Junos rejects RSVP-TE while its MPLS is experimental, and all platforms other than RouterOS reject OSPF traffic engineering", () => {
     const device = withRsvpTe(RSVP_TE);
     expect(Platforms.get("junos").unsupported(device)).toContain(
-        "routing.mpls.rsvp_te, not built for Junos yet: its MPLS is experimental, untested on a router that runs it"
+        "routing.mpls.rsvp_te: Circuit does not build this on Junos at this time. MPLS was not tested on a Junos router."
     );
-    // VRP's refusal says what the switch said (test/platforms/vrp-mpls.test.ts).
     for (const platform of ["junos", "fortios", "raisecom-ros"])
         expect(Platforms.get(platform).unsupported(device)).toContain(
-            "routing.ospf.areas.0.0.0.0.traffic_engineering, not built yet, since no device of the platform has run it"
+            "routing.ospf.areas.0.0.0.0.traffic_engineering: This is not tested on a device of this platform. Remove it."
         );
 });
 
-test("a router of ours that a tunnel crosses or ends at runs RSVP-TE", async () => {
+test("each router of the network on the path of a tunnel, or at its end, has RSVP-TE", async () => {
     const devices = Object.values(await Fixtures.example("metro-ring"));
     const head = devices.find((device) => device.routing?.mpls?.rsvp_te?.tunnels);
     expect(head).toBeDefined();
@@ -192,6 +182,6 @@ test("a router of ours that a tunnel crosses or ends at runs RSVP-TE", async () 
     const found = Checks.run(ends, undefined)
         .filter((finding) => finding.level === "error")
         .map((finding) => finding.message);
-    expect(found.some((message) => /runs no RSVP-TE, so the tunnel never comes up/.test(message))).toBe(true);
+    expect(found.some((message) => /does not run RSVP-TE\. Thus the tunnel does not start\./.test(message))).toBe(true);
     expect(Checks.run(devices, undefined).filter((finding) => finding.level === "error")).toEqual([]);
 });

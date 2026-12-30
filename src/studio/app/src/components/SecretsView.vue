@@ -6,11 +6,10 @@ import { api } from "../lib/store";
 
 const listing = ref<SecretsListing>();
 const loadError = ref("");
-/** By file: the password being typed, why it failed, whether it is being tried, and the values it opened. */
-const typed = reactive<Record<string, string>>({});
-const failed = reactive<Record<string, string>>({});
-const busy = reactive<Record<string, boolean>>({});
-const shown = reactive<Record<string, Record<string, string>>>({});
+const typedPassword = reactive<Record<string, string>>({});
+const failure = reactive<Record<string, string>>({});
+const isDecrypting = reactive<Record<string, boolean>>({});
+const shownValues = reactive<Record<string, Record<string, string>>>({});
 
 onMounted(async () => {
     try {
@@ -22,21 +21,20 @@ onMounted(async () => {
 
 const encryptedOf = (file: SecretsFileListing) => file.entries.filter((entry) => entry.kind === "encrypted");
 
-/** Decrypt every encrypted value of a file with the typed password, then forget the password. */
-async function reveal(file: SecretsFileListing): Promise<void> {
-    failed[file.file] = "";
-    const crypto = new SecretsCrypto(typed[file.file] ?? "");
-    typed[file.file] = "";
-    busy[file.file] = true;
+async function showValues(file: SecretsFileListing): Promise<void> {
+    failure[file.file] = "";
+    const crypto = new SecretsCrypto(typedPassword[file.file] ?? "");
+    typedPassword[file.file] = "";
+    isDecrypting[file.file] = true;
 
     try {
         const values: Record<string, string> = {};
         for (const entry of encryptedOf(file)) values[entry.name] = await crypto.decrypt(entry.name, entry.ciphertext!);
-        shown[file.file] = values;
+        shownValues[file.file] = values;
     } catch {
-        failed[file.file] = "Wrong password.";
+        failure[file.file] = "The password is incorrect.";
     } finally {
-        busy[file.file] = false;
+        isDecrypting[file.file] = false;
     }
 }
 
@@ -44,14 +42,14 @@ const KIND: Record<string, string> = {
     encrypted: "encrypted",
     "1password": "in 1Password",
     empty: "empty",
-    "not encrypted": "NOT ENCRYPTED: run circuit secrets encrypt",
+    "not encrypted": "NOT ENCRYPTED. Run circuit secrets encrypt.",
     missing: "missing",
 };
 </script>
 
 <template>
     <h2>Secrets</h2>
-    <p class="muted">Edit secrets with <code>circuit secrets</code>.</p>
+    <p class="muted">To change a secret, use <code>circuit secrets</code>.</p>
     <p v-if="loadError" class="verdict reject">{{ loadError }}</p>
 
     <section v-for="file in listing?.files ?? []" :key="file.file">
@@ -59,24 +57,24 @@ const KIND: Record<string, string> = {
             <code>{{ file.file }}</code>
         </h3>
 
-        <form v-if="encryptedOf(file).length" class="tool-form" autocomplete="off" @submit.prevent="reveal(file)">
+        <form v-if="encryptedOf(file).length" class="tool-form" autocomplete="off" @submit.prevent="showValues(file)">
             <label class="field"
                 >Password
-                <input v-model="typed[file.file]" type="password" autocomplete="off" spellcheck="false" />
+                <input v-model="typedPassword[file.file]" type="password" autocomplete="off" spellcheck="false" />
             </label>
-            <button class="primary" type="submit" :disabled="busy[file.file] || !typed[file.file]">
-                {{ busy[file.file] ? "Opening…" : "Show values" }}
+            <button class="primary" type="submit" :disabled="isDecrypting[file.file] || !typedPassword[file.file]">
+                {{ isDecrypting[file.file] ? "Studio decrypts the values…" : "Show values" }}
             </button>
-            <button v-if="shown[file.file]" type="button" @click="delete shown[file.file]">Hide</button>
+            <button v-if="shownValues[file.file]" type="button" @click="delete shownValues[file.file]">Hide</button>
         </form>
-        <p v-if="failed[file.file]" class="verdict reject">{{ failed[file.file] }}</p>
+        <p v-if="failure[file.file]" class="verdict reject">{{ failure[file.file] }}</p>
 
         <p v-if="!file.entries.length" class="muted">None.</p>
         <table v-else class="data">
             <thead>
                 <tr>
                     <th>Name</th>
-                    <th>Stored</th>
+                    <th>Storage</th>
                     <th>Value</th>
                 </tr>
             </thead>
@@ -93,7 +91,9 @@ const KIND: Record<string, string> = {
                     </td>
                     <td>
                         <template v-if="entry.onePassword">vault {{ entry.onePassword.vault }}, item {{ entry.onePassword.item }}</template>
-                        <code v-else-if="shown[file.file]?.[entry.name] !== undefined">{{ shown[file.file]![entry.name] }}</code>
+                        <code v-else-if="shownValues[file.file]?.[entry.name] !== undefined">{{
+                            shownValues[file.file]![entry.name]
+                        }}</code>
                     </td>
                 </tr>
             </tbody>

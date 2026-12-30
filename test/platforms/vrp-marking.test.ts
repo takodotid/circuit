@@ -1,5 +1,3 @@
-// Marking on VRP with Huawei's MQC, tried on a CE6855 on V200R005C00SPC800. Circuit's plan was committed with `commit trial`, the policies on spare port 10GE1/0/48 in place of the whole switch. The plan after it differed only by that. `PRINTED` is what the switch printed, with the names of this file. No packet was seen marked.
-
 import { expect, test } from "bun:test";
 import type { Device, MarkingRule } from "../../src/model";
 import { Vrp } from "../../src/platforms/vrp/index";
@@ -20,7 +18,6 @@ const rules: MarkingRule[] = [
 
 const marked = (marking: MarkingRule[]): Device => ({ ...base, qos: { marking } });
 
-/** What the switch printed: the behaviors in the order of their names, a DSCP by the name it has, and a space after some lines. The lines that apply the policies to the whole switch are as sent: the switch took them on a spare port instead. */
 const PRINTED = `acl name circuit-marking-1 advance
  rule 5 permit udp destination-port eq 5060
  rule 5 description Voice signalling
@@ -107,13 +104,11 @@ traffic-policy circuit-marking-ipv6 global inbound
 #
 `;
 
-/** The render with its marking as the switch printed it. */
 const printed = (render: string) => `${render.replace(/^acl name circuit-marking-1 advance\n[\s\S]*?global inbound\n#\n/m, "")}${PRINTED}`;
 
-test("VRP marks with an ACL and a classifier for each rule and family, and a policy for each family, and plans nothing against how the switch prints them", () => {
+test("VRP marks with an ACL and a classifier for each rule and family, and the output of the switch gives an empty plan", () => {
     const desired = vrp.render(marked(rules));
 
-    // A rule of one family, by its addresses or `family`, has no classifier in the other.
     expect(desired).not.toContain("circuit-marking-3-ipv6");
     expect(desired).not.toContain("circuit-marking-4-ipv4");
     expect(desired).toContain("traffic behavior circuit-dscp-voice-admit\n remark dscp 44\n#");
@@ -122,7 +117,7 @@ test("VRP marks with an ACL and a classifier for each rule and family, and a pol
     expect(vrp.experimental(marked(rules))).toEqual(["qos.marking"]);
 });
 
-test("VRP lets go of the policies before it removes them, and removes the ACLs last", () => {
+test("VRP disconnects the policies before it removes them, and removes the ACLs last", () => {
     const desired = vrp.render(marked(rules));
 
     expect(sent(vrp.render(base), printed(desired)).slice(0, 4)).toEqual([
@@ -143,7 +138,7 @@ test("VRP lets go of the policies before it removes them, and removes the ACLs l
     ]);
 });
 
-test("VRP unbinds a classifier whose behavior or place changes, and removes a behavior no rule sets", () => {
+test("VRP disconnects a classifier with a new behavior or position, and removes a behavior that no rule sets", () => {
     const before = vrp.render(marked(rules.slice(0, 2)));
     const after = vrp.render(marked([{ if: { src: "192.0.2.0/24" }, then: { dscp: "ef" } }, rules[1]!]));
 
@@ -170,16 +165,16 @@ test("VRP unbinds a classifier whose behavior or place changes, and removes a be
     ]);
 });
 
-test("VRP refuses a PCP, which it sets only on what it switches, and an interface to match", () => {
+test("VRP rejects a PCP, which it sets only on switched traffic, and an interface to match", () => {
     const refused = marked([
         { if: { in_interface: "mgmt" }, then: { dscp: "ef", pcp: 5 } },
         { if: { src: "192.0.2.0/24", src_address_set: "phones", protocol: "icmp", dst_port: 7 }, then: { dscp: "af41" } },
     ]);
 
     expect(vrp.unsupported(refused)).toEqual([
-        "qos.marking[0].then.pcp, the platform sets the 802.1p priority of what it switches only, not of what it routes",
-        "qos.marking[0].if.in_interface, not built yet",
-        "qos.marking[1].if.src with src_address_set, not built yet",
-        "qos.marking[1].if, ports with protocol icmp: only TCP and UDP have ports",
+        "qos.marking[0].then.pcp: The switch sets the 802.1p priority only of the packets that it switches, and not of those that it routes. Remove pcp.",
+        "qos.marking[0].if.in_interface: Circuit cannot do this on VRP at this time. Remove in_interface.",
+        "qos.marking[1].if.src with src_address_set: Circuit cannot do this on VRP at this time. Remove one of the two.",
+        "qos.marking[1].if, ports with protocol icmp: Only TCP and UDP have ports. Remove the ports, or write tcp or udp.",
     ]);
 });

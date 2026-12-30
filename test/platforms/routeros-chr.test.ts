@@ -1,5 +1,3 @@
-// Circuit against a RouterOS CHR, which the devices workflow boots: the edge router example is applied, changed, and changed back, and after each apply `diff` finds the device matching. Skipped without a CHR.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -7,17 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Ssh } from "../../src/transport/ssh";
 
-/** The CHR's SSH, as `host:port`. Its user `operator` has the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const chr = process.env.CIRCUIT_TEST_CHR;
 
 const repo = join(import.meta.dir, "..", "..");
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-chr-")));
 const deviceFile = join(folder, "sites", "pop-1", "edge-01.ts");
 
-/** An apply reads the device, saves a backup, sends the plan, and logs in again. */
 const APPLY_MS = 600_000;
 
-/** Runs one command on the CHR over SSH, as Circuit logs in. */
 async function onChr(command: string): Promise<string> {
     const [host, port] = chr!.split(":");
     const client = await Ssh.connect({
@@ -33,7 +28,6 @@ async function onChr(command: string): Promise<string> {
     }
 }
 
-/** Runs Circuit from the sources in the copy, and prints what it printed, so the job's log shows each plan. */
 function circuit(...args: string[]): { status: number | null; output: string } {
     const run = spawnSync("bun", [join(repo, "src", "cli", "index.ts"), ...args], {
         cwd: folder,
@@ -45,14 +39,13 @@ function circuit(...args: string[]): { status: number | null; output: string } {
     return { status: run.status, output };
 }
 
-/** `text` with `from` replaced. It throws when the example no longer holds `from`, so this test is adapted with the example. */
 function replaced(text: string, from: string | RegExp, to: string | ((match: string, ...groups: string[]) => string)): string {
     const found = typeof from === "string" ? text.includes(from) : new RegExp(from).test(text);
     if (!found) throw new Error(`The edge router example no longer holds ${String(from)}. Adapt this test to it.`);
     return typeof to === "string" ? text.replace(from, to) : text.replace(from, to);
 }
 
-describe.skipIf(!chr)("a CHR", () => {
+describe.skipIf(!chr)("One CHR with the edge router example", () => {
     let example = "";
 
     beforeAll(() => {
@@ -62,7 +55,6 @@ describe.skipIf(!chr)("a CHR", () => {
         let text = readFileSync(deviceFile, "utf8");
         text = replaced(text, 'model: "CCR2216-1G-12XS-2XQ"', 'model: "CHR"');
         text = replaced(text, 'host: "10.0.0.1"', `host: "${host}", port: ${port}`);
-        // A CHR has no switch chip to hold an ACL. Its ports are its adapters: the management port is the first, and the example's 25G ports the next two.
         text = replaced(text, /\n\s*\/\/ #region edge-acl[\s\S]*?\/\/ #endregion edge-acl/, "");
         text = replaced(text, /, ingress_acl: "edge"/g, "");
         text = replaced(text, /"1g-1"/g, '"virtual-1"');
@@ -75,7 +67,7 @@ describe.skipIf(!chr)("a CHR", () => {
     afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
     test(
-        "apply makes it match the edge router example, and disables the adapter the config leaves out",
+        "The apply makes the CHR match the example, and disables the adapter that is not in the config",
         () => {
             const planned = circuit("diff", "edge-01");
             expect(planned.status).toBe(1);
@@ -87,7 +79,7 @@ describe.skipIf(!chr)("a CHR", () => {
     );
 
     test(
-        "a BGP neighbor, a static route, and a firewall rule are added, then removed",
+        "The apply adds a BGP neighbor, a static route, and a firewall rule, and then removes them",
         () => {
             let changed = replaced(
                 example,
@@ -132,7 +124,7 @@ describe.skipIf(!chr)("a CHR", () => {
     );
 
     test(
-        "firewall rules by protocol number read back as RouterOS names them, in both families, then go",
+        "RouterOS prints the protocol numbers of firewall rules as names, for IPv4 and IPv6, and then the apply removes the rules",
         () => {
             writeFileSync(
                 deviceFile,
@@ -162,7 +154,7 @@ describe.skipIf(!chr)("a CHR", () => {
     );
 
     test(
-        "uRPF, one mode for the whole router, goes from the example's loose to strict, then back to the default",
+        "The one uRPF mode of the router changes from the loose mode of the example to strict, and then to the default",
         () => {
             writeFileSync(deviceFile, replaced(example, /urpf: \{ ipv4: "loose" \}/g, 'urpf: { ipv4: "strict" }'));
             expect(circuit("diff", "edge-01").output).toContain("rp-filter=strict");
@@ -177,9 +169,8 @@ describe.skipIf(!chr)("a CHR", () => {
         APPLY_MS
     );
 
-    // The runner reaches the CHR from 10.0.0.2, so each apply's fresh login shows SSH still lets it in (#313).
     test(
-        "management.allow with two prefixes reaches the device whole, and a change of one length plans one set",
+        "The device gets the two prefixes of `management.allow` correctly, and a change of one prefix length is one set in the plan",
         async () => {
             const two = replaced(example, 'allow: ["10.0.0.0/24"]', 'allow: ["10.0.0.0/24", "198.51.100.0/30"]');
             writeFileSync(deviceFile, two);
@@ -203,9 +194,8 @@ describe.skipIf(!chr)("a CHR", () => {
         APPLY_MS
     );
 
-    // ether3 has nothing behind it, and the second CHR sends no BPDUs before the pair test, so neither guard blocks a port here.
     test(
-        "BPDU guard, root guard, DHCP snooping, and RA guard are added, then removed",
+        "The apply adds BPDU guard, root guard, DHCP snooping, and RA guard, and then removes them",
         () => {
             let changed = replaced(
                 example,

@@ -1,4 +1,3 @@
-<!-- Every cable the project names with `link`, from the end that names it first. -->
 <script setup lang="ts">
 import { computed } from "vue";
 import type { StudioData } from "../../../types";

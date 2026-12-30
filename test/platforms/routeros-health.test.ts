@@ -1,6 +1,4 @@
-// The checks after a RouterOS apply, over real SSH sessions against a fake device.
-
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { Platforms } from "../../src/platforms";
 import type { Device, Port } from "../../src/model";
 import { Fixtures } from "../fixtures";
@@ -20,15 +18,12 @@ const withPort = (device: Device, name: string, port: Port): Device => ({
     interfaces: { ...device.interfaces, ethernet: { ...device.interfaces?.ethernet, [name]: port } },
 });
 
-/** Before the apply, the SGIX port has no ACL, so the plan adds switch rules. */
 const desired: Device = { ...edge, connection: { host: "127.0.0.1", user: "operator" } };
 const before: Device = withPort(desired, "25g-2", { description: "SGIX", access_vlan: "ix" });
 
 let running: string;
 let invalid: string;
-/** What the `:foreach` script prints, read by read. The last read repeats. */
 let sessionReads: string[][];
-/** The advertisements of the originated prefixes, read by read, as the router printed them. The last read repeats. */
 let advertisementReads: string[][];
 
 const fake = new FakeSshDevice(["operator", "operator+ct300w"], (command) => {
@@ -80,7 +75,6 @@ afterAll(() => {
     fake.close();
 });
 
-/** As `circuit apply --confirm` does: plan, read the sessions, apply, and run the checks. */
 async function applyAndCheck(target: Device = device): Promise<string[]> {
     const plan = platform.plan(platform.render(target), await platform.read(target, [target]), options);
     const health = await platform.health!(target, plan, quick);
@@ -89,23 +83,23 @@ async function applyAndCheck(target: Device = device): Promise<string[]> {
     return health.run();
 }
 
-test("an apply that adds switch rules and keeps BGP up finds no problem", async () => {
+test("An apply that adds switch rules and keeps BGP up has no problems", async () => {
     const count = fake.commands.length;
 
     expect(await applyAndCheck()).toEqual([]);
     expect(fake.commands.slice(count)).toContain(COUNT_INVALID);
 });
 
-test("an invalid switch rule fails the check and says what to do", async () => {
+test("If a switch rule is invalid, the check fails and tells the user how to fix it", async () => {
     invalid = "3";
 
     const [problem, ...rest] = await applyAndCheck();
     expect(rest).toEqual([]);
     expect(problem).toStartWith("3 switch rule(s) are invalid");
-    expect(problem).toContain("Use fewer distinct port ranges");
+    expect(problem).toContain("Use fewer different port ranges");
 });
 
-test("a session that comes back within the time is not a problem; one that does not is named", async () => {
+test("A session that comes back in time is not a problem, and the check gives the name of a session that does not", async () => {
     sessionReads = [UP, SGIX_DOWN, SGIX_DOWN, UP];
     expect(await applyAndCheck()).toEqual([]);
 
@@ -116,7 +110,7 @@ test("a session that comes back within the time is not a problem; one that does 
     expect(problems[0]).toStartWith("BGP session sgix-rs-v4 was established before the apply and is not 0.5 s after it (connecting)");
 });
 
-test("a session down before the apply is not waited for, and a plan without switch rules does not count them", async () => {
+test("The check does not wait for a session that was down before the apply, and does not count switch rules without a change to them", async () => {
     running = platform.render(withPort(desired, "25g-1", { ...desired.interfaces!.ethernet!["25g-1"]!, description: "Old" }));
     sessionReads = [SGIX_DOWN];
     const count = fake.commands.length;
@@ -125,10 +119,9 @@ test("a session down before the apply is not waited for, and a plan without swit
     expect(fake.commands.slice(count)).not.toContain(COUNT_INVALID);
 });
 
-/** Both sessions announce our IPv4 block. */
 const ANNOUNCED = ["ADV|hurricane-electric-1|198.51.100.0/24", "ADV|sgix-rs-v4-1|198.51.100.0/24"];
 
-test("a session that stays up but stops announcing an originated prefix is named; one that announces again in time is not", async () => {
+test("If a session stays up but does not announce an originated prefix, the check gives its name. If it announces the prefix again in time, the check does not", async () => {
     advertisementReads = [ANNOUNCED, [ANNOUNCED[0]!], ANNOUNCED];
     expect(await applyAndCheck()).toEqual([]);
     expect(fake.commands).toContain(
@@ -140,15 +133,14 @@ test("a session that stays up but stops announcing an originated prefix is named
     const problems = await applyAndCheck();
     expect(problems).toHaveLength(1);
     expect(problems[0]).toStartWith(
-        "BGP session sgix-rs-v4 announced 198.51.100.0/24 before the apply and does not 0.5 s after it, though the config says it should"
+        "BGP session sgix-rs-v4 announced 198.51.100.0/24 before the apply, but not 0.5 s after it. The config tells the session to announce the prefix"
     );
     expect(problems[0]).toContain("circuit exec edge-01 '/routing bgp advertisements print'");
 });
 
-test("an announcement the config stops is not waited for; a default route the config still sends is", async () => {
+test("The check does not wait for an announcement that the config stops, but it waits for a default route of the config", async () => {
     const routing = device.routing!;
     const bgp = routing.bgp!;
-    // Hurricane Electric now gets a default route, and nothing else.
     const defaultOnly: Device = {
         ...device,
         routing: {
@@ -168,8 +160,41 @@ test("an announcement the config stops is not waited for; a default route the co
     advertisementReads = [[...ANNOUNCED, heDefault], [ANNOUNCED[1]!]];
     const problems = await applyAndCheck(defaultOnly);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toStartWith("BGP session hurricane-electric announced 0.0.0.0/0 before the apply and does not 0.5 s after it");
+    expect(problems[0]).toStartWith("BGP session hurricane-electric announced 0.0.0.0/0 before the apply, but not 0.5 s after it");
     expect(fake.commands).toContain(
         ':foreach a in=[/routing bgp advertisements print as-value where dst=0.0.0.0/0 or dst=198.51.100.0/24 or dst=2001:db8:100::/48] do={ :put ("ADV|" . ($a->"peer") . "|" . ($a->"dst")) }'
+    );
+});
+
+test("If the plan changes no switch rule and no BGP session was up, the check reads nothing, and its output tells that", async () => {
+    running = platform.render(withPort(desired, "25g-1", { ...desired.interfaces!.ethernet!["25g-1"]!, description: "Old" }));
+    sessionReads = [[]];
+    const plan = platform.plan(platform.render(device), await platform.read(device, [device]), options);
+    const health = await platform.health!(device, plan, quick);
+    const count = fake.commands.length;
+    const log = spyOn(console, "log").mockImplementation(() => {});
+
+    try {
+        expect(await health.run()).toEqual([]);
+        expect(log.mock.calls).toEqual([
+            ["  Circuit has no check to run. The plan changed no switch rule, and no BGP session was established before it"],
+        ]);
+    } finally {
+        log.mockRestore();
+    }
+    expect(fake.commands).toHaveLength(count);
+});
+
+test("If the device does not count its switch rules, the check fails with the answer of the device", async () => {
+    invalid = "bad command name rule (line 1 column 28)";
+
+    expect(await applyAndCheck()).toEqual(["Circuit could not count the invalid switch rules: bad command name rule (line 1 column 28)"]);
+});
+
+test("The BGP log stops if the device does not give its time, because Circuit selects the lines by time", async () => {
+    const session = { run: async () => "failure: clock is not set\n", close: () => {} };
+
+    await expect(platform.bgpLog!(session, 10)).rejects.toThrow(
+        "Circuit could not read the clock of the device: failure: clock is not set"
     );
 });

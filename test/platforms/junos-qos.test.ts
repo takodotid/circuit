@@ -1,5 +1,3 @@
-// Classes, schedulers, and marking on Junos. A QFX5100-48S-6Q on 21.4R3-S8.5 took each render in a private candidate, where `commit check` passed. `show | display set` printed the lines below, and the next plan was empty. Change and removal each left an empty plan too. Nothing was committed.
-
 import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -19,7 +17,6 @@ const QUEUES = [
     { class: "best-effort", share: 40 },
 ];
 
-/** A switch with a trunk, an access port, a routed port, each trusting the DSCP and the PCP, and a VLAN interface, and these groups. */
 function device(more: object = {}, qos: object = {}): Device {
     const written = {
         name: "tor-01",
@@ -50,7 +47,7 @@ function device(more: object = {}, qos: object = {}): Device {
 
 const qosLines = (text: string) => text.split("\n").filter((line) => /class-of-service|marking/.test(line));
 
-test("Junos writes a forwarding class for each class, classifiers where packets arrive, and a scheduler map, as a QFX5100 printed them", () => {
+test("Junos writes a forwarding class for each class, classifiers on the input ports, and a scheduler map, as a QFX5100 prints them", () => {
     const sample = device();
     expect(platform.unsupported(sample)).toEqual([]);
 
@@ -83,7 +80,7 @@ test("Junos writes a forwarding class for each class, classifiers where packets 
         expect(lines).toContain(line);
 });
 
-test("Junos sorts by the PCP a packet arrives with, and a port without tags by PCP 0", () => {
+test("Junos sorts a packet by its PCP, and sorts a packet from a port without tags by PCP 0", () => {
     const sample = device({}, { classes: { voice: { pcp: [5] }, video: { pcp: [4] }, "best-effort": { dscp: ["cs0"], pcp: [0] } } });
     expect(platform.unsupported(sample)).toEqual([]);
 
@@ -91,13 +88,12 @@ test("Junos sorts by the PCP a packet arrives with, and a port without tags by P
     expect(lines).toContain("set class-of-service classifiers ieee-802.1 circuit forwarding-class voice loss-priority low code-points 101");
     expect(lines).toContain("set class-of-service classifiers ieee-802.1 circuit forwarding-class video loss-priority low code-points 100");
     expect(lines.filter((line) => line.includes("classifiers dscp circuit forwarding-class best-effort"))).toHaveLength(64);
-    // A trunk sorts IP by the PCP too, so it takes no DSCP classifier. An access port and a routed port carry no tag.
     expect(lines).not.toContain("set class-of-service interfaces xe-0/0/0 unit 0 classifiers dscp circuit");
     expect(lines).toContain("set class-of-service interfaces xe-0/0/1 unit 0 classifiers dscp circuit");
     expect(lines).toContain("set class-of-service interfaces xe-0/0/2 classifiers dscp circuit");
 });
 
-test("a Junos port that doesn't trust what the classes sort by takes classifiers that put every code point in the default class", () => {
+test("if a Junos port does not trust the DSCP or the PCP, its classifiers put each code point in the default class", () => {
     const ports = (dscp: readonly string[], pcp: readonly string[]) => ({
         interfaces: {
             ethernet: {
@@ -133,11 +129,10 @@ test("a Junos port that doesn't trust what the classes sort by takes classifiers
         "set class-of-service interfaces xe-0/0/2 classifiers ieee-802.1 circuit-untrusted",
     ]);
 
-    // Every port trusts the DSCP: no classifier puts all in the default class.
     expect(qosLines(platform.render(device())).some((line) => line.includes("circuit-untrusted"))).toBe(false);
 });
 
-test("Junos refuses trust on a VLAN interface, and names trust experimental", () => {
+test("Junos rejects qos_trust on a VLAN interface, and trust on a port is experimental", () => {
     const sample = device({
         interfaces: {
             ethernet: { "10g-1": { trunk_vlans: ["hosts"], qos_trust: ["dscp"] } },
@@ -145,12 +140,12 @@ test("Junos refuses trust on a VLAN interface, and names trust experimental", ()
         },
     });
     expect(platform.unsupported(sample).filter((field) => field.includes("qos_trust"))).toEqual([
-        "interfaces.vlan_interface.hosts.qos_trust on a VLAN interface: a QFX5100 sorts a packet on the port it arrives on, and an IRB interface takes no classifier. Write it on the VLAN's ports",
+        "interfaces.vlan_interface.hosts.qos_trust on a VLAN interface: A QFX5100 classifies a packet on its input port, and an IRB interface accepts no classifier. Write it on the ports of the VLAN.",
     ]);
     expect(platform.experimental?.(sample)).toContain("interfaces.ethernet.10g-1.qos_trust");
 });
 
-test("Junos refuses what a QFX5100 can't do with classes and schedulers", () => {
+test("Junos rejects the classes and the schedulers that a QFX5100 cannot use", () => {
     const many = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`class-${index}`, { dscp: [`cs${index % 8}`] }]));
     const sample = device(
         {
@@ -181,34 +176,36 @@ test("Junos refuses what a QFX5100 can't do with classes and schedulers", () => 
         }
     );
     expect(platform.unsupported(sample).filter((field) => /qos\.|scheduler/.test(field))).toEqual([
-        "qos.classes by DSCP and by PCP: a QFX5100 sorts an IP packet by its DSCP alone once a port has a DSCP classifier, so a DSCP that no class lists can't fall back to the PCP. Sort by one of them",
-        "qos.classes beside a QinQ VLAN, whose frames arrive on units the switch doesn't classify: it classifies unit 0 only",
-        "qos.schedulers.uplink.rate, which a QFX5100 can't keep: Junos ignores a port's shaping-rate there. Leave rate out, and the queues share the port's speed",
-        "qos.schedulers.uplink.queues, several strict queues, which Juniper doesn't document as taking turns on a QFX5100. On a QFX5200 the higher queue goes first. Write one strict queue",
-        "qos.schedulers.uplink.queues[2].depth_packets, which a QFX5100 can't set: it gives a queue a part of its port's buffer, in percent of the bytes, not a number of packets",
-        "qos.schedulers.uplink.queues[2].red, which a QFX5100 can't set: its RED counts in percent of the queue's buffer, which is no number of packets",
-        "interfaces.lag.uplink.scheduler, with a strict queue's max: on a LAG the platform shapes each member to the rate",
-        "interfaces.vlan_interface.hosts.scheduler on a VLAN interface: a QFX5100 schedules the queues of a port or LAG. Write it on the ports the VLAN leaves through",
+        "qos.classes: The classes use DSCP and PCP. On a port with a DSCP classifier, a QFX5100 sorts an IP packet only by its DSCP, and does not use the PCP. Use only one of them.",
+        "qos.classes together with a QinQ VLAN: The frames of a QinQ VLAN come in on units that the switch does not classify. It classifies only unit 0. Remove one of them.",
+        "qos.schedulers.uplink.rate: On a QFX5100, Junos ignores the shaping-rate of a port. Remove rate, and the queues share the speed of the port.",
+        "qos.schedulers.uplink.queues: The scheduler has more than one strict queue. Juniper does not tell if they are equal on a QFX5100. On a QFX5200, the higher queue goes first. Write one strict queue.",
+        "qos.schedulers.uplink.queues[2].depth_packets: A QFX5100 cannot set this. It gives a queue a part of the port buffer in percent, not a number of packets. Remove it.",
+        "qos.schedulers.uplink.queues[2].red: A QFX5100 cannot set this. Its RED uses percent of the queue buffer, not a number of packets. Remove it.",
+        "interfaces.lag.uplink.scheduler: The scheduler has a strict queue with max. On a LAG, Junos shapes each member to the rate. Remove max, or use a different scheduler.",
+        "interfaces.vlan_interface.hosts.scheduler on a VLAN interface: A QFX5100 has queues on a port or LAG. Write it on the ports of the VLAN.",
     ]);
 
     const crowded = device({}, { classes: many, default_class: "class-0", schedulers: undefined });
-    expect(platform.unsupported(crowded)).toContain("qos.classes, 9 of them: a QFX5100 has 8 queues for unicast, one for each class");
+    expect(platform.unsupported(crowded)).toContain(
+        "qos.classes: The config has 9 classes. A QFX5100 has 8 unicast queues, one for each class. Write a maximum of 8."
+    );
 });
 
-test("Junos warns that a QFX5100 floods and multicasts from a queue no class holds", () => {
+test("Junos shows a warning that a QFX5100 sends flooded and multicast frames from a queue that no class has", () => {
     expect(platform.checks!(device())).toEqual([
         {
             level: "warning",
             device: "tor-01",
             message:
-                "qos.schedulers: a QFX5100 sends broadcast, multicast, and flooded frames from a queue of their own, mcast, which no class of a scheduler holds",
+                "qos.schedulers: A QFX5100 sends broadcast, multicast, and flooded frames from a different queue, mcast. No class of a scheduler has this queue.",
         },
     ]);
     const unscheduled = device({ interfaces: { ethernet: { "10g-2": { access_vlan: "hosts" } } } }, { schedulers: undefined });
     expect(platform.checks!(unscheduled)).toEqual([]);
 });
 
-test("a Junos code point or class taken off a classifier is deleted alone, and a port's classifier by its type", () => {
+test("Circuit deletes only the changed code point or class of a Junos classifier, and deletes the classifier of a port by its type", () => {
     const before = platform.render(device());
     const sent = (classes: object) =>
         platform.plan(platform.render(device({}, { classes })), before, options).steps.flatMap((step) => step.send);
@@ -229,7 +226,7 @@ test("a Junos code point or class taken off a classifier is deleted alone, and a
     expect(platform.plan(removed, before, options).steps.flatMap((step) => step.send)).toEqual(["delete class-of-service"]);
 });
 
-test("Junos marks in a filter of each family on each interface where routed packets arrive, and gives a new DSCP its class", () => {
+test("Junos marks packets with a filter for each family on each routed interface, and gives a new DSCP its class", () => {
     const sample = device(
         {},
         {
@@ -286,7 +283,7 @@ test("Junos marks in a filter of each family on each interface where routed pack
     ]);
 });
 
-test("Junos marks without classes, and keeps the class a PCP gave", () => {
+test("Junos marks packets without classes, and keeps the class that the PCP gives", () => {
     const plain = device({}, { classes: undefined, default_class: undefined, schedulers: undefined, marking: [{ then: { dscp: "cs1" } }] });
     expect(platform.unsupported(plain)).toEqual([]);
     expect(qosLines(platform.render(plain)).filter((line) => line.includes("term 1"))).toEqual([
@@ -305,7 +302,7 @@ test("Junos marks without classes, and keeps the class a PCP gave", () => {
     );
 });
 
-test("Junos refuses what a QFX5100's marking filter can't do", () => {
+test("Junos rejects the rules that the marking filter of a QFX5100 cannot use", () => {
     const sample = device(
         {
             switching: { vlans: { hosts: { id: 10 } }, acls: { edge: [{ then: "accept" }] } },
@@ -325,24 +322,24 @@ test("Junos refuses what a QFX5100's marking filter can't do", () => {
         }
     );
     expect(platform.unsupported(sample).filter((field) => /marking/.test(field))).toEqual([
-        "qos.marking[0].then.pcp, which a QFX5100 sets only with a rewrite rule on the port a packet leaves through, for every packet of a class, the ones it switches too",
-        "qos.marking[1].if.in_interface, not built yet",
-        "qos.marking[2].if.out_interface, which the filter can't see: it sits where packets arrive, before the switch routes them",
-        "qos.marking[3].if, ports with protocol icmp: only TCP and UDP have ports",
-        "interfaces.ethernet.10g-3.ingress_acl beside qos.marking: a routed port takes one filter of each family",
+        "qos.marking[0].then.pcp: A QFX5100 sets the PCP only with a rewrite rule on the output port. That rule changes all packets of a class, also the packets that it switches. Remove it.",
+        "qos.marking[1].if.in_interface: Circuit does not build this on Junos at this time. Remove it.",
+        "qos.marking[2].if.out_interface: The filter examines a packet before the switch routes it, thus it cannot match the output interface. Remove it.",
+        "qos.marking[3].if: Only TCP and UDP have ports, and the protocol is icmp. Remove the ports, or write tcp or udp.",
+        "interfaces.ethernet.10g-3.ingress_acl: The device also has qos.marking, and a port that routes accepts one filter of each family. Write only one of them.",
     ]);
 });
 
-test("Junos refuses a rate for each prefix, which a QFX5100 ignores", () => {
+test("Junos rejects a rate for each prefix, because a QFX5100 ignores it", () => {
     const sample = device({
         interfaces: { ethernet: { "10g-2": { access_vlan: "hosts", rate_limit: { per_prefix: { ipv4: 32, ipv6: 64, output: "20M" } } } } },
     });
     expect(platform.unsupported(sample)).toContain(
-        "interfaces.ethernet.10g-2.rate_limit.per_prefix, which a QFX5100 can't police: Junos ignores prefix-action, its policer for each prefix, there"
+        "interfaces.ethernet.10g-2.rate_limit.per_prefix: On a QFX5100, Junos ignores prefix-action, which is its policer for each prefix. Remove it."
     );
 });
 
-test("every Junos QoS key is experimental, as only commit check ran", () => {
+test("each QoS key of Junos is experimental, because Circuit tested the keys only with commit check", () => {
     const sample = device({}, { marking: [{ then: { dscp: "ef" } }] });
     expect(platform.experimental!(sample)).toEqual(
         expect.arrayContaining(["qos.classes", "qos.default_class", "qos.schedulers", "interfaces.ethernet.10g-1.scheduler", "qos.marking"])

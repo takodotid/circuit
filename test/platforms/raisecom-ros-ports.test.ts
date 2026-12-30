@@ -1,5 +1,3 @@
-// A port's spanning tree, storm control, rate limits, QinQ, and LLDP on Raisecom ROS. The printed blocks are what a RAX721-C-6C48 with ROS 6.5.2 (P300R003C00) printed for a spare port and an unused LAG on 2026-11-20. They were applied in three rounds, with the port kept shut down, and the description is changed.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, Lag, Port } from "../../src/model";
@@ -13,7 +11,6 @@ const options = { secrets: false, rollback: 0 };
 const PORT = "interface tengigabitethernet 1/3/12";
 const LAG = "interface port-channel 8";
 
-/** The port before the proof: switched by an earlier one, shut down, and set back to auto speed. */
 const BEFORE = `${PORT}
 portswitch
 shutdown
@@ -22,7 +19,6 @@ duplex auto
 !
 `;
 
-/** Round 1: an access port with each setting, and a LAG with no members. */
 const PRINTED_1 = `${PORT}
 portswitch
 description proof
@@ -47,7 +43,6 @@ rate-limit egress cir 20000 cbs 100
 !
 `;
 
-/** Round 2: each setting changed, and the port a QinQ port. */
 const PRINTED_2 = `${PORT}
 portswitch
 description proof
@@ -93,7 +88,6 @@ const ROUND_2: Port = {
 };
 const LAG_2: Lag = { id: 8, rate_limit: { input: "5M" } };
 
-/** The core switch with only these ports and LAGs, and VLAN 3999. */
 function device(ports: Record<string, Port>, lags: Record<string, Lag> = {}, switching: Device["switching"] = {}): Device {
     return {
         ...coreSwitch,
@@ -102,7 +96,6 @@ function device(ports: Record<string, Port>, lags: Record<string, Lag> = {}, swi
     } as Device;
 }
 
-/** The blocks of the spare port and the LAG. The port stayed shut down through the proof, so its block keeps `shutdown`. */
 function blocks(config: string): string {
     const lines = config.split("\n");
     const block = (header: string) => {
@@ -116,7 +109,7 @@ function blocks(config: string): string {
 
 const sent = (desired: string, current: string) => platform.plan(desired, current, options).steps.flatMap((step) => step.send);
 
-test("each setting renders as the switch printed it, so the plan after it is empty", () => {
+test("each port setting agrees with the output of the switch, and the next plan is empty", () => {
     const first = device({ "10g-12": ROUND_1 }, { proof: LAG_1 });
     expect(platform.unsupported(first)).toEqual([]);
     expect(sent(blocks(platform.render(first)), PRINTED_1)).toEqual([]);
@@ -126,7 +119,7 @@ test("each setting renders as the switch printed it, so the plan after it is emp
     expect(sent(blocks(platform.render(second)), PRINTED_2)).toEqual([]);
 });
 
-test("the plans sent in the proof: settings added, changed in place or taken back first, and all removed", () => {
+test("the plan adds port settings, changes them, and removes all of them", () => {
     expect(sent(blocks(platform.render(device({ "10g-12": ROUND_1 }, { proof: LAG_1 }))), BEFORE)).toEqual([
         LAG,
         "rate-limit ingress cir 10000",
@@ -149,7 +142,6 @@ test("the plans sent in the proof: settings added, changed in place or taken bac
         "exit",
     ]);
 
-    // A setting with a new value is sent over the old one. A burst the same as the switch's own, 1250 kB for 10000 kbit/s, prints nothing.
     expect(sent(blocks(platform.render(device({ "10g-12": ROUND_2 }, { proof: LAG_2 }))), PRINTED_1)).toEqual([
         LAG,
         "no rate-limit egress",
@@ -166,7 +158,6 @@ test("the plans sent in the proof: settings added, changed in place or taken bac
         "exit",
     ]);
 
-    // `no` is refused for root guard and the edge setting, and kbps is storm control's default mode.
     expect(sent(`${PORT}\nshutdown\n!\n`, PRINTED_2)).toEqual([
         PORT,
         "no storm-control broadcast",
@@ -186,11 +177,10 @@ test("the plans sent in the proof: settings added, changed in place or taken bac
     ]);
 });
 
-test("a rate is in whole kbit/s up to the port's speed, and a burst in whole kB up to 4096 kB, printed only when not the switch's own", () => {
+test("a rate is in full kbit/s to the port speed, and a burst is in full kB to 4096 kB", () => {
     const limited = device({
         "10g-1": { access_vlan: "servers", rate_limit: { input: { cir: "1G", bc: 4_096_000 }, output: { cir: "1G", bc: 2_000_000 } } },
     });
-    // One second at the rate, at most 4096 kB.
     expect(platform.render(limited)).toContain("rate-limit ingress cir 1000000\nrate-limit egress cir 1000000 cbs 2000\n");
 
     const wrong = device({
@@ -198,32 +188,32 @@ test("a rate is in whole kbit/s up to the port's speed, and a burst in whole kB 
         "10g-2": { access_vlan: "servers", rate_limit: { input: { cir: "1G", bc: 1500 }, output: { cir: "1G", bc: 5_000_000 } } },
     });
     expect(platform.unsupported(wrong)).toEqual([
-        "interfaces.ethernet.10g-1.rate_limit.input, the platform takes a rate in whole kbit/s",
-        "interfaces.ethernet.10g-1.rate_limit.output 20G, above the port's speed: the platform refuses it",
-        "interfaces.ethernet.10g-2.rate_limit.input.bc 1500, the platform takes a burst in whole kB of 1000 bytes, 1000 to 4096000",
-        "interfaces.ethernet.10g-2.rate_limit.output.bc 5000000, the platform takes a burst in whole kB of 1000 bytes, 1000 to 4096000",
+        "interfaces.ethernet.10g-1.rate_limit.input: The rate must be an integer in kbit/s. Write a different rate.",
+        "interfaces.ethernet.10g-1.rate_limit.output 20G: The platform rejects a rate above the speed of the port. Write a lower rate.",
+        "interfaces.ethernet.10g-2.rate_limit.input.bc 1500: The burst must be in steps of 1000 bytes, from 1000 to 4096000. Write a value in this range.",
+        "interfaces.ethernet.10g-2.rate_limit.output.bc 5000000: The burst must be in steps of 1000 bytes, from 1000 to 4096000. Write a value in this range.",
     ]);
 
     const onVlan = { ...coreSwitch.interfaces?.vlan_interface?.["management"], vlan: "management", rate_limit: { input: "10M" } };
     const vlanLimited = { ...limited, interfaces: { ...limited.interfaces, vlan_interface: { management: onVlan } } } as Device;
     expect(platform.unsupported(vlanLimited)).toContain(
-        "interfaces.vlan_interface.management.rate_limit, the platform limits ports and LAGs"
+        "interfaces.vlan_interface.management.rate_limit: A rate limit on this platform is only for ports and LAGs. Remove rate_limit."
     );
 });
 
-test("storm control takes broadcast and unknown unicast in pps, 1 to 262143", () => {
+test("storm control accepts broadcast and unknown unicast from 1 to 262143 pps", () => {
     const stormy = device({
         "10g-1": { access_vlan: "servers", storm_control: { broadcast: { percent: 1 }, unknown_unicast: { pps: 262_144 } } },
         "10g-2": { access_vlan: "servers", storm_control: { multicast: { pps: 1000 } } },
     });
     expect(platform.unsupported(stormy)).toEqual([
-        "interfaces.ethernet.10g-1.storm_control.broadcast.percent, the platform takes pps",
-        "interfaces.ethernet.10g-1.storm_control.unknown_unicast 262144 pps, the platform takes 1 to 262143",
-        "interfaces.ethernet.10g-2.storm_control.multicast, it is not known whether the platform limits all multicast or only unknown groups",
+        "interfaces.ethernet.10g-1.storm_control.broadcast.percent: The platform accepts only pps. Write pps.",
+        "interfaces.ethernet.10g-1.storm_control.unknown_unicast 262144 pps: The platform accepts 1 to 262143. Write a value in this range.",
+        "interfaces.ethernet.10g-2.storm_control.multicast: It is not known if the platform limits all multicast or only unknown groups. Remove multicast.",
     ]);
 });
 
-test("LLDP runs on the listed ports and LAGs, or on one port alone, and is turned off on every other declared port", () => {
+test("LLDP runs on the ports and LAGs of the list, and Circuit disables it on the other ports", () => {
     const listed = device(
         {
             "10g-1": { access_vlan: "servers" },
@@ -247,18 +237,20 @@ test("LLDP runs on the listed ports and LAGs, or on one port alone, and is turne
     expect(platform.render(alone)).toContain("interface tengigabitethernet 1/3/2\nswitchport access vlan 20\nlldp disable\n!");
 
     const onVlan = device({}, {}, { lldp: { interfaces: ["management"] } });
-    expect(platform.unsupported(onVlan)).toContain("switching.lldp.interfaces management, LLDP runs on ports and LAGs here");
+    expect(platform.unsupported(onVlan)).toContain(
+        "switching.lldp.interfaces management: LLDP runs only on ports and LAGs on this platform. Remove this interface."
+    );
 });
 
-test("a port's spanning tree needs the switch's, and its cost is refused", () => {
+test("a port must have the spanning tree of the switch, and Circuit rejects its cost", () => {
     const off = device({ "10g-1": { access_vlan: "servers", stp: { edge: true, cost: 2000 } } }, {}, { stp: undefined });
     expect(platform.unsupported(off)).toEqual([
-        "interfaces.ethernet.10g-1.stp, a port runs spanning tree here only with switching.stp",
-        "interfaces.ethernet.10g-1.stp.cost, the platform has a path cost inside the MST region and another outside it",
+        "interfaces.ethernet.10g-1.stp without switching.stp: A port on this platform runs spanning tree only with switching.stp. Write switching.stp, or remove stp.",
+        "interfaces.ethernet.10g-1.stp.cost: The platform has one path cost in the MST region and a different one outside it. Remove cost.",
     ]);
 });
 
-test("BPDU guard is one setting for the switch, only with --experimental, and each port that runs spanning tree says whether it is an edge port", () => {
+test("BPDU guard is one experimental setting of the switch, and each spanning tree port must have the edge field", () => {
     const guarded = device(
         {
             "10g-1": { access_vlan: "servers", stp: { edge: true, bpdu_guard: true } },
@@ -282,13 +274,13 @@ test("BPDU guard is one setting for the switch, only with --experimental, and ea
         { stp: {} }
     );
     expect(platform.unsupported(unsaid)).toEqual([
-        "interfaces.ethernet.10g-2.stp, BPDU guard shuts down any port the switch finds to be an edge port: write edge: true or false",
-        "interfaces.ethernet.10g-4.stp without bpdu_guard, the platform guards every edge port or none: write it on each",
-        "interfaces.lag.uplink, BPDU guard shuts down any LAG the switch finds to be an edge port, and Circuit sets no edge on a LAG here",
+        "interfaces.ethernet.10g-2.stp with BPDU guard: BPDU guard disables each port that the switch finds to be an edge port. Write edge: true or edge: false.",
+        "interfaces.ethernet.10g-4.stp without bpdu_guard: The platform guards all edge ports or none of them. Write bpdu_guard on each edge port.",
+        "interfaces.lag.uplink with BPDU guard: BPDU guard on this platform is for the full switch, and it disables each LAG that the switch finds to be an edge port. Circuit does not set edge on a LAG on Raisecom ROS at this time. Remove bpdu_guard from all ports.",
     ]);
 });
 
-test("DHCP snooping, only with --experimental, turns on for the switch once its trusted ports are set", () => {
+test("DHCP snooping is experimental, and Circuit enables it after the trusted ports", () => {
     const snooping = device(
         { "10g-1": { access_vlan: "servers" }, "10g-2": { trunk_vlans: ["servers"], dhcp_trusted: true } },
         {},
@@ -303,23 +295,23 @@ test("DHCP snooping, only with --experimental, turns on for the switch once its 
     expect(steps.at(-1)).toBe("ip dhcp snooping");
 });
 
-test("the switch answers time queries while it takes time from servers, so services.ntp_server writes nothing, and system.ntp alone warns", () => {
+test("services.ntp_server writes no line, and system.ntp without it gives a warning", () => {
     const serving = { ...coreSwitch, services: { ntp_server: true } } as Device;
     expect(platform.unsupported(serving)).toEqual([]);
     expect(platform.render(serving)).toBe(platform.render(coreSwitch));
     expect(Checks.run([serving], undefined).filter((finding) => finding.level === "warning")).toEqual([]);
 
     expect(Checks.run([coreSwitch], undefined).map((finding) => finding.message)).toContain(
-        "system.ntp: the switch also answers time queries from others, and Raisecom ROS has no setting to stop it. Write services.ntp_server: true to say so"
+        "system.ntp: the switch also replies to time queries from other hosts, and Raisecom ROS has no setting that stops this. Write services.ntp_server: true to show that you accept it"
     );
 
     const noClient = { ...serving, system: { ...coreSwitch.system, ntp: undefined } } as Device;
     expect(platform.unsupported(noClient)).toContain(
-        "services.ntp_server without system.ntp, the switch answers time queries only while it takes time from servers"
+        "services.ntp_server without system.ntp: The switch replies to time queries only while it gets the time from servers. Write system.ntp.servers."
     );
 });
 
-test("SSH keys are refused: a key belongs to no user, and one setting turns password logins off for all", () => {
+test("Circuit rejects SSH keys, because the switch has no user for a key", () => {
     const keyed = {
         ...coreSwitch,
         system: {
@@ -328,6 +320,6 @@ test("SSH keys are refused: a key belongs to no user, and one setting turns pass
         },
     } as Device;
     expect(platform.unsupported(keyed)).toEqual([
-        "system.users.operator.ssh_keys, a key here belongs to no user, and one setting turns password logins off for all",
+        "system.users.operator.ssh_keys: A key on this platform belongs to no user, and one setting disables password logins for all users. Remove ssh_keys.",
     ]);
 });

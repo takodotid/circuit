@@ -1,8 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Releases } from "../../src/cli/releases";
 import { Versions } from "../../src/cli/versions";
+import { Installation } from "../../src/core/installation";
 
 let root = "";
 afterEach(() => {
@@ -10,7 +12,7 @@ afterEach(() => {
     root = "";
 });
 
-test("a project pins a version, and reads it back", () => {
+test("Circuit reads the version that it wrote in the project", () => {
     root = mkdtempSync(join(tmpdir(), "circuit-versions-"));
 
     expect(Versions.pinned(root)).toBeUndefined();
@@ -18,19 +20,18 @@ test("a project pins a version, and reads it back", () => {
     expect(Versions.pinned(root)).toBe("1.0.0-rc.1");
 });
 
-test("each version is kept in its own folder", () => {
+test("each version has a different folder", () => {
     expect(Versions.path("1.0.0").replaceAll("\\", "/")).toMatch(/\.circuit\/versions\/1\.0\.0\/circuit(\.exe)?$/);
 });
 
-test("run from the sources, Circuit never starts another version", async () => {
+test("Circuit does not start a different version when it runs from its source code", async () => {
     root = mkdtempSync(join(tmpdir(), "circuit-versions-"));
     Versions.pin(root, "0.0.1");
 
-    // Returns, rather than ending the process: this is not the installed app.
     await Versions.run(root, ["validate"]);
 });
 
-test("a kept version no project pins any more is removed; the app's own is never kept apart", () => {
+test("Circuit removes a version that no project uses, and the version of the app", () => {
     root = mkdtempSync(join(tmpdir(), "circuit-versions-"));
     process.env.CIRCUIT_HOME = join(root, "home");
     try {
@@ -58,10 +59,35 @@ test("a kept version no project pins any more is removed; the app's own is never
         expect(existsSync(Versions.path("1.1.0"))).toBe(true);
         expect(Versions.known()).toEqual([a, join(root, "b")]);
 
-        // A project moved on: the version it left goes too.
         Versions.pin(a, "1.2.0");
         expect(Versions.prune("1.2.0")).toEqual(["1.1.0"]);
     } finally {
         delete process.env.CIRCUIT_HOME;
     }
+});
+
+test("without a terminal, Circuit does not run a version with a security problem", async () => {
+    root = mkdtempSync(join(tmpdir(), "circuit-versions-"));
+    Versions.pin(root, "1.0.0");
+    const advisory = {
+        id: "GHSA-xxxx-xxxx-xxxx",
+        summary: "An example",
+        severity: "high",
+        url: "https://example.com",
+        affected: ["< 1.2.0"],
+        patched: ["1.2.0"],
+    };
+    const printed: string[] = [];
+    const spies = [
+        spyOn(Installation, "binary").mockReturnValue(join(root, "circuit")),
+        spyOn(Releases, "advisories").mockResolvedValue({ advisories: [advisory], offline: false }),
+        spyOn(console, "error").mockImplementation((...line: unknown[]) => void printed.push(line.join(" "))),
+        spyOn(process, "exit").mockImplementation(() => {
+            throw new Error("exit");
+        }),
+    ];
+
+    await expect(Versions.run(root, ["validate"])).rejects.toThrow("exit");
+    expect(printed.join("\n")).toContain("The problem is fixed in 1.2.0. Run `circuit update` in a terminal.");
+    for (const spy of spies) spy.mockRestore();
 });

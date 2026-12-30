@@ -1,5 +1,3 @@
-// A tool built from the vendor's documentation runs only with --experimental. The devices are faked: a read finds nothing, and an apply sends nowhere. Junos reads BGP sessions, but has not had them tested.
-
 import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,7 +11,6 @@ const before = process.cwd();
 const printed: string[] = [];
 const junos = Platforms.get("junos");
 
-/** A project is read once per folder in a process, so each run gets a copy of its own. */
 async function openCopy(name: string, experimental: boolean): Promise<ProjectCommands> {
     const copy = join(folder, name);
     cpSync(join(import.meta.dir, "..", "..", "examples", "backbone"), copy, { recursive: true });
@@ -37,24 +34,24 @@ afterAll(() => {
     rmSync(folder, { recursive: true, force: true });
 });
 
-test("apply checks the BGP sessions on Junos only with --experimental, and says so without it", async () => {
+test("on Junos, `circuit apply` checks the BGP sessions only with `--experimental`", async () => {
     const health = spyOn(junos, "health").mockResolvedValue({ run: async () => [] });
 
     printed.length = 0;
     await (await openCopy("plain", false)).apply("core-01", true, false);
     expect(health).not.toHaveBeenCalled();
     expect(printed).toContain(
-        "\nNot checking the BGP sessions after the change: on junos the check is built from the vendor's documentation, not tested on a device yet. Add --experimental to check them."
+        "\nCircuit does not check the BGP sessions after the change. On junos, this check comes from the documentation of the vendor, and is not tested on a real device. To check the sessions, add `--experimental`."
     );
-    expect(printed.at(-1)).toBe("✔ core-01 applied.");
+    expect(printed.at(-1)).toBe("✔ Circuit applied the changes to core-01.");
 
     printed.length = 0;
     await (await openCopy("experimental", true)).apply("core-01", true, false);
     expect(health).toHaveBeenCalledTimes(1);
-    expect(printed.at(-1)).toBe("✔ core-01 applied. No problems found.");
+    expect(printed.at(-1)).toBe("✔ Circuit applied the changes to core-01, and found no problems.");
 });
 
-test("circuit bgp stops on Junos without --experimental, and says how to run it", async () => {
+test("on Junos, `circuit bgp` stops without `--experimental` and tells you how to run it", async () => {
     const exit = spyOn(process, "exit").mockImplementation(() => {
         throw new Error("exit");
     });
@@ -66,6 +63,6 @@ test("circuit bgp stops on Junos without --experimental, and says how to run it"
     expect(exit).toHaveBeenCalledWith(1);
     expect(session).not.toHaveBeenCalled();
     expect(printed.join("\n")).toContain(
-        "circuit bgp on junos is built from the vendor's documentation, not tested on a device with BGP sessions yet. Add --experimental to run it"
+        "On junos, `circuit bgp` comes from the documentation of the vendor, and is not tested on a device with BGP sessions. To run it, add `--experimental`."
     );
 });

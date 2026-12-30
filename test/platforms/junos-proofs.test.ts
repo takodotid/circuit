@@ -1,5 +1,3 @@
-// What a QFX5100-48S-6Q on Junos 21.4R3 printed when each feature was tested on it, with names and addresses replaced.
-
 import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -10,7 +8,6 @@ const platform = Platforms.get("junos");
 const aggregationSwitch = Fixtures.device("platforms--example-aggregation-switch");
 const ports = aggregationSwitch.interfaces!.ethernet!;
 
-// `show lldp neighbors detail | display xml`, trimmed of the TLVs Circuit does not read. 40G port 5 is `et-0/0/52`: the device counts from 0, after the 48 10G ports.
 const LLDP_DETAIL = `<rpc-reply xmlns:junos="http://xml.juniper.net/junos/21.4R0/junos">
     <lldp-neighbors-information xmlns="http://xml.juniper.net/junos/21.4R0/lldp-mtx" junos:style="detail">
         <lldp-neighbor-information>
@@ -38,13 +35,13 @@ const LLDP_DETAIL = `<rpc-reply xmlns:junos="http://xml.juniper.net/junos/21.4R0
 </rpc-reply>
 `;
 
-test("LLDP neighbors are read from the detail XML, on our port by Circuit's name", () => {
+test("Circuit reads the LLDP neighbors from the detail XML, with the port names of Circuit", () => {
     expect(Junos.neighborsOf(aggregationSwitch, LLDP_DETAIL)).toEqual([
         { port: "40g-5", system: "Raisecom", remote_port: "hundredgige1/1/4" },
     ]);
 });
 
-test("a neighbor on a 10G cage holding a 1G optic is on that cage's port, and one without a system name is named by its chassis ID", () => {
+test("a neighbor on a 1G optic has the port of its 10G cage, and a neighbor without a system name has its chassis ID", () => {
     const xml = LLDP_DETAIL.replace("et-0/0/52", "ge-0/0/1").replace("<lldp-remote-system-name>Raisecom</lldp-remote-system-name>", "");
 
     expect(Junos.neighborsOf(aggregationSwitch, xml)).toEqual([
@@ -52,7 +49,6 @@ test("a neighbor on a 10G cage holding a 1G optic is on that cage's port, and on
     ]);
 });
 
-// What the device printed after a commit of BFD on a static route, a multihop session, and an OSPF interface: first with no timers, then with timers. Each plan after the apply was empty.
 const BFD_DEFAULT = [
     "set routing-options static route 198.51.100.0/24 next-hop 192.0.2.1",
     "set routing-options static route 198.51.100.0/24 bfd-liveness-detection minimum-interval 300",
@@ -74,7 +70,6 @@ const withBfd: Device = {
     ...aggregationSwitch,
     routing: {
         ...aggregationSwitch.routing,
-        // The example sets timers of its own, and this test is about the defaults.
         bfd: undefined,
         static_routes: [...aggregationSwitch.routing!.static_routes!, { prefix: "198.51.100.0/24", next_hop: "192.0.2.1", bfd: true }],
         ospf: { areas: { "0.0.0.0": { interfaces: { loopback: { passive: true, bfd: true } } } } },
@@ -88,7 +83,7 @@ const withBfd: Device = {
     },
 };
 
-test("BFD without timers renders every 300 ms, as the device printed it", () => {
+test("BFD without timers renders an interval of 300 ms, as the device prints it", () => {
     const rendered = platform.render(withBfd).split("\n");
 
     expect(rendered).toEqual(expect.arrayContaining(BFD_DEFAULT));
@@ -96,7 +91,7 @@ test("BFD without timers renders every 300 ms, as the device printed it", () => 
     expect(platform.unsupported(withBfd)).toEqual([]);
 });
 
-test("BFD timers render as the device printed them, and the plan from no timers changes only the timers", () => {
+test("BFD timers render as the device prints them, and a plan that adds timers changes only the timers", () => {
     const timed: Device = { ...withBfd, routing: { ...withBfd.routing, bfd: { interval: 500, multiplier: 4 } } };
     const rendered = platform.render(timed);
 
@@ -110,7 +105,6 @@ test("BFD timers render as the device printed them, and the plan from no timers 
     expect(sent.every((line) => line.includes("bfd-liveness-detection"))).toBe(true);
 });
 
-// What the device printed after a commit of a MAC limit and an ethertype filter on a switched port and on a LAG. The limit moves to the logical interface and splits in two.
 const MAC_AND_ETHERTYPES = [
     "set interfaces xe-0/0/2 unit 0 family ethernet-switching filter input circuit-ethertypes-ipv4-ipv6-arp",
     "set interfaces ae1 unit 0 family ethernet-switching filter input circuit-ethertypes-ipv4-ipv6-arp",
@@ -127,7 +121,6 @@ const MAC_AND_ETHERTYPES = [
 
 const filtered = { mac_limit: 1, ethertypes: ["arp", "ipv6", "ipv4"] } as const;
 
-// The example without its own filtered port, so a removal deletes all of it.
 const unfiltered: Device = {
     ...aggregationSwitch,
     interfaces: {
@@ -145,7 +138,7 @@ const withFilters: Device = {
     },
 };
 
-test("a MAC limit and an ethertype filter render as the device printed them, and taking them away deletes them", () => {
+test("a MAC limit and an ethertype filter render as the device prints them, and Circuit deletes them if the config does not have them", () => {
     const rendered = platform.render(withFilters);
 
     expect(rendered.split("\n")).toEqual(expect.arrayContaining(MAC_AND_ETHERTYPES));
@@ -164,7 +157,7 @@ test("a MAC limit and an ethertype filter render as the device printed them, and
     );
 });
 
-test("a MAC limit or an ethertype filter is refused where the switching family cannot hold it", () => {
+test("Junos rejects a MAC limit or an ethertype filter on a port that has no switching family", () => {
     const device: Device = {
         ...aggregationSwitch,
         interfaces: {
@@ -180,14 +173,13 @@ test("a MAC limit or an ethertype filter is refused where the switching family c
 
     expect(platform.unsupported(device)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-1.ethertypes with an ingress_acl, the port takes one filter",
-            "interfaces.ethernet.10g-48.mac_limit, on a port or LAG that switches no VLAN",
-            "interfaces.ethernet.40g-1.mac_limit, on a LAG member: set it on the LAG",
+            "interfaces.ethernet.10g-1.ethertypes: The port also has ingress_acl, and Junos accepts one filter on a port. Write only one of them.",
+            "interfaces.ethernet.10g-48.mac_limit: The port or LAG switches no VLAN. Remove it, or write a VLAN.",
+            "interfaces.ethernet.40g-1.mac_limit: The port is in a LAG. Write it on the LAG.",
         ])
     );
 });
 
-// What the device printed after a commit of an access port bound to two hosts, one with an address of each family and one with a prefix. A MAC address comes back with its length, `/48`, and an IPv6 match sits under `ip-version ipv6`. Bound on an iDRAC's port, the filter was programmed in hardware and dropped a wrong address or MAC address at once.
 const BOUND = [
     "set interfaces xe-0/0/3 unit 0 family ethernet-switching interface-mode access",
     "set interfaces xe-0/0/3 unit 0 family ethernet-switching vlan members servers",
@@ -235,7 +227,7 @@ const bound: Device = {
     },
 };
 
-test("a port bound to its hosts renders as the device printed it, and unbinding it deletes the filter", () => {
+test("the filter of bound_to renders as the device prints it, and Circuit deletes the filter if bound_to is removed", () => {
     const rendered = platform.render(bound);
 
     expect(rendered.split("\n").filter((line) => line.includes("xe-0/0/3 unit") || line.includes("circuit-bound-"))).toEqual(BOUND);
@@ -255,7 +247,7 @@ test("a port bound to its hosts renders as the device printed it, and unbinding 
     );
 });
 
-test("a bound port is refused beside another filter, or on a LAG member", () => {
+test("Junos rejects bound_to on a port that has a different filter, and on a member of a LAG", () => {
     const host = [{ mac: "02:00:00:00:00:01", addresses: ["192.0.2.10"] }] as const;
     const device: Device = {
         ...aggregationSwitch,
@@ -272,17 +264,16 @@ test("a bound port is refused beside another filter, or on a LAG member", () => 
 
     expect(platform.unsupported(device)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-1.bound_to with an ingress_acl, the port takes one filter",
-            "interfaces.ethernet.10g-2.bound_to with ethertypes, the port takes one filter",
-            "interfaces.ethernet.40g-1.bound_to, on a LAG member: set it on the LAG",
+            "interfaces.ethernet.10g-1.bound_to: The port also has ingress_acl, and Junos accepts one filter on a port. Write only one of them.",
+            "interfaces.ethernet.10g-2.bound_to: The port also has ethertypes, and Junos accepts one filter on a port. Write only one of them.",
+            "interfaces.ethernet.40g-1.bound_to: The port is in a LAG. Write it on the LAG.",
         ])
     );
 });
 
-// The device sends a port's SNMP index, `520`, as its LLDP port ID until told otherwise. After this line, a Raisecom neighbor read `PortIdSubtype: ifName` and `PortId: et-0/0/52`.
 const PORT_ID_BY_NAME = "set protocols lldp port-id-subtype interface-name";
 
-test("a device running LLDP sends each port's name as its port ID, and one without LLDP drops it with the rest", () => {
+test("a device with LLDP sends the name of each port as its port ID, and a device without LLDP does not", () => {
     const { lldp: _lldp, ...switching } = aggregationSwitch.switching!;
     const withoutLldp: Device = { ...aggregationSwitch, switching };
     const onOnePort: Device = {
@@ -295,7 +286,6 @@ test("a device running LLDP sends each port's name as its port ID, and one witho
     expect(platform.render(withoutLldp)).not.toContain("port-id-subtype");
 
     const removal = platform.plan(platform.render(withoutLldp), platform.render(aggregationSwitch), { secrets: false, rollback: 10 });
-    // The example keeps LLDP off on one port, so the plan deletes only what goes.
     expect(removal.steps.flatMap((step) => step.send)).toEqual([
         "delete protocols lldp port-id-subtype",
         "delete protocols lldp interface all",

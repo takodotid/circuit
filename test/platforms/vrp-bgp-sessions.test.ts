@@ -1,5 +1,3 @@
-// What `circuit bgp` and the check after an apply read on VRP. A CE6855 on V200R005C00SPC800 printed `NOT_UP`'s lists. Its sessions never came up: it has no peer, and refused a route from its main table to a VRF of its own. An established session's line is in the same columns, as Huawei's reference shows them.
-
 import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import type { ReadSession } from "../../src/platforms/platform";
@@ -8,7 +6,6 @@ import { Fixtures } from "../fixtures";
 
 const base = Fixtures.device("single-site--switch");
 
-/** The switch with a session in each list: IPv4 and IPv6 in the main table, and IPv4 in VRF `ctest`. */
 const device: Device = {
     ...base,
     switching: { ...base.switching, vlans: { ...base.switching!.vlans, "ctest-a": { id: 3981 } } },
@@ -46,7 +43,6 @@ const header = [
     "  Peer            V          AS  MsgRcvd  MsgSent  OutQ  Up/Down       State  PrefRcv",
 ];
 
-/** What the CE6855 printed. */
 const NOT_UP: Record<string, string> = {
     "display bgp peer": [
         ...header,
@@ -69,7 +65,6 @@ const NOT_UP: Record<string, string> = {
     ].join("\r\n"),
 };
 
-/** The same, with the session in the main table up. */
 const UP = {
     ...NOT_UP,
     "display bgp peer": NOT_UP["display bgp peer"]!.replace(
@@ -78,7 +73,6 @@ const UP = {
     ),
 };
 
-/** A login that answers each list as `answers` has it, and counts what it was asked. */
 function answering(answers: Record<string, string>): ReadSession & { asked: string[] } {
     const asked: string[] = [];
     return {
@@ -91,7 +85,7 @@ function answering(answers: Record<string, string>): ReadSession & { asked: stri
     };
 }
 
-test("VRP reads each neighbor's session from the list of its family or its VRF, once each", async () => {
+test("VRP reads the session of each neighbor one time, from the list of its family or its VRF", async () => {
     const session = answering(NOT_UP);
     const sessions = await new Vrp().bgpSessions(device, session);
 
@@ -105,16 +99,15 @@ test("VRP reads each neighbor's session from the list of its family or its VRF, 
     expect(session.asked).toEqual(["display bgp peer", "display bgp vpnv4 vpn-instance ctest peer", "display bgp ipv6 peer"]);
 });
 
-test("VRP shows an established session's prefixes and uptime, and nothing without BGP", async () => {
+test("VRP shows the prefixes and the uptime of an established session, and an empty list without BGP", async () => {
     const sessions = await new Vrp().bgpSessions(device, answering(UP));
     expect(sessions[0]).toEqual({ neighbor: "ctest-self", remote: "192.0.2.251", established: true, prefixes: "3", uptime: "00:05:10" });
 
-    // A switch without BGP prints nothing for each list.
     const none = await new Vrp().bgpSessions(device, answering({}));
     expect(none.every((session) => session.uptime === "no session")).toBe(true);
 });
 
-test("VRP's check after an apply waits for each session established before, and names one that is not back", async () => {
+test("after an apply, VRP waits for each session that was established before, and names a session that does not come back", async () => {
     let answers: Record<string, string> = UP;
     const vrp = new (class extends Vrp {
         override session(): Promise<ReadSession> {

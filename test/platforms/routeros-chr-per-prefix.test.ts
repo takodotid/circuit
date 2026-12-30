@@ -1,5 +1,3 @@
-// Three RouterOS CHRs, which the devices workflow boots. edge-01 routes between cpe-01 and host-01, and limits each address of host-01 on its own. cpe-01 sends to several at once and pulls from them, and host-01 counts what reaches each. An unlicensed CHR sends at most 1 Mbit/s from each interface. Skipped without the CHRs.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -7,7 +5,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Ssh } from "../../src/transport/ssh";
 
-/** Each CHR's SSH, as `host:port`. Each has the user `operator`, with the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const edgeChr = process.env.CIRCUIT_TEST_CHR;
 const cpeChr = process.env.CIRCUIT_TEST_CHR_B;
 const hostChr = process.env.CIRCUIT_TEST_CHR_C;
@@ -16,31 +13,25 @@ const password = process.env.CIRCUIT_TEST_CHR_PASSWORD ?? "";
 const repo = join(import.meta.dir, "..", "..");
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-chr-per-prefix-")));
 
-/** A test applies to a router, and sends traffic for a while. */
 const TEST_MS = 300_000;
 
-/** host-01's addresses, on its loopback: two IPv4 addresses, two IPv6 addresses in one /64, and one in another /64. */
 const ADDRESSES = { a: "203.0.113.1", b: "203.0.113.2", a6: "2001:db8:4::1", b6: "2001:db8:4::2", c6: "2001:db8:4:1::1" } as const;
 type Name = keyof typeof ADDRESSES;
 
-/** The rate of each prefix, what cpe-01 sends each address, and the rate of the interface as a whole, in kbit/s. */
 const EACH = 100;
 const SENT = 300;
 const WHOLE = 150;
 
-/** How long cpe-01 sends, how long it sends before host-01 counts, and how long host-01 counts. */
 const SEND_SECONDS = 20;
 const FILL_MS = 8000;
 const COUNT_SECONDS = 10;
 const KBIT = 1000;
 const BITS_PER_BYTE = 8;
 
-/** How far a measured rate may be from its limit: a bandwidth test and a firewall rule count other headers. */
 const MARGIN = 0.25;
 
 const UNITS: Record<string, number> = { "": 1, k: 1e3, M: 1e6, G: 1e9 };
 
-/** Runs Circuit from the sources in the lab project, and prints what it printed, so the job's log shows each plan. */
 function circuit(...args: string[]): { status: number | null; output: string } {
     const run = spawnSync("bun", [join(repo, "src", "cli", "index.ts"), ...args], {
         cwd: folder,
@@ -52,7 +43,6 @@ function circuit(...args: string[]): { status: number | null; output: string } {
     return { status: run.status, output };
 }
 
-/** Runs a command on a CHR over SSH, for what `circuit exec` refuses: a bandwidth test, or a rule that counts. */
 async function onChr(chr: string, command: string): Promise<string> {
     const [host, port] = chr.split(":");
     const client = await Ssh.connect({ host: host!, port: Number(port), user: "operator+ct", password: () => password });
@@ -65,10 +55,8 @@ async function onChr(chr: string, command: string): Promise<string> {
     }
 }
 
-/** The firewall menu of an address's family. */
 const menu = (name: Name) => (ADDRESSES[name].includes(":") ? "/ipv6 firewall mangle" : "/ip firewall mangle");
 
-/** cpe-01 sends each of `names` its own UDP at `SENT`. Once the queues are full, host-01 counts what reaches each, in kbit/s. */
 async function sendTo(...names: Name[]): Promise<Record<Name, number>> {
     const sending = names.map((name) =>
         onChr(
@@ -91,7 +79,6 @@ async function sendTo(...names: Name[]): Promise<Record<Name, number>> {
     return counted;
 }
 
-/** cpe-01 asks each of `names` at once to send it UDP at `SENT`, and returns the rate it got from each over the last 10 seconds, in kbit/s. The bandwidth server sends from the address cpe-01 asked. */
 async function pullFrom(...names: Name[]): Promise<Record<Name, number>> {
     const outputs = await Promise.all(
         names.map((name) =>
@@ -110,13 +97,11 @@ async function pullFrom(...names: Name[]): Promise<Record<Name, number>> {
     ) as Record<Name, number>;
 }
 
-/** A file of the lab project. */
 function write(path: string, text: string): void {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
 }
 
-/** A device of the lab project on `chr`, with these groups. */
 function writeDevice(name: string, chr: string, groups: string): void {
     const [host, port] = chr.split(":");
     write(
@@ -136,7 +121,6 @@ export default lab.device({
     );
 }
 
-/** edge-01, with this rate limit on its VLAN interface to host-01. */
 function writeEdge(rateLimit: string): void {
     writeDevice(
         "edge-01",
@@ -162,17 +146,15 @@ function writeEdge(rateLimit: string): void {
     );
 }
 
-/** Applies edge-01, and checks that `diff` then finds nothing to change. */
 function apply(): void {
     circuit("diff", "edge-01");
     expect(circuit("apply", "edge-01", "--confirm").status).toBe(0);
     expect(circuit("diff", "edge-01").status).toBe(0);
 }
 
-/** Each prefix's rate, both ways, with these prefix lengths. */
 const perPrefix = (ipv4: number, ipv6: number) => `{ ipv4: ${ipv4}, ipv6: ${ipv6}, input: "${EACH}k", output: "${EACH}k" }`;
 
-describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR limits each prefix on its own", () => {
+describe.skipIf(!edgeChr || !cpeChr || !hostChr)("A CHR limits the rate of each prefix", () => {
     beforeAll(() => {
         write("circuit.ts", `export const lab = circuit({ sites: { lab: { description: "Three CHRs, linked port to port." } } });\n`);
 
@@ -194,7 +176,6 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR limits each prefix on it
         ],
     },`
         );
-        // The addresses are on a loopback, as RouterOS's own interface is named lo.
         const loopback = Object.values(ADDRESSES).map((address) => `${address}/${address.includes(":") ? 128 : 32}`);
         writeDevice(
             "host-01",
@@ -219,7 +200,7 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR limits each prefix on it
     afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
     test(
-        "a queue type for each direction is set, and diff then finds nothing to change",
+        "The apply sets a queue type for each direction, and then the diff has no changes",
         async () => {
             for (const device of ["cpe-01", "host-01"]) {
                 expect(circuit("apply", device, "--confirm").status).toBe(0);
@@ -229,7 +210,6 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR limits each prefix on it
             circuit("exec", "edge-01", "/queue type print detail where kind=pcq");
             circuit("exec", "edge-01", "/queue simple print detail");
 
-            // A bandwidth test needs its server, which Circuit turns off. host-01 counts the UDP that reaches each address.
             for (const chr of [cpeChr!, hostChr!]) await onChr(chr, "/tool bandwidth-server set enabled=yes authenticate=no");
             for (const [name, address] of Object.entries(ADDRESSES) as [Name, string][])
                 await onChr(
@@ -241,7 +221,7 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR limits each prefix on it
     );
 
     test(
-        "each IPv4 address gets the rate on its own, each way",
+        "Each IPv4 address gets the full rate, in each direction",
         async () => {
             const reached = await sendTo("a", "b");
             const pulled = await pullFrom("a", "b");
@@ -254,7 +234,7 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR limits each prefix on it
     );
 
     test(
-        "two IPv6 addresses in one /64 share its rate, and another /64 has its own, each way",
+        "Two IPv6 addresses in one /64 share its rate, and a different /64 has a different rate, in each direction",
         async () => {
             const reached = await sendTo("a6", "b6", "c6");
             expect(reached.a6 + reached.b6).toBeLessThan(EACH * (1 + MARGIN));
@@ -272,7 +252,7 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR limits each prefix on it
     );
 
     test(
-        "a shorter prefix shares one rate, and a rate for the whole interface caps the prefixes together",
+        "A shorter prefix shares one rate, and a rate for the full interface limits the sum of the prefixes",
         async () => {
             writeEdge(`{ per_prefix: ${perPrefix(24, 64)} }`);
             apply();
@@ -290,7 +270,7 @@ describe.skipIf(!edgeChr || !cpeChr || !hostChr)("a CHR limits each prefix on it
     );
 
     test(
-        "without per_prefix, its queue types are removed, and without the rate limit, its queue",
+        "Without `per_prefix`, the apply removes its queue types. Without the rate limit, the apply removes its queue",
         async () => {
             writeEdge(`{ output: "${WHOLE}k" }`);
             apply();

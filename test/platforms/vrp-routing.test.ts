@@ -1,5 +1,3 @@
-// Routing on VRP, tried on a CE6855 on V200R005C00SPC800 with VLAN interfaces of VLANs no port carries and sessions to documentation addresses that never came up. Each plan was committed with `commit trial`, and the plan after it was empty. A change and the removal went into a candidate during the trial.
-
 import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Vrp } from "../../src/platforms/vrp/index";
@@ -10,7 +8,6 @@ const options = { secrets: false, rollback: 10 };
 const base = Fixtures.device("single-site--switch");
 const plan = (desired: string, current: string) => vrp.plan(desired, current, options);
 
-/** The single-site switch with a VLAN interface on a VLAN no port carries, these other interfaces, and this routing. */
 function routed(routing: Device["routing"], interfaces: Device["interfaces"] = {}): Device {
     return {
         ...base,
@@ -27,7 +24,7 @@ function routed(routing: Device["routing"], interfaces: Device["interfaces"] = {
     };
 }
 
-test("a static route through an interface names it before its next hop, and goes after the interfaces", () => {
+test("a static route through an interface gives the interface before its next hop, and VRP writes it after the interfaces", () => {
     const device = routed({
         static_routes: [
             ...base.routing!.static_routes!,
@@ -41,7 +38,6 @@ test("a static route through an interface names it before its next hop, and goes
     expect(rendered).toContain("ipv6 route-static 2001:DB8:1:: 48 Vlanif3981 FE80::2\n");
     expect(vrp.unsupported(device)).toEqual([]);
 
-    // The switch refuses a route through an interface that does not exist yet, and its undo once the interface is gone.
     const titles = plan(rendered, vrp.render(base)).steps.map((step) => step.title);
     expect(titles.indexOf("Static routes through interfaces")).toBe(titles.indexOf("interface Vlanif3981") + 1);
     expect(plan(vrp.render(base), rendered).steps.slice(0, 2)).toEqual([
@@ -67,10 +63,12 @@ test("a static route through an interface names it before its next hop, and goes
         bfd: { interval: 300, multiplier: 3 },
         static_routes: [{ prefix: "198.51.100.0/24", next_hop: "192.0.2.2", interface: "ctest-a", bfd: true }],
     });
-    expect(vrp.unsupported(watched)).toEqual(["routing.static_routes 198.51.100.0/24 bfd beside interface, not tested"]);
+    expect(vrp.unsupported(watched)).toEqual([
+        "routing.static_routes 198.51.100.0/24 bfd with interface: This is not tested on a switch. Remove one of the two.",
+    ]);
 });
 
-test("loopbacks are LoopBack0 and on, in the order the config lists them, with OSPF, and a BGP session may start from one", () => {
+test("loopbacks get numbers from LoopBack0 in the sequence of the configuration, with OSPF, and a BGP session can start from one", () => {
     const device = routed(
         {
             router_id: "192.0.2.250",
@@ -95,10 +93,11 @@ test("loopbacks are LoopBack0 and on, in the order the config lists them, with O
     expect(vrp.unsupported(device)).toEqual([]);
 
     const vrrp = routed({}, { loopback: { "ctest-lo": { addresses: ["192.0.2.250/32"], vrrp: [{ id: 1, address: "192.0.2.249" }] } } });
-    expect(vrp.unsupported(vrrp)).toContain("interfaces.loopback.ctest-lo.vrrp, on VLAN interfaces only");
+    expect(vrp.unsupported(vrrp)).toContain(
+        "interfaces.loopback.ctest-lo.vrrp: On VRP, Circuit writes VRRP only on VLAN interfaces and routed ports. Remove vrrp."
+    );
 });
 
-/** How the switch printed the tunnel: its addresses before its ends. */
 const PRINTED_TUNNEL = [
     "interface Tunnel0",
     " description ctest tunnel",
@@ -111,7 +110,7 @@ const PRINTED_TUNNEL = [
     "#",
 ].join("\n");
 
-test("a GRE tunnel is Tunnel0 and on, and sends its protocol and its ends before its addresses", () => {
+test("GRE tunnels get numbers from Tunnel0, and send their protocol and their endpoints before their addresses", () => {
     const tunnel = { description: "ctest tunnel", local_address: "192.0.2.250", remote_address: "203.0.113.1" } as const;
     const device = routed(
         {
@@ -144,12 +143,14 @@ test("a GRE tunnel is Tunnel0 and on, and sends its protocol and its ends before
     expect(vrp.unsupported(device)).toEqual([]);
 
     const overIpv6 = routed({}, { gre: { "ctest-gre": { local_address: "2001:db8:39::1", remote_address: "2001:db8:ffff::1" } } });
-    expect(vrp.unsupported(overIpv6)).toContain("interfaces.gre.ctest-gre, GRE between IPv6 addresses, not built yet");
+    expect(vrp.unsupported(overIpv6)).toContain(
+        "interfaces.gre.ctest-gre, GRE between IPv6 addresses: Circuit cannot do this on VRP at this time. Write IPv4 addresses."
+    );
     const inVrf = routed({ vrfs: { ctest: {} } }, { gre: { "ctest-gre": { ...tunnel, vrf: "ctest" } } });
-    expect(vrp.unsupported(inVrf)).toContain("interfaces.gre.ctest-gre.vrf, a GRE tunnel in a VRF, not tested");
+    expect(vrp.unsupported(inVrf)).toContain("interfaces.gre.ctest-gre.vrf: A GRE tunnel in a VRF is not tested on a switch. Remove vrf.");
 });
 
-test("a routed port without reserved VLANs, a bridge, and a VLAN interface on an inner VLAN are refused with what the switch said", () => {
+test("VRP rejects a routed port without reserved VLANs, a bridge, and a VLAN interface on an inner VLAN, with the answer of the switch", () => {
     const device = routed(
         {},
         {
@@ -161,16 +162,15 @@ test("a routed port without reserved VLANs, a bridge, and a VLAN interface on an
 
     expect(vrp.unsupported(device)).toEqual(
         expect.arrayContaining([
-            "interfaces.bridge.both, a bridge: a CloudEngine bridge domain binds one VLAN, and no VLAN that has a VLAN interface",
-            "interfaces.ethernet.10g-48.addresses, a routed port: the switch routes a port only on a VLAN it reserves for routed ports. Write switching.reserved_vlans, such as { min: 4000, max: 4063 }, a range no VLAN of the switch is in",
-            "interfaces.vlan_interface.inner.inner_vlan_id, a VLAN interface on V200R005 ends no inner VLAN, and a sub-interface of a routed port is not built yet",
+            "interfaces.bridge.both, a bridge: A bridge domain on a CloudEngine binds one VLAN without a VLAN interface. Remove the bridge.",
+            "interfaces.ethernet.10g-48.addresses, a routed port: The switch must have a range of VLANs that only routed ports use. The range must not contain a VLAN of the switch. Write switching.reserved_vlans, such as { min: 4000, max: 4063 }.",
+            "interfaces.vlan_interface.inner.inner_vlan_id: A VLAN interface on V200R005 cannot terminate an inner VLAN, and Circuit cannot write a sub-interface of a routed port at this time. Remove inner_vlan_id.",
         ])
     );
 });
 
 const sent = (desired: string, current: string) => plan(desired, current).steps.flatMap((step) => step.send);
 
-/** Sessions to documentation addresses on the VLAN interface `ctest-a`, with these settings. */
 function sessions(settings: Record<string, unknown>, bgp: Record<string, unknown> = {}): Device {
     return routed({
         router_id: "192.0.2.250",
@@ -185,7 +185,7 @@ function sessions(settings: Record<string, unknown>, bgp: Record<string, unknown
     });
 }
 
-test("GTSM is valid-ttl-hops 1, undone without its value", () => {
+test("GTSM is valid-ttl-hops 1, and VRP removes it without its value", () => {
     const rendered = vrp.render(sessions({ ttl_security: true }));
 
     expect(rendered).toContain(" peer 192.0.2.2 valid-ttl-hops 1\n");
@@ -197,7 +197,7 @@ test("GTSM is valid-ttl-hops 1, undone without its value", () => {
     ]);
 });
 
-test("a default route to a neighbor is default-route-advertise in its family, printed with a space after it", () => {
+test("a default route to a neighbor is default-route-advertise in its family, and the switch prints it with a space after it", () => {
     const rendered = vrp.render(sessions({ send_default_route: true }));
 
     expect(rendered).toContain("  peer 192.0.2.2 default-route-advertise\n");
@@ -212,17 +212,17 @@ test("a default route to a neighbor is default-route-advertise in its family, pr
     ]);
 });
 
-test("graceful restart is one setting for every session, so one on only some neighbors is refused", () => {
+test("graceful restart is one setting for all sessions, and thus VRP rejects it on only some neighbors", () => {
     expect(vrp.render(sessions({ graceful_restart: true }))).toContain("bgp 65001\n router-id 192.0.2.250\n graceful-restart\n");
 
     const some = sessions({});
     some.routing!.bgp!.neighbors!.transit!.graceful_restart = true;
     expect(vrp.unsupported(some)).toEqual([
-        "routing.bgp.neighbors.transit.graceful_restart, but not on member: the platform turns it on for every session at once. Set it on every neighbor or on none",
+        "routing.bgp.neighbors.transit.graceful_restart, but not on member: The switch enables it for all sessions together. Set it on all neighbors or on no neighbor.",
     ]);
 });
 
-test("an aggregate is written in its family's view, and undone by its address and mask", () => {
+test("VRP writes an aggregate in the view of its family, and removes it by its address and mask", () => {
     const aggregated = (summaryOnly: boolean) =>
         sessions(
             {},
@@ -238,7 +238,6 @@ test("an aggregate is written in its family's view, and undone by its address an
 
     expect(rendered).toContain("  aggregate 198.51.100.0 255.255.255.0 detail-suppressed\n");
     expect(rendered).toContain(" ipv6-family unicast\n  network 2001:DB8:100:: 48\n  aggregate 2001:DB8:100:: 40\n");
-    // The switch prints an aggregate first in its view, with two spaces after it.
     const printed = rendered.replace(
         "  network 198.51.100.0 255.255.255.128\n  aggregate 198.51.100.0 255.255.255.0 detail-suppressed\n",
         "  aggregate 198.51.100.0 255.255.255.0 detail-suppressed  \n  network 198.51.100.0 255.255.255.128\n"
@@ -270,18 +269,18 @@ test("a confederation is its identifier and its other member ASes, after the rou
     expect(sent(vrp.render(sessions({})), vrp.render(confederation([])))).toEqual(["bgp 65001", "undo confederation id", "quit"]);
 });
 
-test("BGP roles and route origin validation are refused, as V200R005 has neither", () => {
+test("VRP rejects BGP roles and route origin validation, because V200R005 does not have them", () => {
     const device = sessions({ role: "customer" });
     device.routing!.rpki = [{ address: "192.0.2.100", port: 323 }];
 
     expect(vrp.unsupported(device)).toEqual([
-        "routing.rpki, V200R005 has no route origin validation",
-        "routing.bgp.neighbors.transit.role, V200R005 has no BGP roles",
-        "routing.bgp.neighbors.member.role, V200R005 has no BGP roles",
+        "routing.rpki: V200R005 has no route origin validation. Remove rpki.",
+        "routing.bgp.neighbors.transit.role: V200R005 has no BGP roles. Remove role.",
+        "routing.bgp.neighbors.member.role: V200R005 has no BGP roles. Remove role.",
     ]);
 });
 
-test("OSPF in a VRF is its process with vpn-instance, undone by its number", () => {
+test("OSPF in a VRF is its process with vpn-instance, and VRP removes it by its number", () => {
     const device = routed(
         {
             vrfs: { ctest: {} },
@@ -299,7 +298,7 @@ test("OSPF in a VRF is its process with vpn-instance, undone by its number", () 
     expect(sent(vrp.render(base), rendered)).toContain("undo ospf 1");
 });
 
-test("a session in a VRF is written whole in the VRF's view, without enable, beside the originated prefixes", () => {
+test("VRP writes all lines of a VRF session in the view of the VRF, without enable, together with the originated prefixes", () => {
     const device = (remoteAs: number) =>
         routed(
             {
@@ -339,7 +338,6 @@ test("a session in a VRF is written whole in the VRF's view, without enable, bes
     );
     expect(vrp.unsupported(device(64497))).toEqual([]);
 
-    // A new AS takes the session away whole, in its VRF's view, and writes it again there.
     expect(sent(vrp.render(device(64498)), rendered)).toEqual([
         "bgp 64500",
         "ipv4-family vpn-instance ctest",
@@ -355,7 +353,7 @@ test("a session in a VRF is written whole in the VRF's view, without enable, bes
     ]);
 });
 
-test("OSPF on a tunnel or a loopback is point-to-point, which the switch does not print, and takes no other network type", () => {
+test("OSPF on a tunnel or a loopback is point-to-point, which the switch does not print, and has no other network type", () => {
     const device = (network: "point-to-point" | "broadcast") =>
         routed(
             {
@@ -380,11 +378,11 @@ test("OSPF on a tunnel or a loopback is point-to-point, which the switch does no
     expect(rendered).toContain("interface LoopBack0\n ip address 192.0.2.250 255.255.255.255\n#");
     expect(vrp.unsupported(device("point-to-point"))).toEqual([]);
     expect(vrp.unsupported(device("broadcast"))).toEqual([
-        "routing.ospf.areas.0.0.0.0.interfaces.ctest-gre.network broadcast, the switch runs OSPF on a tunnel or a loopback as point-to-point only",
+        "routing.ospf.areas.0.0.0.0.interfaces.ctest-gre.network broadcast: The switch runs OSPF on a tunnel or a loopback only as point-to-point. Write point-to-point.",
     ]);
 });
 
-test("an old IPv6 address is undone before the new one, and a VRRP group takes its new address before the old one goes", () => {
+test("VRP removes the previous IPv6 address before the new one, but a VRRP group gets its new address before VRP removes the previous address", () => {
     const withAddresses = (ipv6: "2001:db8:3981::1/64" | "2001:db8:3982::1/64", vrrp: "192.0.2.6" | "192.0.2.5") =>
         routed(
             {},
@@ -397,7 +395,6 @@ test("an old IPv6 address is undone before the new one, and a VRRP group takes i
         );
     const before = vrp.render(withAddresses("2001:db8:3981::1/64", "192.0.2.6"));
 
-    // A CE6855 kept both, and a group whose last address went forgot its `preempt disable`.
     expect(sent(vrp.render(withAddresses("2001:db8:3982::1/64", "192.0.2.5")), before)).toEqual([
         "interface Vlanif3981",
         "vrrp vrid 1 virtual-ip 192.0.2.5",

@@ -12,9 +12,7 @@ import { Fixtures } from "../fixtures";
 
 type Json = Record<string, any>;
 
-/** NetBox's API in memory: lists, makes, changes and deletes objects, and answers with nested objects and choices the way NetBox 4 does. */
 class FakeNetBox {
-    /** Fields that refer to another object, and where that object is kept. */
     private static readonly REFERENCES: Record<string, string> = {
         device: "dcim/devices",
         site: "dcim/sites",
@@ -39,7 +37,6 @@ class FakeNetBox {
     readonly headers: string[] = [];
     private nextId = 1;
 
-    /** Add an object as NetBox would hold it, with plain ids for references. */
     add(path: string, object: Json): number {
         const id = this.nextId++;
         this.kind(path).set(id, { ...object, id });
@@ -56,7 +53,7 @@ class FakeNetBox {
 
     handle = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
         const url = new URL(String(input));
-        if (url.host !== "netbox.example.com") throw new Error(`the test reached ${url.host}`);
+        if (url.host !== "netbox.example.com") throw new Error(`the test connected to ${url.host}`);
 
         const method = init?.method ?? "GET";
         const path = url.pathname.replace(/^\/api\//, "").replace(/\/$/, "");
@@ -93,7 +90,6 @@ class FakeNetBox {
         return object ? (depth > 0 ? this.expand(path, object, depth - 1) : { id: object.id }) : null;
     }
 
-    /** An object as NetBox answers with it: references as nested objects, choices as value and label. */
     private expand(path: string, object: Json, depth: number): Json {
         const out: Json = {};
 
@@ -121,14 +117,12 @@ class FakeNetBox {
     }
 }
 
-// The colocation example's router and switch, from the fixtures, at one site with a role each.
 const SITES = { "dc-1": { description: "The data center" } };
 const edge: Device = { ...Fixtures.device("colocation--edge-01"), site: "dc-1", role: "Edge router" };
 const tor: Device = { ...Fixtures.device("colocation--tor-01"), site: "dc-1", role: "Top-of-rack switch" };
 
 const SETTINGS = { netbox: { url: "https://netbox.example.com/" as const, api_token: { secret: "NETBOX_API_TOKEN" } } };
 
-/** One network of the example's devices, using the fake NetBox. */
 function network(devices: Device[], name = "as64500"): SyncNetwork {
     return { name, asn: 64500, sites: SITES, integrations: SETTINGS, devices, reveal: () => "nbt_abc.def" };
 }
@@ -145,7 +139,7 @@ afterEach(() => {
     globalThis.fetch = realFetch;
 });
 
-test("an empty NetBox gets every object, tagged circuit, and a second plan is empty", async () => {
+test("the sync adds all objects to an empty NetBox with the tag circuit, and the second plan is empty", async () => {
     const netbox = new NetBox([network([edge, tor])]);
     const plan = await netbox.plan();
 
@@ -153,52 +147,44 @@ test("an empty NetBox gets every object, tagged circuit, and a second plan is em
     expect(plan.deletes).toEqual([]);
     expect(plan.creates[0]!.key).toBe("circuit");
     expect(plan.changes.map((change) => `${change.sign} ${change.what}`)).toContain("+ dcim/cables edge-01/qsfp28-1-1 to tor-01/40GE1/0/1");
-    expect(plan.summary).toContain("dcim/devices: 2 to create, 0 to change, 0 to delete");
+    expect(plan.summary).toContain("dcim/devices: 2 to add, 0 to change, 0 to delete");
 
     await netbox.send(plan);
     expect((await new NetBox([network([edge, tor])]).plan()).changes).toEqual([]);
 
-    // A version 2 token goes after Bearer.
     expect(fake.headers.every((header) => header === "Bearer nbt_abc.def")).toBe(true);
 
-    // Ports carry the device's own names, with Circuit's as their label; one the file leaves out is off.
     const router = fake.find("dcim/devices", (o) => o.name === "edge-01")!;
     const uplink = fake.find("dcim/interfaces", (o) => o.name === "qsfp28-1-1")!;
     expect(uplink.label).toBe("100g-1");
     expect(uplink.mode).toBe("tagged");
     expect(fake.find("dcim/interfaces", (o) => o.device === router.id && o.label === "25g-4")!.enabled).toBe(false);
 
-    // The site carries its description from circuit.ts, and the role is the device's own.
     expect(fake.find("dcim/sites", (o) => o.name === "dc-1")!.description).toBe("The data center");
     expect(fake.find("dcim/device-roles", (o) => o.id === router.role)!.name).toBe("Edge router");
 
-    // The device's primary address is the one Circuit reaches it at, set in the second round.
     expect(fake.find("ipam/ip-addresses", (o) => o.id === router.primary_ip4)!.address).toBe("10.0.0.1/24");
     expect(router.tags).toEqual([fake.tagId()]);
 
-    // An address on no interface of ours, and the prefix originated, as a container.
     expect(fake.find("ipam/ip-addresses", (o) => o.address === "203.0.113.1/30")!.description).toBe(
         "BGP neighbor hurricane-electric of edge-01"
     );
     expect(fake.find("ipam/prefixes", (o) => o.prefix === "198.51.100.0/24")!.status).toBe("container");
 
-    // A VLAN interface's prefix is on its VLAN, at the device's site.
     const mgmt = fake.find("ipam/prefixes", (o) => o.prefix === "10.0.99.0/24")!;
     expect(fake.find("ipam/vlans", (o) => o.id === mgmt.vlan)!.vid).toBe(99);
     expect(mgmt.scope_id).toBe(fake.find("dcim/sites", (o) => o.name === "dc-1")!.id);
 });
 
-test("only what holds the tag is changed or deleted, and what doesn't is listed as left alone", async () => {
+test("the sync changes or deletes only objects with the tag, and shows the other objects, which it does not change", async () => {
     await new NetBox([network([edge, tor])]).send(await new NetBox([network([edge, tor])]).plan());
     const tag = fake.tagId();
 
-    // An IPv4 written another way is the same address; a tagged interface changed by hand is changed back.
     fake.find("dcim/interfaces", (o) => o.name === "qsfp28-1-1")!.description = "edited by hand";
     const router = fake.find("dcim/devices", (o) => o.name === "edge-01")!;
     const oldRouter = fake.add("dcim/devices", { ...router, id: undefined, name: "old-router", primary_ip4: null, tags: [tag] });
     fake.add("dcim/devices", { ...router, id: undefined, name: "rack-pdu", primary_ip4: null, tags: [] });
 
-    // A device of the project that NetBox holds without the tag is left as it is.
     const torId = fake.find("dcim/devices", (o) => o.name === "tor-01")!.id;
     Object.assign(
         fake.find("dcim/devices", (o) => o.id === torId)!,
@@ -212,7 +198,9 @@ test("only what holds the tag is changed or deleted, and what doesn't is listed 
         ["edge-01/qsfp28-1-1", ['description: "edited by hand" to "tor-01"']],
     ]);
     expect(plan.deletes.map((change) => change.key)).toEqual(["old-router"]);
-    expect(plan.leftAlone).toContain("dcim/devices tor-01: in NetBox without the tag circuit, so Circuit uses it as it is.");
+    expect(plan.leftAlone).toContain(
+        "dcim/devices tor-01: Circuit uses this object, but does not change it, because it does not have the tag circuit."
+    );
 
     fake.sent.length = 0;
     await new NetBox([network([edge, tor])]).send(plan);
@@ -225,17 +213,15 @@ test("only what holds the tag is changed or deleted, and what doesn't is listed 
     expect(fake.find("dcim/devices", (o) => o.id === torId)!.status).toBe("planned");
 });
 
-test("two networks that name one NetBox are planned together, so neither deletes what the other made", async () => {
+test("two networks with the same NetBox have one plan, thus one network does not delete the objects of the other", async () => {
     const a = network([edge], "as64500");
     const b = network([tor], "lab");
     const both = new NetBox([a, b]);
     await both.send(await both.plan());
 
     expect((await new NetBox([a, b]).plan()).changes).toEqual([]);
-    // Planned alone, one network would delete the other's device.
     expect((await new NetBox([a]).plan()).deletes.map((change) => change.key)).toContain("tor-01");
 
-    // `circuit sync` puts them together by the NetBox they name.
     const projectNetwork = (name: string, url: string): ProjectNetwork => ({
         name,
         asn: 64500,
@@ -258,7 +244,7 @@ test("two networks that name one NetBox are planned together, so neither deletes
     expect(groups.map((group) => group.map((each) => each.name))).toEqual([["as64500", "lab"], ["other"]]);
 });
 
-test("what NetBox can't show is listed: a link to a device not in the project, BGP sessions", async () => {
+test("the sync shows the data that NetBox cannot have: BGP sessions, and a link to a device that is not in the project", async () => {
     const linked: Device = {
         ...edge,
         interfaces: {
@@ -271,14 +257,16 @@ test("what NetBox can't show is listed: a link to a device not in the project, B
     };
     const plan = await new NetBox([network([linked, tor])]).plan();
 
-    expect(plan.leftAlone).toContain("edge-01 25g-1 links to isp-router, which is not in the networks that use this NetBox, so no cable.");
-    expect(plan.leftAlone).toContain("BGP sessions (3): NetBox has no place for them without a plugin.");
+    expect(plan.leftAlone).toContain(
+        "edge-01 25g-1: Circuit does not add a cable, because isp-router is not in the networks that use this NetBox."
+    );
+    expect(plan.leftAlone).toContain("BGP sessions (3): NetBox cannot contain them without a plugin.");
 });
 
 const folder = mkdtempSync(join(tmpdir(), "circuit-netbox-role-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-test("validate stops on a device without a role when NetBox is set", async () => {
+test("validate stops on a device without a role when the project uses NetBox", async () => {
     writeFileSync(
         join(folder, "circuit.ts"),
         `export const net = circuit({ sites: { home: {} }, integrations: { netbox: { url: "https://netbox.example.com", api_token: secret("NETBOX_API_TOKEN") } } });\n`
@@ -302,6 +290,119 @@ test("validate stops on a device without a role when NetBox is set", async () =>
         (error: unknown) => (error instanceof ProjectError ? error.lines : [String(error)])
     );
     expect(stopped).toEqual([
-        `sites/home/cpe-01.ts:3: cpe-01: NetBox needs a role (integrations.netbox). Write role, such as role: "Edge router".`,
+        'sites/home/cpe-01.ts:3: cpe-01: NetBox must have a role for each device (integrations.netbox). Write role, such as role: "Edge router".',
     ]);
+});
+
+test("the sync uses the header of the token type: Bearer for a token that starts with `nbt_`, and Token for all others", async () => {
+    await new NetBox([{ ...network([]), reveal: () => "0123456789abcdef" }]).plan();
+    await new NetBox([{ ...network([]), reveal: () => "nbt_abc.def" }]).plan();
+    expect([...new Set(fake.headers)]).toEqual(["Token 0123456789abcdef", "Bearer nbt_abc.def"]);
+});
+
+test("the sync reads each page of a list from the address in the project, also if NetBox gives a different address", async () => {
+    await new NetBox([network([edge])]).send(await new NetBox([network([edge])]).plan());
+
+    const asked: string[] = [];
+    const inPages = async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input));
+        const answer = await fake.handle(input, init);
+        if (init?.method !== "GET") return answer;
+
+        asked.push(String(url));
+        const { results } = (await answer.json()) as { results: Json[] };
+        const offset = Number(url.searchParams.get("offset") ?? 0);
+        const next = offset + 5 < results.length ? `http://10.0.0.9:8080${url.pathname}?limit=5&offset=${offset + 5}` : null;
+        return Response.json({ count: results.length, next, previous: null, results: results.slice(offset, offset + 5) });
+    };
+    globalThis.fetch = Object.assign(inPages, { preconnect: realFetch.preconnect });
+
+    expect((await new NetBox([network([edge])]).plan()).changes).toEqual([]);
+    expect(asked).toContain("https://netbox.example.com/api/dcim/interfaces/?limit=1000");
+    expect(asked).toContain("https://netbox.example.com/api/dcim/interfaces/?limit=5&offset=5");
+});
+
+test("the sync stops with the answer of NetBox if NetBox rejects a request, but not if the object to delete is not there", async () => {
+    const answer = (status: number, text: string) =>
+        Object.assign(async () => new Response(text, { status }), { preconnect: realFetch.preconnect });
+
+    globalThis.fetch = answer(403, '{"detail":"Invalid v2 token"}');
+    await expect(new NetBox([network([edge])]).plan()).rejects.toThrow(
+        'NetBox sent the status 403 for GET extras/tags/?limit=1000: {"detail":"Invalid v2 token"}'
+    );
+
+    globalThis.fetch = Object.assign(fake.handle, { preconnect: realFetch.preconnect });
+    await new NetBox([network([edge, tor])]).send(await new NetBox([network([edge, tor])]).plan());
+    const plan = await new NetBox([network([edge])]).plan();
+    const cable = plan.deletes.find((change) => change.kind === "cable")!;
+    fake.objects.get("dcim/cables")!.delete(cable.id!);
+
+    await new NetBox([network([edge])]).send(plan);
+    expect((await new NetBox([network([edge])]).plan()).changes).toEqual([]);
+});
+
+const cpe: Device = {
+    name: "cpe-01",
+    site: "dc-1",
+    role: "Customer router",
+    platform: "routeros",
+    model: "RB5009UG+S+",
+    connection: { host: "192.0.2.1", user: "netops" },
+    interfaces: {
+        ethernet: { "2.5g-1": { access_vlan: "office" }, "1g-2": { in_lag: "bond1" }, "1g-3": { in_lag: "bond1" } },
+        lag: { bond1: { trunk_vlans: ["office", "phones"], native_vlan: "phones" } },
+        bridge: { "bridge-lan": { member_interfaces: ["eoip1"] } },
+        eoip: { eoip1: { remote_address: "203.0.113.9", tunnel_id: 7 } },
+    },
+    switching: { vlans: { office: { id: 20 }, phones: { id: 30 } } },
+} as unknown as Device;
+
+test("a port gets its VLANs, its LAG, and its bridge in NetBox", async () => {
+    await new NetBox([network([cpe])]).send(await new NetBox([network([cpe])]).plan());
+    const vlan = (vid: number) => fake.find("ipam/vlans", (o) => o.vid === vid)!.id;
+    const port = (label: string) => fake.find("dcim/interfaces", (o) => o.label === label || o.name === label)!;
+
+    expect(port("2.5g-1")).toMatchObject({ mode: "access", untagged_vlan: vlan(20), tagged_vlans: [] });
+    expect(port("bond1")).toMatchObject({ mode: "tagged", untagged_vlan: vlan(30), tagged_vlans: [vlan(20)], type: "lag" });
+    expect(port("1g-2")).toMatchObject({ mode: null, lag: port("bond1").id });
+    expect(port("eoip1")).toMatchObject({ bridge: port("bridge-lan").id, type: "virtual" });
+});
+
+test("the sync tells you which devices, links, and prefixes it does not add", async () => {
+    const { role: _, ...withoutRole } = cpe;
+    const eoipInLag = {
+        ...cpe,
+        interfaces: { ...cpe.interfaces, eoip: { eoip1: { in_lag: "bond1" } } },
+        routing: { static_routes: [{ prefix: "198.18.5.0/24", next_hop: "192.0.2.254" }] },
+    } as unknown as Device;
+    const link = { device: "tor-01", port: "10g-7", through: "a carrier" };
+    const far = {
+        ...edge,
+        interfaces: { ...edge.interfaces, ethernet: { ...edge.interfaces?.ethernet, "25g-12": { link } } },
+    } as unknown as Device;
+
+    const devices = [{ ...withoutRole, name: "no-role" }, { ...cpe, name: "no-model", model: "RB1" }, eoipInLag, far, tor];
+    const plan = await new NetBox([network(devices as Device[])]).plan();
+    expect(plan.leftAlone).toEqual([
+        'no-role: Circuit does not add this device, because it has no `role`. Write a role, such as `role: "Edge router"`.',
+        "no-model: Circuit does not add this device, because routeros has no model RB1.",
+        "cpe-01 eoip1: NetBox does not show this interface in LAG bond1, because it accepts no virtual interface in a LAG.",
+        "edge-01/sfp28-12 to tor-01/10GE1/0/7: Circuit does not add a cable, because the link goes through a carrier. In NetBox, the line of a carrier is a circuit.",
+        "Circuit does not add 1 prefix(es), such as 198.18.5.0/24 (route to 192.0.2.254 on cpe-01), because they are not on an interface of the project.",
+        "BGP sessions (3): NetBox cannot contain them without a plugin.",
+    ]);
+});
+
+test("the addresses of a DHCP server become an IP range", async () => {
+    const router: Device = { ...Fixtures.device("single-site--router"), site: "dc-1", role: "Router" };
+    await new NetBox([network([router])]).send(await new NetBox([network([router])]).plan());
+    expect(fake.find("ipam/ip-ranges", (o) => o.start_address === "192.168.20.100/24")).toMatchObject({
+        end_address: "192.168.20.200/24",
+        status: "active",
+    });
+    expect((await new NetBox([network([router])]).plan()).changes).toEqual([]);
+});
+
+test("a network without `integrations.netbox` cannot sync to NetBox", () => {
+    expect(() => new NetBox([{ ...network([edge]), integrations: {} }])).toThrow("No network has `integrations.netbox`.");
 });

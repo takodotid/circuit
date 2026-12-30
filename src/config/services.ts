@@ -2,192 +2,224 @@ import type { HostAddress, IP, IPv4, IPv6, MacAddress, Prefix } from "./common";
 import type { IpsecEsp, IpsecIke } from "./interfaces";
 import type { RadiusServer } from "./system";
 
-/** An address a DHCP server keeps for one client. */
+/** An address that a DHCP server keeps for one client. */
 export type Reservation = {
-    /** The address it keeps. */
+    /** The address for the client. */
     address: IP;
-    /** The client's MAC address. */
+    /** The MAC address of the client. */
     mac: MacAddress;
-    /** Whose address it is. On Junos it is documentation only: a static binding there has no place for it. */
+    /** The person or the device that uses the address. On Junos, a static binding cannot contain this text. Thus it is only documentation there. */
     description?: string;
 };
 
-/** A DHCP server for one IPv4 network. `F` is the device's VRFs. */
+/** A DHCP server for one IPv4 network. `F` is the VRFs of the device. */
 export type DhcpServer<I extends string, F extends string = string> = {
-    /** The port or interface it answers on. */
+    /** The port or interface where the server replies. */
     interface: I;
-    /** The IPv4 network it serves. An IPv6 network is served by `dhcpv6_server`. */
+    /** The IPv4 network of the clients. For an IPv6 network, use `dhcpv6_server`. */
     network: Prefix;
-    /** Default gateway given to clients. */
+    /** The default gateway for the clients. */
     gateway: IP;
-    /** Resolvers given to clients. */
+    /** The DNS resolvers for the clients. */
     dns?: readonly IP[];
-    /** First and last address given to clients. */
+    /** The first and the last address for the clients. */
     pool: readonly [IP, IP];
-    /** Seconds a lease lasts. */
+    /** The time of a lease, in seconds. */
     lease_time?: number;
-    /** Addresses fixed to a MAC. */
+    /** The addresses that the server keeps for specified MAC addresses. */
     reservations?: readonly Reservation[];
-    /** RADIUS servers, in order, as `pppoe_server` writes them. A client gets a lease only once they accept it (RFC 2865), asked by its MAC address. They get the accounting of each lease (RFC 2866). Every client gets a lease when absent. */
+    /** The RADIUS servers, in sequence, as in `pppoe_server`. The device sends the MAC address of each client to them. The client gets a lease only after a server accepts it (RFC 2865). The servers also get the accounting of each lease (RFC 2866). If you do not write this field, all clients get a lease. */
     radius?: readonly RadiusServer<F>[];
-    /** Seconds between reports of each lease's use to the RADIUS servers (RFC 2869). Only at the start and the end of a lease when absent. Only with `radius`. */
+    /** The time between two accounting reports of a lease, in seconds, 60 or more (RFC 2869). If you do not write it, the device sends reports only at the start and the end of a lease. Use it only with `radius`. */
     acct_interim_interval?: number;
-    /**
-     * The relay agent whose clients it serves: the relay's address, which each request it forwards carries (`giaddr`, RFC 2131). The server then answers only that relay's requests, which come in on `interface`, and `network` is the clients' network behind the relay. It serves clients on `interface` itself when absent.
-     */
+    /** The address of a relay agent (`giaddr`, RFC 2131). The relay puts this address in each request that it forwards. The server then replies only to the requests of that relay, which come in on `interface`. `network` is then the network of the clients behind the relay. If you do not write this field, the server is for the clients on `interface`. */
     relay?: IPv4;
 };
 
-/** Prefixes a DHCPv6 server delegates to routers that ask, such as a customer's router (IA_PD, RFC 9915). */
+/** The prefixes that a DHCPv6 server delegates to routers, such as the router of a customer (IA_PD, RFC 9915). */
 export type PrefixDelegation = {
-    /** The prefix they come from, such as `2001:db8:100:8000::/49`. */
+    /** The prefix that contains all delegated prefixes, for example `2001:db8:100:8000::/49`. Write it without bits after its length. */
     pool: Prefix;
-    /** The length of each prefix delegated, such as 56. */
+    /** The length of each delegated prefix, for example 56. It must be longer than the length of `pool`. The maximum is 128. */
     prefix_length: number;
 };
 
-/** A DHCPv6 server on one interface (RFC 9915). Without `pool` and `prefix_delegation`, it gives hosts only its other settings, such as DNS servers (stateless DHCPv6). `F` is the device's VRFs. */
+/** A DHCPv6 server on one interface (RFC 9915). It must have `pool`, `prefix_delegation`, or `dns`. If it has only `dns`, it gives hosts only the other settings, such as DNS servers (stateless DHCPv6). `F` is the VRFs of the device. */
 export type Dhcpv6Server<I extends string, F extends string = string> = {
-    /** The port or interface it answers on. */
+    /** The port or interface where the server replies. */
     interface: I;
-    /** First and last address given to hosts (IA_NA), in an IPv6 network of `interface`. Hosts ask for one when `ipv6_ra` has `managed: true`. */
+    /** The first and the last address for the hosts (IA_NA), in an IPv6 network of `interface`. If `ipv6_ra` has `managed: true`, hosts send a request for an address. */
     pool?: readonly [IPv6, IPv6];
-    /** Prefixes delegated to routers that ask. */
+    /** The prefixes for routers that send a request. */
     prefix_delegation?: PrefixDelegation;
-    /** DNS servers given to hosts. Hosts that make their own addresses ask for them when `ipv6_ra` has `other_config: true`. */
+    /** The DNS servers for the hosts. If `ipv6_ra` has `other_config: true`, hosts that make their addresses send a request for these servers. */
     dns?: readonly IPv6[];
-    /** Seconds an address or prefix lasts. */
+    /** The time that an address or a prefix is valid, in seconds. It is an integer, more than 0. */
     lease_time?: number;
-    /** RADIUS servers, in order, as `dhcp_server` writes them. A client gets an address or a prefix only once they accept it (RFC 2865), asked by the MAC address in its DUID. They get the accounting of each (RFC 2866). A client that RADIUS sends a prefix for (Delegated-IPv6-Prefix, RFC 4818) gets that one in place of one from `prefix_delegation`. Every client gets one when absent. */
+    /**
+     * The RADIUS servers, in sequence, as in `dhcp_server`. The device sends the MAC address in the DUID of each client to them. The client gets an address or a prefix only after a server accepts it (RFC 2865). The servers also get the accounting of each client (RFC 2866).
+     *
+     * RADIUS can send a prefix for a client (Delegated-IPv6-Prefix, RFC 4818). This prefix replaces the prefix from `prefix_delegation`. If you do not write `radius`, all clients get an address or a prefix.
+     */
     radius?: readonly RadiusServer<F>[];
-    /** Seconds between reports of each lease's use to the RADIUS servers (RFC 2869). Only at the start and the end of a lease when absent. Only with `radius`. */
+    /** The time between two accounting reports of a lease, in seconds, 60 or more (RFC 2869). If you do not write it, the device sends reports only at the start and the end of a lease. Use it only with `radius`. */
     acct_interim_interval?: number;
 };
 
-/** Forward DHCP requests heard on an interface to servers elsewhere. */
+/** A relay that sends DHCP requests from an interface to servers in a different network. */
 export type DhcpRelay<I extends string> = {
-    /** The port or interface it hears requests on. */
+    /** The port or interface that receives the requests. */
     interface: I;
-    /** Where they are forwarded, in order of preference. */
+    /** The servers that get the requests, in sequence of preference. */
     servers: readonly IP[];
     /**
-     * Add the Relay Agent Information option (Option 82, RFC 3046) to each request it forwards to an IPv4 server. It holds an Agent Circuit ID for the line the request came in on, and an Agent Remote ID, and the platform picks what each holds. A server may then know a client by its line, and RADIUS by RFC 4679's `Agent-Circuit-Id`. Off when absent.
+     * Adds the Relay Agent Information option (Option 82, RFC 3046) to each request that the relay forwards to an IPv4 server. `servers` must contain an IPv4 server. The default is off.
+     *
+     * The option contains an Agent Circuit ID for the line of the request, and an Agent Remote ID. The platform sets the value of each. Thus a server can identify a client by its line. RADIUS can do the same with the `Agent-Circuit-Id` of RFC 4679.
      */
     relay_agent_information?: true;
 };
 
-/** UPnP for hosts behind the device's source NAT, such as game consoles. A host can open its own ports to the outside, through the device. */
+/** UPnP for hosts behind the source NAT of the device, such as game consoles. A host can open ports on the device for traffic from the external network. */
 export type Upnp<I extends string> = {
-    /** The ports and interfaces where hosts ask. */
+    /** The ports and interfaces that receive the UPnP requests of the hosts. */
     internal: readonly I[];
-    /** The port or interface the opened ports are reached from. */
+    /** The port or interface where the external network connects to the open ports. */
     external: I;
-    /** The outside address hosts are told is theirs, if it is not the address of `external`. For example, the address source NAT gives all traffic that leaves through it. The address of `external` when absent. */
+    /** The external address that the device gives to the hosts. If this address is not the address of `external`, write this field. For example, source NAT can use a different address for all egress traffic. The default is the address of `external`. */
     external_address?: IP;
 };
 
-/** The /64s a PPPoE server gives its sessions, one each. */
+/** The /64 prefixes that a PPPoE server gives to its sessions, one for each session. */
 export type SessionPrefixes = {
-    /** The prefix they come from, shorter than a /64, such as `2001:db8:100:1000::/52`. */
+    /** The prefix that contains all the /64 prefixes, for example `2001:db8:100:1000::/52`. Its length must be shorter than /64. There must be no overlap with the pool of `prefix_delegation`. */
     pool: Prefix;
 };
 
 /**
- * A PPPoE server (RFC 2516) for subscribers, such as the homes behind an OLT. The RADIUS servers check each subscriber's name and password (RFC 2865) and get its accounting (RFC 2866). A subscriber's address comes from `pool` unless RADIUS sends one, its IPv6 prefix from `prefix_delegation` unless RADIUS sends one, and its rate from RADIUS. Subscribers live in RADIUS: Circuit writes no local users or rates, and removes those it finds.
+ * A PPPoE server (RFC 2516) for subscribers, such as the homes behind an OLT. The RADIUS servers authenticate each subscriber by name and password (RFC 2865), and get the accounting (RFC 2866).
+ *
+ * - The address of a subscriber comes from RADIUS. If RADIUS does not send one, it comes from `pool`.
+ * - The IPv6 prefix of a subscriber comes from RADIUS. If RADIUS does not send one, it comes from `prefix_delegation`.
+ * - The rate of a subscriber comes from RADIUS.
+ *
+ * The subscribers are only in RADIUS. Circuit does not write local users or rates, and removes those that it finds.
  */
 export type PppoeServer<I extends string, F extends string = string, IS extends string = string> = {
-    /** The ports and interfaces subscribers connect on. */
+    /** The ports and interfaces where subscribers connect. */
     interfaces: readonly I[];
-    /** The service name it offers (RFC 2516), such as the network's name. A client that asks for another name gets no answer. Every client is answered when absent. */
+    /** The service name of the server (RFC 2516), such as the name of the network. If a client sends a request for a different name, the server does not reply. Two servers on one interface must have different names. If you do not write this field, the server replies to all clients. */
     service_name?: string;
-    /** The server's own address in every session. */
+    /** The address of the server in all sessions. It must not be in `pool`. */
     local_address: IPv4;
-    /** First and last address given to subscribers that RADIUS sends no address for. */
+    /** The first and the last address for subscribers without an address from RADIUS. */
     pool: readonly [IPv4, IPv4];
-    /** Resolvers given to subscribers. */
+    /** The DNS resolvers for the subscribers. */
     dns?: readonly IPv4[];
-    /** The largest packet a session carries, in bytes. RFC 2516 allows 1492 at most. The platform picks one when absent. */
+    /** The size of the largest packet in a session, 576 to 1492 bytes. RFC 2516 sets the maximum. If you do not write it, the platform selects a value, and Circuit shows a warning. */
     mtu?: number;
-    /** RADIUS servers, in order: the next one is asked only when one does not answer. */
+    /** The RADIUS servers, in sequence. If a server does not reply, the device tries the next server. */
     radius: readonly RadiusServer<F>[];
-    /** Seconds between reports of each session's use to the RADIUS servers (RFC 2869). Only at the start and the end of a session when absent, unless RADIUS sends an interval. */
+    /** The time between two accounting reports of a session, in seconds, 60 or more (RFC 2869). If you do not write it, the interval comes from RADIUS. Without an interval, the device sends reports only at the start and the end of a session. */
     acct_interim_interval?: number;
-    /** Let the RADIUS servers end a session or change it, such as its rate, on UDP port 3799 (RFC 5176). Off when absent. */
+    /** Lets the RADIUS servers end a session, or change it, for example its rate. The servers use UDP port 3799 (RFC 5176). The default is off. */
     dynamic_authorization?: true;
-    /** IPv6 prefixes delegated to subscribers' routers that ask over their session (DHCPv6 over IPv6CP, RFC 5072), as `dhcpv6_server` delegates them. A subscriber that RADIUS sends a prefix for (Delegated-IPv6-Prefix, RFC 4818) gets that one instead. When absent, only those subscribers get a prefix. */
+    /** The IPv6 prefixes for the routers of subscribers, as in `dhcpv6_server`. A router sends its DHCPv6 request through its session, which uses IPv6CP (RFC 5072). RADIUS can send a prefix for a subscriber (Delegated-IPv6-Prefix, RFC 4818), which replaces the prefix from this pool. If you do not write this field, only those subscribers get a prefix. */
     prefix_delegation?: PrefixDelegation;
-    /** A /64 for the subscriber's side of each session, which the server announces in router advertisements, so the subscriber's router makes its own address there (SLAAC, RFC 4862). A subscriber that RADIUS sends one for (Framed-IPv6-Prefix, RFC 3162) gets that one instead. When absent, only those subscribers get one. */
+    /** A /64 for the subscriber side of each session. The server announces it in router advertisements, and the router of the subscriber makes its address from it (SLAAC, RFC 4862). RADIUS can send a /64 for a subscriber (Framed-IPv6-Prefix, RFC 3162), which replaces the /64 from this pool. If you do not write this field, only those subscribers get a /64. */
     slaac?: SessionPrefixes;
-    /** The interface set, from `firewall.interface_sets`, that each session's interface joins while it is up. A firewall rule with `in_interface_set` or `out_interface_set` then matches every subscriber, though the device names each session's interface only when it comes up. */
+    /** The interface set for the interfaces of the sessions, from `firewall.interface_sets`. An interface is in the set while its session is active. Thus a firewall rule with `in_interface_set` or `out_interface_set` matches all subscribers. The interface of a session gets its name only when the session starts. */
     interface_set?: IS;
 };
 
-/** Traffic between a prefix on our side and a client's address, both ways: one of the traffic selectors a remote access client gets (RFC 7296 §2.9). */
+/** The traffic between a local prefix and the address of a client, in the two directions. It is one of the traffic selectors of a remote access client (RFC 7296 §2.9). */
 export type RemoteAccessSelector = {
-    /** The prefix on our side: the hosts clients reach. With `0.0.0.0/0`, all of a client's IPv4 traffic goes through the tunnel. */
+    /** The local prefix, which contains the hosts that clients connect to. With `0.0.0.0/0`, all IPv4 traffic of a client goes through the tunnel. */
     local_prefix: `${IPv4}/${number}`;
 };
 
-/** How users prove who they are: with EAP, which RADIUS servers check, or with a certificate. Write one of the two. */
+/** The authentication of users. RADIUS servers authenticate them with EAP, or the device authenticates them with a certificate. Write only one of the two. */
 export type RemoteAccessUsers<F extends string, C extends string> =
     | {
           /**
-           * RADIUS servers, in order: the next one is asked only when one does not answer. The device passes each user's EAP messages to them (RFC 3579). So they check the user by the EAP method they choose, such as EAP-MSCHAPv2 or EAP-TLS (RFC 7296 §2.16). They get the accounting of each session (RFC 2866).
+           * The RADIUS servers, in sequence. If a server does not reply, the device tries the next server.
+           *
+           * The device forwards the EAP messages of each user to them (RFC 3579). Thus the servers select the EAP method, such as EAP-MSCHAPv2 or EAP-TLS (RFC 7296 §2.16). The servers also get the accounting of each session (RFC 2866).
            */
           radius: readonly RadiusServer<F>[];
           ca_certificate?: never;
       }
     | {
-          /** The CA that signs users' certificates, one of `system.certificates`, without its private key. The device takes any certificate this CA signed, so give the CA a `crl_url`, and revoke a user's certificate there. */
+          /** The CA that signs the certificates of users. It is one of `system.certificates`, without its private key. The device accepts all certificates that this CA signed. Thus give a `crl_url` to the CA, and revoke the certificate of a user there. */
           ca_certificate: C;
           radius?: never;
       };
 
 /**
- * IPsec remote access (RFC 7296 §1.1.3 and §2.19): laptops and phones that connect from anywhere, rather than one fixed peer. Each client starts IKEv2 to `local_address`, and asks for an address in a configuration payload (RFC 7296 §3.15). The device gives it an address from `pool` and the DNS servers in `dns`. ESP then carries the traffic between that address and `traffic_selectors`. The device proves who it is with `certificate`, and users prove who they are with EAP through `radius`, or with a certificate `ca_certificate` signed.
+ * IPsec remote access (RFC 7296 §1.1.3 and §2.19) for laptops and phones, which can connect from all locations. For one peer with a constant address, use a tunnel.
+ *
+ * 1. The client starts IKEv2 to `local_address`.
+ * 2. The device authenticates with `certificate`.
+ * 3. The user authenticates with EAP through `radius`, or with a certificate that `ca_certificate` signed.
+ * 4. The client sends a request for an address in a configuration payload (RFC 7296 §3.15).
+ * 5. The device gives an address from `pool` and the DNS servers in `dns`.
+ * 6. ESP encrypts the traffic between that address and `traffic_selectors`.
  */
 export type IpsecRemoteAccess<F extends string = string, C extends string = string> = {
-    /** Shown beside it on the device. */
+    /** The text that the device shows with the remote access. */
     description?: string;
-    /** Our address the clients connect to, alone or with its length. */
+    /** The local address that the clients connect to, with or without its length. */
     local_address: HostAddress;
-    /** First and last address given to clients, one to each (INTERNAL_IP4_ADDRESS, RFC 7296 §3.15.1). */
+    /** The first and the last address for the clients, one for each client (INTERNAL_IP4_ADDRESS, RFC 7296 §3.15.1). The pool cannot contain `local_address`. There must be no overlap with the pool of a different remote access. */
     pool: readonly [IPv4, IPv4];
-    /** DNS servers given to clients (INTERNAL_IP4_DNS, RFC 7296 §3.15.1). None when absent. */
+    /** The DNS servers for the clients (INTERNAL_IP4_DNS, RFC 7296 §3.15.1). The default is no servers. */
     dns?: readonly IPv4[];
-    /** The traffic a client may send through the tunnel: between its address and each `local_prefix`. A client that asks for more, such as all its traffic, gets these alone (RFC 7296 §2.9). */
+    /** The traffic that a client can send through the tunnel: between its address and each `local_prefix`. If a client sends a request for more, for example for all its traffic, it gets only these selectors (RFC 7296 §2.9). */
     traffic_selectors: readonly RemoteAccessSelector[];
+    /** The algorithms and the lifetime of the IKE SA. */
     ike: IpsecIke;
+    /** The algorithms and the lifetime of the ESP SA. */
     esp: IpsecEsp;
-    /**
-     * The device's certificate, one of `system.certificates` with its private key. The device signs with it, and clients check it against the CA that signed it, and against the name they connect to. RFC 7296 §2.16 has the device sign so even when users use EAP.
-     */
+    /** The certificate of the device: one of `system.certificates`, with its private key. The device signs with it. The clients compare it with the CA that signed it, and with the name that they connect to. This signature is mandatory also when users authenticate with EAP (RFC 7296 §2.16). */
     certificate: C;
 } & RemoteAccessUsers<F, C>;
 
-/** What the device serves to hosts. `I` is the device's ports and interfaces, `F` its VRFs, `IS` its interface sets, `C` its certificates. */
+/**
+ * The services that the device gives to hosts.
+ *
+ * - `I` is the ports and interfaces of the device.
+ * - `F` is the VRFs of the device.
+ * - `IS` is the interface sets of the device.
+ * - `C` is the certificates of the device.
+ */
 export type Services<I extends string, F extends string = string, IS extends string = string, C extends string = string> = {
-    /** DHCP servers, keyed by name, one per network. */
+    /** The DHCP servers by name, one for each network. */
     dhcp_server?: Record<string, DhcpServer<I, F>>;
-    /** DHCPv6 servers, keyed by name, one per interface. */
+    /** The DHCPv6 servers by name, one for each interface. */
     dhcpv6_server?: Record<string, Dhcpv6Server<I, F>>;
-    /** DHCP relays, keyed by name. */
+    /** The DHCP relays by name. */
     dhcp_relay?: Record<string, DhcpRelay<I>>;
-    /** PPPoE servers for subscribers, keyed by name. */
+    /** The PPPoE servers for subscribers, by name. */
     pppoe_server?: Record<string, PppoeServer<I, F, IS>>;
-    /** IPsec remote access for laptops and phones, keyed by name. */
+    /** The IPsec remote access for laptops and phones, by name. */
     ipsec_remote_access?: Record<string, IpsecRemoteAccess<F, C>>;
-    /** Answer DNS queries from others, using `system.dns.servers`. Off when absent. */
+    /** Replies to the DNS queries of other hosts, with the data from `system.dns.servers`. The default is off. */
     dns_server?: true;
     /**
-     * DNS64 (RFC 6147): asked for the IPv6 addresses of a name that has IPv4 addresses alone, the DNS server answers with each IPv4 address embedded in `prefix`. A NAT64 translates them (`then: "nat64"`). A name with IPv6 addresses gets those. Needs `dns_server`. Off when absent.
+     * DNS64 (RFC 6147), for a name that has only IPv4 addresses. This field needs `dns_server`. The default is off.
+     *
+     * A host sends a query for the IPv6 addresses of the name. The DNS server then puts each IPv4 address of the name in `prefix`, and replies with the result. A NAT64 rule translates these addresses (`then: "nat64"`). If the name has IPv6 addresses, the host gets those addresses.
      */
     dns64?: {
-        /** The NAT64 prefix it builds addresses in (RFC 6052), such as the well-known `64:ff9b::/96`: the `if.dst` of the NAT64 rule that translates them. */
+        /** The NAT64 prefix that the DNS server uses to make the addresses (RFC 6052), for example the well-known `64:ff9b::/96`. It is the `if.dst` of the NAT64 rule that translates them. */
         prefix: `${IPv6}/${number}`;
     };
-    /** Answer time queries from others. Off when absent. Raisecom ROS answers them whenever it takes time from `system.ntp`, and has no setting to stop it, so Circuit writes nothing for it there and warns when it is absent. */
+    /**
+     * Replies to the time queries of other hosts. The default is off.
+     *
+     * On Raisecom ROS, the switch always replies to these queries while it gets the time from `system.ntp`. No setting can stop this. Thus this field is only documentation there: Circuit writes no command for it, and shows a warning if you do not write it.
+     */
     ntp_server?: true;
-    /** Let hosts behind source NAT open their own ports. Off when absent. */
+    /** Lets the hosts behind source NAT open their ports. The default is off. */
     upnp?: Upnp<I>;
 };

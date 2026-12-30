@@ -1,5 +1,3 @@
-// The router: the transit, the exchange, and each tenant's gateway, which comes from the tenant's own file.
-
 import { as64500 } from "../../circuit";
 import { tenants } from "../../tenants";
 import { dc_1 } from "./site";
@@ -15,13 +13,11 @@ export default as64500.device({
     model: "CCR2216-1G-12XS-2XQ",
     connection: { host: "10.0.0.1", user: "operator" },
 
-    // Managed in a VRF of its own, so no route learned from the internet carries management traffic.
     system: {
         timezone: dc_1.timezone,
         ntp: { servers: ["10.0.5.123"], vrf: "services" },
         dns: { servers: ["10.0.5.53"], vrf: "services" },
         users: { operator: { role: "admin", password: secret("EDGE_01_PASSWORD") } },
-        // Each engineer logs in with their own name, which the RADIUS servers check, and may look but change nothing. The servers are older ones, on the ports used before RFC 2865 assigned 1812 and 1813.
         aaa: {
             radius: [
                 {
@@ -75,19 +71,15 @@ export default as64500.device({
                 addresses: ["198.51.100.112/31", "2001:db8:100:4::1/64"],
                 link: { device: "tor-03", port: "10g-1" },
             },
-            // A small tenant's server on the router itself. It may send only from its own MAC and addresses, so it can't pose as a neighbor.
             "25g-6": {
                 description: "Server of a small tenant",
                 access_vlan: "shared",
                 bound_to: [{ mac: "02:00:00:00:00:44", addresses: ["198.51.100.68", "2001:db8:100:2::68"] }],
             },
-            // A DAC to the servers' switch, which corrects errors with RS-FEC, so this end does too.
             "25g-5": { description: "Monitoring servers", fec: "rs", addresses: ["10.0.5.1/24"], vrf: "services" },
         },
         vlan_interface: {
             mgmt: { vlan: "mgmt", addresses: [dc_1.addresses.router_on_switches], vrf: "management" },
-            // The gateway of the small tenants on tor-02, which hands them their addresses.
-            // A Terramix server moved from here to Terramix's own VLAN, and kept its address for the hosts here that still use it. They take it for a neighbor, so the router answers ARP for it, and routes it there.
             shared: {
                 vlan: "shared",
                 addresses: ["198.51.100.65/27", "2001:db8:100:2::1/64"],
@@ -106,7 +98,6 @@ export default as64500.device({
             exchange: { id: 200, description: "DE-CIX peering LAN" },
         },
         // #region acls
-        // In the switch chip, before a packet reaches the router's CPU. Each tenant's own rules come last.
         acls: {
             edge: merge([
                 { description: "Our own space", if: { vlan: ["transit", "exchange"], src: as64500.prefixes.ours.v4 }, then: "drop" },
@@ -130,7 +121,6 @@ export default as64500.device({
 
     routing: {
         router_id: "203.0.113.2",
-        // Each tenant's private network takes routes from the services VRF, and gives routes to it.
         vrfs: {
             management: { description: "Out-of-band management of the router and the switches" },
             services: { description: "Our monitoring, time, and name servers" },
@@ -144,10 +134,8 @@ export default as64500.device({
         ],
         bgp: {
             originated_prefixes: [as64500.prefixes.ours.v4, as64500.prefixes.ours.v6],
-            // The router ID, written out so that a second reflector for the same clients can share it.
             cluster_id: "203.0.113.2",
             neighbors: {
-                // Each hall's router announces its tenants' blocks to this router, which reflects them to the other halls. As route reflector clients, the halls need no session with each other (RFC 4456).
                 "hall-2": {
                     address: "10.0.1.2",
                     remote_as: 64500,
@@ -242,7 +230,6 @@ export default as64500.device({
         },
     },
 
-    // Calls to the small tenants leave on the shared VLAN, tagged toward tor-02. With EF, and PCP 5 in the tag, a switch on the way can queue them first by either.
     qos: {
         marking: [
             {

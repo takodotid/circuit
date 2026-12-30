@@ -26,32 +26,25 @@ import { VrpSwitching } from "./switching";
 import { VrpUsers } from "./users";
 import { VrpVrrp } from "./vrrp";
 
-/** The configuration in the form the device prints it: a block is a header, its indented lines, then `#`. */
 export class VrpRender {
-    /** How long each line of a key's text is sent: the CLI refuses a whole RSA key on one line, and takes 200 characters. */
-    static readonly KEY_LINE = 200;
+    static readonly MAX_KEY_LINE_LENGTH = 200;
 
-    /** What the switch writes after a key that came without a comment. */
+    private static readonly PRINTED_KEY_LINE_LENGTH = 80;
+
     static readonly KEY_COMMENT = "rsa-key";
 
     static readonly BITS_PER_KBIT = 1000;
 
-    /** The ACL that guards every management service. */
     private static readonly MANAGEMENT_ACL = 2000;
 
-    /** The ACL that guards SNMP when it has sources of its own. */
     private static readonly SNMP_ACL = 2001;
 
-    /** The BFD multiplier the device uses when the config sets none. It is not printed. */
-    private static readonly BFD_MULTIPLIER = 3;
+    private static readonly DEFAULT_BFD_MULTIPLIER = 3;
 
-    /** An OSPF interface's DR priority when the config sets none. It is not printed. */
-    private static readonly OSPF_PRIORITY = 1;
+    private static readonly DEFAULT_OSPF_PRIORITY = 1;
 
-    /** One process per device. */
     private static readonly OSPF_PROCESS = 1;
 
-    /** `ospf network-type` for each network type. */
     private static readonly OSPF_NETWORK = {
         broadcast: "broadcast",
         "point-to-point": "p2p",
@@ -61,10 +54,8 @@ export class VrpRender {
 
     private static readonly ALARM_SEVERITY = { critical: "Critical", major: "Major", minor: "Minor", warning: "Warning" } as const;
 
-    /** Layer 2 ACLs, one for each set of ethertypes a port takes, are numbered from here. */
     private static readonly FIRST_L2_ACL = 4000;
 
-    /** An ethertype as the platform prints it in a layer 2 ACL rule: `0x0800` prints as `type ip`. */
     private static readonly ETHERTYPE = { ipv4: "ip", ipv6: "ipv6", arp: "arp" } as const;
 
     private readonly lines: string[] = [];
@@ -72,7 +63,6 @@ export class VrpRender {
     private readonly lags: NonNullable<NonNullable<Device["interfaces"]>["lag"]>;
     private readonly vlanInterfaces: NonNullable<NonNullable<Device["interfaces"]>["vlan_interface"]>;
     private readonly lagNumbers: Map<string, number>;
-    /** The layer 2 ACL of each set of ethertypes the ports take, by the set written as `ipv4 ipv6 arp`. */
     private readonly ethertypeAcls = new Map<string, number>();
 
     private constructor(private readonly device: Device) {
@@ -91,14 +81,12 @@ export class VrpRender {
         return new VrpRender(device).build();
     }
 
-    /** `management.allow` as a list. The project turns an address set named there into its addresses before rendering. */
     static managementAllow(device: Device): readonly string[] {
         const allow = device.management?.allow ?? [];
-        if (typeof allow === "string") throw new Error(`management.allow names the address set ${allow}, not its addresses`);
+        if (typeof allow === "string") throw new Error(`management.allow contains the name of the address set ${allow}, not its addresses`);
         return allow;
     }
 
-    /** `99 999 to 1000 2000`, the platform's compression of a VLAN list. */
     static vlanBatch(ids: number[]): string {
         const sorted = [...new Set(ids)].sort((a, b) => a - b);
         const ranges: string[] = [];
@@ -193,7 +181,6 @@ export class VrpRender {
         return this.text();
     }
 
-    /** The lines that put a key block on the switch: its text sent in lines the CLI takes, without the comment the switch adds. */
     static keyLines(block: readonly string[]): string[] {
         const [header = "", , ...rest] = block;
         const text = rest
@@ -206,7 +193,7 @@ export class VrpRender {
         return [
             header,
             "public-key-code begin",
-            ...(whole.match(new RegExp(`.{1,${VrpRender.KEY_LINE}}`, "g")) ?? []),
+            ...(whole.match(new RegExp(`.{1,${VrpRender.MAX_KEY_LINE_LENGTH}}`, "g")) ?? []),
             "public-key-code end",
             "peer-public-key end",
         ];
@@ -216,7 +203,6 @@ export class VrpRender {
         this.lines.push(text);
     }
 
-    /** What arrives on a port or a LAG is policed by a CAR profile of its own, named after it. Rates are in kbit/s and bursts in bytes. */
     private carProfiles(): void {
         let written = false;
         for (const { name, kind, rateLimit } of Derive.rateLimited(this.device)) {
@@ -228,7 +214,6 @@ export class VrpRender {
         if (written) this.separator();
     }
 
-    /** A port's or a LAG's rate limit, in the order the switch prints them: a rate limit on what leaves, and its CAR profile on what arrives. */
     private static rateLimitLines(name: string, rateLimit: RateLimit | undefined): string[] {
         const lines: string[] = [];
         const output = Derive.oneRate(rateLimit?.output);
@@ -237,19 +222,16 @@ export class VrpRender {
         return lines;
     }
 
-    /** The CAR profile of a port or a LAG, by its name in the config: `rate-limit-10g-1`. */
     private static carName(name: string): string {
         return `rate-limit-${name}`;
     }
 
-    /** `cir 200000 kbps cbs 250000 bytes`: the rate in kbit/s, then the burst in bytes when the config sets one, each with its unit, as the switch prints them. */
     private static rate(limit: Limit): string {
         const { rate, burst } = Derive.limit(limit);
         const cir = `cir ${Derive.bitsPerSecond(rate) / VrpRender.BITS_PER_KBIT} kbps`;
         return burst === undefined ? cir : `${cir} cbs ${burst} bytes`;
     }
 
-    /** A header and its lines. A block with nothing in it is still written, so that its header exists. */
     private block(header: string, body: string[]): void {
         this.lines.push(header, ...body.map((text) => ` ${text}`), "#");
     }
@@ -266,7 +248,6 @@ export class VrpRender {
         return this.vlans[name]!.id;
     }
 
-    /** What the platform calls a port, a LAG, a VLAN interface, a loopback, or a GRE tunnel. */
     private nameOf(portOrInterface: string): string {
         if (this.lags[portOrInterface]) return `Eth-Trunk${this.lagNumbers.get(portOrInterface)}`;
 
@@ -289,7 +270,6 @@ export class VrpRender {
             const absolute = Math.abs(minutes);
             const hours = String(Math.floor(absolute / 60)).padStart(2, "0");
             const remainder = String(absolute % 60).padStart(2, "0");
-            // The platform names the zone with one word, so the last part of the IANA name serves.
             this.line(`clock timezone ${timezone.split("/").at(-1)} ${minutes < 0 ? "minus" : "add"} ${hours}:${remainder}:00`);
             this.separator();
         }
@@ -297,14 +277,11 @@ export class VrpRender {
         const stp = device.switching?.stp;
         if (!stp) this.line("stp disable");
         else {
-            // MSTP is the platform's default and is not written.
             if (stp.mode && stp.mode !== "mstp") this.line(`stp mode ${stp.mode}`);
             if (stp.priority !== undefined) this.line(`stp priority ${stp.priority}`);
-            // One setting for every edge port; `unsupported()` holds every edge port to the same.
             if (Derive.switchedHolders(device).some(({ settings }) => typeof settings.stp === "object" && settings.stp.bpdu_guard))
                 this.line("stp bpdu-protection");
         }
-        // LLDP is off by default and turned on by the config.
         if (device.switching?.lldp) this.line("lldp enable");
         this.separator();
 
@@ -313,12 +290,10 @@ export class VrpRender {
             this.line("ntp ipv6 server disable");
         }
 
-        // A server written with its length is written as the address alone.
         const ntpVrf = device.system?.ntp?.vrf ? ` vpn-instance ${device.system.ntp.vrf}` : "";
         for (const server of device.system?.ntp?.servers ?? []) this.line(`ntp unicast-server ${Address.host(server)}${ntpVrf}`);
         this.separator();
 
-        // The switch asks its resolvers only once `dns resolve` is on. It prints IPv6 addresses in capitals.
         const dns = device.system?.dns;
         if (dns) {
             const vrf = dns.vrf ? ` vpn-instance ${dns.vrf}` : "";
@@ -342,13 +317,12 @@ export class VrpRender {
             this.separator();
         }
 
-        // A user's key, named after the user, as the switch prints it: its text in lines of 80, ending with the name it gives it.
         for (const [user, settings] of Object.entries(device.system?.users ?? {})) {
             const [key] = settings?.ssh_keys ?? [];
             if (!key) continue;
 
             const [type, blob = ""] = key.trim().split(/\s+/);
-            const lines = `${type} ${blob}`.match(/.{1,80}/g) ?? [];
+            const lines = `${type} ${blob}`.match(new RegExp(`.{1,${VrpRender.PRINTED_KEY_LINE_LENGTH}}`, "g")) ?? [];
             this.line(`rsa peer-public-key ${user} encoding-type openssh`);
             this.line(" public-key-code begin");
             lines.forEach((part, index) => this.line(`  ${part}${index === lines.length - 1 ? ` ${VrpRender.KEY_COMMENT}` : ""}`));
@@ -364,7 +338,6 @@ export class VrpRender {
         }
     }
 
-    /** A private VLAN's primary VLAN comes after its secondary VLANs, which it lists, so that a plan creates them first. */
     private vlanBlocks(): void {
         const entries = Object.entries(this.vlans);
         const primaries = new Set(entries.flatMap(([, vlan]) => (vlan?.private_vlan ? [vlan.private_vlan.primary] : [])));
@@ -403,7 +376,6 @@ export class VrpRender {
         this.block(`acl number ${VrpRender.SNMP_ACL}`, ["description SNMP access", ...VrpRender.aclRules(allow)]);
     }
 
-    /** A permit per source, then an explicit deny. The platform prints the wildcard of a single address as `0`. */
     private static aclRules(allow: readonly string[]): string[] {
         const rules = allow.map((cidr, index) => {
             const length = Address.split(cidr).len;
@@ -428,7 +400,6 @@ export class VrpRender {
         this.block("aaa", lines);
     }
 
-    /** A VRF routes both families, as on every platform. A VPN instance takes an IPv6 address, route, or server only once it has `ipv6-family`. */
     private vrfs(): void {
         for (const [name, vrf] of Object.entries(this.device.routing?.vrfs ?? {})) {
             if (vrf) this.block(`ip vpn-instance ${name}`, ["ipv4-family", "ipv6-family"]);
@@ -448,7 +419,6 @@ export class VrpRender {
         if (settings.trunk_vlans) {
             lines.push("port link-type trunk");
             if (settings.native_vlan) lines.push(`port trunk pvid vlan ${this.vlanId(settings.native_vlan)}`);
-            // VLAN 1 is allowed by default and never wanted. The native VLAN has to be allowed too, or its untagged frames are dropped.
             const allowed = [...settings.trunk_vlans, ...(settings.native_vlan ? [settings.native_vlan] : [])].map((name) =>
                 this.vlanId(name)
             );
@@ -464,7 +434,6 @@ export class VrpRender {
             if (settings.stp.guard === "root") lines.push("stp root-protection");
         }
 
-        // Snooping runs on each port, and the device-wide `dhcp snooping enable` comes before the ports in a plan.
         const switched = settings.access_vlan || settings.trunk_vlans;
         if (switched && this.device.switching?.dhcp_snooping)
             lines.push(settings.dhcp_trusted ? "dhcp snooping trusted" : "dhcp snooping enable");
@@ -490,12 +459,10 @@ export class VrpRender {
         return lines;
     }
 
-    /** What a VLAN interface or a routed port routes with: its addresses, then the services and the routing on it. */
     private layer3(name: string, iface: VlanInterface | Port): string[] {
         const device = this.device;
         const lines = this.addressing(name, iface);
 
-        // Loose, the CloudEngine command reference's only mode on a VLAN interface. `unsupported()` refuses the rest.
         if (iface.urpf?.ipv4 === "loose") lines.push("ip urpf enable");
         lines.push(...VrpRouterAdvertisement.lines(iface));
 
@@ -510,12 +477,10 @@ export class VrpRender {
 
         lines.push(...this.ospfLines(name, "broadcast"));
         lines.push(...VrpIsis.interfaceLines(device, name, this.bfdTimers("isis bfd")));
-        // MPLS prints after OSPF.
         lines.push(...VrpMpls.interfaceLines(device, name));
         return lines;
     }
 
-    /** A GRE tunnel: `tunnel-protocol gre` comes before the ends it joins, and they before its addresses. */
     private gre(name: string, tunnel: Gre): string[] {
         const lines = tunnel.description ? [`description ${tunnel.description}`] : [];
         lines.push("tunnel-protocol gre", `source ${Address.host(tunnel.local_address)}`, `destination ${tunnel.remote_address}`);
@@ -523,13 +488,11 @@ export class VrpRender {
         return [...lines, ...addressing, ...this.ospfLines(name, "point-to-point")];
     }
 
-    /** An interface's description, VRF, and addresses. Binding to a VRF clears the addresses, so it comes first. */
     private addressing(name: string, iface: VlanInterface | Port | Loopback | Gre): string[] {
         const lines: string[] = [];
         if (iface.description) lines.push(`description ${iface.description}`);
         if (iface.vrf) lines.push(`ip binding vpn-instance ${iface.vrf}`);
 
-        // The switch takes an IPv6 address, or IS-IS for IPv6, only once IPv6 is on.
         const addresses = (iface.addresses ?? []).map((entry) => (typeof entry === "string" ? entry : entry.address));
         if (addresses.some((address) => Address.family(address) === "ipv6") || VrpIsis.runsIpv6(this.device, name))
             lines.push("ipv6 enable");
@@ -543,7 +506,6 @@ export class VrpRender {
         return lines;
     }
 
-    /** An interface's own OSPF settings, from the area that holds it. The switch does not print the network type that is the interface's own: broadcast on a VLAN interface, point-to-point on a loopback or a tunnel. */
     private ospfLines(name: string, own: NonNullable<OspfInterface["network"]>): string[] {
         const lines: string[] = [];
 
@@ -554,10 +516,9 @@ export class VrpRender {
             if (settings.cost !== undefined) lines.push(`ospf cost ${settings.cost}`);
             if (settings.network && settings.network !== own) lines.push(`ospf network-type ${VrpRender.OSPF_NETWORK[settings.network]}`);
             const priority = settings.priority;
-            if (priority !== undefined && priority !== VrpRender.OSPF_PRIORITY) lines.push(`ospf dr-priority ${priority}`);
+            if (priority !== undefined && priority !== VrpRender.DEFAULT_OSPF_PRIORITY) lines.push(`ospf dr-priority ${priority}`);
             if (settings.hello_interval !== undefined) lines.push(`ospf timer hello ${settings.hello_interval}`);
             if (settings.dead_interval !== undefined) lines.push(`ospf timer dead ${settings.dead_interval}`);
-            // `unsupported()` refuses the algorithms the platform lacks.
             const authentication = settings.authentication;
             const mode = authentication && VrpOspf.AUTH[authentication.algorithm];
             if (authentication && mode)
@@ -568,17 +529,14 @@ export class VrpRender {
         return lines;
     }
 
-    /** A port the config does not declare is shut down. A LAG member holds only its membership. */
     private physicalPort(port: string, settings: Port | undefined): string[] {
         if (!settings) return ["shutdown"];
 
-        // A port joins a LAG only while it holds no other setting, so membership comes before its description.
         if (settings.in_lag) {
             const membership = `eth-trunk ${this.lagNumbers.get(settings.in_lag)}`;
             return settings.description ? [membership, `description ${settings.description}`] : [membership];
         }
 
-        // A routed port leaves layer 2 before anything else, as the switch prints it.
         const routed = VrpRoutedPorts.routes(settings);
         const lines = routed ? ["undo portswitch", ...this.layer3(port, settings)] : [];
         if (!routed && settings.description) lines.push(`description ${settings.description}`);
@@ -594,7 +552,6 @@ export class VrpRender {
         return lines;
     }
 
-    /** The hosts of bound ports, with their addresses and MAC addresses. */
     private bindings(): void {
         const lines = VrpSwitching.boundLines(this.device, (name) => this.nameOf(name));
         if (!lines.length) return;
@@ -603,10 +560,8 @@ export class VrpRender {
         this.separator();
     }
 
-    /** A route watched by BFD needs a BFD template for its next hop first, from the device's own address on that network, with the device's timers. */
     private staticRoutes(): void {
         const routes = this.device.routing?.static_routes ?? [];
-        // A next hop written with its length is written as the address alone.
         const watched = [...new Set(routes.filter((route) => route.bfd && route.next_hop).map((route) => Address.host(route.next_hop!)))];
 
         for (const nextHop of watched) {
@@ -617,7 +572,6 @@ export class VrpRender {
 
         for (const route of routes) {
             const { addr, len } = Address.split(route.prefix);
-            // The interface comes before the next hop it reaches, `Vlanif10 FE80::1`. The switch prints IPv6 addresses in capitals.
             const through = [
                 route.interface && this.nameOf(route.interface),
                 route.next_hop && VrpPolicies.spell(Address.host(route.next_hop)),
@@ -635,7 +589,6 @@ export class VrpRender {
         this.separator();
     }
 
-    /** The device's own IPv4 address on the network that holds `nextHop`. `unsupported()` refuses a watched route without one. */
     static localAddressTo(device: Device, nextHop: string): string | undefined {
         for (const { settings } of Derive.interfaces(device)) {
             for (const entry of settings.addresses ?? []) {
@@ -647,16 +600,14 @@ export class VrpRender {
         return undefined;
     }
 
-    /** The BFD timers of `routing.bfd`, after `prefix`, or nothing for the platform's own. */
     private bfdTimers(prefix: string): string[] {
         const bfd = this.device.routing?.bfd;
         if (!bfd) return [];
 
-        const multiplier = bfd.multiplier === VrpRender.BFD_MULTIPLIER ? "" : ` detect-multiplier ${bfd.multiplier}`;
+        const multiplier = bfd.multiplier === VrpRender.DEFAULT_BFD_MULTIPLIER ? "" : ` detect-multiplier ${bfd.multiplier}`;
         return [`${prefix} min-tx-interval ${bfd.interval} min-rx-interval ${bfd.interval}${multiplier}`.trim()];
     }
 
-    /** A stub area or an NSSA, in the area's view. A border router announces a default route into an NSSA with summaries only with `default-route-advertise`. */
     private static areaType(area: OspfArea): string[] {
         if (!area.type) return [];
 
@@ -668,7 +619,6 @@ export class VrpRender {
         return [` ${[area.type, ...options].join(" ")}`, ...(cost === undefined ? [] : [` default-cost ${cost}`])];
     }
 
-    /** A border router's summary of an area's range, `abr-summary` with the range's mask. The switch announces a range unless told `not-advertise`. */
     private static abrSummary(range: NonNullable<OspfArea["ranges"]>[number]): string {
         const { addr, len } = Address.split(range.prefix);
         const advertise = range.advertise ? "" : " not-advertise";
@@ -676,9 +626,6 @@ export class VrpRender {
         return ` abr-summary ${addr} ${Address.netmask(len)}${advertise}${cost}`;
     }
 
-    /**
-     * An area announces the networks of its interfaces, and a passive interface is silent. An NBMA link's neighbors are the process's `peer` lines. A range is summarized in its own area's view, and a virtual link is a `vlink-peer` in the view of the area it crosses. `unsupported()` refuses IPv6.
-     */
     private ospf(): void {
         const device = this.device;
         const ospf = device.routing?.ospf;
@@ -719,7 +666,6 @@ export class VrpRender {
         return onOspf || onStatic || VrpIsis.wantsBfd(this.device);
     }
 
-    /** Alarms raised at another severity than the platform's own, in the `alarm` view. The platform prints a severity with a capital, `Warning`. */
     private alarms(): void {
         const alarms = Object.entries(this.device.system?.alarms ?? {});
         if (!alarms.length) return;
@@ -730,7 +676,6 @@ export class VrpRender {
         );
     }
 
-    /** The ACL that guards SNMP: its own when it has sources of its own, else the one of every management service, else none. */
     private snmpGuard(): number | undefined {
         if ((this.device.monitoring?.snmp?.allow?.length ?? 0) > 0) return VrpRender.SNMP_ACL;
         return VrpRender.managementAllow(this.device).length > 0 ? VrpRender.MANAGEMENT_ACL : undefined;
@@ -745,7 +690,6 @@ export class VrpRender {
 
         this.line("stelnet server enable");
 
-        // A user with a key logs in with the key or the password, `all`.
         for (const [user, settings] of Object.entries(device.system?.users ?? {})) {
             if (!settings) continue;
             const keyed = Boolean(settings.ssh_keys?.length);
@@ -756,7 +700,6 @@ export class VrpRender {
         }
 
         if (guarded) this.line(`ssh server acl ${VrpRender.MANAGEMENT_ACL}`);
-        // Who decides whether a login is allowed: AAA, the same place for every service.
         this.line("ssh authorization-type default aaa");
         this.separator();
 
@@ -768,7 +711,6 @@ export class VrpRender {
         }
     }
 
-    /** The switch prints the command levels after SSH, as one group. */
     private commandLevels(): void {
         const lines = VrpUsers.commandLevels(this.device);
         if (!lines.length) return;
@@ -777,7 +719,6 @@ export class VrpRender {
         this.separator();
     }
 
-    /** The console logs in with the device's users unless the config gives it a password of its own. Remote logins always use the users. */
     private userInterfaces(): void {
         const device = this.device;
         const console = device.management?.console;

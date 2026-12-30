@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
+import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
 import { LineDiff } from "../../src/platforms/line-diff";
+import { Fixtures } from "../fixtures";
 
-// Both lists end in `to`, so the old one looked replaced by the new one, which was sent whole, and a VLAN that went was never taken off the list.
-test("a VRP VLAN list that changes only in its last VLAN sends the VLAN added or removed", () => {
+test("a VRP VLAN list with a change in its last VLAN sends only the VLAN that it adds or removes", () => {
     const adapter = Platforms.get("vrp");
     const options = { secrets: false, rollback: 10 };
     const sent = (desired: string, current: string) => adapter.plan(desired, current, options).steps.flatMap((step) => step.send);
@@ -12,8 +13,7 @@ test("a VRP VLAN list that changes only in its last VLAN sends the VLAN added or
     expect(sent("vlan batch 98 3983 to 3986\n#\n", "vlan batch 98 3983 to 3987\n#\n")).toEqual(["undo vlan batch 3987"]);
 });
 
-// A CE6855 on V200R005C00SPC800 refused `undo interface Eth-Trunk39` while a port was still in it.
-test("a VRP LAG goes after its members have left it", () => {
+test("VRP removes a LAG after it removes the members of the LAG", () => {
     const adapter = Platforms.get("vrp");
     const current = "interface Eth-Trunk39\n mode lacp-static\n#\ninterface 10GE1/0/48\n eth-trunk 39\n#\n";
     const desired = "interface 10GE1/0/48\n shutdown\n#\n";
@@ -23,8 +23,7 @@ test("a VRP LAG goes after its members have left it", () => {
     expect(steps.at(-1)!.send).toEqual(["undo interface Eth-Trunk39"]);
 });
 
-// Seen on a CE6855 on V200R005 after its first SNMPv3 user: an engine ID of its own, and the user's own line before its settings.
-test("a VRP SNMPv3 user plans nothing against how the switch prints it", () => {
+test("a VRP SNMPv3 user gives an empty plan with the output of the switch", () => {
     const adapter = Platforms.get("vrp");
     const wanted = "snmp-agent\nsnmp-agent usm-user v3 monitoring\nsnmp-agent usm-user v3 monitoring group circuit\n";
     const printed =
@@ -33,8 +32,7 @@ test("a VRP SNMPv3 user plans nothing against how the switch prints it", () => {
     expect(adapter.plan(wanted, printed, { secrets: false, rollback: 10 }).steps.flatMap((step) => step.show)).toEqual([]);
 });
 
-// A CE6855 prints each SNMPv3 key as `cipher %^%#...%^%#`, which can be turned back into the key.
-test("a VRP read redacts SNMPv3 keys and plans nothing against the render for them", () => {
+test("a VRP read removes the SNMPv3 keys, and they give an empty plan", () => {
     const adapter = Platforms.get("vrp");
     const printed = LineDiff.scrub(
         [
@@ -53,8 +51,7 @@ test("a VRP read redacts SNMPv3 keys and plans nothing against the render for th
     expect(adapter.plan(wanted, printed, { secrets: false, rollback: 10 }).steps).toEqual([]);
 });
 
-// `ssh server cipher` lists algorithms, not a secret (seen on tako-mmr-02, 2026-10-24).
-test("a VRP read keeps the SSH cipher list, and a change to it is planned", () => {
+test("a VRP read keeps the SSH cipher list, and the plan shows a change to it", () => {
     const adapter = Platforms.get("vrp");
     expect(LineDiff.scrub("ssh server cipher aes256_ctr aes128_ctr")).toBe("ssh server cipher aes256_ctr aes128_ctr");
 
@@ -64,8 +61,7 @@ test("a VRP read keeps the SSH cipher list, and a change to it is planned", () =
     expect(sent).toContain("ssh server cipher aes256_ctr aes128_ctr");
 });
 
-// CloudEngine refuses `undo ssh server key-exchange` with the algorithms after it.
-test("removing an SSH algorithm list on VRP sends the undo without the algorithms", () => {
+test("VRP removes an SSH algorithm list with a command that does not contain the algorithms", () => {
     const options = { secrets: false, rollback: 10 };
     const current = "ssh server hmac sha2_256 sha1\nssh server key-exchange dh_group_exchange_sha1 ecdh_sha2_nistp256\n";
 
@@ -73,4 +69,46 @@ test("removing an SSH algorithm list on VRP sends the undo without the algorithm
         .plan("", current, options)
         .steps.flatMap((step) => step.send);
     expect(sent).toEqual(expect.arrayContaining(["undo ssh server hmac", "undo ssh server key-exchange"]));
+});
+
+test("VRP rejects, one time each, the settings of a port and of an interface that Circuit does not write on a switch", () => {
+    const base = Fixtures.device("platforms--example-switch");
+    const device = {
+        ...base,
+        switching: { ...base.switching, lldp: undefined },
+        interfaces: {
+            ...base.interfaces,
+            ethernet: { ...base.interfaces?.ethernet, "10g-1": { lldp: true, storm_control: { broadcast: { pps: 1000 } } } },
+            lag: { office: { mac_limit: 5, ethertypes: ["ipv4"], hardware_offload: false } },
+            gre: { branch: { local_address: "2001:db8::1", remote_address: "2001:db8::2", vrf: "customers" } },
+            ipsec: { "branch-2": {} },
+            pppoe_client: { uplink: {} },
+            vxlan: { stretch: {} },
+            wireguard: { laptops: {} },
+        },
+    } as unknown as Device;
+
+    expect(Platforms.get("vrp").unsupported(device)).toEqual([
+        "interfaces.ethernet.10g-1.lldp true: LLDP is off on the device. Write switching.lldp, or remove lldp.",
+        "interfaces.ethernet.10g-1.storm_control in pps: Circuit writes storm control on VRP only in percent. Write percent.",
+        "interfaces.lag.office.mac_limit on a LAG: This is not tested on a switch. Remove mac_limit.",
+        "interfaces.lag.office.ethertypes on a LAG: This is not tested on a switch. Remove ethertypes.",
+        "interfaces.lag.office.hardware_offload: The chip of the switch forwards all traffic. Remove hardware_offload.",
+        "interfaces.gre.branch, GRE between IPv6 addresses: Circuit cannot do this on VRP at this time. Write IPv4 addresses.",
+        "interfaces.gre.branch.vrf: A GRE tunnel in a VRF is not tested on a switch. Remove vrf.",
+        "interfaces.vxlan.stretch, a VXLAN without EVPN: Circuit cannot do this on VRP at this time. Write evpn, or remove it.",
+        "interfaces.ipsec.branch-2, IPsec: A CloudEngine switch does not encrypt the traffic that it forwards. Remove it.",
+        "interfaces.wireguard.laptops, a wireguard: Circuit cannot do this on VRP at this time. Remove it.",
+        "interfaces.pppoe_client.uplink, a PPPoE client: VRP runs one on AR routers, and a CloudEngine switch has none. Remove it.",
+    ]);
+});
+
+test("VRP adds a route through an interface after the other lines of the top level when no interface changes", () => {
+    const route = "ip route-static 203.0.113.0 255.255.255.0 Vlanif10 192.0.2.1";
+    const { steps } = Platforms.get("vrp").plan(`sysname sw-01\n${route}\n`, "", { secrets: false, rollback: 10 });
+
+    expect(steps.map(({ title, send }) => ({ title, send }))).toEqual([
+        { title: "(top level)", send: ["sysname sw-01"] },
+        { title: "Static routes through interfaces", send: [route] },
+    ]);
 });

@@ -1,5 +1,3 @@
-// NAT pools that hand out blocks of ports. FortiOS was tested on a FG-3700D with FortiOS 6.2.2 in multi-VDOM mode, with central NAT off, on documentation addresses. A pool was made, set to the default block sizes, moved, and removed. Its timeout was set to 120, 300, the default 30, and 3 seconds, then removed. Each plan was empty after.
-
 import { expect, test } from "bun:test";
 import type { Device, NatRule } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -18,13 +16,12 @@ const POOL = {
     port_sets_per_subscriber: 4,
 } as const satisfies NatRule;
 
-/** The firewall fixture with these source NAT rules. */
 function withSourceNat(fixture: string, source: readonly NatRule[]): Device {
     const device = Fixtures.device(fixture);
     return { ...device, firewall: { ...device.firewall, nat: { ...device.firewall?.nat, source } } };
 }
 
-test("FortiOS writes a pool of port blocks, its type first, and a central SNAT entry that uses it, as the device printed them", () => {
+test("FortiOS writes a pool of port blocks, with its type first, and a central SNAT entry that uses it, as the device printed them", () => {
     const device = withSourceNat("platforms--example-firewall", [POOL]);
     const desired = fortios.render(device);
 
@@ -49,7 +46,7 @@ end`);
     expect(fortios.plan(desired, desired, options)).toEqual({ steps: [], problems: [] });
 });
 
-test("block sizes at the device's defaults, 128 ports and 8 blocks, which it does not print, plan nothing", () => {
+test("the default block sizes of the device, 128 ports and 8 blocks, cause no change, because the device does not print them", () => {
     const desired = fortios.render(
         withSourceNat("platforms--example-firewall", [{ ...POOL, port_set_size: 128, port_sets_per_subscriber: 8 }])
     );
@@ -59,7 +56,7 @@ test("block sizes at the device's defaults, 128 ports and 8 blocks, which it doe
     expect(fortios.plan(desired, printed, options)).toEqual({ steps: [], problems: [] });
 });
 
-test("FortiOS writes a pool's timeout as pba-timeout, and nothing for 30 seconds, its default, which the device doesn't print", () => {
+test("FortiOS writes the timeout of a pool as `pba-timeout`, but not its default of 30 seconds, because the device does not print it", () => {
     const pool = (port_set_timeout?: number) =>
         fortios.render(withSourceNat("platforms--example-firewall", [{ ...POOL, port_set_timeout }]));
     const longer = pool(120);
@@ -74,7 +71,7 @@ test("FortiOS writes a pool's timeout as pba-timeout, and nothing for 30 seconds
     ]);
 });
 
-test("a pool that moves is made first, the entry points to it, and the old pool goes last", () => {
+test("when a pool moves, the plan adds the new pool, changes the entry, and then removes the previous pool", () => {
     const current = fortios.render(withSourceNat("platforms--example-firewall", [POOL]));
     const desired = fortios.render(withSourceNat("platforms--example-firewall", [{ ...POOL, to_pool: "203.0.113.64/27" }]));
     const steps = fortios.plan(desired, current, options).steps;
@@ -83,8 +80,7 @@ test("a pool that moves is made first, the entry points to it, and the old pool 
     expect(steps.at(-1)?.send).toEqual(["config firewall ippool", 'delete "203.0.113.32/27"', "end"]);
 });
 
-// On a FG-3700D with 6.2.2, a fixed port range pool took no `startport` or `port-per-user`, and shared ports 5117 to 65532 alike.
-test("FortiOS refuses a deterministic pool, block sizes it doesn't take, and a source port with a pool", () => {
+test("FortiOS rejects a deterministic pool, block sizes that the device does not accept, and a source port with a pool", () => {
     const device = withSourceNat("platforms--example-firewall", [
         { ...POOL, port_allocation: "deterministic", port_set_size: 2016, port_sets_per_subscriber: undefined },
         { ...POOL, to_pool: "203.0.113.64/27", port_set_size: 32, port_sets_per_subscriber: 129 },
@@ -94,28 +90,28 @@ test("FortiOS refuses a deterministic pool, block sizes it doesn't take, and a s
     ]);
 
     expect(fortios.unsupported(device).filter((gap) => gap.startsWith("firewall.nat"))).toEqual([
-        "firewall.nat.source[0].port_allocation deterministic: FortiOS 6.2 shares ports 5117 to 65532 alike among the subscribers of a pool address, not port_set_size each from 1024, and may give a port past a share. Write dynamic, whose blocks the device logs",
-        "firewall.nat.source[1].port_set_size 32, the platform takes 64 to 4096 ports in a block",
-        "firewall.nat.source[1].port_sets_per_subscriber 129, the platform takes 1 to 128 blocks",
-        "firewall.nat.source[2].if.src_port, with a pool, which translates every source port",
-        "firewall.nat.source[3].port_set_timeout 2, the platform takes 3 to 300 seconds",
-        "firewall.nat.source[4].port_set_timeout 301, the platform takes 3 to 300 seconds",
+        "firewall.nat.source[0].port_allocation deterministic: FortiOS 6.2 divides the ports 5117 to 65532 equally between the subscribers of a pool address. It does not use port_set_size, and it can give a subscriber a port of a different subscriber. Write dynamic, and the device logs each block.",
+        "firewall.nat.source[1].port_set_size 32: FortiOS accepts 64 to 4096 ports in a block. Write a number in that range.",
+        "firewall.nat.source[1].port_sets_per_subscriber 129: FortiOS accepts 1 to 128 blocks for a subscriber. Write a number in that range.",
+        "firewall.nat.source[2].if.src_port with a pool: A pool translates all source ports. Remove src_port.",
+        "firewall.nat.source[3].port_set_timeout 2: FortiOS accepts 3 to 300 seconds. Write a number in that range.",
+        "firewall.nat.source[4].port_set_timeout 301: FortiOS accepts 3 to 300 seconds. Write a number in that range.",
     ]);
 });
 
-test("RouterOS refuses a dynamic pool, and its timeout", () => {
+test("RouterOS rejects a dynamic pool and its timeout", () => {
     const router = Fixtures.device("platforms--example-router");
     const rule = { ...POOL, if: { src: "100.64.0.0/22" }, port_set_timeout: 120 } as const;
     const device: Device = { ...router, firewall: { ...router.firewall, nat: { source: [rule] } } };
     const refused = Platforms.get("routeros").unsupported(device);
 
     expect(refused).toContain(
-        "firewall.nat.source[0].port_allocation dynamic, RouterOS has no port block allocation (TRAPS.md): write deterministic"
+        "firewall.nat.source[0].port_allocation dynamic: RouterOS has no port block allocation. Write deterministic."
     );
-    expect(refused).toContain("firewall.nat.source[0].port_set_timeout, RouterOS has no port block allocation (TRAPS.md)");
+    expect(refused).toContain("firewall.nat.source[0].port_set_timeout: RouterOS has no port block allocation. Remove port_set_timeout.");
 });
 
-test("FortiOS warns when no syslog collector keeps a dynamic pool's log of its blocks, written at notice", () => {
+test("FortiOS shows a warning when no syslog collector keeps the block log of a dynamic pool, which has the level `notice`", () => {
     const device = withSourceNat("platforms--example-firewall", [POOL]);
     const warning = (syslog: NonNullable<Device["monitoring"]>["syslog"]) =>
         fortios.checks!({ ...device, monitoring: { ...device.monitoring, syslog } }).filter((finding) => finding.level === "warning");
@@ -126,7 +122,7 @@ test("FortiOS warns when no syslog collector keeps a dynamic pool's log of its b
             level: "warning",
             device: device.name,
             message:
-                'firewall.nat.source, to_pool 203.0.113.32/27: the device logs each block of ports it gives and takes back at notice, and only that log finds the subscriber behind a pool address and port. No collector in monitoring.syslog takes notice: write one with level "notice" or "info".',
+                'firewall.nat.source, to_pool 203.0.113.32/27: The device logs each block of ports at the level notice. Only that log tells which subscriber used a pool address and port. No collector in monitoring.syslog gets that level. Write a collector with level "notice" or "info".',
         },
     ]);
 });

@@ -1,154 +1,440 @@
 # FortiOS traps
 
-Seen on a FortiGate 3700D running FortiOS 6.2.2, without a license.
+We saw this behavior on a FortiGate 3700D with FortiOS 6.2.2, without a license. In this file, "the command is `error text`" shows that the device rejected the command with that text. If a fact has the mark "source not known", it comes from a previous code comment that gave no source.
 
-- A change applies at `next` or `end`. With `cfg-save automatic`, the factory setting, it is saved at once. `abort` discards the changes to the one object being edited, and leaves its table too. Inside a table it is `Unknown action 0`, and entries already left with `next` stay applied.
-- `cfg-save revert` keeps changes running but unsaved. `cfg-revert-timeout` seconds after a change, the device announces `System will reload` and reloads its saved configuration. This restarts the configuration, not the hardware, and takes about two minutes. `execute cfg reload` does it at once, without asking, and says `no config to be reloaded` when nothing is unsaved. `execute cfg save` saves, and so does setting `cfg-save automatic` again.
-- `cfg-save revert` set while saving is automatic is saved itself. After a reload the device stays in revert mode. Every later change by hand is then undone after the timeout, until someone saves or sets `cfg-save automatic`. Circuit sets it back at the end of every apply.
-- Circuit does not use `execute config-transaction start N` on 6.2.2: a candidate that `commit` applies and `abort` discards. Inside one, and only there:
-    - Deleting an entry does not release what its lists point to. Deleting a policy, then the address it used, is refused: `The entry is used by other 1 entries`.
-    - A transaction whose session is cut off keeps every object it touched locked for N minutes: `Can not config the object since it's being configured by another transaction`.
-    - Editing a `firewall policy6` entry after `unset central-nat` ends the session at `edit`.
-    - Deleting the user you are logged in as ends the session with `cmdb_txn_cache_data ... failed`. Every later transaction then fails until the device restarts.
+- The device applies a change at `next` or `end`. With `cfg-save automatic`, the factory setting, it saves the change immediately.
+    - `abort` discards the changes to the one object that you edit, and also goes out of its table.
+    - In a table, `abort` is `Unknown action 0`. The entries that you completed with `next` before that stay applied.
+- With `cfg-save revert`, the device runs the changes, but does not save them.
+    - `cfg-revert-timeout` seconds after a change, the device shows `System will reload` and reloads its saved configuration. This restarts the configuration, not the hardware. The restart is complete after approximately two minutes.
+    - `execute cfg reload` does this immediately, without a question. If there is no change to save, it shows `no config to be reloaded`.
+    - `execute cfg save` saves the changes. If you set `cfg-save automatic` again, the device also saves them.
+- If you set `cfg-save revert` while `cfg-save` is `automatic`, the device saves that setting.
+    - After a reload, the device stays in revert mode. From then on, it undoes each manual change after the timeout, until a person saves the changes or sets `cfg-save automatic`.
+    - Circuit sets `cfg-save automatic` again after it saves an apply. Circuit also does this when the device comes back from a reload after a failed apply.
+- `execute config-transaction start N` creates a candidate, which `commit` applies and `abort` discards. Circuit does not use it on 6.2.2. These problems occur in a transaction, and only there:
+    - When you delete an entry, the device does not release the objects in the lists of the entry. If you delete a policy and then the address that it used, the device does not delete the address: `The entry is used by other 1 entries`.
+    - If the session of a transaction disconnects, each object of the transaction stays locked for N minutes: `Can not config the object since it's being configured by another transaction`.
+    - After `unset central-nat`, an edit of a `firewall policy6` entry stops the session at `edit`.
+    - If you delete the user of your session, the session stops with `cmdb_txn_cache_data ... failed`. After that, each new transaction fails until the device restarts.
     - `show` prints a new static route or policy with the comment of the last new one. The commit corrects it.
-    - OSPF's `config redistribute` is refused: `config child object 'redistribute' is not handled in transaction`.
-    - A certificate added in one cannot be used by name until the commit.
-- The CLI pages long output with `--More--`. Once answered, it erases the prompt with spaces and a carriage return.
-- A `?` typed anywhere shows help at once and is never sent. Ctrl-V before it types it literally.
-- The idle timeout, `admintimeout`, is 5 minutes by default; the session then returns to `login:`.
-- With `pre-login-banner` on, the console shows the banner and waits on `(Press 'a' to accept):` before `login:`. Circuit answers `a`.
-- `grep` after a pipe takes no `-E`. A command ending in `| grep` prints its matches, then `Command fail. Return code -27`.
-- `show` prints only settings that differ from their default, in its own order, not the order they were set. A new aggregate gets `device-identification enable` and `lldp-transmission enable` unasked. A new VLAN interface gets `device-identification enable` and `role lan`. Circuit unsets them.
-- A port joins an aggregate only while nothing points to it, such as a static route: otherwise `entry not found in datasource`. A port in an aggregate cannot change speed, not even back to `auto`: `Interface speed cannot be set for aggregated interfaces`. So Circuit deletes what points to a joining port and creates it again after. A port whose speed changes leaves its aggregate and joins again. An aggregate that goes, or is left with no port, goes first, with what points to it.
-- An aggregate whose every member changes took the new members beside an old one, `set member`, then `set member` without the old one, in two applies. Its VLAN interfaces and what uses them stayed. Deleting it to make it again was refused, as a route or a policy used its VLAN interfaces; the error wasn't kept. The device can't rename an interface (6.2.2). So the plan sends the same two steps in one apply, which no device has taken yet, and calls a renamed aggregate a problem.
-- `unset secondary-IP` hides the list of secondary addresses and drops it. NTP's `unset type` hides its servers but keeps them: `set type custom` brings them back. NTP refuses to delete its last server while `ntpsync` is on. It refuses to empty the interfaces it serves on while `server-mode` is on: `There aren't any interfaces with NTP server enabled`. `unset server-mode` hides that list and lets go of its interfaces. The plan deletes a nested list before the setting that hides it, except `ntpsync`, which goes first.
-- A DHCP server prints `dns-server1` only while `dns-service` is `specify`, the default, which `show` does not print. The factory server on `mgmt1` uses `default`, so the render writes `specify` before its resolvers.
-- A DHCP relay adds Option 82 unless told not to: with `dhcp-relay-service enable`, an interface has `dhcp-relay-agent-option enable`, which only `show full-configuration` prints. `show` prints it once it is `disable`, and `unset` turns it on again. So the render writes `disable` unless the config asks for Option 82. `unset dhcp-relay-service` hides `dhcp-relay-ip` and the option but keeps them, and `set dhcp-relay-service enable` brings both back. While the relay is off, unsetting either is `command parse error`, so the plan unsets both first. A loopback has no relay: `set dhcp-relay-service` on one is `command parse error` (6.2.2).
-- The timezone is a number of the platform's own, such as `53` for Jakarta, Bangkok, and Hanoi. The default is `00`, Eniwetok, at UTC+12; UTC is `80`.
-- Global `alias` is set again at every start, whatever was saved.
-- `log memory setting` prints its `status` whether on or off, and `unset status` turns memory logging on.
-- Two interfaces that are up cannot have overlapping subnets: `Subnets overlap between ...`, in different VRFs of one VDOM too. An address that moves leaves the first interface before it joins the second.
-- A static route identical to another is refused, even for a moment: `Duplicated entry`. Editing route 1 into what route 2 holds fails before route 2 changes. So a plan deletes every route that changes or goes before it creates any. Neither family prints a default route's destination.
-- A deny policy gets `logtraffic disable`, and its action is not printed, since deny is the default. `send-deny-packet` exists only while a policy denies, and is `command parse error` otherwise. So the render writes `action deny` before it. A plan unsets it before `action accept` and sets it after `action deny`.
-- `show` prints `unset` in two places: an ICMP service's `unset icmptype`, and a prefix list rule's `unset ge` and `unset le` for a bound it does not have.
-- An SNMPv3 user authenticates with MD5 or SHA1 only. Only a community has hosts, not a user. Circuit decides who reaches every service with local-in policies instead.
-- Under `log syslogd setting`, `set mode reliable` and `set enc-algorithm high` each set the port back to their own default, 514 and 6514, saying `Port changed to default (6514)`. So the render sets the port after them. `show` prints `port 6514` although it is the default with TLS. A collector that cannot be reached counts as `failed` in `diagnose test application miglogd 6`.
-- NetFlow's `active-flow-timeout` is in minutes, 1 to 60, and `inactive-flow-timeout` in seconds, 10 to 600.
-- The console ignores a user's trusted hosts.
-- A tunnel's interface takes an IPv4 address only as a host, with the far end in `remote-ip`. `set ip 10.0.0.1 255.255.255.252` on one is dropped without a word.
-- A GRE or VXLAN tunnel creates an interface of its own, named after it, which goes when the tunnel goes. VXLAN has no local address: it leaves from the address of the interface it points to.
-- An IPsec phase 1 makes its tunnel's interface too, and `show` prints a new one with `peertype any` and `net-device disable`, which Circuit writes. It leaves out `keylife 86400`, and a phase 2's `keylifeseconds 43200`. A phase 2 hides `dhgrp` while `pfs` is `disable`. The tunnel's interface takes no MTU: `set mtu-override` and `set mtu` are `command parse error`. In multi-VDOM mode the phase 1 belongs to a VDOM and its interface is global. All of it seen on 6.2.2.
-- A phase 1 with `authmethod signature` and `peertype peer` doesn't print `peertype`, so the plan counts `peer` as its default. `set peer` takes an entry of `user peer`, and that entry's `ca` a `vpn certificate ca`: `entry not found in datasource` otherwise. A phase 1's `dpd` is `on-demand`, `dpd-retryinterval` 20, and `dpd-retrycount` 3 when nothing says, none printed. The interval takes 0 to 3600 seconds, the count 0 to 10, and `dpd disable` hides both. Going from a key to a certificate and back, and removing a tunnel with its CA and certificate, took the plan's order. All of it seen on 6.2.2.
-- A phase 1's NAT keepalive interval, `keepalive`, takes 10 to 900 seconds, and is 10 when nothing says, which `show` doesn't print. It exists only while `nattraversal` is `enable`, the default: with `forced` or `disable`, `set keepalive` is `command parse error`, and the old value comes back with `enable` (6.2.2).
-- A phase 2 carries one family. With `src-addr-type subnet6` and `dst-addr-type subnet6` it carries IPv6, `::/0` both ways, which `show` doesn't print, also under a phase 1 with IPv4 ends. The tunnel's interface takes an IPv6 address under `config ipv6`, but has no IPv6 peer (6.2.2).
-- A policy-based tunnel's `vpn ipsec phase1` takes no `ip-version`, `local-gw6`, or `remote-gw6`, its `vpn ipsec phase2` no `subnet6`, and `firewall policy6` no `action ipsec`: `command parse error`. `firewall policy` takes `action ipsec` only with named interfaces: with `srcintf "any"` it is `command parse error before 'ipsec'`, and with `dstintf "any"` the `vpntunnel` check fails. A new phase 1 prints `peertype any`, and one with `authmethod signature` and `peertype peer` doesn't print `peertype`. A policy is `inbound disable` and `outbound enable` unless set. A phase 1's or phase 2's name holds 35 characters. Traffic the device sends from an address in a selector goes into the tunnel too (6.2.2).
-- A route-based tunnel's interface takes `set vrf` as any interface does. Its network and routes go to that VRF, and IKE and ESP leave from the interface that holds `local-gw`, in its own VRF. `unset vrf` moves it back to VRF 0 in place, and the tunnel stays up (6.2.2).
-- A tunnel negotiates only once a firewall policy accepts traffic through its interface; a deny policy doesn't count. Until then `diagnose debug application ike -1` shows `ignoring request to establish IPsec SA, no policy configured`. Two tunnels between two addresses of one VDOM never come up: the IKE daemon mixes up their messages, `invalid IKE request SPI` (6.2.2).
-- In multi-VDOM mode `diagnose debug` is `Unknown action 0` at the top prompt. Under `config global` it works, and its output comes to that session, from every VDOM (6.2.2).
-- `user peer` matches a peer's certificate by `subject` or `cn` (with `cn-type`), never by its subject alternative names. Out of the box, `vpn certificate setting` has `subject-match substring` and `cn-match substring`, which Fortinet documents as a match on any part (6.2.2).
-- `vpn certificate setting` belongs to each VDOM: under `config global` it is `command parse error`. `subject-match value` set in one VDOM left root's and mgmt's at `substring`, and `show` prints the section empty at its defaults. Fortinet documents `value` as an exact match of an attribute's value, with a subject of several attributes as its example (6.2.2).
-- A static route has no VRF of its own. It lands in the VRF of the interface it leaves through, as `get router info routing-table all` shows, so a blackhole route cannot go in a VRF.
-- BGP has no VRF setting, and one table, VRF 0's: `get router info bgp network <prefix>` names it `Default-IP-Routing-Table`. A session to a neighbor behind an interface in VRF 1 came up, with `set interface` or without, but its routes went to VRF 0, `inactive` there. A `config network` prefix of VRF 1 was `% Network not in table`, and one of VRF 0 went to the neighbor in VRF 1 (6.2.2). Fortinet's 6.4.0 New Features guide adds BGP in a VRF.
-- OSPF has no VRF setting: each interface runs it in the VRF it routes in, one process for each VRF, `OSPF process 1, VRF 1` in `get router info ospf neighbor`. The routes it learns go to that VRF, and `redistribute "connected"` and `"static"` take only that VRF's routes. BFD came up on a link in the VRF. An interface that leaves the VRF takes its adjacency to VRF 0 in place. OSPFv3 runs in VRF 0 only: it doesn't run on an interface in another VRF, which `get router info6 ospf interface` leaves out (6.2.2).
-- BFD's timers under `config system settings`, `bfd-desired-min-tx`, `bfd-required-min-rx`, and `bfd-detect-mult`, exist only while `bfd` is on there. `get` hides them otherwise. Their defaults, 250, 250, and 3, are not printed. So the render sets `bfd` before them, and a plan unsets them before `bfd`.
-- A static route takes `set bfd enable`, IPv4 and IPv6, in a VRF too. The route stays in the table while its BFD session has never come up.
-- BGP asks for a BFD session only once its session is up: `get router info bfd requests` lists nothing for a neighbor still `Active`, with `ebgp-enforce-multihop` or without.
-- On a multihop BGP session BFD runs single-hop. It sends to UDP port 3784 and ignores the multihop BFD the peer sends to port 4784. Against a CCR2216 on RouterOS 7.23.5, `get router info bfd neighbor` stayed `DOWN` with remote discriminator `0`, and BGP flapped. `config router bfd` holds only single-hop neighbors. Circuit refuses BFD on a multihop session.
-- The stateless ACL, `firewall acl` and `acl6`, only drops: it has no action.
-- A route map stops at the first rule that matches, with no way to go on to the next. Its rules permit unless told to deny.
-- `show vpn certificate local` prints a certificate without its text or key. `show full-configuration` prints both, the key encrypted.
-- A private key the device cannot read gets `Invalid private key, password may be required`, with no `Command fail`, and the session goes on. A key whose lines end in CR LF gets the same answer, because the CLI takes each CR as a line. The certificate fails only at `end`: `Attribute 'private-key' MUST be set`.
-- A GRE or VXLAN interface takes no flow sampler, and says so without `Command fail`: `Netflow sampler isn't supported on Tunnel interface..`, and the same for sFlow and for VXLAN.
-- A port in an aggregate has no `icmp-send-redirect` (`command parse error`), and loses it when it joins one.
-- `purge` empties a table after asking `(y/n)`.
-- A VLAN interface has no LLDP settings: `set lldp-transmission` on one is `command parse error`. An aggregate's LLDP sends and receives on each of its ports.
-- `diagnose lldprx neighbor summary` shows the FortiGate's own port as an index, `port 23` for `port5`. `diagnose lldprx neighbor details` gives the port's name in `port.txt`, and Circuit reads that. Both print nothing when no neighbor was received.
-- A loopback has no MTU of its own and runs no VRRP. An interface's name has at most 15 characters.
-- Multi-VDOM mode (`config system global`, `set vdom-mode multi-vdom`, `end`) asks `Do you want to continue? (y/n)` and logs every session out. Traffic keeps flowing: everything stays in `root`. From then on `system interface` lists `npu0_vlink0` to `npu3_vlink1`, two links between VDOMs for each NP6 chip, which cannot be deleted. Certificates (`vpn certificate local` and `ca`) and `log disk setting` belong to each VDOM, and are `command parse error` under `config global`. The system settings, interfaces, DNS, NTP, SNMP, syslog, sFlow, NetFlow, and session helpers are global, and are `command parse error` inside a VDOM.
-- An interface moves into another VDOM (`config global`, `config system interface`, `set vdom`) only once nothing in its VDOM points to it, such as a static route. A session that came in on it stops answering once it moves, so move it from a session on another interface.
-- `capability-default-originate` sends a default route of the device's own, even through a `route-map-out` that denies everything.
-- An `aggregate-address` goes through `route-map-out`: a denied one is withdrawn. It is announced while the BGP table holds a route inside it, which `summary-only` marks `s` and keeps from the neighbors. The device routes the aggregate to Null, at distance 200. `get router info bgp neighbors <address> advertised-routes` leaves the aggregate out although the neighbor gets it; `get router info bgp network <prefix>` lists whom it went to.
-- There is no WireGuard: `command parse error`. A route map has no large community, and SNMPv3 no SHA256.
-- BGP has no RPKI: a neighbor's `set rpki` is `command parse error`, and `show full-configuration router bgp` lists no route origin validation (6.2.2). Fortinet's 8.0 CLI reference adds `route-origin-as-validation` and `config rpki-server`.
-- A BGP neighbor's `maximum-prefix` has no restart: `set maximum-prefix-restart` is `command parse error`. Its `restart-time` is graceful restart's, as Fortinet's 6.2 CLI reference says (6.2.2). Fortinet's CLI references up to 7.6 have no restart either.
-- A BGP neighbor has no TTL security (RFC 5082): `set ttl-security-hops` is `command parse error`. It has `ebgp-enforce-multihop`, and `ebgp-multihop-ttl` for the TTL it sends, but nothing that checks the TTL of what arrives (6.2.2). Fortinet's CLI references up to 7.6 have nothing more.
-- A BGP neighbor has no role (RFC 9234): `set role` is `command parse error`, and `show full-configuration router bgp` lists none for a neighbor (6.2.2). Fortinet's CLI references up to 7.6 have none either: their `role` is a VRF's, for VPNs.
-- There is no EVPN: `config system evpn` is `command parse error` in a VDOM, and so are `set evpn-id` on a VXLAN and a BGP neighbor's `set activate-evpn` and `set activate-vpnv4` (6.2.2). Fortinet's 7.4.0 New Features guide adds EVPN over VXLAN, in VRF 0 only. Fortinet's CLI references up to 7.6 have no MPLS.
-- A VDOM's short name is 11 characters at most: `The maximum length of the vdom short name is 11.`
-- `confederation-peers` takes the other member ASes as quoted words. `get router info bgp neighbors` then gives a neighbor in one of them the router's `as` as its local AS, with `Neighbor under common administration`, and any other eBGP neighbor the `confederation-identifier`.
-- A BGP neighbor has `route-reflector-client` and `route-reflector-client6` only while it is internal. While the router's `as` is unset, or `remote-as` is another AS, setting them is `command parse error`. The render writes both ASes before them.
-- A FortiGate checks the source of what arrives out of the box: each interface has `src-check enable`, and each VDOM's `system settings` has `strict-src-check disable`, which checks feasible paths. Neither has an IPv6 setting of its own.
+    - The device rejects `config redistribute` of OSPF: `config child object 'redistribute' is not handled in transaction`.
+    - Before the commit, you cannot use the name of a certificate that you add in the transaction.
+- The CLI divides long output into pages with `--More--`. After the reply, it erases the prompt with spaces and a CR character.
+- When you type a `?`, the CLI immediately shows help, in all positions of a line. It does not accept the `?` as text. To enter a `?` as text, type Ctrl-V before it.
+- The idle timeout, `admintimeout`, is 5 minutes by default. After that, the session goes back to `login:`.
+- When `pre-login-banner` is on, the console shows the banner before `login:`. It then waits at `(Press 'a' to accept):`. Circuit replies with `a`.
+- `grep` after a pipe does not accept `-E`. A command with `| grep` at its end prints its matches, then `Command fail. Return code -27`.
+- `show` prints only the settings that are different from their defaults. It prints them in its sequence, not in the sequence in which you set them.
+    - The device gives `device-identification enable` and `lldp-transmission enable` to a new aggregate.
+    - The device gives `device-identification enable` and `role lan` to a new VLAN interface.
+    - Circuit unsets these settings.
+- A port can join an aggregate only while no object, such as a static route, refers to the port. If an object refers to it, the reply is `entry not found in datasource`. A port in an aggregate cannot change its speed, and it cannot go back to `auto`: `Interface speed cannot be set for aggregated interfaces`. Thus Circuit does this:
+    - Circuit deletes the objects that refer to a port that joins, and creates them again after that.
+    - If the speed of a port changes, the port goes out of its aggregate and joins it again.
+    - If an aggregate keeps some of its ports, the other ports go out first.
+    - If you remove an aggregate and its ports join a different one, Circuit deletes it first, together with the objects that refer to it. Circuit does the same for an aggregate that stays but keeps none of its ports. The next entry gives the exception.
+    - If you remove an aggregate and its ports join no other one, Circuit deletes it after the objects that contain its name. Circuit changes its ports after that.
+- The device accepted a change of all the members of an aggregate in two applies. The first `set member` had the new members and one previous member. The second `set member` did not have the previous member.
+    - The VLAN interfaces of the aggregate, and the objects that use them, stayed.
+    - We tried to delete the aggregate and create it again. The device rejected this, because a route or a policy used its VLAN interfaces. We did not keep the error.
+    - The device cannot rename an interface (6.2.2).
+    - Thus the plan sends the same two steps in one apply. At this time, no device accepted the two steps in one apply.
+    - For a renamed aggregate, the plan shows a problem.
+- Some settings control if a nested list is available:
+    - After `unset secondary-IP`, the list of secondary addresses is not available, and the device discards it.
+    - After `unset type` of NTP, its servers are not available, but the device keeps them. `set type custom` makes them available again.
+    - While `ntpsync` is on, the device does not delete the last NTP server.
+    - While `server-mode` is on, the list of the interfaces on which the device is an NTP server cannot become empty: `There aren't any interfaces with NTP server enabled`. After `unset server-mode`, that list is not available, and the device releases its interfaces.
+    - The plan deletes a nested list before the setting that controls it. The exception is `ntpsync`, which goes first.
+- A DHCP server prints `dns-server1` only while `dns-service` is `specify`. This value is the default, and `show` does not print it. The factory server on `mgmt1` uses `default`. Thus the render writes `specify` before the resolvers of a server.
+- By default, a DHCP relay adds Option 82. With `dhcp-relay-service enable`, an interface has `dhcp-relay-agent-option enable`, which only `show full-configuration` prints (6.2.2).
+    - `show` prints the option when it is `disable`, and `unset` sets it to on again. Thus the render writes `disable` unless the config contains Option 82.
+    - After `unset dhcp-relay-service`, `dhcp-relay-ip` and the option are not available, but the device keeps them. `set dhcp-relay-service enable` makes the two available again.
+    - While the relay is off, `unset` of one of the two is `command parse error`. Thus the plan unsets the two first.
+    - A loopback has no relay: `set dhcp-relay-service` on one is `command parse error`.
+- The time zone is a number that only this platform uses, such as `53` for Jakarta, Bangkok, and Hanoi. The default is `00`, Eniwetok, at UTC+12. UTC is `80`.
+- At each start, the device sets the global `alias` again and ignores the saved one.
+- `log memory setting` prints its `status` when it is on and when it is off. `unset status` sets memory logging to on.
+    - By default, the device also keeps logs on its disk (source not known).
+- If two interfaces are up, their subnets cannot overlap: `Subnets overlap between ...`. This is also true in different VRFs of one VDOM. If an address moves, the plan removes it from the first interface before it adds it to the second.
+- The device rejects a static route that is the same as a different static route: `Duplicated entry`. This is also true if the two are the same for only a short time.
+    - If an edit gives route 1 the values of route 2, the device rejects the edit until route 2 changes. Thus a plan first deletes all the routes that it changes or removes. Then it creates the new routes.
+    - `show` does not print the destination of a default route. This is true for IPv4 and IPv6.
+- A deny policy gets `logtraffic disable`. `show` does not print its action, because deny is the default.
+    - `send-deny-packet` is available only while a policy denies traffic. In all other policies, it is `command parse error`.
+    - Thus the render writes `action deny` before it. A plan unsets it before `action accept` and sets it after `action deny`.
+- `show` prints `unset` in two positions. One is the `unset icmptype` of an ICMP service. The other is the `unset ge` and `unset le` of a prefix list rule, for a limit that the rule does not have.
+- An SNMPv3 user authenticates only with MD5 or SHA1. Only a community has `hosts`. A user has only `notify-hosts`, for traps. Thus Circuit controls the access to each service with local-in policies. For the read community, Circuit also writes the permitted sources as `hosts`.
+    - An SNMP community or user has one trap port. A host of the default type `any` also gets traps (source not known).
+    - SHA1 and AES128 are the defaults of an SNMPv3 user, and `show` does not print them (source not known).
+- In `log syslogd setting`, `set mode reliable` and `set enc-algorithm high` each set the port back to a default. This default is 514 for the first and 6514 for the second. The two show `Port changed to default (6514)`. Thus the render sets the port after them.
+    - The port 6514 is the default with TLS, but `show` prints `port 6514`.
+    - If the device cannot connect to a collector, `diagnose test application miglogd 6` counts it as `failed`.
+- The `active-flow-timeout` of NetFlow is in minutes, 1 to 60. The `inactive-flow-timeout` is in seconds, 10 to 600.
+- The console ignores the trusted hosts of a user.
+- The interface of a tunnel accepts an IPv4 address only as a host, with the address of the other end in `remote-ip`. The device discards `set ip 10.0.0.1 255.255.255.252` on such an interface and shows no message.
+- A GRE or VXLAN tunnel creates an interface with the same name. When you delete the tunnel, the interface goes too. A VXLAN tunnel has no local address. It sends from the address of the interface that it refers to.
+    - The device does not delete a VXLAN while its interface is in use: `The vxlan device is currently used` (source not known).
+- An IPsec phase 1 also creates the interface of its tunnel (6.2.2).
+    - `show` prints a new phase 1 with `peertype any` and `net-device disable`, which Circuit writes.
+    - `show` does not print `keylife 86400`, and it does not print the `keylifeseconds 43200` of a phase 2. While `pfs` is `disable`, a phase 2 does not show `dhgrp`.
+    - The interface of the tunnel accepts no MTU: `set mtu-override` and `set mtu` are `command parse error`.
+    - In multi-VDOM mode, the phase 1 is in a VDOM and its interface is global.
+    - Some settings of a phase 1 are available only after you set the IKE version, the address family, and the authentication method. For a dial-up phase 1, `type dynamic` and `mode-cfg` also come first (source not known).
+    - A phase 1 proposal has one hash for the integrity and for the PRF (source not known).
+- A phase 1 with `authmethod signature` and `peertype peer` does not print `peertype`. Thus the plan uses `peer` as its default (6.2.2).
+    - `set peer` accepts an entry of `user peer`, and the `ca` of that entry accepts a `vpn certificate ca`. All other names are `entry not found in datasource`.
+    - The defaults of a phase 1 are `on-demand` for `dpd`, 20 for `dpd-retryinterval`, and 3 for `dpd-retrycount`. `show` does not print them.
+    - The interval accepts 0 to 3600 seconds, and the count accepts 0 to 10. With `dpd disable`, the two are not available.
+    - The device accepted the sequence of the plan for a change from a key to a certificate and back. It also accepted the sequence that removes a tunnel with its CA and certificate.
+- The NAT keepalive interval of a phase 1, `keepalive`, accepts 10 to 900 seconds. The default is 10, and `show` does not print it. The setting is available only while `nattraversal` is `enable`, the default. With `forced` or `disable`, `set keepalive` is `command parse error`. The previous value comes back with `enable` (6.2.2).
+- A phase 2 has one address family. With `src-addr-type subnet6` and `dst-addr-type subnet6`, the family is IPv6. This is also possible if the phase 1 has IPv4 ends (6.2.2).
+    - The phase 2 then transmits `::/0` in the two directions, and `show` does not print this.
+    - The interface of the tunnel accepts an IPv6 address in `config ipv6`, but it has no IPv6 peer.
+- A policy-based tunnel has these limits (6.2.2):
+    - In `vpn ipsec phase1` of such a tunnel, `ip-version`, `local-gw6`, and `remote-gw6` are `command parse error`. The same is true for `subnet6` in its `vpn ipsec phase2`, and for `action ipsec` in `firewall policy6`.
+    - `firewall policy` accepts `action ipsec` only with the names of interfaces. With `srcintf "any"`, it is `command parse error before 'ipsec'`. With `dstintf "any"`, the check of `vpntunnel` fails.
+    - A new phase 1 prints `peertype any`. A phase 1 with `authmethod signature` and `peertype peer` does not print `peertype`.
+    - By default, a policy is `inbound disable` and `outbound enable`.
+    - The name of a phase 1 or phase 2 holds 35 characters.
+    - If the device sends traffic from an address in a selector, that traffic goes into the tunnel too.
+- The interface of a route-based tunnel accepts `set vrf`, the same as all interfaces. Its network and routes go to that VRF. IKE and ESP go out from the interface that has `local-gw`, in the VRF of that interface. `unset vrf` moves the interface of the tunnel back to VRF 0 in place, and the tunnel stays up (6.2.2).
+- A tunnel negotiates only after a firewall policy accepts traffic through its interface. A deny policy is not enough. Before a policy accepts traffic, `diagnose debug application ike -1` shows `ignoring request to establish IPsec SA, no policy configured` (6.2.2).
+- Two tunnels between two addresses of one VDOM stay down. The IKE daemon mixes their messages: `invalid IKE request SPI` (6.2.2).
+- In multi-VDOM mode, `diagnose debug` is `Unknown action 0` at the top prompt. In `config global`, the command runs. Its output comes to that session, from all VDOMs (6.2.2).
+- `user peer` compares the certificate of a peer by `subject` or `cn` (with `cn-type`), and not by its subject alternative names. By default, `vpn certificate setting` has `subject-match substring` and `cn-match substring`. In Fortinet's documentation, these two accept a match on a part of the text (6.2.2).
+- `vpn certificate setting` is a part of each VDOM: in `config global`, it is `command parse error` (6.2.2).
+    - After we set `subject-match value` in one VDOM, root and mgmt stayed at `substring`. `show` prints the section empty at its defaults.
+    - In Fortinet's documentation, `value` matches only the full value of an attribute. Its example is a subject with more than one attribute.
+- A static route has no VRF setting. It goes in the VRF of the interface that it goes out through, as `get router info routing-table all` shows. Thus a blackhole route cannot go in a VRF.
+    - FortiOS has a maximum of 31 VRFs and the default table (source not known).
+- BGP has no VRF setting. It has one table, the table of VRF 0: `get router info bgp network <prefix>` gives it the name `Default-IP-Routing-Table` (6.2.2).
+    - A session to a neighbor behind an interface in VRF 1 came up, with `set interface` and without it. But its routes went to VRF 0, and they were `inactive` there.
+    - A `config network` prefix of VRF 1 was `% Network not in table`. A prefix of VRF 0 went to the neighbor in VRF 1.
+    - Fortinet's 6.4.0 New Features guide adds BGP in a VRF.
+- OSPF has no VRF setting. Each interface runs OSPF in the VRF in which the interface routes (6.2.2).
+    - There is one process for each VRF, `OSPF process 1, VRF 1` in `get router info ospf neighbor`.
+    - The routes that it learns go to that VRF. `redistribute "connected"` and `"static"` use only the routes of that VRF.
+    - BFD came up on a link in the VRF.
+    - If an interface goes out of the VRF, its adjacency moves to VRF 0 in place.
+    - OSPFv3 runs only in VRF 0. It does not run on an interface in a different VRF, and `get router info6 ospf interface` does not show that interface.
+    - The device does not delete an OSPF area while a network contains its name: `could not delete this area; it is used by network 1`.
+- The timers of BFD in `config system settings` are `bfd-desired-min-tx`, `bfd-required-min-rx`, and `bfd-detect-mult`. They are available only while `bfd` is on there, and `get` does not show them while it is off.
+    - Their defaults are 250, 250, and 3, and `show` does not print them.
+    - Thus the render sets `bfd` before the timers, and a plan unsets the timers before `bfd`.
+- A static route accepts `set bfd enable`, for IPv4 and IPv6, and also in a VRF. The route stayed in the table while its BFD session stayed down.
+- BGP requests a BFD session only when the BGP session is up. While a neighbor is `Active`, `get router info bfd requests` shows no request, with `ebgp-enforce-multihop` and without it.
+- On a multihop BGP session, BFD runs as single-hop. It sends to UDP port 3784 and ignores the multihop BFD that the peer sends to port 4784.
+    - The peer was a CCR2216 on RouterOS 7.23.5. `get router info bfd neighbor` stayed `DOWN` with the remote discriminator `0`, and the BGP session went down and up again and again.
+    - `config router bfd` holds only single-hop neighbors.
+    - Circuit rejects BFD on a multihop session.
+- The stateless ACL, `firewall acl` and `acl6`, only discards traffic, because it has no action.
+- A route map stops at the first rule that matches, and it cannot continue to the next one. By default, the action of its rules is `permit`.
+- `show vpn certificate local` prints a certificate without its text and without its key. `show full-configuration` prints the two, with the key encrypted.
+- If the device cannot read a private key, it shows `Invalid private key, password may be required`. It does not show `Command fail`, and the session continues.
+    - A key that has CR LF at the end of its lines gets the same reply, because the CLI reads each CR as a line.
+    - The certificate fails only at `end`: `Attribute 'private-key' MUST be set`.
+- A GRE or VXLAN interface accepts no flow sampler. The device shows this without `Command fail`: `Netflow sampler isn't supported on Tunnel interface..`. The reply is the same for sFlow and for VXLAN.
+- A port in an aggregate has no `icmp-send-redirect` (`command parse error`). When a port joins an aggregate, the device removes this setting.
+- `purge` makes a table empty after the question `(y/n)`.
+- A VLAN interface has no LLDP settings: `set lldp-transmission` on one is `command parse error`. The LLDP of an aggregate sends and receives on each of its ports.
+    - A port receives LLDP only while the port, or the aggregate that it is in, has `lldp-reception` on (source not known).
+- `diagnose lldprx neighbor summary` shows the port of the FortiGate as an index, `port 23` for `port5`. `diagnose lldprx neighbor details` gives the name of the port in `port.txt`, and Circuit reads that. The two print no text when the device received no neighbor.
+- A loopback has no MTU setting and runs no VRRP. The name of an interface has a maximum of 15 characters.
+    - The name of an address or a service has a maximum of 79 characters (source not known).
+    - FortiOS uses the interface names `any`, `modem`, and `ssl.root` (source not known).
+- To enable multi-VDOM mode, send `config system global`, `set vdom-mode multi-vdom`, and `end`. The device shows `Do you want to continue? (y/n)` and logs out all sessions. Traffic continues, because all objects stay in `root`.
+    - After that, `system interface` contains `npu0_vlink0` to `npu3_vlink1`, two links between VDOMs for each NP6 chip. You cannot delete them.
+    - Certificates (`vpn certificate local` and `ca`) and `log disk setting` are a part of each VDOM. In `config global`, they are `command parse error`.
+    - The system settings, interfaces, DNS, NTP, SNMP, syslog, sFlow, NetFlow, and session helpers are global. In a VDOM, they are `command parse error`.
+- An interface moves to a different VDOM with `config global`, `config system interface`, and `set vdom`. This is possible only when no object in its VDOM, such as a static route, refers to it. A session that came in on the interface stops when the interface moves. Thus move it from a session on a different interface.
+- `capability-default-originate` sends a default route that the device originates, also through a `route-map-out` that denies all routes.
+- An `aggregate-address` goes through `route-map-out`, and the device withdraws an aggregate that the map denies.
+    - The device announces it while the BGP table holds a route in it. With `summary-only`, that route shows as `s`, and the device does not send it to the neighbors.
+    - The device routes the aggregate to Null, at distance 200.
+    - `get router info bgp neighbors <address> advertised-routes` does not show the aggregate, but the neighbor gets it. `get router info bgp network <prefix>` shows the neighbors that it went to.
+- There is no WireGuard: `command parse error`. A route map has no large community, and SNMPv3 has no SHA256.
+- BGP has no RPKI: `set rpki` of a neighbor is `command parse error`, and `show full-configuration router bgp` shows no route origin validation (6.2.2). Fortinet's 8.0 CLI reference adds `route-origin-as-validation` and `config rpki-server`.
+- The `maximum-prefix` of a BGP neighbor has no restart: `set maximum-prefix-restart` is `command parse error`. Its `restart-time` is for graceful restart, as Fortinet's 6.2 CLI reference shows (6.2.2). Fortinet's CLI references up to 7.6 have no restart for it.
+- A BGP neighbor has no TTL security (RFC 5082): `set ttl-security-hops` is `command parse error` (6.2.2).
+    - It has `ebgp-enforce-multihop`, and `ebgp-multihop-ttl` for the TTL that it sends. But the device does not check the TTL that it receives.
+    - Fortinet's CLI references up to 7.6 have no more than this.
+- A BGP neighbor has no role (RFC 9234): `set role` is `command parse error`, and `show full-configuration router bgp` shows none for a neighbor (6.2.2). Fortinet's CLI references up to 7.6 also have none. Their `role` is the role of a VRF, for VPNs.
+- There is no EVPN: `config system evpn` is `command parse error` in a VDOM (6.2.2).
+    - The same is true for `set evpn-id` on a VXLAN, and for `set activate-evpn` and `set activate-vpnv4` on a BGP neighbor.
+    - Fortinet's 7.4.0 New Features guide adds EVPN over VXLAN, only in VRF 0.
+    - Fortinet's CLI references up to 7.6 have no MPLS.
+- The short name of a VDOM has a maximum of 11 characters: `The maximum length of the vdom short name is 11.`
+- `confederation-peers` accepts the ASes of the other members as words in quotation marks. For a neighbor in one of them, `get router info bgp neighbors` shows the `as` of the router as its local AS, with `Neighbor under common administration`. For all other eBGP neighbors, it shows the `confederation-identifier`.
+- A BGP neighbor has `route-reflector-client` and `route-reflector-client6` only while it is internal. If the `as` of the router is not set, or if `remote-as` is a different AS, `set` of one of the two is `command parse error`. The render writes the two ASes before them.
+- By default, a FortiGate checks the source of the packets that it receives. Each interface has `src-check enable`. The `system settings` of each VDOM has `strict-src-check disable`, which checks the feasible paths. The two have no IPv6 setting.
 - `execute backup config flash <comment>` keeps a revision on the device, and `execute restore config flash <id>` restores one.
-- The factory dedicates `mgmt1` and `mgmt2` to management, at `192.168.1.99` and `192.168.2.99`.
-- On the serial console a line ends at a carriage return. A session left open stays logged in, and one left inside `config` stays there, so the next login must first leave and log out. The console runs at 9600 bits per second: reading the sections Circuit manages takes about two minutes.
-- A data port can stay `netdev status: down`, with `rx_carrier: 0` in `diagnose hardware deviceinfo nic`, while the far end reads `link-ok` and frames reach the port's switch chip. Fixing the speed does not help, in a LAG or out of one; a reboot does. `link_status: Up` there means nothing: a port with no cable shows it too.
-- Transparent mode, `set opmode transparent` under `config system settings`, needs a `manageip`: `Attribute 'manageip' MUST be set`. A link-local one, such as `169.254.0.1/255.255.255.255`, is accepted. Switching takes every interface's address away, replaces the static routes with one default gateway, and puts every port in one bridge. It deletes the factory's custom services, `ALL` among them, so a policy that uses `ALL` is refused: `entry not found in datasource`. It also adds an empty static route in each family and turns memory logging on, so an apply that switches the mode plans once more after it.
-- `forward-domain` exists only in transparent mode: in NAT mode it is `command parse error`. VLAN interfaces in the same forward domain are bridged, and each frame leaves with the tag of the interface it leaves by.
-- Leaving transparent mode, `set opmode nat`, is refused with `IP address must be a class A, B, or C ip` unless an address is given with it.
-- A VLAN interface holds its VLAN ID and parent alone. A new one on the same pair is refused: `vlanid and underlying interface must be a unique pair`. So a rename deletes the old one first, with the routes and policies that use it, and makes them again under the new name.
-- `config system proxy-arp` takes one entry per address, `set interface` and `set ip`, and is printed empty when it has none.
-- An AS path list takes any regular expression without a word, even one that does not compile, `_(6451[2-9]_`. A `regexp` holds 63 characters at most, and the name of an AS path list, a community list, or a route map 35. A route map's `set-aspath` gives a route the device originates no AS path, even with `set-aspath-action replace`, so only routes from a BGP neighbor test an AS path match. On routes from a RouterOS neighbor, `_` matched a space and the start and end of the path, and `{n}`, `{m,n}`, and `{0,0}` counted ASes. A community list with a `permit` rule for each value matches a route with any of them, and an expanded list matches `^64500:[0-9]+$`.
-- After a route map, or a list it uses, changes, the device keeps what it decided on the routes it holds. A neighbor's routes were judged again only after `execute router clear bgp ip <neighbor> soft in`, and the routes sent to it only after `soft out`. Without it, a changed prefix list or route map still had no effect after 90 seconds, and an AS path list behaved the same. The soft clear prints nothing and keeps the session up: the device asks the neighbor to send its routes again (RFC 2918). A changed announcement leaves within the advertisement interval, 30 seconds. `ipv6` with an IPv4 neighbor's address judged its IPv4 routes again too. For a neighbor not established a soft clear prints nothing, and for an unknown one `%BGP: Unknown neighbor`. So a plan ends with a soft clear of each neighbor whose policy changes, in that direction.
-- A user group may not have a TACACS+ server's name: `already used by tac_plus server`. A server's `source-ip` must be on an interface of its VDOM, or it is `not valid source ip`. In multi-VDOM mode the servers and the groups are a VDOM's, and an administrator's `remote-group` must be in the administrator's VDOM, or it is `not in admin user's vdom`. So the plan makes the wildcard administrator after the VDOMs' steps and deletes it before them. With it and the servers unreachable, the device's own administrators still log in.
-- An OSPF border router announces a default route into a stub area, or with `stub-type no-summary` into an NSSA, as a type-3 LSA at `default-cost`, 10 unless set. Into an NSSA with summaries it announces none until `nssa-default-information-originate always`, then a type-7 LSA at `nssa-default-information-originate-metric`. `show` leaves both costs out at 10, but prints an interface's `hello-interval` and `dead-interval` once set, even at their defaults of 10 and 40 seconds.
-- An OSPF area's `config range` has no cost: a border router announces the range at the largest cost inside it, as RFC 2328 says, and routes the range to Null (`is a summary, Null`). `show` leaves out `advertise enable`. A range took a prefix that another range held until a later line (6.2.2).
-- OSPF's neighbors are the router's own `config neighbor`, each placed on the link whose network holds it. On a point-to-multipoint link one needs a cost: `Cost should not be empty for point to multipoint network.` `point-to-multipoint-non-broadcast` sends hellos to the neighbors alone, `point-to-multipoint` to 224.0.0.5. Both, and `non-broadcast`, say hello every 30 seconds and give up after 120 unless set. A loopback runs `Network Type LOOPBACK`, whatever `network-type` says. The default priority is 1 (6.2.2).
-- An OSPF or OSPFv3 virtual link is an entry of the transit area's `config virtual-link`, with the far router's ID in `peer`. One of each version came up at once across one area. The OSPFv3 one leaves from an IPv6 address of the transit area, here a loopback's (6.2.2).
-- `redistribute-l2-list` and `redistribute6-l2-list` under `router isis` take an access list, `router access-list` and `router access-list6`: a prefix list is `entry not found in datasource`. An access list's rule matches its prefix and what lies inside it unless `exact-match enable`, and `show` leaves out `action permit`. IS-IS takes neither a link between VDOMs (`type vdom-link`) nor a GRE tunnel's interface: `entry not found in datasource`. A VLAN interface takes no such link as its parent, and a software switch none as a member (6.2.2).
-- `config system vdom-link`, under `config global`, makes two interfaces of its name and `0` or `1`, in root. Each moves to another VDOM with `set vdom` while nothing uses it. With `set type ethernet`, OSPF ran between two VDOMs across one (6.2.2).
-- A router advertisement's DNS servers and search domains are set on each entry of `ip6-prefix-list`, as `rdnss` and `dnssl`: 6.2 has no other place for them. `show` prints `rdnss` with a space after the last address, and each domain of `dnssl` in quotes of its own. `ip6-max-interval` below `ip6-min-interval` is taken without a word. Their defaults are 600 and 198, and `ip6-default-life` 1800.
-- A DHCPv6 server's `prefix-range` must lie inside its `subnet`, with a `prefix-length` at least the subnet's: `The DHCP6 server prefix ranges must be in the specified subnet`. A subnet wider than the interface's network, a /48 on an interface with a /64, is taken. A second server on an interface with an overlapping subnet is refused. `show` prints `lease-time` unless it is 604800, `prefix-range` before `ip-range`, and both before `dns-server1`. 6.2.2 holds four DNS servers, and has no setting for a server that gives no addresses.
-- IS-IS has no passive interface: `set passive` under `isis-interface` is `command parse error`. A loopback's entry is `network-type loopback`, which `show` prints, and `point-to-point` or `broadcast` on it is a parse error. `show router isis` prints an entry's `status enable` and an empty `config redistribute` and `redistribute6` for each protocol, and leaves out `is-type level-1-2` and a metric of 10.
-- IS-IS MD5 takes its key from a key chain only: with `auth-mode-l2 md5`, `set auth-password-l2` is `command parse error`, in `router isis` and in an `isis-interface` entry. Once the mode is unset, `unset auth-keychain-l2` is a parse error too, so the plan unsets the key chain first. A key chain's key needs `accept-lifetime` and `send-lifetime`, or `next` fails with `accept-lifetime must be set`. `show` prints its `key-string` in clear, which the read redacts, and its number as `edit "1"` (6.2.2).
-- A policy route, `router policy`, sends what it matches to a `gateway` and an `output-device`. It has no table or VRF to send it to: `set vrf`, `set table`, and `set routing-table` are `command parse error`. A static route takes the VRF of the interface it leaves through, so there is no table beside the VRFs (6.2.2).
-- `config router bgp` has no `config vrf-leak` on 6.2.2: `command parse error before 'vrf-leak'`. So routes cannot go from one VRF to another. Fortinet's 6.4.0 New Features guide adds it.
-- IS-IS has no BFD: `set bfd` is `command parse error` in `router isis` and in an `isis-interface` entry. It has no topologies either (RFC 5120): `set multi-topology` and `set topology` are `command parse error`, and `get` under `router isis` lists no such setting (6.2.2). Fortinet's CLI references up to 7.6 have neither.
-- `system ntp`, `system dns`, and `log syslogd setting` have no VRF setting: the device's own traffic leaves from the management VDOM, or from `root` (6.2.2). Nor have they an outgoing interface: `show full-configuration` lists a `source-ip` alone, and so does SNMP. A VDOM's `user radius` takes no `vrf-select`, `interface-select-method`, or `interface`: `command parse error`. With `source-ip` an address of an interface in VRF 1, its request left by VRF 0's route, from that address. Fortinet's 7.6.1 CLI reference adds `vrf-select` to each.
-- A shaping policy takes `any` for `srcintf` and `dstintf`, in either family. `show` prints the `bandwidth-unit` of a shaper unless it is `kbps`, the default, and no `per-policy` on a shared shaper. The factory ships five shapers. All but `shared-1M-pipe` print `per-policy enable` (6.2.2).
-- A shaping policy takes several interfaces in `srcintf`, `set srcintf "ctest-lo1" "ctest-lo2"`, in either family, and `show` prints them as sent, after `service`. A `set srcintf` of one interface replaces the list in place (6.2.2, in a test VDOM).
-- In multi-VDOM mode `get router info bgp summary` at the top prompt is `command parse error`, and `sudo root get router info bgp summary` is `Unknown action 0`. It runs after `config vdom` and `edit root`. Without BGP there, it and `get router info6 bgp summary` print nothing (6.2.2).
-- A `firewall ippool` of `type port-block-allocation` prints `block-size`, `num-blocks-per-user`, and `pba-timeout` only away from their defaults, 128, 8, and 30 seconds. So the plan counts the first two as their defaults, and the render writes no timeout of 30. `block-size` takes 64 to 4096, 100 too, `num-blocks-per-user` 1 to 128, and `pba-timeout` 3 to 300: `The pba-timeout value 2 must be in the range of 3-300.` There is no interim log of a block held: `set pba-interim-log` is `command parse error`. A pool's name may hold `/` (6.2.2).
-- `firewall central-snat-map` takes and prints entries while the VDOM's `central-nat` is `disable` (6.2.2).
-- `system nat64` belongs to each VDOM. Out of the box it is `status disable`, with RFC 6052's well-known prefix as `nat64-prefix` and `always-synthesize-aaaa-record enable`, and `show` prints it empty. `nat64-prefix` takes a /40, a /64, or an address with bits past its length without a word, though Fortinet's CLI reference says it must be a /96. Circuit writes a /96 only (6.2.2).
-- A NAT64 policy, `firewall policy64`, takes an IPv6 address or group as `srcaddr` and an IPv4 one as `dstaddr`: the other family is `entry not found in datasource`. It takes `any` interfaces and a pool of any type, port block allocation too, while `system nat64` is off and while central NAT is on, which leaves its `ippool` and `poolname` in place. `show` prints `action accept`, and leaves out `logtraffic disable` (6.2.2).
-- A new VDOM, `config vdom` then `edit <name>`, gets a tunnel interface `ssl.<name>` and a `system vdom-property` entry. Its `firewall address6` holds `all`, `none`, and `SSLVPN_TUNNEL_IPv6_ADDR1`. Deleting the VDOM, `delete <name>` under `config vdom`, took both away (6.2.2).
-- A link monitor without `srcintf` is taken, with `this entry does not have source interface, automatically disable update-cascade-interface and update-static-route`. Its probes then follow the routing table, from the address of the interface they leave through, and a failure changes no route. A probe to any address of a loopback's network is answered by the device itself, so it is `alive`. `interval` is in milliseconds, 500 to 3600000, and a name is 35 characters at most. With `addr-mode ipv6`, `show` prints `protocol ping6`, and `source-ip6` after the rest. A change creates the link monitor again, with a new create time (6.2.2).
-- `system pppoe-interface` belongs to each VDOM: under `config global` it is `command parse error`. An entry, at most 15 characters, takes `device`, `username`, `password`, `service-name`, and `ipv6`. It makes a global interface of its own name, `mode pppoe` and `type tunnel`, with `interface` its device, which goes when the entry goes. That interface has `defaultgw enable` at distance 5, but no MTU, no `dns-server-override`, and no flow sampler: `set mtu` and `set dns-server-override` are `command parse error`, and a sampler is `isn't supported on Tunnel interface`. Two entries can share a device, and `device` changes in place. An aggregate with no ports carries one. A port or aggregate takes `set mode pppoe` itself too, but its session then has no name of its own. 6.2.2 has no PPPoE server: `config system pppoe-server` is `command parse error`.
-- A PPPoE interface has `config ipv6` only while its entry has `ipv6 enable`: `command parse error` otherwise. `unset ipv6` hides its IPv6 settings, `autoconf` and `dhcp6-prefix-delegation` among them, and `set ipv6 enable` brings them back as they were. So Circuit turns IPv6 off on the entry alone. With `dhcp6-prefix-delegation enable` it shows `dhcp6-prefix-hint ::/0` (6.2.2).
-- An IPv4 static route takes a PPPoE interface as its `device`, with no gateway. An IPv6 one doesn't, with IPv6 on the session or without: `entry not found in datasource`. Policies of both families, local-in policies, and central SNAT take it. Deleting the entry while a route uses it is refused: `pppoe interface '<name>' is used.` (6.2.2).
-- A dial-up phase 1, `type dynamic`, prints `dpd on-idle` and `dpd-retryinterval 60` unless set, which Circuit writes. It leaves out `assign-ip-from range`, `ipv4-netmask 255.255.255.255`, `dns-mode manual`, and `add-route enable`, its defaults. A client connected only once a firewall policy accepted traffic from the tunnel's interface: a policy with `srcintf "any"` did. Each client gets an instance of the tunnel, `<name>_0` and on, with a route to its address. The device narrowed a client that asked for all its traffic to the phase 2's `src-subnet` and the client's address. A client whose certificate another CA signed stayed `connecting`. Traffic from a client to the FortiGate's own address, a loopback's, was dropped: the tunnel's interface allows no ping (6.2.2).
-- A FortiGate is a dial-up client with `mode-cfg enable` on a static phase 1: it takes an address from the pool, `assigned IPv4 address` in `diagnose vpn ike gateway list`. Its phase 2 then takes no `dst-subnet`, `command parse error`, and asks for all traffic (6.2.2).
-- A user group may not have a RADIUS server's name: `ctest-rae is already used by radius server`. A RADIUS entry's `config accounting-server` takes an entry for each server, with `status enable`, `server`, `secret`, and `port`. The first `show user radius` after entering a VDOM left an accounting server's `set port` out, while later ones printed it, so Circuit refuses another accounting port (6.2.2).
-- `diagnose sys session list` and `clear` work on the whole device in multi-VDOM mode, whichever VDOM the session is in: a list filtered by destination alone showed sessions of four VDOMs. `clear` without a filter cleared every session of the box, the tenants' and the SSH session's that ran it. Each CLI session starts without a filter, so set `diagnose sys session filter` first in the same session (6.2.2).
-- `firewall traffic-class` takes class IDs 2 to 31, `The class-id value 1 must be in the range of 2-31.` A shaping profile's `default-class-id`, a shaping entry's `class-id`, and a shaping policy's `class-id` name an entry of it, or are `entry not found in datasource` (6.2.2).
-- A shaping profile is `type policing` unless set, which drops what passes a class's rate. `type queuing` holds it in the class's queue, and only then do `limit`, `red-probability`, `min`, and `max` exist: a parse error otherwise. `limit` is the queue in packets, 5 to 10000, 1000 unless set, which `show` leaves out, and it is hidden while `red-probability` is not 0. A shaping entry's `priority` is `top`, `critical`, `high`, `medium`, or `low`, `high` unless set. The CLI takes a word's start for the word: `set max 50` set `maximum-bandwidth-percentage` while the profile was `policing` (6.2.2).
-- A shaping profile refuses its shaping entries' guaranteed percents above 100 in all at each entry's `next`, `Sum of 'guaranteed-bandwidth-percentage' of all shaping-entries > 100%`, and discards that entry's change. So the plan changes the entries that lower theirs first (6.2.2).
-- An egress shaping profile shapes only with the interface's `outbandwidth`, in kbit/s. The interface is global, and the profile belongs to its VDOM. Fortinet's 6.2.1 release notes list bug 469798: it doesn't shape offloaded traffic. A link between VDOMs, `type vdom-link`, is not offloaded (`no_ofld_reason: non-npu-intf`), and there a class capped at 10 or 20 kbit/s held 1000-byte pings to it, IPv4 and IPv6 (6.2.2).
-- A shaping policy keeps `tos` only while `tos-mask` is not 0: a `tos` set before the mask is lost, and `show` prints `tos` first. `tos` is the whole byte, so a DSCP is `tos-mask 0xfc` with the DSCP times 4, `0xb8` for EF. It matches IPv6's traffic class the same way (6.2.2).
-- A session takes the first shaping policy that matches its first packet, as `diagnose sys session list` shows with `shaping_policy_id` and `class_id`, and keeps it. Its class holds every packet of it, the replies too: a profile on the interface the replies left through shaped them by the request's class. `diffserv-forward` marks the packets that go the way of the first one, which arrived at the next VDOM with the new DSCP. The firewall's own pings, with `execute ping-options tos lowdelay`, matched no shaping policy and took the profile's `default-class-id` (6.2.2).
-- `execute ping-options tos` takes `default`, `lowdelay`, `throughput`, `reliability`, or `lowcost`, and ignores a number without a word. `adaptive-ping enable` sends the next ping as the reply comes. `execute ping6-options` has no `adaptive-ping`, and its `interval` starts at 1 (6.2.2).
-- A per-IP shaper polices: it drops what passes its rate, and `diagnose firewall shaper per-ip-shaper list` counts the drops. It counts each session, both ways, against the session's source address, `addr=` there (6.2.2).
+- The factory configuration dedicates `mgmt1` and `mgmt2` to management, at `192.168.1.99` and `192.168.2.99`.
+- On the serial console, a line ends at a CR character. The console runs at 9600 bits each second. Thus Circuit reads the sections that it manages in approximately two minutes.
+    - An open session stays logged in after you disconnect. If the session was in `config`, it stays there. Thus the next login must first go out of `config` and log out.
+- A data port can stay `netdev status: down`, with `rx_carrier: 0` in `diagnose hardware deviceinfo nic`, while the other end shows `link-ok`. In this condition, frames get to the switch chip of the port.
+    - A fixed speed does not correct this, in an aggregate or out of one, but a reboot does.
+    - In this condition, `link_status: Up` gives no information, because a port with no cable shows it too.
+- Transparent mode, `set opmode transparent` in `config system settings`, must have a `manageip`: `Attribute 'manageip' MUST be set`. The device accepts a link-local one, such as `169.254.0.1/255.255.255.255`.
+    - The switch to this mode removes the addresses of all interfaces and puts all ports in one bridge. It replaces the static routes with one default gateway.
+    - It deletes the custom services of the factory, which include `ALL`. After that, the device rejects a policy that uses `ALL`: `entry not found in datasource`.
+    - It also adds an empty static route in each family and sets memory logging to on. Thus, after an apply that changes the mode, Circuit makes one more plan.
+- `forward-domain` is available only in transparent mode. In NAT mode, it is `command parse error`. The device bridges VLAN interfaces in the same forward domain. Each frame gets the tag of the interface that it goes out through.
+- The device does not go out of transparent mode with only `set opmode nat`: `IP address must be a class A, B, or C ip`. You must give an address with it.
+- Only one VLAN interface can have a specified VLAN ID and parent. The device rejects a new one with the same pair: `vlanid and underlying interface must be a unique pair`. Thus a rename first deletes the previous interface, and also each route and policy that uses it. Then it creates them again with the new name.
+    - Fortinet's CLI reference has no setting that reserves VLANs.
+- `config system proxy-arp` accepts one entry for each address, with `set interface` and `set ip`. `show` prints it empty when it has no entry.
+- An AS path list accepts all regular expressions with no message, also one that does not compile, `_(6451[2-9]_`.
+    - A `regexp` holds a maximum of 63 characters. The name of an AS path list, a community list, or a route map holds 35.
+    - If the device originates a route, the `set-aspath` of a route map gives it no AS path. This is also true with `set-aspath-action replace`. Thus you can test an AS path match only with routes from a BGP neighbor.
+    - On routes from a RouterOS neighbor, `_` matched a space and the start and end of the path. `{n}`, `{m,n}`, and `{0,0}` counted ASes.
+    - A community list with a `permit` rule for each value matches a route that has one or more of them. An expanded list matches `^64500:[0-9]+$`.
+- If a route map changes, or a list that it uses, the device keeps its previous decisions on the routes that it holds.
+    - The device applied the changed policy to the routes from a neighbor only after `execute router clear bgp ip <neighbor> soft in`. It applied the changed policy to the routes that it sends to the neighbor only after `soft out`.
+    - Without the soft clear, a changed prefix list or route map continued to have no effect after 90 seconds. An AS path list had the same behavior.
+    - The soft clear prints no text and keeps the session up. The device requests the routes of the neighbor again (RFC 2918). A changed announcement goes out in the advertisement interval, 30 seconds.
+    - `ipv6` with the address of an IPv4 neighbor also applied the changed policy to its IPv4 routes.
+    - For a neighbor that is not established, a soft clear prints no text. For an unknown one, it prints `%BGP: Unknown neighbor`.
+    - Thus a plan ends with a soft clear of each neighbor that has a changed policy, in the direction of that policy.
+- A user group must not have the name of a TACACS+ server: `already used by tac_plus server`.
+    - The `source-ip` of a server must be on an interface of its VDOM. If not, it is `not valid source ip`.
+    - In multi-VDOM mode, the servers and the groups are in a VDOM. The `remote-group` of an administrator must be in the VDOM of the administrator. If not, it is `not in admin user's vdom`. Thus the plan creates the wildcard administrator after the steps of the VDOMs, and deletes it before them.
+    - With this administrator, and with servers that the device cannot connect to, the local administrators of the device continue to log in.
+- An OSPF border router announces a default route into a stub area as a type-3 LSA. It does the same into an NSSA with `stub-type no-summary`. The cost of the route is `default-cost`, 10 by default.
+    - Into an NSSA with summaries, it announces no default route until you set `nssa-default-information-originate always`. Then it announces a type-7 LSA at `nssa-default-information-originate-metric`.
+    - `show` does not print the two costs at 10. But it prints the `hello-interval` and `dead-interval` of an interface after you set them, also at their defaults of 10 and 40 seconds.
+- The `config range` of an OSPF area has no cost. A border router announces the range at the largest cost in it, as RFC 2328 specifies. It routes the range to Null (`is a summary, Null`) (6.2.2).
+    - `show` does not print `advertise enable`.
+    - A range accepted a prefix that a different range held until a later line.
+- The neighbors of OSPF are the `config neighbor` of the router. The device puts each one on the link with the network that contains it (6.2.2).
+    - On a point-to-multipoint link, a neighbor must have a cost: `Cost should not be empty for point to multipoint network.`
+    - `point-to-multipoint-non-broadcast` sends hellos only to the neighbors, and `point-to-multipoint` sends them to 224.0.0.5.
+    - By default, these two and `non-broadcast` send a hello at intervals of 30 seconds. If no hello comes from a neighbor, they release it after 120 seconds.
+    - A loopback runs `Network Type LOOPBACK`, for all values of `network-type`. The default priority is 1.
+- An OSPF or OSPFv3 virtual link is an entry of `config virtual-link` in the transit area. Its `peer` is the ID of the far router (6.2.2).
+    - One link of each version came up immediately across one area.
+    - The OSPFv3 link goes out from an IPv6 address of the transit area. In this test, that was the address of a loopback.
+- `redistribute-l2-list` and `redistribute6-l2-list` in `router isis` accept an access list, `router access-list` and `router access-list6`. A prefix list is `entry not found in datasource` (6.2.2).
+    - The rule of an access list matches its prefix and the prefixes in it, unless `exact-match enable` is set. `show` does not print `action permit`.
+    - IS-IS does not accept a link between VDOMs (`type vdom-link`) or the interface of a GRE tunnel: `entry not found in datasource`.
+    - A VLAN interface does not accept such a link as its parent, and a software switch does not accept one as a member.
+- `config system vdom-link`, in `config global`, creates two interfaces in root, with its name and `0` or `1`. While no object uses an interface, `set vdom` moves it to a different VDOM. With `set type ethernet`, OSPF ran between two VDOMs across one of these links (6.2.2).
+- You set the DNS servers and search domains of a router advertisement on each entry of `ip6-prefix-list`, as `rdnss` and `dnssl`. There is no other position for them in 6.2.
+    - `show` prints `rdnss` with a space after the last address. It prints each domain of `dnssl` in its quotation marks.
+    - The device accepts an `ip6-max-interval` below `ip6-min-interval` with no message. Their defaults are 600 and 198, and the default of `ip6-default-life` is 1800.
+- The `prefix-range` of a DHCPv6 server must be in its `subnet`. Its `prefix-length` must be the same as that of the subnet, or longer: `The DHCP6 server prefix ranges must be in the specified subnet`.
+    - The device accepts a subnet that is larger than the network of the interface, such as a /48 on an interface with a /64. It rejects a second server on an interface if the subnets overlap.
+    - `show` prints `lease-time` unless it is 604800. It prints `prefix-range` before `ip-range`, and the two before `dns-server1`.
+    - 6.2.2 holds four DNS servers, and it has no setting for a server that gives no addresses.
+- FortiOS has a maximum of 2 DNS resolvers of each address family (source not known).
+- Without `default-voip-alg-mode kernel-helper-based`, a proxy changes SIP, and the session helpers have no effect on it (source not known).
+- Without `admin-https-redirect disable`, the web interface on HTTP only redirects to HTTPS (source not known).
+- IS-IS has no passive interface: `set passive` in `isis-interface` is `command parse error`.
+    - The entry of a loopback is `network-type loopback`, which `show` prints. On it, `point-to-point` and `broadcast` are a parse error.
+    - `show router isis` prints the `status enable` of an entry, and an empty `config redistribute` and `redistribute6` for each protocol. It does not print `is-type level-1-2` and a metric of 10.
+- IS-IS MD5 gets its key only from a key chain. With `auth-mode-l2 md5`, `set auth-password-l2` is `command parse error`, in `router isis` and in an `isis-interface` entry (6.2.2).
+    - After you unset the mode, `unset auth-keychain-l2` is a parse error too. Thus the plan unsets the key chain first.
+    - The key of a key chain must have `accept-lifetime` and `send-lifetime`. If not, `next` shows `accept-lifetime must be set`.
+    - `show` prints its `key-string` in clear text, which the read redacts, and its number as `edit "1"`.
+    - In the FortiOS 6.2 CLI reference, `auth-mode-l1` and `auth-mode-l2` accept only `password` and `md5`, and the key of a key chain has no algorithm.
+- A policy route, `router policy`, sends the traffic that it matches to a `gateway` and an `output-device`. It has no table or VRF to send it to: `set vrf`, `set table`, and `set routing-table` are `command parse error`. A static route uses the VRF of the interface that it goes out through. Thus there is no table other than the VRFs (6.2.2).
+- `config router bgp` has no `config vrf-leak` on 6.2.2: `command parse error before 'vrf-leak'`. Thus routes cannot go from one VRF to a different VRF. Fortinet's 6.4.0 New Features guide adds it.
+- IS-IS has no BFD: `set bfd` is `command parse error` in `router isis` and in an `isis-interface` entry (6.2.2).
+    - It also has no topologies (RFC 5120): `set multi-topology` and `set topology` are `command parse error`, and `get` in `router isis` shows no such setting.
+    - Fortinet's CLI references up to 7.6 have none of the two.
+- `system ntp`, `system dns`, and `log syslogd setting` have no VRF setting. The traffic that the device originates goes out from the management VDOM, or from `root` (6.2.2).
+    - They also have no setting for the interface that the traffic goes out through: `show full-configuration` shows only a `source-ip`, also for SNMP.
+    - The `user radius` of a VDOM accepts no `vrf-select`, `interface-select-method`, or `interface`: `command parse error`. With the address of an interface in VRF 1 as `source-ip`, its request went out through the route of VRF 0, from that address.
+    - Fortinet's 7.6.1 CLI reference adds `vrf-select` to each.
+- A shaping policy accepts `any` for `srcintf` and `dstintf`, in the two families (6.2.2).
+    - `show` prints the `bandwidth-unit` of a shaper unless it is `kbps`, the default. It prints no `per-policy` on a shared shaper.
+    - The factory configuration has five shapers. All of them but `shared-1M-pipe` print `per-policy enable`.
+- A shaping policy accepts more than one interface in `srcintf`, `set srcintf "ctest-lo1" "ctest-lo2"`, in the two families. `show` prints them as you sent them, after `service`. A `set srcintf` of one interface replaces the list in place (6.2.2, in a test VDOM).
+- In multi-VDOM mode, `get router info bgp summary` at the top prompt is `command parse error`, and `sudo root get router info bgp summary` is `Unknown action 0`. The command runs after `config vdom` and `edit root`. Without BGP there, this command and `get router info6 bgp summary` print no text (6.2.2).
+    - The summary has the format of GNU Zebra. An address that is wider than its column prints on one line, and the other fields print on the next line.
+    - We read the summary only on a device without BGP. Thus the format of the line of a session comes from Fortinet's documentation, not from a device.
+    - A neighbor above its prefix limit has the state `Idle (PfxCt)`. This comes from Fortinet's documentation, and we did not see it on a device.
+- A `firewall ippool` of `type port-block-allocation` prints `block-size`, `num-blocks-per-user`, and `pba-timeout` only when they are not at their defaults. The defaults are 128, 8, and 30 seconds (6.2.2).
+    - Thus the plan uses these defaults for the first two, and the render writes no timeout of 30.
+    - `block-size` accepts 64 to 4096, also 100. `num-blocks-per-user` accepts 1 to 128. `pba-timeout` accepts 3 to 300: `The pba-timeout value 2 must be in the range of 3-300.`
+    - There is no interim log of a block that a user holds: `set pba-interim-log` is `command parse error`.
+    - The name of a pool can contain `/`.
+    - The device logs each block when it gives the block and when it gets the block back. The log IDs are 22015 and 22016, at the level notice, in the FortiOS 6.2 log message reference.
+- `firewall central-snat-map` accepts and prints entries while the `central-nat` of the VDOM is `disable` (6.2.2).
+- `system nat64` is a part of each VDOM (6.2.2).
+    - Its defaults are `status disable`, `always-synthesize-aaaa-record enable`, and the well-known prefix of RFC 6052 as `nat64-prefix`. `show` prints it empty.
+    - `nat64-prefix` accepts a /40, a /64, or an address with bits after its length, with no message. But in Fortinet's CLI reference, it must be a /96. Circuit writes only a /96.
+- A NAT64 policy, `firewall policy64`, accepts an IPv6 address or group as `srcaddr` and an IPv4 one as `dstaddr`. The other family is `entry not found in datasource` (6.2.2).
+    - While `system nat64` is off, the policy accepts `any` interfaces and all types of pool, which include port block allocation. It also accepts them while central NAT is on, which does not change its `ippool` and `poolname`.
+    - `show` prints `action accept`, but not `logtraffic disable`.
+- A new VDOM, `config vdom` then `edit <name>`, gets a tunnel interface `ssl.<name>` and a `system vdom-property` entry (6.2.2).
+    - In `config vdom`, `edit <name>` creates a VDOM if there is none with that name (source not known). Thus Circuit first compares the name with the VDOMs that the device lists.
+    - Its `firewall address6` holds `all`, `none`, and `SSLVPN_TUNNEL_IPv6_ADDR1`.
+    - `delete <name>` in `config vdom` deleted the VDOM and removed the interface and the entry.
+- The device accepts a link monitor without `srcintf`. It then shows `this entry does not have source interface, automatically disable update-cascade-interface and update-static-route` (6.2.2).
+    - Its probes then follow the routing table, from the address of the interface that they go out through. A failure changes no route.
+    - If a probe goes to an address in the network of a loopback, the device replies to it. Thus the monitor is `alive`.
+    - `interval` is in milliseconds, 500 to 3600000, and a name has a maximum of 35 characters.
+    - With `addr-mode ipv6`, `show` prints `protocol ping6`, and `source-ip6` after the other settings.
+    - A change creates the link monitor again, with a new create time.
+- `system pppoe-interface` is a part of each VDOM: in `config global`, it is `command parse error`.
+    - The name of an entry has a maximum of 15 characters. An entry accepts `device`, `username`, `password`, `service-name`, and `ipv6`.
+    - An entry creates a global interface with the same name, `mode pppoe` and `type tunnel`, with `interface` as its device. When you delete the entry, this interface goes too.
+    - That interface has `defaultgw enable` at distance 5, but no MTU, no `dns-server-override`, and no flow sampler. `set mtu` and `set dns-server-override` are `command parse error`, and a sampler is `isn't supported on Tunnel interface`.
+    - Two entries can use the same device, and `device` changes in place. An aggregate with no ports can be the device of an entry.
+    - A port or aggregate also accepts `set mode pppoe`, but its session then has no name.
+    - 6.2.2 has no PPPoE server: `config system pppoe-server` is `command parse error`.
+- A PPPoE interface has `config ipv6` only while its entry has `ipv6 enable`. If not, it is `command parse error` (6.2.2).
+    - After `unset ipv6`, its IPv6 settings are not available. `autoconf` and `dhcp6-prefix-delegation` are two of them. `set ipv6 enable` makes them available again with the same values.
+    - Thus Circuit disables IPv6 only on the entry.
+    - With `dhcp6-prefix-delegation enable`, it shows `dhcp6-prefix-hint ::/0`.
+- An IPv4 static route accepts a PPPoE interface as its `device`, with no gateway (6.2.2).
+    - An IPv6 static route does not, with IPv6 on the session or without it: `entry not found in datasource`.
+    - Policies of the two families, local-in policies, and central SNAT accept it.
+    - The device does not delete the entry while a route uses it: `pppoe interface '<name>' is used.`
+- A dial-up phase 1, `type dynamic`, prints `dpd on-idle` and `dpd-retryinterval 60` by default, which Circuit writes (6.2.2).
+    - `show` does not print its defaults `assign-ip-from range`, `ipv4-netmask 255.255.255.255`, `dns-mode manual`, and `add-route enable`.
+    - A client connected only after a firewall policy accepted traffic from the interface of the tunnel. A policy with `srcintf "any"` was enough.
+    - Each client gets an instance of the tunnel, `<name>_0` and up, with a route to its address.
+    - One client requested a tunnel for all its traffic. The device limited this to the `src-subnet` of the phase 2 and the address of the client.
+    - A client with a certificate that a different CA signed stayed `connecting`.
+    - The device discarded traffic from a client to the address of the FortiGate, which was the address of a loopback. The interface of the tunnel does not accept a ping.
+- A FortiGate is a dial-up client with `mode-cfg enable` on a static phase 1. It gets an address from the pool, `assigned IPv4 address` in `diagnose vpn ike gateway list`. Its phase 2 then accepts no `dst-subnet`, `command parse error`, and requests all traffic (6.2.2).
+- A user group must not have the name of a RADIUS server: `ctest-rae is already used by radius server` (6.2.2).
+    - The `config accounting-server` of a RADIUS entry accepts an entry for each server, with `status enable`, `server`, `secret`, and `port`.
+    - After we entered a VDOM, the first `show user radius` did not print the `set port` of an accounting server, but the `show` commands after that printed it. Thus Circuit rejects a different accounting port.
+    - A RADIUS or TACACS+ entry has a maximum of 3 servers (source not known).
+    - FortiOS 6.2 sends no accounting for administrators (source not known).
+- In multi-VDOM mode, `diagnose sys session list` and `clear` apply to the full device, from all VDOMs (6.2.2).
+    - A list with only a destination in its filter showed sessions of four VDOMs.
+    - `clear` without a filter cleared all sessions of the device. These included the sessions of the tenants, and the SSH session that ran the command.
+    - Each CLI session starts without a filter. Thus set `diagnose sys session filter` first, in the same session.
+- `firewall traffic-class` accepts class IDs 2 to 31: `The class-id value 1 must be in the range of 2-31.` The `default-class-id` of a shaping profile must be the ID of an entry of `firewall traffic-class`. The same is true for the `class-id` of a shaping entry or a shaping policy. If not, the reply is `entry not found in datasource` (6.2.2).
+- By default, a shaping profile is `type policing`, which discards the traffic that is above the rate of a class. `type queuing` holds that traffic in the queue of the class (6.2.2).
+    - `limit`, `red-probability`, `min`, and `max` are available only with `type queuing`. With the other type, they are a parse error.
+    - `limit` is the queue in packets, 5 to 10000. The default is 1000, which `show` does not print. While `red-probability` is not 0, the device does not show `limit`.
+    - The `priority` of a shaping entry is `top`, `critical`, `high`, `medium`, or `low`, and `high` by default.
+    - The CLI accepts the start of a word as the word: `set max 50` set `maximum-bandwidth-percentage` while the profile was `policing`.
+- The total of the guaranteed percentages in a shaping profile cannot be above 100. The device checks this at the `next` of each shaping entry: `Sum of 'guaranteed-bandwidth-percentage' of all shaping-entries > 100%`. It then discards the change of that entry. Thus the plan first changes the entries that decrease their percentage (6.2.2).
+- An egress shaping profile shapes traffic only with the `outbandwidth` of the interface, in kbit/s. The interface is global, and the profile is in its VDOM (6.2.2).
+    - Fortinet's 6.2.1 release notes contain bug 469798: the profile does not shape offloaded traffic.
+    - The device does not offload a link between VDOMs, `type vdom-link` (`no_ofld_reason: non-npu-intf`). There, a class with a limit of 10 or 20 kbit/s held 1000-byte pings to that limit. This was true for IPv4 and IPv6.
+    - NP6 offload ignores the `inbandwidth` of an interface (issue #215 of Circuit).
+- A shaping policy keeps `tos` only while `tos-mask` is not 0. If you set `tos` before the mask, the device does not keep it. But `show` prints `tos` first (6.2.2).
+    - `tos` is the full byte. Thus a DSCP is `tos-mask 0xfc` with the DSCP multiplied by 4, `0xb8` for EF.
+    - The same values match the traffic class of IPv6.
+- A session gets the first shaping policy that matches its first packet, and keeps it. `diagnose sys session list` shows this with `shaping_policy_id` and `class_id` (6.2.2).
+    - Its class contains all packets of the session, which include the replies. A profile on the interface that the replies went out through shaped them by the class of the request.
+    - `diffserv-forward` changes the DSCP of the packets that go in the direction of the first one. These packets came to the next VDOM with the new DSCP.
+    - The pings that the firewall sends, with `execute ping-options tos lowdelay`, matched no shaping policy. They got the `default-class-id` of the profile.
+- `execute ping-options tos` accepts `default`, `lowdelay`, `throughput`, `reliability`, or `lowcost`, and ignores a number with no message. `adaptive-ping enable` sends the next ping when the reply comes. `execute ping6-options` has no `adaptive-ping`, and its `interval` starts at 1 (6.2.2).
+- A per-IP shaper polices. It discards the traffic that is above its rate, and `diagnose firewall shaper per-ip-shaper list` counts the discarded packets. It counts each session, in the two directions, for the source address of the session, `addr=` there (6.2.2).
 - `diagnose netlink intf-class` and `intf-qdisc` are `command parse error` on 6.2.2.
-- `config system np6` holds one entry per NP6 chip, `np6_0` to `np6_3` on a FG-3700D, under `config global` in multi-VDOM mode. `show` prints each chip empty at the factory's settings: the host protection engine off (`enable-shaper disable`) with limits of 5000000 packets per second for TCP SYN, TCP, and UDP, and 1000000 for the rest; the anomaly checks `trap-to-host`, but `allow` for `tcp-syn-fin`, `tcp-no-flag`, `tcp-syn-data`, and `icmp-frag`, and `drop` for the four checksum checks. The engine took every limit at 4000000000 and `enable-shaper enable`, and `unset` gave each back, without a question. So did `ipv6-optendpid drop` on one chip (6.2.2).
-- With the host protection engine on and the same limits on all four chips (`tcpsyn-max` and `udp-max` 60000, `tcp-max` 150000, the rest 10000), `np6_3` alone passed the CPU about one packet a second, on an idle network, for two days. `np6_0` and `np6_2` passed everything. `diagnose npu np6 dce 3` counted the lost ones as `TPE_HPE`: of 500 pings at 100 a second 475 were lost, and the counter rose by 628. New connections through the chip's ports stalled, 20 to 60% of them, and the device's management lost up to 95%. `enable-shaper disable` with the factory's limits cleared it at once, without a restart. The cause is unknown: the chip may do so at any limit, or the limits' unit may not be what the CLI reference says (6.2.2).
-- `diagnose npu np6 anomaly-drop-all <chip>` counts what each anomaly check dropped, for each of the chip's engines (`IHP0` to `HTX1`). A check that hands packets to the CPU counts nothing there. Every counter of the four chips read 0, and stayed 0 with `ipv6-optendpid drop` on `np6_0` for 90 seconds (6.2.2).
-- A DoS policy, `firewall DoS-policy` and `DoS-policy6`, takes one `interface`: `any` is `entry not found in datasource`. Each policy holds the same 18 anomalies in both families, and `show` prints each one's `threshold` even at its default, but not `status disable`, `log disable`, `action pass`, or `quarantine none`. `move` orders the policies. A threshold takes 1 to 2147483647, and `quarantine-expiry` 1m to `364d23h59m`, which `show` prints without the parts that are 0, `1d5m`. `set quarantine attacker` turns `quarantine-log` to `disable`, which `show` prints; `enable` it isn't printed. `tcp_syn_flood` takes `action proxy` in both families (6.2.2, in test VDOMs).
-- A DoS policy on a link between VDOMs counted the pings to the link's own address from the other VDOM, `diagnose ips anomaly list` in its VDOM: `id=icmp_flood ip=192.0.2.5 pps=200`. With `icmp_flood` at 10 packets per second, `action pass` let all 200 adaptive pings through, and `action block` dropped 44 of 200, as an adaptive ping slows when a reply is lost (6.2.2).
-- An address group needs a member: one without is refused at `next`, `Attribute 'member' MUST be set`, in both families. Each VDOM holds the factory's address `none`, 0.0.0.0/32 in `firewall address` and ::/128 in `firewall address6`, which a group takes. A group takes a `comment`, and `append member` adds to its members (6.2.2, in a test VDOM).
-- A custom service of `protocol IP` takes a `protocol-number` of 0 to 254: `The protocol-number value 255 must be in the range of 0-254.` The factory's `ALL` is `protocol IP` with `protocol-number 0`, any protocol. One service serves `firewall policy`, `policy6`, `local-in-policy`, and `local-in-policy6`, and `show` prints it as `set protocol IP` and `set protocol-number 41`. A new entry whose `set` is refused is still saved at `end`, with what took (6.2.2, in a test VDOM).
-- Against a CCR2216 on RouterOS 7.24.6 as its peer, a route-based tunnel with certificates refused what its `user peer` should, both as the end that started IKE and as the one that answered. With `ca` alone, it refused a certificate of another CA, whether the VDOM held that CA or not. With `ca` and `subject "CN=ctest-r1"` under `subject-match value`, it refused `CN=ctest-r2` and `CN=ctest-r11` of the same CA, and a `CN=ctest-r1` of another CA. `diagnose debug application ike -1` showed `certificate validation failed`. As the end that answered, it sent nothing back, so the peer sent its IKE_AUTH again until it gave up. Between two VDOMs of one FortiGate, the same `user peer` had taken those certificates: the other VDOM held each of them as its own (6.2.2).
-- `diagnose vpn ike log-filter name <tunnel>` under `config global` is `command parse error`. Debug output comes to the session that turned it on, between the prompts, so a script that waits for a prompt stops. `diagnose sniffer packet` under `config global` is `command parse error` too, and works in a VDOM, on its interfaces (6.2.2).
-- A route-based tunnel starts its IKE SA by itself, sends it again until the peer answers, and starts it again at once after the peer deletes it: a phase 1's `auto-negotiate` is `enable` unless set, and `show` doesn't print it (6.2.2).
-- A `vpn certificate crl` entry fetches its list from its own VDOM, by that VDOM's routes. One in a test VDOM fetched it through the VDOM's VLAN interface, from that interface's address, as `diagnose sniffer packet` in the VDOM showed. In a VDOM, `get` shows no `update-vdom`, and `set update-vdom` is `command parse error`. The entry fetched its list as soon as it was made, and only `show full-configuration` prints the list. With `update-interval 0`, its default, Fortinet documents a new fetch only once the list expires, and `execute vpn certificate crl import auto <name>` fetches it at once. A list a RouterOS CA publishes with `ca-crl-host` says its next update is a year away. IKE refused a certificate the list revoked with `certificate validation failed`, and `diagnose debug application fnbamd -1` said `Certificate is revoked` (6.2.2).
-- An interface's `tcp-mss` lowers the MSS of each SYN and SYN-ACK that arrives on it and is routed, IPv4 and IPv6, and leaves one that offers less as it is. With 1200 on the interface a SYN came in by and 1300 on the one it left by, the SYN left with 1200 and its SYN-ACK with 1300. With 1480, a SYN of 1460 left as it was. `show` prints the setting once set, and `unset tcp-mss` takes it away (6.2.2). A Fortinet community article says 7.0.1 clamps both ways instead.
-- A DHCP server answers a relayed request from the server, of those on the interface it comes in on, whose network holds the relay's address, `giaddr`. Beside one for another network, the one for the relay's network answered, and alone, the one for another network didn't. A client asking on that interface itself got no address from a server for a relay's network, and got one from a server for the interface's own. A server's `ip-range` may lie outside its interface's network. There is no setting for the relay's own address: `set relay-agent` is `command parse error` (6.2.2). Fortinet's 7.4 CLI reference adds `relay-agent`.
-- A DHCP server whose range overlaps one another server of its interface holds is refused at `next`: `object set operator error, -526 discard the setting`. So the plan knows a server by its interface, gateway, and mask, not its number, and deletes a server that goes before it creates or changes any (6.2.2).
-- A link between VDOMs, `type vdom-link`, takes no DHCP relay and is no DHCP client: `set dhcp-relay-service` and `set mode dhcp` are `command parse error`. A VLAN interface on an NP6 link, such as `npu3_vlink0`, takes both. An interface of a VDOM other than the management VDOM has no `dns-server-override`, even in `mode dhcp`: `command parse error`, and the device's DNS servers stayed as they were (6.2.2).
-- A `firewall ippool` of `type fixed-port-range` takes no `startport`, `endport`, or `port-per-user`: `command parse error`. The 32 addresses of `100.64.0.0/27` on 2 pool addresses took 16 each, in address order. `diagnose firewall ippool-fixed-range list natip <pool address>` gave each a share of 3776 ports from 5117, the last ending at 65532 (6.2.2). Fortinet's fixed port range algorithm gives a session a port past its share once the share is full.
-- A DHCP or DHCPv6 server has no RADIUS setting: `get` in an entry lists none, and `set radius-server` is `command parse error` (6.2.2). Fortinet's CLI references up to 7.6 have none either.
-- An interface answers what its `allowaccess` lists in the VRF it is in. SSH on an interface in VRF 1 answered another VDOM through it, and asked for a password. `execute ssh` takes no IPv6 address, and `execute telnet` none either (6.2.2).
-- In multi-VDOM mode an administrator whose profile has `scope vdom`, the default, logs in only through an interface of its own VDOM. One of root, through the management VDOM's interface, was refused, and the management VDOM's event log said `because of invalid user name`. With `set scope global` it logged in there, with `vdom "root"` still set. A profile changes scope while an administrator uses it (6.2.2).
-- A profile's permission groups are `none` until set. `sysgrp`, `netgrp`, `loggrp`, `fwgrp`, and `utmgrp` also take `custom`, which opens `config sysgrp-permission` (`admin`, `upd`, `cfg`, `mnt`), `netgrp-permission` (`cfg`, `packet-capture`, `route-cfg`), and the others. While a group isn't `custom`, `config sysgrp-permission` is `command parse error`. `set sysgrp read` hides its parts and keeps them: `set sysgrp custom` brings them back. `show` prints `scope global` first, and a part only when it isn't `none`, `netgrp-permission` before `sysgrp-permission` (6.2.2).
-- What each permission opens, as `execute ?` listed it for test administrators: `cfg` of `sysgrp` at `read-write` opens `execute reboot` and `shutdown`, and also `erase-disk`, `disconnect-admin-session`, `ha`, `date`, and `time`. `mnt` at `read-write` opens `backup`, `restore`, and `revision`, and `diagnose sys vd list`. `upd` opens the `update-` commands, `route-cfg` `execute router`. `diagnose sniffer packet` comes with `fwgrp` at `read-write`, and `packet-capture none` doesn't stop it. With `fwgrp custom`, even its four parts at `read-write`, the sniffer is `command parse error before 'sniffer'`, and so are `config firewall ippool`, `shaper traffic-shaper`, and `traffic-class` (6.2.2).
-- A profile has no permission for `diagnose`, `execute ssh`, or `execute telnet`: `set system-diagnostics`, `set cli-diagnose`, and `set system-execute-ssh` are `command parse error`. In a VDOM, `execute ?` listed `ssh` and `telnet` for a read-only profile too. A profile enters `config` only where it may write: read-only's `config firewall address` is `command parse error before 'firewall'`. Read-only's `diagnose sniffer packet` and `diagnose sys vd list` are `command parse error`, and so is `diagnose sys session` for both read-only and an operator (6.2.2). Fortinet's 6.4.0 CLI reference adds `system-diagnostics`, and its 7.2 New Features guide adds `system-execute-ssh` and `system-execute-telnet` in 7.2.1.
-- An administrator whose profile isn't `super_admin` can't `show` one whose is: `node_check_object fail! for name supertako`. `get system admin` lists every name. `show` prints each secret it reads as `ENC` and a value, to a read-only profile too, such as a RADIUS server's `secret`. `private-data-encryption` is `disable` out of the box, and Fortinet's advisory FG-IR-19-007 says such values are encrypted with a key built into FortiOS unless it is enabled (6.2.2).
+- `config system np6` holds one entry for each NP6 chip, `np6_0` to `np6_3` on a FG-3700D. In multi-VDOM mode, it is in `config global` (6.2.2). `show` prints each chip empty at the factory settings:
+    - The host protection engine is off (`enable-shaper disable`). Its limits are 5000000 packets each second for TCP SYN, TCP, and UDP, and 1000000 for the other types.
+    - Most of the anomaly checks are `trap-to-host`. But `tcp-syn-fin`, `tcp-no-flag`, `tcp-syn-data`, and `icmp-frag` are `allow`, and the four checksum checks are `drop`.
+    - The four checksum checks accept only `drop` and `trap-to-host`, which sends a packet to the CPU.
+    - The engine accepted all limits at 4000000000 and `enable-shaper enable`, and `unset` set each one back, without a question. The same was true for `ipv6-optendpid drop` on one chip.
+    - In the FortiOS 6.2.2 CLI reference, the limits of the engine are 10000 to 4000000000 packets each second.
+    - `firewall.malformed` drops an IPv6 packet with a multicast source, or with an unspecified or loopback destination, because RFC 4291 does not permit them.
+    - The IPv4 options that Circuit drops are those of RFC 7126, sections 4.3 to 4.7. RFC 7126 keeps the unknown options and the security options.
+    - The IPv6 option that Circuit drops is that of RFC 9288, section 4.4.13. RFC 9288 permits the other options.
+    - A SYN with data, urgent data to port 139, and a fragmented ICMP message are legal. Thus Circuit does not drop them.
+- We enabled the host protection engine with the same limits on all four chips (6.2.2). The limits were 60000 for `tcpsyn-max` and `udp-max`, 150000 for `tcp-max`, and 10000 for the other limits.
+    - One chip, `np6_3`, let only approximately one packet each second through to the CPU, on an idle network, for two days. `np6_0` and `np6_2` let all packets through.
+    - `diagnose npu np6 dce 3` counted the discarded packets as `TPE_HPE`. Of 500 pings at 100 each second, 475 did not come through, and the counter increased by 628.
+    - From 20 to 60% of the new connections through the ports of the chip did not continue. Of the management traffic of the device, up to 95% did not come through.
+    - `enable-shaper disable` with the factory limits corrected this immediately, without a restart.
+    - We do not know the cause. Possibly, the chip does this at each limit. Possibly, the unit of the limits is not the unit in the CLI reference.
+- `diagnose npu np6 anomaly-drop-all <chip>` counts the packets that each anomaly check discarded, for each engine of the chip (`IHP0` to `HTX1`). If a check sends packets to the CPU, it counts none there. All counters of the four chips were 0. They stayed 0 with `ipv6-optendpid drop` on `np6_0` for 90 seconds (6.2.2).
+- A DoS policy, `firewall DoS-policy` and `DoS-policy6`, accepts one `interface`: `any` is `entry not found in datasource` (6.2.2, in test VDOMs).
+    - Each policy holds the same 18 anomalies in the two families. `show` prints the `threshold` of each one, also at its default. It does not print `status disable`, `log disable`, `action pass`, or `quarantine none`.
+    - `move` changes the sequence of the policies.
+    - A threshold accepts 1 to 2147483647. `quarantine-expiry` accepts 1m to `364d23h59m`. `show` prints it without the parts that are 0, `1d5m`.
+    - For a threshold of 0, the device shows `The threshold value 0 must be in the range of 1-2147483647.`
+    - `set quarantine attacker` sets `quarantine-log` to `disable`, which `show` prints. It does not print `enable`.
+    - `tcp_syn_flood` accepts `action proxy` in the two families.
+- A DoS policy on a link between VDOMs counted the pings from the other VDOM to the address of the link (6.2.2).
+    - `diagnose ips anomaly list` in its VDOM showed `id=icmp_flood ip=192.0.2.5 pps=200`.
+    - With `icmp_flood` at 10 packets each second, `action pass` let all 200 adaptive pings through.
+    - `action block` discarded 44 of 200, because an adaptive ping becomes slower when a reply does not come.
+- An address group must have a member. In IPv4 and IPv6, the device rejects a group without one at `next`: `Attribute 'member' MUST be set` (6.2.2, in a test VDOM).
+    - Each VDOM holds the factory address `none`, which a group accepts. It is 0.0.0.0/32 in `firewall address` and ::/128 in `firewall address6`.
+    - A group accepts a `comment`, and `append member` adds to its members.
+- A custom service of `protocol IP` accepts a `protocol-number` of 0 to 254: `The protocol-number value 255 must be in the range of 0-254.` (6.2.2, in a test VDOM).
+    - The factory service `ALL` is `protocol IP` with `protocol-number 0`, which is all protocols.
+    - You can use one service in `firewall policy`, `policy6`, `local-in-policy`, and `local-in-policy6`. `show` prints it as `set protocol IP` and `set protocol-number 41`.
+    - If the device rejects a `set` in a new entry, it saves the entry at `end` with the settings that it accepted.
+- A CCR2216 on RouterOS 7.24.6 was the peer of a route-based tunnel with certificates. The tunnel rejected the certificates that its `user peer` must reject. This was true when it started IKE and when it replied (6.2.2).
+    - With only `ca`, it rejected a certificate of a different CA. This was true when the VDOM held that CA and when it did not.
+    - With `ca` and `subject "CN=ctest-r1"`, and with `subject-match value`, it rejected `CN=ctest-r2` and `CN=ctest-r11` of the same CA. It also rejected a `CN=ctest-r1` of a different CA.
+    - `diagnose debug application ike -1` showed `certificate validation failed`.
+    - When the tunnel was the end that replied, it sent no message back. Thus the peer sent its IKE_AUTH again until the peer stopped.
+    - In an earlier test, between two VDOMs of one FortiGate, the same `user peer` accepted those certificates. The other VDOM held each of them as its certificate.
+- `diagnose vpn ike log-filter name <tunnel>` in `config global` is `command parse error` (6.2.2).
+    - Debug output comes to the session that enabled it, between the prompts. Thus a script that waits for a prompt stops.
+    - `diagnose sniffer packet` in `config global` is `command parse error` too. It runs in a VDOM, on the interfaces of that VDOM.
+- A route-based tunnel starts its IKE SA without a command, and sends the request again until the peer replies. After the peer deletes the IKE SA, the tunnel immediately starts it again. By default, the `auto-negotiate` of a phase 1 is `enable`, and `show` does not print it (6.2.2).
+- A `vpn certificate crl` entry fetches its list from its VDOM, through the routes of that VDOM (6.2.2).
+    - An entry in a test VDOM fetched its list through the VLAN interface of the VDOM, from the address of that interface. `diagnose sniffer packet` in the VDOM showed this.
+    - In a VDOM, `get` shows no `update-vdom`, and `set update-vdom` is `command parse error`.
+    - The entry fetched its list immediately after we made it. Only `show full-configuration` prints the list.
+    - With `update-interval 0`, the default, the device fetches the list again only when the list expires, as Fortinet's documentation shows. `execute vpn certificate crl import auto <name>` fetches it immediately.
+    - A list that a RouterOS CA publishes with `ca-crl-host` shows that its next update is after one year.
+    - IKE rejected a certificate that the list revoked with `certificate validation failed`. `diagnose debug application fnbamd -1` showed `Certificate is revoked`.
+- The `tcp-mss` of an interface decreases the MSS of each SYN and SYN-ACK that comes in on it and that the device routes. This is true for IPv4 and IPv6. If the MSS is less than the setting, it does not change (6.2.2).
+    - A SYN came in through an interface with 1200 and went out through an interface with 1300. The SYN went out with 1200 and its SYN-ACK with 1300.
+    - With 1480, a SYN of 1460 went out without a change.
+    - `show` prints the setting after you set it, and `unset tcp-mss` removes it.
+    - In a Fortinet community article, 7.0.1 is different, because it clamps in the two directions.
+- A DHCP server replies to a relayed request when its network contains the address of the relay, `giaddr`. The device examines only the servers on the interface that the request comes in on (6.2.2).
+    - When there was also a server for a different network, the server for the network of the relay replied. When there was only the server for the different network, it did not reply.
+    - A client sent a request directly on that interface. It got no address from a server for the network of a relay. It got one from a server for the network of the interface.
+    - The `ip-range` of a server can be out of the network of its interface.
+    - There is no setting for the address of the relay: `set relay-agent` is `command parse error`. Fortinet's 7.4 CLI reference adds `relay-agent`.
+- The device rejects a DHCP server at `next` if its range overlaps the range of a different server on its interface: `object set operator error, -526 discard the setting`. Thus the plan identifies a server by its interface, gateway, and mask, not by its number. It deletes the servers that go before it creates or changes other servers (6.2.2).
+- A link between VDOMs, `type vdom-link`, accepts no DHCP relay and is no DHCP client: `set dhcp-relay-service` and `set mode dhcp` are `command parse error` (6.2.2).
+    - A VLAN interface on an NP6 link, such as `npu3_vlink0`, accepts the two.
+    - An interface of a VDOM that is not the management VDOM has no `dns-server-override`, also in `mode dhcp`: `command parse error`. The DNS servers of the device did not change.
+- A `firewall ippool` of `type fixed-port-range` accepts no `startport`, `endport`, or `port-per-user`: `command parse error` (6.2.2).
+    - The 32 addresses of `100.64.0.0/27` on 2 pool addresses used 16 each, in the sequence of the addresses.
+    - `diagnose firewall ippool-fixed-range list natip <pool address>` gave each one a range of 3776 ports from 5117. The last port of the last range was 65532.
+    - When the range of an address is full, Fortinet's fixed port range algorithm gives a session a port that is not in it.
+- A DHCP or DHCPv6 server has no RADIUS setting: `get` in an entry shows none, and `set radius-server` is `command parse error` (6.2.2). Fortinet's CLI references up to 7.6 also have none.
+- An interface gives the services in its `allowaccess` in the VRF that it is in. SSH on an interface in VRF 1 replied to a different VDOM through it, and requested a password. `execute ssh` and `execute telnet` accept no IPv6 address (6.2.2).
+- In multi-VDOM mode, the default for a profile is `scope vdom`. An administrator with such a profile can log in only through an interface of their VDOM (6.2.2).
+    - The device rejected an administrator of root through the interface of the management VDOM. The event log of the management VDOM showed `because of invalid user name`.
+    - With `set scope global`, this administrator logged in there. The setting `vdom "root"` did not change.
+    - A profile can change its scope while an administrator uses it.
+- By default, the permission groups of a profile are `none` (6.2.2).
+    - `sysgrp`, `netgrp`, `loggrp`, `fwgrp`, and `utmgrp` also accept `custom`. This makes `config sysgrp-permission` (`admin`, `upd`, `cfg`, `mnt`), `netgrp-permission` (`cfg`, `packet-capture`, `route-cfg`), and the other groups available.
+    - While a group is not `custom`, `config sysgrp-permission` is `command parse error`.
+    - After `set sysgrp read`, its parts are not available, but the device keeps them. `set sysgrp custom` makes them available again.
+    - `show` prints `scope global` first, and `netgrp-permission` before `sysgrp-permission`. It prints a part only when it is not `none`.
+- For test administrators, `execute ?` showed the commands that each permission makes available (6.2.2):
+    - `cfg` of `sysgrp` at `read-write` gives `execute reboot` and `shutdown`. It also gives `erase-disk`, `disconnect-admin-session`, `ha`, `date`, and `time`.
+    - `mnt` at `read-write` gives `backup`, `restore`, and `revision`, and `diagnose sys vd list`.
+    - `upd` gives the `update-` commands, and `route-cfg` gives `execute router`.
+    - `diagnose sniffer packet` comes with `fwgrp` at `read-write`, and `packet-capture none` does not stop it.
+    - With `fwgrp custom`, the sniffer is `command parse error before 'sniffer'`, also when its four parts are at `read-write`. The same is true for `config firewall ippool`, `shaper traffic-shaper`, and `traffic-class`.
+- A profile has no permission for `diagnose`, `execute ssh`, or `execute telnet`: `set system-diagnostics`, `set cli-diagnose`, and `set system-execute-ssh` are `command parse error` (6.2.2).
+    - In a VDOM, `execute ?` showed `ssh` and `telnet` for a read-only profile too.
+    - A profile enters `config` only where it can write: `config firewall address` of a read-only profile is `command parse error before 'firewall'`.
+    - `diagnose sniffer packet` and `diagnose sys vd list` of a read-only profile are `command parse error`. The same is true for `diagnose sys session`, for a read-only profile and for an operator.
+    - Fortinet's 6.4.0 CLI reference adds `system-diagnostics`. Its 7.2 New Features guide adds `system-execute-ssh` and `system-execute-telnet` in 7.2.1.
+- If the profile of an administrator is not `super_admin`, they cannot `show` an administrator with that profile: `node_check_object fail! for name supertako`. `get system admin` shows all names (6.2.2).
+    - `show` prints each secret that it reads as `ENC` and a value, also to a read-only profile. An example is the `secret` of a RADIUS server.
+    - By default, `private-data-encryption` is `disable`. In Fortinet's advisory FG-IR-19-007, FortiOS encrypts such values with a key that is a part of FortiOS, unless `private-data-encryption` is on.
+- An SNMP community and the key of a key chain print in clear text (source not known). `show` prints the name of a community as `set name` in `config system snmp community`, and a `get` of that table prints it as `name:`. Only the command shows that this name is a secret.
+- There is no full test of these settings on a device:
+    - Strict source checks were not sent to a device, because they change all interfaces of the VDOM.
+    - We tested only the ranges of the NetFlow timeouts.
+    - The device accepted syslog through TLS. There was no collector to show if the device checks the certificate.
+    - We did not test a DHCP server on an interface in a VRF.
+    - The device accepted Option 82 on a relay. There was no relayed request to show what the device adds.
+    - The device accepted a leak of IS-IS routes between levels. No route showed the result.
+    - The device accepted a PPPoE client. No session came up, because there was no PPPoE server.
+    - The device accepted a shaping policy with more than one interface in `srcintf`. No session showed its class.
+    - The device accepted a NAT64 policy. No traffic went through it, and no host sent a request to the DNS server.
+    - No host showed the result of a delegated prefix on FortiOS 6.2.

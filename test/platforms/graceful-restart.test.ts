@@ -1,29 +1,25 @@
-// Graceful restart on a BGP session (RFC 4724). Tested on a QFX5100 on Junos 21.4R3 and a FG-3700D on FortiOS 6.2.2 (TRAPS.md): each plan after the commit was empty.
-
 import { expect, test } from "bun:test";
 import type { Device, Neighbor } from "../../src/model";
 import { Platforms } from "../../src/platforms";
 import { Fixtures } from "../fixtures";
 
-/** A fixture's device with these neighbors added. */
 function withNeighbors(fixture: string, neighbors: Record<string, Neighbor>): Device {
     const device = Fixtures.device(fixture);
     const bgp = device.routing!.bgp!;
     return { ...device, routing: { ...device.routing, bgp: { ...bgp, neighbors: { ...bgp.neighbors, ...neighbors } } } };
 }
 
-/** A session with Hurricane Electric. */
-const he: Neighbor = { address: "203.0.113.1", remote_as: 6939, graceful_restart: true };
+const HURRICANE_ELECTRIC: Neighbor = { address: "203.0.113.1", remote_as: 6939, graceful_restart: true };
 
-test("RouterOS refuses it: every session offers it with a restart time of 0, and no setting changes that", () => {
-    const device = withNeighbors("edge-router--edge-01", { "hurricane-electric": { ...he } });
+test("RouterOS rejects graceful restart, because all its sessions give a restart time of 0 and no setting changes that", () => {
+    const device = withNeighbors("edge-router--edge-01", { "hurricane-electric": { ...HURRICANE_ELECTRIC } });
 
     expect(Platforms.get("routeros").unsupported(device)).toContain(
-        "routing.bgp.neighbors.hurricane-electric.graceful_restart, RouterOS 7.24 offers it on every session with a restart time of 0, so its neighbors drop its routes at once when it restarts, and no setting changes that"
+        "routing.bgp.neighbors.hurricane-electric.graceful_restart: RouterOS 7.24 has it on each session with a restart time of 0, and no setting changes that. Thus, when the router restarts, its neighbors immediately remove its routes. Remove graceful_restart."
     );
 });
 
-test("Junos turns it on for the whole router, so it is refused on only some neighbors and beside OSPF", () => {
+test("Junos enables graceful restart for all of the router, thus it rejects the setting on only some neighbors or with OSPF", () => {
     const junos = Platforms.get("junos");
     const base = Fixtures.device("platforms--example-aggregation-switch");
     const all: Device = {
@@ -31,7 +27,13 @@ test("Junos turns it on for the whole router, so it is refused on only some neig
         routing: {
             ...base.routing,
             ospf: undefined,
-            bgp: { asn: 64500, neighbors: { "hurricane-electric": he, arelion: { ...he, address: "203.0.113.9", remote_as: 1299 } } },
+            bgp: {
+                asn: 64500,
+                neighbors: {
+                    "hurricane-electric": HURRICANE_ELECTRIC,
+                    arelion: { ...HURRICANE_ELECTRIC, address: "203.0.113.9", remote_as: 1299 },
+                },
+            },
         },
     };
 
@@ -43,24 +45,24 @@ test("Junos turns it on for the whole router, so it is refused on only some neig
             .filter((line) => line.includes("graceful-restart"))
     ).toEqual(["set routing-options graceful-restart"]);
 
-    const some = withNeighbors("platforms--example-aggregation-switch", { "hurricane-electric": he });
+    const some = withNeighbors("platforms--example-aggregation-switch", { "hurricane-electric": HURRICANE_ELECTRIC });
     const others = Object.keys(base.routing!.bgp!.neighbors!).join(", ");
     expect(junos.unsupported(some)).toEqual(
         expect.arrayContaining([
-            `routing.bgp.neighbors.hurricane-electric.graceful_restart, but not on ${others}: Junos turns it on for every session at once. Set it on every neighbor or on none`,
+            `routing.bgp.neighbors.hurricane-electric.graceful_restart: These neighbors do not have it: ${others}. Junos sets it for all sessions together. Write it on all neighbors or on none.`,
         ])
     );
 
     const ospf: Device = { ...all, routing: { ...all.routing, ospf: { areas: { "0.0.0.0": { interfaces: { loopback: {} } } } } } };
     expect(junos.unsupported(ospf)).toContain(
-        "routing.bgp.neighbors.hurricane-electric.graceful_restart with routing.ospf, Junos turns graceful restart on for OSPF too"
+        "routing.bgp.neighbors.hurricane-electric.graceful_restart: The device also runs routing.ospf, and Junos sets graceful restart for OSPF too. Remove graceful_restart."
     );
 });
 
-test("FortiOS turns it on for the router and asks for it from each neighbor that has it, in each of its families", () => {
+test("FortiOS enables graceful restart for the router and for each neighbor that has it, in each family of the neighbor", () => {
     const device = withNeighbors("platforms--example-firewall", {
-        "hurricane-electric": he,
-        "hurricane-electric-v6": { ...he, address: "2001:db8::1" },
+        "hurricane-electric": HURRICANE_ELECTRIC,
+        "hurricane-electric-v6": { ...HURRICANE_ELECTRIC, address: "2001:db8::1" },
         arelion: { address: "203.0.113.9", remote_as: 1299 },
     });
     const rendered = Platforms.get("fortios").render(device);
@@ -74,7 +76,6 @@ test("FortiOS turns it on for the router and asks for it from each neighbor that
     expect(entry("203.0.113.9")).not.toContain("graceful");
 });
 
-// What the FG-3700D printed for a neighbor with graceful restart and a prefix limit that only warns, its address replaced.
 const PRINTED_BGP = `config router bgp
     set as 64500
     set graceful-restart enable
@@ -93,7 +94,7 @@ const PRINTED_BGP = `config router bgp
     end
 end`;
 
-test("FortiOS reads both back as the device printed them", () => {
+test("FortiOS reads the two settings as the device printed them", () => {
     const fortios = Platforms.get("fortios");
     const device: Device = {
         name: "example-firewall",
@@ -101,7 +102,12 @@ test("FortiOS reads both back as the device printed them", () => {
         platform: "fortios",
         model: "FG-3700D",
         connection: { host: "192.0.2.10", user: "admin" },
-        routing: { bgp: { asn: 64500, neighbors: { "hurricane-electric": { ...he, max_prefixes: { limit: 1000, warn_only: true } } } } },
+        routing: {
+            bgp: {
+                asn: 64500,
+                neighbors: { "hurricane-electric": { ...HURRICANE_ELECTRIC, max_prefixes: { limit: 1000, warn_only: true } } },
+            },
+        },
     };
     const rendered = fortios.render(device);
     const start = rendered.indexOf("config router bgp\n");

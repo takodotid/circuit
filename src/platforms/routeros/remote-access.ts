@@ -1,5 +1,3 @@
-// IPsec remote access is a pool, a profile, a proposal, a mode config, a policy group, a passive peer, and its identity, all of the entry's name. The group holds a policy template for each traffic selector, from which IKE makes each client's policy.
-
 import { Address } from "../../core/address";
 import type { Device, IpsecRemoteAccess } from "../../model";
 import { RouterOsIpsec } from "./ipsec";
@@ -7,22 +5,16 @@ import type { RouterOsRender } from "./render";
 import { RouterOsSyntax } from "./syntax";
 
 export class RouterOsRemoteAccess {
-    /** The RADIUS servers' service for IPsec's EAP. */
     private static readonly SERVICE = "ipsec";
 
-    /** The mode config every RouterOS has, which a remote access can't be named. */
     private static readonly REQUEST_ONLY = "request-only";
 
-    /** The length a client's address takes, as one host alone (RFC 7296 §3.15.1). */
     private static readonly HOST_LENGTH = 32;
 
     static entries(device: Device): [string, IpsecRemoteAccess][] {
         return RouterOsSyntax.entries(device.services?.ipsec_remote_access);
     }
 
-    /**
-     * Each remote access as the export prints it. The peer waits for clients on `local_address`, and its identity gives each one the mode config. RouterOS narrows what a client asks to `split-include` alone. It takes any address a template holds as a client's own, so the templates hold the pool exactly (TRAPS.md).
-     */
     static render(render: RouterOsRender, device: Device): void {
         for (const [name, access] of RouterOsRemoteAccess.entries(device)) {
             const [first, last] = access.pool;
@@ -30,7 +22,6 @@ export class RouterOsRemoteAccess {
             render.add("/ip pool", "add", { name, ranges: `${first}-${last}` });
             render.add("/ip ipsec profile", "add", RouterOsIpsec.profile(name, access.ike));
             render.add("/ip ipsec proposal", "add", RouterOsIpsec.proposal(name, access.esp));
-            // Without `system-dns=no`, the clients get the router's own DNS servers.
             render.add("/ip ipsec mode-config", "add", {
                 "address-pool": name,
                 "address-prefix-length": RouterOsRemoteAccess.HOST_LENGTH,
@@ -72,33 +63,36 @@ export class RouterOsRemoteAccess {
         }
     }
 
-    /** What RouterOS 7.24 can't express, and names its other entries take. */
     static unsupported(device: Device): string[] {
         const found: string[] = [];
         const entries = RouterOsRemoteAccess.entries(device);
 
         for (const [name] of entries.slice(1))
-            found.push(`services.ipsec_remote_access.${name}: Circuit runs one remote access on a RouterOS router, as tested. Write one`);
+            found.push(
+                `services.ipsec_remote_access.${name}: Circuit supports only one remote access on a RouterOS router, because only one was tested. Write one.`
+            );
         if (entries.length && RouterOsIpsec.fastPath(device))
-            found.push("services.ipsec_remote_access beside a fast_path rule, whose flows skip IPsec's policies: take fast_path off");
+            found.push(
+                "services.ipsec_remote_access with a fast_path rule: The flows of that rule skip the IPsec policies. Remove fast_path."
+            );
 
         for (const [name, access] of entries) {
             const where = `services.ipsec_remote_access.${name}`;
             if (name === RouterOsIpsec.BUILT_IN || name === RouterOsRemoteAccess.REQUEST_ONLY)
-                found.push(`${where}: the name of an IPsec entry RouterOS has itself, which the remote access's take. Write another name`);
+                found.push(`${where}: RouterOS has an IPsec entry with this name. Write a different name.`);
             if (device.firewall?.ipsec?.[name])
                 found.push(
-                    `${where}, named as firewall.ipsec.${name}: RouterOS names the IPsec entries of each after it. Give each its own name`
+                    `${where}: The name is also in firewall.ipsec.${name}, and the IPsec entries of each get that name. Give each a different name.`
                 );
             for (const group of ["dhcp_server", "pppoe_server"] as const)
                 if (device.services?.[group]?.[name])
                     found.push(
-                        `${where}, named as services.${group}.${name}: RouterOS names the address pool of each after it. Give each its own name`
+                        `${where}: The name is also in services.${group}.${name}, and the address pool of each gets that name. Give each a different name.`
                     );
 
             if (access.traffic_selectors.length > 1)
                 found.push(
-                    `${where}.traffic_selectors holds ${access.traffic_selectors.length}: RouterOS narrows a client that asks for all its traffic to the first alone (TRAPS.md). Write one prefix that holds them`
+                    `${where}.traffic_selectors with ${access.traffic_selectors.length} entries: If a client requests all traffic, RouterOS gives it only the first selector. Write one prefix that contains them all.`
                 );
             found.push(...RouterOsIpsec.ikeGaps(where, access.ike), ...RouterOsIpsec.localGaps(where, access.local_address, device));
             if (!access.radius) found.push(...RouterOsIpsec.caGaps(where, access.ca_certificate, device));

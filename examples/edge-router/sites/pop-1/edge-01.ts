@@ -1,8 +1,6 @@
-// The edge router: BGP with an IP transit and an internet exchange, filtered on the way in and on the way out.
-// Hurricane Electric and DE-CIX stand for your own transit and exchange. The addresses are documentation ranges, so use the ones your providers give you.
-
 import { as64500 } from "../../circuit";
 
+// Replace the documentation addresses with the addresses that your providers give you.
 export default as64500.device({
     name: "edge-01",
     site: "pop-1",
@@ -17,7 +15,6 @@ export default as64500.device({
         users: { operator: { role: "admin", password: secret("EDGE_01_PASSWORD") } },
     },
     management: { allow: ["10.0.0.0/24"], ssh: {} },
-    // Flow records of what crosses the transit and the exchange. A long flow is reported every minute, not only when it ends.
     monitoring: {
         flow_export: {
             protocol: "netflow-v9",
@@ -28,7 +25,6 @@ export default as64500.device({
         },
     },
 
-    // Loose uRPF drops what arrives from an address no route covers, such as a bogon, or from a prefix routed to a blackhole. RouterOS checks IPv4 only, in one mode for the whole router, so every interface with an IPv4 address says the same.
     interfaces: {
         ethernet: {
             "1g-1": { description: "Management", addresses: ["10.0.0.1/24"], urpf: { ipv4: "loose" } },
@@ -48,7 +44,6 @@ export default as64500.device({
         },
         // #endregion outside-vlans
         // #region edge-acl
-        // In the switch chip, before a packet reaches the router's CPU: nothing from outside may claim our addresses or private ones.
         acls: {
             edge: [
                 { description: "Our own space", if: { vlan: ["transit", "exchange"], src: as64500.prefixes.ours.v4 }, then: "drop" },
@@ -60,7 +55,6 @@ export default as64500.device({
 
     routing: {
         router_id: "203.0.113.2",
-        // A route for each block we announce, so it is in the table even when nothing inside it is up.
         static_routes: [
             { prefix: as64500.prefixes.ours.v4, blackhole: true, description: "Originate" },
             { prefix: as64500.prefixes.ours.v6, blackhole: true, description: "Originate" },
@@ -75,7 +69,6 @@ export default as64500.device({
                     description: "Hurricane Electric",
                     role: "provider",
                     max_prefixes: 1_200_000,
-                    // The transit is one hop away, so GTSM drops BGP packets from anywhere farther (RFC 5082).
                     ttl_security: true,
                     import_policy: "transit-import",
                     export_policy: "export",
@@ -113,13 +106,11 @@ export default as64500.device({
         policies: {
             // #region local-pref
             sanity: presets.bgp_sanity,
-            // A route from the exchange beats the same route from the transit: the higher local preference wins.
             "transit-import": [
                 { call: "sanity" },
                 { description: "Bogons", if: { prefix_set: "bogons-v4" }, then: "reject" },
                 { description: "Bogons", if: { prefix_set: "bogons-v6" }, then: "reject" },
                 { description: "Bogon ASNs", if: { as_path_contains: presets.bogon_asns }, then: "reject" },
-                // Over 100 ASes, the NLNOG BGP Filter Guide's safe limit: such a path is overdone prepending, or an attack.
                 { description: "Long AS paths", if: { as_path_length: { min: 101 } }, then: "reject" },
                 { if: { prefix_set: "ours" }, then: "reject" },
                 { communities: "import" },
@@ -174,7 +165,6 @@ export default as64500.device({
         },
         interface_sets: { uplinks: ["transit", "exchange"] },
         // #region cgnat
-        // The access network's subscribers have shared addresses (RFC 6598). Each one always leaves as the same address of our pool, with the same block of ports, so an abuse report's address and port name one subscriber (RFC 7422).
         nat: {
             source: [
                 {
@@ -191,7 +181,6 @@ export default as64500.device({
     },
 
     // #region marking
-    // Our DiffServ domain begins at the transit and the exchange (RFC 2475): a DSCP set by another network is not ours to trust. Calls with our voice carrier get EF, and their signaling CS5, as RFC 4594 gives them. The first rule that matches marks a packet.
     qos: {
         marking: [
             {
@@ -220,7 +209,6 @@ export default as64500.device({
                 then: { dscp: "cs5" },
             },
             { description: "Everything else from outside", if: { in_interface_set: "uplinks" }, then: { dscp: "cs0" } },
-            // The off-site copies go over IPv6 alone, below best effort (RFC 8622), so they never slow the subscribers down.
             {
                 description: "Off-site backups",
                 if: { family: "ipv6", src_address_set: "backup-servers", out_interface: "transit" },

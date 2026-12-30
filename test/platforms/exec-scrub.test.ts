@@ -1,9 +1,7 @@
-// `circuit exec` prints what a command answers. A device's stored credentials stay hidden there, as in a read.
-
 import { expect, test } from "bun:test";
 import { Platforms } from "../../src/platforms";
 
-test("VRP hides a reversible cipher on any line, also one a read doesn't know", () => {
+test("VRP redacts a cipher that a person can decrypt on all lines, also on a line that a read does not know", () => {
     const vrp = Platforms.get("vrp");
     const output = [
         " isis authentication-mode hmac-sha256 key-id 5 cipher %^%#Ab1;cD2%^%#",
@@ -16,7 +14,7 @@ test("VRP hides a reversible cipher on any line, also one a read doesn't know", 
     expect(shown).toContain("key-id 5 cipher <redacted>");
 });
 
-test("Junos hides a $9$ cipher and an encrypted password", () => {
+test("Junos redacts a `$9$` cipher and an encrypted password", () => {
     const junos = Platforms.get("junos");
     const output = [
         'set system login user netops authentication encrypted-password "$6$salt$hash"',
@@ -28,7 +26,7 @@ test("Junos hides a $9$ cipher and an encrypted password", () => {
     expect(shown).not.toContain("$6$salt$hash");
 });
 
-test("FortiOS hides an ENC cipher and a key, also one over several lines", () => {
+test("FortiOS redacts an ENC cipher and a key, also when the key is on more than one line", () => {
     const fortios = Platforms.get("fortios");
     const output = [
         "    set password ENC SH2nlSm9QL9tapcHPXIqAXvX7vBJuuqu",
@@ -45,7 +43,7 @@ test("FortiOS hides an ENC cipher and a key, also one over several lines", () =>
     expect(shown).toContain("set comments ENCRYPTED is not a cipher");
 });
 
-test("FortiOS hides an SNMP community's name, which is its password, and no other name", () => {
+test("FortiOS redacts the name of an SNMP community, because it is the password, and redacts no other name", () => {
     const fortios = Platforms.get("fortios");
     const shown = [
         "config system snmp community",
@@ -76,16 +74,15 @@ test("FortiOS hides an SNMP community's name, which is its password, and no othe
     expect(fortios.scrubOutput!("name                : port1", "get system interface port1")).toContain("port1");
 });
 
-test("Raisecom ROS hides an SNMPv3 user's localized keys", () => {
+test("Raisecom ROS redacts the keys of an SNMPv3 user", () => {
     const raisecom = Platforms.get("raisecom-ros");
     const shown = raisecom.scrubOutput!("snmp-server user netops authkey sha 0a1b2c3d privkey  aes128 4e5f6a7b\n");
     expect(shown).not.toContain("0a1b2c3d");
     expect(shown).not.toContain("4e5f6a7b");
 });
 
-test("EOS hides each key the switch prints, and leaves a word such as password or key in free text", () => {
+test("EOS redacts each key that the switch prints, and does not change a word such as `password` or `key` in free text", () => {
     const eos = Platforms.get("eos");
-    // Each line with the secret it holds.
     const secrets = [
         ["username netops privilege 15 role network-admin secret sha512 $6$salt$hash", "$6$salt$hash"],
         ["enable password sha512 $6$enable$hash", "$6$enable$hash"],

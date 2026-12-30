@@ -19,7 +19,6 @@ import { FortiOsShaping } from "./shaping";
 import { FortiOsTcpMss } from "./tcp-mss";
 import { FortiOsVdoms } from "./vdoms";
 
-/** The fields of a match that may hold a list or an interface set before Circuit writes them out. */
 type ListedMatch = {
     src?: unknown;
     dst?: unknown;
@@ -30,11 +29,14 @@ type ListedMatch = {
 };
 
 export class FortiOsUnsupported {
-    /** The longest name the platform takes for an interface, and for an address or service. */
     private static readonly NAME_LENGTH = { interface: 15, object: 79 } as const;
 
-    /** Names the platform keeps for interfaces of its own. */
     private static readonly RESERVED_INTERFACES = new Set(["any", "modem", "ssl.root"]);
+
+    private static readonly ROUTED_PORTS = "FortiOS routes all ports, and does not switch. Remove it.";
+    private static readonly POLICY_OFFLOAD =
+        "FortiOS offloads traffic for each policy, and not for each interface. Remove hardware_offload.";
+    private static readonly PREFIX_AND_SET = "One side has a prefix and an address set. Write only one of the two.";
 
     static of(device: Device): string[] {
         const found: string[] = [];
@@ -43,7 +45,7 @@ export class FortiOsUnsupported {
         found.push(...FortiOsUnsupported.managementGaps(device));
         found.push(...FortiOsUnsupported.interfaceGaps(device));
         const { tpid, innerVlans } = Derive.stackedTags(device);
-        for (const where of [...tpid, ...innerVlans]) found.push(`${where}, which only RouterOS builds for now`);
+        for (const where of [...tpid, ...innerVlans]) found.push(`${where}: Circuit builds this only on RouterOS at this time. Remove it.`);
         found.push(...FortiOsIpsec.gaps(device));
         found.push(...FortiOsPppoe.gaps(device));
         found.push(...FortiOsRemoteAccess.gaps(device));
@@ -51,11 +53,10 @@ export class FortiOsUnsupported {
         found.push(...FortiOsUnsupported.staticGaps(device));
         found.push(...FortiOsRouting.gaps(device));
         found.push(...FortiOsUnsupported.firewallGaps(device));
-        // A custom service takes 0 to 254, and the factory's `ALL` is protocol number 0: any protocol (6.2.2).
         for (const { where, match } of Derive.protocolMatches(device)) {
-            if (match.protocol === 0) found.push(`${where}.if.protocol 0, which a FortiOS service takes as any protocol`);
+            if (match.protocol === 0) found.push(`${where}.if.protocol 0: A FortiOS service reads 0 as all protocols. Remove protocol.`);
             if (match.protocol === Derive.LAST_PROTOCOL)
-                found.push(`${where}.if.protocol ${Derive.LAST_PROTOCOL}: a FortiOS service takes 0 to 254`);
+                found.push(`${where}.if.protocol ${Derive.LAST_PROTOCOL}: A FortiOS service accepts only 0 to 254. Remove protocol.`);
         }
         found.push(...FortiOsTcpMss.gaps(device));
         found.push(...FortiOsNat64.gaps(device));
@@ -64,41 +65,42 @@ export class FortiOsUnsupported {
         found.push(...FortiOsUnsupported.serviceGaps(device));
 
         for (const field of ["stp", "dhcp_snooping", "arp_inspection", "ra_guard"] as const)
-            if (device.switching?.[field]) found.push(`switching.${field}, ports are routed`);
-        // Fortinet's CLI reference has no setting that reserves VLANs.
+            if (device.switching?.[field]) found.push(`switching.${field}: ${FortiOsUnsupported.ROUTED_PORTS}`);
         if (device.switching?.reserved_vlans)
-            found.push("switching.reserved_vlans, which FortiOS has no setting for: it routes a port without reserved VLANs");
+            found.push("switching.reserved_vlans: FortiOS has no reserved VLANs for its routed ports. Remove it.");
         for (const [name, vlan] of Object.entries(device.switching?.vlans ?? {}))
-            if (vlan?.private_vlan) found.push(`switching.vlans.${name}.private_vlan, ports are routed`);
+            if (vlan?.private_vlan) found.push(`switching.vlans.${name}.private_vlan: ${FortiOsUnsupported.ROUTED_PORTS}`);
         found.push(...FortiOsUnsupported.transparentGaps(device));
         found.push(...FortiOsVdoms.gaps(device));
 
         for (const [name, iface] of Object.entries(device.interfaces?.vlan_interface ?? {})) {
-            if (iface?.mac) found.push(`interfaces.vlan_interface.${name}.mac, which only RouterOS sets for now`);
+            if (iface?.mac)
+                found.push(`interfaces.vlan_interface.${name}.mac: Circuit sets this only on RouterOS at this time. Remove mac.`);
         }
         const vrfs = device.routing?.vrfs ?? {};
-        if (Object.keys(vrfs).length > FortiOsRender.VRFS) found.push(`routing.vrfs, at most ${FortiOsRender.VRFS}`);
+        if (Object.keys(vrfs).length > FortiOsRender.VRFS)
+            found.push(`routing.vrfs: FortiOS accepts a maximum of ${FortiOsRender.VRFS} VRFs. Remove the others.`);
 
         for (const [name, vrf] of Object.entries(vrfs)) {
-            if (vrf?.description) found.push(`routing.vrfs.${name}.description, the platform numbers a VRF and keeps no description`);
+            if (vrf?.description)
+                found.push(
+                    `routing.vrfs.${name}.description: On FortiOS, a VRF has only a number, and no description. Remove description.`
+                );
         }
-        if (device.routing?.mpls) found.push("routing.mpls, FortiOS has no MPLS");
-        for (const where of Derive.l3vpn(device)) found.push(`${where}, L3VPN: FortiOS has no MPLS`);
-        // No `config system evpn`, and no EVPN on a VXLAN or a BGP neighbor (TRAPS.md).
-        for (const where of Derive.evpn(device)) found.push(`${where}, EVPN: FortiOS 6.2 has none. EVPN over VXLAN needs 7.4`);
-        for (const where of Derive.vpls(device)) found.push(`${where}, a VPLS: FortiOS has no MPLS`);
-        // A service answers on the interfaces of its VRF, but what the device sends itself has no VRF setting (TRAPS.md).
+        if (device.routing?.mpls) found.push("routing.mpls: FortiOS has no MPLS. Remove mpls.");
+        for (const where of Derive.l3vpn(device)) found.push(`${where}, L3VPN: FortiOS has no MPLS. Remove it.`);
+        for (const where of Derive.evpn(device))
+            found.push(`${where}, EVPN: FortiOS 6.2 has no EVPN. FortiOS 7.4 adds EVPN with VXLAN. Remove it.`);
+        for (const where of Derive.vpls(device)) found.push(`${where}, a VPLS: FortiOS has no MPLS. Remove it.`);
         for (const { where } of Derive.serviceVrfs(device))
             if (!/^(management|monitoring\.snmp)\./.test(where))
-                found.push(`${where}, FortiOS 6.2 has no VRF setting for it: vrf-select comes in 7.6.1`);
+                found.push(`${where}: FortiOS 6.2 has no VRF setting for this. FortiOS 7.6.1 adds vrf-select. Remove vrf.`);
         if (device.monitoring?.snmp?.vrf && device.monitoring.snmp.traps)
             found.push(
-                "monitoring.snmp.traps, beside monitoring.snmp.vrf: FortiOS 6.2 has no VRF setting for traps, only a source address"
+                "monitoring.snmp.traps with monitoring.snmp.vrf: FortiOS 6.2 has a source address for traps, but no VRF setting. Remove one of the two."
             );
 
-        // Tested on a FG-3700D on FortiOS 6.2.2, in NAT mode, with the management VDOM and BFD on a route in a VRF. FortiOsRouting.gaps refuses BFD on a multihop BGP session, and tables beside the main one, which the device has none of.
         found.push(...Derive.untested(device, ["bfd-timers", "static-route-bfd", "multihop-bfd", "management-vdom", "routing-tables"]));
-        // FortiOsRouting.gaps refuses a range's cost, which the device has no setting for, and imports between VRFs, which it has none of. FortiOsShaping.gaps refuses a rate for each prefix.
         found.push(
             ...Derive.unbuilt(device, [
                 "tcp-mss",
@@ -124,24 +126,23 @@ export class FortiOsUnsupported {
             const where = `qos.marking[${index}]`;
             found.push(...FortiOsUnsupported.listGaps(where, rule.if));
             if ((rule.if?.src && rule.if.src_address_set) || (rule.if?.dst && rule.if.dst_address_set))
-                found.push(`${where}.if, a prefix and a set on one side`);
+                found.push(`${where}.if: ${FortiOsUnsupported.PREFIX_AND_SET}`);
         });
 
         return found;
     }
 
-    /**
-     * Transparent mode leaves out every address but one IPv4 management address outside the bridges, routing beyond static routes for it, NAT, and DHCP. Without a management address the device answers no service.
-     */
     private static transparentGaps(device: Device): string[] {
         if (!FortiOsNames.isTransparent(device)) return [];
 
         const found: string[] = [];
-        const where = "in transparent mode, which a bridge needs";
+        const where = "in transparent mode, which a bridge must have";
         const management = FortiOsNames.transparentManagement(device);
 
         if (device.connection.host && device.connection.host !== (management && Address.host(management.address)))
-            found.push(`connection.host, ${where}: only the management address, one IPv4 address outside the bridges`);
+            found.push(
+                `connection.host, ${where}: The device replies only on its management address, one IPv4 address that is not on a bridge. Write that address.`
+            );
 
         const holders = [
             ...Derive.ports(device).map(([name, port]) => [`interfaces.ethernet.${name}`, name, port.addresses] as const),
@@ -152,35 +153,45 @@ export class FortiOsUnsupported {
 
         for (const [path, name, addresses] of holders) {
             const extra = (addresses ?? []).filter(
-                (entry) => !(typeof entry === "string" && management && name === management.name && entry === management.address)
+                (entry) => !(typeof entry === "string" && name === management?.name && entry === management.address)
             );
-            if (extra.length) found.push(`${path}.addresses, ${where}: one IPv4 address in all, outside the bridges, for management`);
+            if (extra.length)
+                found.push(
+                    `${path}.addresses, ${where}: The device has only one address, an IPv4 management address that is not on a bridge. Remove the other addresses.`
+                );
         }
 
         const routing = device.routing;
-        if (routing?.bgp || routing?.ospf) found.push(`routing, ${where}: static routes only`);
-        if (routing?.bfd) found.push(`routing.bfd, ${where}: BFD is tested in NAT mode only`);
+        if (routing?.bgp || routing?.ospf) found.push(`routing, ${where}: The device has only static routes. Remove bgp and ospf.`);
+        if (routing?.bfd) found.push(`routing.bfd, ${where}: We tested BFD only in NAT mode. Remove bfd.`);
 
         for (const [index, route] of (routing?.static_routes ?? []).entries()) {
             const at = `routing.static_routes[${index}]`;
-            if (!management) found.push(`${at}, ${where}: a route needs the management address`);
+            if (!management)
+                found.push(
+                    `${at}, ${where}: A route must have a management address on the device. Write an IPv4 address on an interface that is not in a bridge.`
+                );
             if (!route.next_hop || Address.family(route.next_hop) !== "ipv4" || route.interface || route.blackhole || route.vrf)
-                found.push(`${at}, ${where}: only an IPv4 next hop, for the management address`);
-            if (route.bfd) found.push(`${at}.bfd, ${where}: BFD is tested in NAT mode only`);
+                found.push(
+                    `${at}, ${where}: A route can have only an IPv4 next hop, for the management address. Write only prefix and next_hop.`
+                );
+            if (route.bfd) found.push(`${at}.bfd, ${where}: We tested BFD only in NAT mode. Remove bfd.`);
         }
 
-        if (device.firewall?.nat) found.push(`firewall.nat, ${where}`);
+        if (device.firewall?.nat) found.push(`firewall.nat, ${where}: Circuit does not build this at this time. Remove nat.`);
         for (const group of ["dhcp_server", "dhcpv6_server"] as const)
-            if (Object.keys(device.services?.[group] ?? {}).length) found.push(`services.${group}, ${where}`);
+            if (Object.keys(device.services?.[group] ?? {}).length)
+                found.push(`services.${group}, ${where}: Circuit does not build this at this time. Remove it.`);
 
         if (!management) {
+            const noAddress =
+                "The device has no management address, and cannot reply. Write an IPv4 address on an interface that is not in a bridge.";
             const services = device.management ?? {};
             for (const service of ["ssh", "telnet", "http", "https", "api", "api_tls"] as const) {
-                if (services[service]) found.push(`management.${service}, ${where}: the device has no management address to answer on`);
+                if (services[service]) found.push(`management.${service}, ${where}: ${noAddress}`);
             }
-            if (device.monitoring?.snmp) found.push(`monitoring.snmp, ${where}: the device has no management address to answer on`);
-            if (services.native_protocol)
-                found.push(`management.native_protocol, ${where}: the device has no management address to answer on`);
+            if (device.monitoring?.snmp) found.push(`monitoring.snmp, ${where}: ${noAddress}`);
+            if (services.native_protocol) found.push(`management.native_protocol, ${where}: ${noAddress}`);
         }
 
         return found;
@@ -191,25 +202,33 @@ export class FortiOsUnsupported {
         const system = device.system ?? {};
 
         if (system.timezone && !FortiOsRender.zoneOf(system.timezone))
-            found.push(`system.timezone ${system.timezone}, the platform has no zone for it`);
-        if (system.release_channel) found.push("system.release_channel, the platform's firmware has no release channel to follow");
+            found.push(
+                `system.timezone ${system.timezone}: Circuit has no FortiOS zone number for this timezone. Write a different timezone.`
+            );
+        if (system.release_channel) found.push("system.release_channel: FortiOS has no release channel. Remove it.");
         if (device.monitoring?.transceivers !== undefined)
-            found.push("monitoring.transceivers, the platform reads optics without being told");
+            found.push("monitoring.transceivers: FortiOS always monitors its transceivers, and has no setting for this. Remove it.");
         if (system.ip_stack?.syn_cookies)
-            found.push("system.ip_stack.syn_cookies, the platform has a SYN proxy per DoS policy, not SYN cookies");
+            found.push(
+                "system.ip_stack.syn_cookies: FortiOS has no SYN cookies. It has a SYN proxy in each DoS policy. Use firewall.flood_limits."
+            );
 
         const local = system.logging?.local;
         if (local?.files !== undefined || local?.lines_per_file !== undefined) {
-            found.push("system.logging.local.files and lines_per_file, logs kept in memory do not rotate into files");
+            found.push(
+                "system.logging.local.files and lines_per_file: The device keeps its logs in memory, and not in files. Remove the two keys."
+            );
         }
 
         if ((device.monitoring?.syslog?.length ?? 0) > FortiOsMonitoring.COLLECTORS)
-            found.push(`monitoring.syslog, at most ${FortiOsMonitoring.COLLECTORS} collectors`);
+            found.push(`monitoring.syslog: FortiOS accepts a maximum of ${FortiOsMonitoring.COLLECTORS} collectors. Remove the others.`);
 
         const servers = system.dns?.servers ?? [];
         for (const family of ["ipv4", "ipv6"] as const) {
             if (servers.filter((server) => Address.family(server) === family).length > FortiOsRender.RESOLVERS.device) {
-                found.push(`system.dns.servers, at most ${FortiOsRender.RESOLVERS.device} of each family`);
+                found.push(
+                    `system.dns.servers: FortiOS accepts a maximum of ${FortiOsRender.RESOLVERS.device} servers of each address family. Remove the others.`
+                );
             }
         }
 
@@ -220,22 +239,27 @@ export class FortiOsUnsupported {
         const found: string[] = [];
         const management = device.management ?? {};
 
-        if (management.api || management.api_tls) found.push("management.api and api_tls, the API is served by management.https");
-        if (management.ftp) found.push("management.ftp, the platform has no FTP service");
-        if (management.console) found.push("management.console, the console logs in with the device's users");
-        if (management.privilege_password) found.push("management.privilege_password, the platform has no privileged mode");
+        if (management.api || management.api_tls)
+            found.push("management.api and api_tls: The API of FortiOS uses the port of management.https. Write management.https.");
+        if (management.ftp) found.push("management.ftp: FortiOS has no FTP service. Remove ftp.");
+        if (management.console) found.push("management.console: The console of FortiOS uses the users of the device. Remove console.");
+        if (management.privilege_password) found.push("management.privilege_password: FortiOS has no privileged mode. Remove it.");
         if (management.native_protocol?.interfaces?.length)
-            found.push("management.native_protocol.interfaces, FortiManager access runs over IP only");
-        if (management.native_protocol?.port) found.push("management.native_protocol.port, FortiManager access listens on 541");
+            found.push(
+                "management.native_protocol.interfaces: The access for FortiManager uses only IP. Use allow to set a limit on the sources."
+            );
+        if (management.native_protocol?.port)
+            found.push("management.native_protocol.port: The access for FortiManager always uses port 541. Remove port.");
         if (management.ssh?.auth_retries)
-            found.push("management.ssh.auth_retries, the platform counts failed logins per source, not per connection");
+            found.push(
+                "management.ssh.auth_retries: FortiOS counts incorrect logins for each source, and not for each connection. Remove auth_retries."
+            );
 
         for (const [name, user] of Object.entries(device.monitoring?.snmp?.users ?? {})) {
             if (user.auth === "sha256")
-                found.push(`monitoring.snmp.users.${name}.auth sha256, the platform authenticates with SHA1 or MD5`);
+                found.push(`monitoring.snmp.users.${name}.auth sha256: FortiOS 6.2 has only SHA1 and MD5 for SNMP. Write one of these.`);
         }
 
-        // A community and a user each send their traps to one port.
         const ports = new Map<string, number | undefined>();
         (device.monitoring?.snmp?.traps ?? []).forEach((target, index) => {
             const sender = target.user ?? (target.community && Secrets.referenceOf(target.community));
@@ -243,21 +267,22 @@ export class FortiOsUnsupported {
 
             if (ports.has(sender) && ports.get(sender) !== target.port)
                 found.push(
-                    `monitoring.snmp.traps[${index}].port, unlike another receiver of its community or user: each has one trap port`
+                    `monitoring.snmp.traps[${index}].port: On FortiOS, a community or a user has only one trap port, and a different receiver has a different port. Write the same port.`
                 );
             ports.set(sender, target.port);
         });
 
         for (const [name, user] of Object.entries(device.system?.users ?? {})) {
             if ((user?.ssh_keys?.length ?? 0) > FortiOsRender.SSH_KEYS)
-                found.push(`system.users.${name}.ssh_keys, at most ${FortiOsRender.SSH_KEYS}`);
+                found.push(
+                    `system.users.${name}.ssh_keys: FortiOS accepts a maximum of ${FortiOsRender.SSH_KEYS} keys for a user. Remove the others.`
+                );
         }
 
         found.push(...FortiOsUnsupported.aaaGaps(device));
         return found;
     }
 
-    /** The servers share one entry: at most three, with one source address and one login port. FortiOS 6.2 sends no accounting for administrators. */
     private static aaaGaps(device: Device): string[] {
         const found: string[] = [];
         const aaa = device.system?.aaa;
@@ -265,26 +290,28 @@ export class FortiOsUnsupported {
 
         const remote = FortiOsRender.AAA.remote;
         if (device.system?.users?.[remote])
-            found.push(`system.users.${remote}, with system.aaa the platform keeps the name for the users a server accepts`);
+            found.push(
+                `system.users.${remote}, with system.aaa: Circuit uses this name for the users that a server accepts. Write a different name.`
+            );
 
-        const noAccounting = "FortiOS 6.2 sends no accounting for administrators";
-        if (aaa.accounting_events) found.push(`system.aaa.accounting_events, ${noAccounting}`);
+        const noAccounting = "FortiOS 6.2 sends no accounting for administrators. Remove it.";
+        if (aaa.accounting_events) found.push(`system.aaa.accounting_events: ${noAccounting}`);
 
         const kind = aaa.tacacs ? "tacacs" : "radius";
         const servers: readonly RadiusServer[] = aaa.tacacs ?? aaa.radius ?? [];
         if (servers.length > FortiOsRender.AAA_SERVERS)
-            found.push(
-                `system.aaa.${kind}, more than ${FortiOsRender.AAA_SERVERS} servers: the platform asks at most ${FortiOsRender.AAA_SERVERS}`
-            );
+            found.push(`system.aaa.${kind}: FortiOS accepts a maximum of ${FortiOsRender.AAA_SERVERS} servers. Remove the others.`);
 
         const differ = (field: "source_address" | "auth_port") => new Set(servers.map((server) => server[field])).size > 1;
         if (differ("source_address"))
-            found.push(`system.aaa.${kind} source_address, the platform sends to every server from one address: write the same on each`);
+            found.push(
+                `system.aaa.${kind} source_address: FortiOS sends to all servers from one address. Write the same address on each server.`
+            );
         if (differ("auth_port"))
-            found.push(`system.aaa.${kind} auth_port, the platform sends to every server on one port: write the same on each`);
+            found.push(`system.aaa.${kind} auth_port: FortiOS sends to all servers on one port. Write the same port on each server.`);
 
         servers.forEach((server, index) => {
-            if (server.acct_port !== undefined) found.push(`system.aaa.${kind}[${index}].acct_port, ${noAccounting}`);
+            if (server.acct_port !== undefined) found.push(`system.aaa.${kind}[${index}].acct_port: ${noAccounting}`);
         });
 
         return found;
@@ -300,14 +327,12 @@ export class FortiOsUnsupported {
             Object.values(device.interfaces?.vlan_interface ?? {}).flatMap((iface) => (iface ? [iface.vlan] : []))
         );
 
-        // A VLAN's description is dropped, as `switching.vlans` says: the platform knows a VLAN by its number, and a VLAN interface holds a description of its own.
-
         for (const [name, port] of Derive.ports(device)) {
             const where = `interfaces.ethernet.${name}`;
             const speedClass = name.split("-")[0]!;
             if (port.speed && !FortiOsRender.SPEEDS[speedClass]?.[port.speed])
-                found.push(`${where}.speed ${port.speed}, not in a ${speedClass} cage`);
-            if (port.fec) found.push(`${where}.fec, not built yet`);
+                found.push(`${where}.speed ${port.speed}: A ${speedClass} cage does not have this speed. Write a different speed.`);
+            if (port.fec) found.push(`${where}.fec: Circuit does not build this on FortiOS at this time. Remove fec.`);
 
             for (const field of [
                 "access_vlan",
@@ -319,15 +344,15 @@ export class FortiOsUnsupported {
                 "dhcp_trusted",
                 "ra_trusted",
             ] as const) {
-                if (port[field] !== undefined) found.push(`${where}.${field}, ports are routed`);
+                if (port[field] !== undefined) found.push(`${where}.${field}: ${FortiOsUnsupported.ROUTED_PORTS}`);
             }
 
-            if (port.hardware_offload !== undefined)
-                found.push(`${where}.hardware_offload, offload is decided per policy, which can match many interfaces`);
+            if (port.hardware_offload !== undefined) found.push(`${where}.hardware_offload: ${FortiOsUnsupported.POLICY_OFFLOAD}`);
 
             if (port.in_lag) {
                 for (const field of ["addresses", "mtu", "vrrp", "vrf", "lldp", "trunk_vlans", "ipv6_ra", "ingress_acl"] as const) {
-                    if (port[field] !== undefined) found.push(`${where}.${field}, a LAG member takes its settings from the LAG`);
+                    if (port[field] !== undefined)
+                        found.push(`${where}.${field}: A port in a LAG uses the settings of the LAG. Write ${field} on the LAG.`);
                 }
             }
 
@@ -344,26 +369,27 @@ export class FortiOsUnsupported {
             const where = `interfaces.${kind}.${name}`;
 
             if (kind === "wireguard") {
-                found.push(`${where}, a wireguard: the platform has no WireGuard`);
+                found.push(`${where}, a wireguard: FortiOS has no WireGuard. Use interfaces.ipsec.`);
                 continue;
             }
             if (kind === "pseudowire") {
-                found.push(`${where}, a pseudowire: FortiOS has no MPLS`);
+                found.push(`${where}, a pseudowire: FortiOS has no MPLS. Remove it.`);
                 continue;
             }
 
             if (name.length > FortiOsUnsupported.NAME_LENGTH.interface)
-                found.push(`${where}, a name longer than ${FortiOsUnsupported.NAME_LENGTH.interface} characters`);
+                found.push(
+                    `${where}: The name of an interface has a maximum of ${FortiOsUnsupported.NAME_LENGTH.interface} characters on FortiOS. Write a shorter name.`
+                );
             if (ports.has(name) || FortiOsUnsupported.RESERVED_INTERFACES.has(name))
-                found.push(`${where}, a name the platform gives a port of its own`);
-            // FortiOsPppoe.gaps checks the rest of a PPPoE client.
+                found.push(`${where}: FortiOS uses this name for one of its interfaces. Write a different name.`);
             if (kind === "pppoe_client") continue;
-            if (iface.hardware_offload !== undefined)
-                found.push(`${where}.hardware_offload, offload is decided per policy, which can match many interfaces`);
+            if (iface.hardware_offload !== undefined) found.push(`${where}.hardware_offload: ${FortiOsUnsupported.POLICY_OFFLOAD}`);
 
             if (kind === "lag") {
                 const lag = iface as Lag;
-                if (lag.id !== undefined) found.push(`${where}.id, the platform names a LAG by its key`);
+                if (lag.id !== undefined)
+                    found.push(`${where}.id: On FortiOS, the key of a LAG is its name, and a LAG has no number. Remove id.`);
                 for (const field of [
                     "access_vlan",
                     "native_vlan",
@@ -374,7 +400,8 @@ export class FortiOsUnsupported {
                     "dhcp_trusted",
                     "ra_trusted",
                 ] as const) {
-                    if (lag[field] !== undefined) found.push(`${where}.${field}, LAGs are routed`);
+                    if (lag[field] !== undefined)
+                        found.push(`${where}.${field}: FortiOS routes all LAGs, and does not switch. Remove ${field}.`);
                 }
 
                 found.push(...FortiOsUnsupported.trunkGaps(where, name, lag.trunk_vlans, vlanInterfaces, device));
@@ -383,55 +410,58 @@ export class FortiOsUnsupported {
             if (kind === "vlan_interface") {
                 const vlan = (iface as VlanInterface).vlan;
                 if (!FortiOsRender.vlanParent(device, vlan))
-                    found.push(`${where}, VLAN ${vlan} must be carried tagged by exactly one port or LAG`);
+                    found.push(
+                        `${where}: Exactly one port or LAG must have VLAN ${vlan} in its trunk_vlans. Write the VLAN on only that port or LAG.`
+                    );
             }
 
             if (kind === "loopback") {
-                if (iface.mtu !== undefined) found.push(`${where}.mtu, a loopback has no MTU of its own`);
-                if (iface.vrrp?.length) found.push(`${where}.vrrp, a loopback runs no VRRP`);
+                if (iface.mtu !== undefined) found.push(`${where}.mtu: A loopback on FortiOS has no MTU setting. Remove mtu.`);
+                if (iface.vrrp?.length) found.push(`${where}.vrrp: A loopback on FortiOS has no VRRP. Remove vrrp.`);
             }
 
-            // `Derive.evpn` refuses a VXLAN segment in EVPN above.
             if ((kind === "gre" || kind === "vxlan") && !(kind === "vxlan" && (iface as Vxlan | EvpnVxlan).evpn)) {
                 const tunnel = iface as Gre | Vxlan;
                 if (!FortiOsNames.holderOf(device, tunnel.local_address))
-                    found.push(`${where}.local_address, no interface holds ${tunnel.local_address}`);
+                    found.push(
+                        `${where}.local_address: No interface has the address ${tunnel.local_address}. Write the address of an interface.`
+                    );
                 if (Address.family(tunnel.local_address) !== Address.family(tunnel.remote_address))
-                    found.push(`${where}, endpoints of two families`);
-                if (tunnel.vrrp?.length) found.push(`${where}.vrrp, on a tunnel`);
-                if (tunnel.ipv6_ra) found.push(`${where}.ipv6_ra, on a tunnel`);
+                    found.push(`${where}: The two ends of the tunnel must be of the same address family. Write addresses of one family.`);
+                if (tunnel.vrrp?.length) found.push(`${where}.vrrp: A tunnel cannot have VRRP. Remove vrrp.`);
+                if (tunnel.ipv6_ra) found.push(`${where}.ipv6_ra: Circuit does not build this on a tunnel. Remove ipv6_ra.`);
             }
 
             if (kind === "gre") {
                 for (const entry of iface.addresses ?? []) {
                     if (typeof entry !== "string" && Address.family(Address.host(entry.address)) === "ipv6")
-                        found.push(`${where}.addresses, a peer on an IPv6 address`);
+                        found.push(`${where}.addresses: FortiOS has no peer for an IPv6 address. Write only the address.`);
                 }
 
                 const ipv4 = (iface.addresses ?? []).filter(
                     (entry) => Address.family(Address.host(typeof entry === "string" ? entry : entry.address)) === "ipv4"
                 );
                 if (ipv4.some((entry) => typeof entry === "string"))
-                    found.push(`${where}.addresses, an IPv4 address on a tunnel takes its peer`);
-                if (ipv4.length > 1) found.push(`${where}.addresses, one IPv4 address`);
+                    found.push(`${where}.addresses: An IPv4 address on a tunnel must have a peer. Write address and peer_address.`);
+                if (ipv4.length > 1)
+                    found.push(`${where}.addresses: FortiOS accepts only one IPv4 address on a tunnel. Remove the others.`);
             }
 
             found.push(...FortiOsUnsupported.routedGaps(where, iface, kind === "gre" || kind === "ipsec"));
         }
 
-        // LLDP runs on ports and aggregates; a VLAN interface has no LLDP settings.
         const lldp = device.switching?.lldp;
         if (lldp && typeof lldp === "object") {
             for (const name of lldp.interfaces) {
                 const kind = FortiOsNames.interfacesOf(device).find((entry) => entry.name === name)?.kind;
-                if (kind && kind !== "lag") found.push(`switching.lldp.interfaces ${name}, a ${kind}`);
+                if (kind && kind !== "lag")
+                    found.push(`switching.lldp.interfaces ${name}, a ${kind}: On FortiOS, only a port or a LAG has LLDP. Remove it.`);
             }
         }
 
         return found;
     }
 
-    /** A port or LAG carries tagged only VLANs that have an interface here, and is the only one carrying each. */
     private static trunkGaps(
         where: string,
         name: string,
@@ -443,16 +473,17 @@ export class FortiOsUnsupported {
 
         for (const vlan of vlans ?? []) {
             if (!withInterface.has(vlan)) {
-                found.push(`${where}.trunk_vlans ${vlan}, a VLAN with no interface here: the platform routes and does not switch`);
+                found.push(
+                    `${where}.trunk_vlans ${vlan}: This VLAN has no VLAN interface on this device, and FortiOS does not switch. Add the interface, or remove the VLAN.`
+                );
             } else if (FortiOsRender.vlanParent(device, vlan) !== name) {
-                found.push(`${where}.trunk_vlans ${vlan}, which another port or LAG also carries`);
+                found.push(`${where}.trunk_vlans ${vlan}: A different port or LAG also has this VLAN. Keep it on only one of them.`);
             }
         }
 
         return found;
     }
 
-    /** Layer 3 settings the platform cannot express on a port or an interface. Only a tunnel takes an address with a peer. */
     private static routedGaps(
         where: string,
         settings: {
@@ -464,40 +495,42 @@ export class FortiOsUnsupported {
         const found: string[] = [];
 
         if (!tunnel && settings.addresses?.some((entry) => typeof entry !== "string"))
-            found.push(`${where}.addresses with a peer, which only a tunnel takes`);
+            found.push(`${where}.addresses with a peer: Only a tunnel can have a peer. Write only the address.`);
 
         for (const group of settings.vrrp ?? []) {
-            if (Address.family(group.address) === "ipv6") found.push(`${where}.vrrp ${group.id}, IPv6: the platform runs VRRP for IPv4`);
+            if (Address.family(group.address) === "ipv6")
+                found.push(`${where}.vrrp ${group.id}, IPv6: Circuit builds VRRP on FortiOS only for IPv4. Remove this group.`);
         }
 
         return found;
     }
 
-    /** An ACL as the platform's, which only drop: every drop comes before any accept, and no rule limits a rate or matches a VLAN. */
     private static aclGaps(where: string, rules: readonly AclRule[]): string[] {
         const found: string[] = [];
 
-        if (FortiOsFirewall.acceptsBeforeDrop(rules)) found.push(`${where}, an accept before a drop: the platform's ACLs only drop`);
+        if (FortiOsFirewall.acceptsBeforeDrop(rules))
+            found.push(`${where}, an accept before a drop: An ACL on FortiOS can only drop. Remove the accept, or use firewall.filter.`);
 
         rules.forEach((rule, index) => {
-            if (rule.rate) found.push(`${where}[${index}].rate`);
-            if (rule.if?.vlan) found.push(`${where}[${index}].if.vlan, a port's ACL sees no VLAN`);
+            if (rule.rate) found.push(`${where}[${index}].rate: An ACL on FortiOS has no rate limit. Remove rate.`);
+            if (rule.if?.vlan) found.push(`${where}[${index}].if.vlan: The ACL of a port cannot match a VLAN on FortiOS. Remove vlan.`);
             found.push(...FortiOsUnsupported.listGaps(`${where}[${index}]`, rule.if));
         });
 
         return found;
     }
 
-    /** Lists in a rule's match where the platform takes one value, and interface sets: Circuit writes them out as one rule per value before the platform reads them. */
     private static listGaps(where: string, match: ListedMatch | undefined): string[] {
         const found: string[] = [];
 
         for (const field of ["src", "dst", "in_interface", "out_interface"] as const) {
             const value = match?.[field];
-            if (Array.isArray(value) && value.length > 1) found.push(`${where}.if.${field}, a list: the platform takes one value here`);
+            if (Array.isArray(value) && value.length > 1)
+                found.push(`${where}.if.${field}, a list: FortiOS accepts only one value here. Write a rule for each value.`);
         }
         for (const field of ["in_interface_set", "out_interface_set"] as const) {
-            if (match?.[field] !== undefined) found.push(`${where}.if.${field}, which Circuit writes out as its interfaces`);
+            if (match?.[field] !== undefined)
+                found.push(`${where}.if.${field}: Circuit must replace this set with its interfaces before the FortiOS adapter reads it.`);
         }
 
         return found;
@@ -511,16 +544,19 @@ export class FortiOsUnsupported {
             const where = `routing.static_routes ${route.prefix}`;
 
             if (route.vrf && route.blackhole)
-                found.push(`${where}, a blackhole in a VRF: a route takes the VRF of the interface it leaves through`);
+                found.push(
+                    `${where}, a blackhole in a VRF: On FortiOS, the VRF of a route is the VRF of its interface, and a blackhole has no interface. Remove vrf.`
+                );
             if (route.vrf && route.interface && FortiOsNames.settingsOf(device, route.interface)?.vrf !== route.vrf) {
-                found.push(`${where}.interface, which is not in VRF ${route.vrf}`);
+                found.push(`${where}.interface: This interface is not in VRF ${route.vrf}. Write an interface of that VRF.`);
             }
 
             if (route.next_hop && !route.interface && !route.blackhole && !FortiOsNames.interfaceFor(device, route.next_hop, route.vrf)) {
-                found.push(`${where} next_hop ${route.next_hop}, no interface's own network in its table holds the next hop`);
+                found.push(
+                    `${where} next_hop ${route.next_hop}: No interface in the routing table of this route has a network that contains the next hop. Write a next hop on a network of an interface.`
+                );
             }
 
-            // The device refuses a second route identical to one it has: `Duplicated entry`.
             const key = [
                 Address.split(route.prefix).addr,
                 Address.split(route.prefix).len,
@@ -530,18 +566,17 @@ export class FortiOsUnsupported {
                 route.distance,
                 route.vrf,
             ].join(" ");
-            if (seen.has(key)) found.push(`${where}, the same route twice`);
+            if (seen.has(key)) found.push(`${where}: The config has this route two times, and FortiOS rejects the second one. Remove one.`);
             seen.add(key);
         }
 
         return found;
     }
 
-    /** A pool that hands out blocks of ports, as `firewall ippool` takes it on 6.2.2. A deterministic one has no pool here. A fixed port range pool sets its own shares of ports, and gives a port past a full share (TRAPS.md). */
     private static poolGaps(where: string, rule: PoolNatRule): string[] {
         if (rule.port_allocation !== "dynamic")
             return [
-                `${where}.port_allocation ${rule.port_allocation}: FortiOS 6.2 shares ports 5117 to 65532 alike among the subscribers of a pool address, not port_set_size each from 1024, and may give a port past a share. Write dynamic, whose blocks the device logs`,
+                `${where}.port_allocation ${rule.port_allocation}: FortiOS 6.2 divides the ports 5117 to 65532 equally between the subscribers of a pool address. It does not use port_set_size, and it can give a subscriber a port of a different subscriber. Write dynamic, and the device logs each block.`,
             ];
 
         const { size, perSubscriber, timeout } = FortiOsFirewall.BLOCK_POOL;
@@ -549,14 +584,19 @@ export class FortiOsUnsupported {
         const within = (value: number, range: { min: number; max: number }) => value >= range.min && value <= range.max;
 
         if (!within(rule.port_set_size, size))
-            found.push(`${where}.port_set_size ${rule.port_set_size}, the platform takes ${size.min} to ${size.max} ports in a block`);
+            found.push(
+                `${where}.port_set_size ${rule.port_set_size}: FortiOS accepts ${size.min} to ${size.max} ports in a block. Write a number in that range.`
+            );
         if (!within(rule.port_sets_per_subscriber, perSubscriber))
             found.push(
-                `${where}.port_sets_per_subscriber ${rule.port_sets_per_subscriber}, the platform takes ${perSubscriber.min} to ${perSubscriber.max} blocks`
+                `${where}.port_sets_per_subscriber ${rule.port_sets_per_subscriber}: FortiOS accepts ${perSubscriber.min} to ${perSubscriber.max} blocks for a subscriber. Write a number in that range.`
             );
         if (rule.port_set_timeout !== undefined && !within(rule.port_set_timeout, timeout))
-            found.push(`${where}.port_set_timeout ${rule.port_set_timeout}, the platform takes ${timeout.min} to ${timeout.max} seconds`);
-        if (rule.if?.src_port !== undefined) found.push(`${where}.if.src_port, with a pool, which translates every source port`);
+            found.push(
+                `${where}.port_set_timeout ${rule.port_set_timeout}: FortiOS accepts ${timeout.min} to ${timeout.max} seconds. Write a number in that range.`
+            );
+        if (rule.if?.src_port !== undefined)
+            found.push(`${where}.if.src_port with a pool: A pool translates all source ports. Remove src_port.`);
         return found;
     }
 
@@ -565,12 +605,15 @@ export class FortiOsUnsupported {
         const fw = device.firewall;
         if (!fw) return found;
 
-        if (fw.filter?.output) found.push("firewall.filter.output, the platform filters no traffic it sends itself");
-        if (fw.untracked) found.push("firewall.untracked, every session is tracked");
-        if (fw.interface_sets) found.push("firewall.interface_sets, which Circuit writes out as each rule's interfaces");
+        if (fw.filter?.output)
+            found.push("firewall.filter.output: FortiOS does not filter the traffic that the device sends. Remove output.");
+        if (fw.untracked) found.push("firewall.untracked: FortiOS tracks all sessions. Remove untracked.");
+        if (fw.interface_sets)
+            found.push("firewall.interface_sets: Circuit must replace each set with its interfaces before the FortiOS adapter reads it.");
 
         for (const helper of fw.conntrack_helpers ?? []) {
-            if (!FortiOsRender.HELPERS[helper]) found.push(`firewall.conntrack_helpers ${helper}, the platform has no helper for it`);
+            if (!FortiOsRender.HELPERS[helper])
+                found.push(`firewall.conntrack_helpers ${helper}: FortiOS has no helper for this protocol. Remove it.`);
         }
 
         for (const chain of ["forward", "input"] as const) {
@@ -587,20 +630,27 @@ export class FortiOsUnsupported {
             const nat64 = rule.then === "nat64";
             const ipv6 =
                 FortiOsFirewall.familiesOf(device, match).includes("ipv6") && (match?.family === "ipv6" || match?.src || match?.dst);
-            if (ipv6 && !nat64) found.push(`${where}, IPv6: central NAT translates IPv4`);
+            if (ipv6 && !nat64) found.push(`${where}, IPv6: Central NAT on FortiOS translates only IPv4. Match only IPv4.`);
 
-            if (rule.then === "dnat") found.push(`${where}.then dnat, in source NAT`);
+            if (rule.then === "dnat") found.push(`${where}.then dnat, in source NAT: Write this rule in firewall.nat.destination.`);
             if ("to_pool" in rule) {
                 found.push(...FortiOsUnsupported.poolGaps(where, rule));
             } else if (rule.then === "snat") {
-                if (Address.family(rule.to_address) === "ipv6") found.push(`${where}.to_address, IPv6: central NAT translates IPv4`);
-                if (rule.to_port !== undefined && match?.src_port === undefined) found.push(`${where}.to_port, without if.src_port`);
+                if (Address.family(rule.to_address) === "ipv6")
+                    found.push(`${where}.to_address, IPv6: Central NAT on FortiOS translates only IPv4. Write an IPv4 address.`);
+                if (rule.to_port !== undefined && match?.src_port === undefined)
+                    found.push(
+                        `${where}.to_port without if.src_port: FortiOS changes a port only for a rule that matches a source port. Write if.src_port.`
+                    );
             }
-            if (match?.dst_port !== undefined && !nat64) found.push(`${where}.if.dst_port, central NAT matches the source port only`);
-            if (Array.isArray(match?.src_port)) found.push(`${where}.if.src_port, one port or range`);
+            if (match?.dst_port !== undefined && !nat64)
+                found.push(`${where}.if.dst_port: Central NAT on FortiOS matches only the source port. Remove dst_port.`);
+            if (Array.isArray(match?.src_port))
+                found.push(`${where}.if.src_port: FortiOS accepts only one port or one range here. Write a rule for each.`);
             if ((match?.src && match.src_address_set) || (match?.dst && match.dst_address_set))
-                found.push(`${where}.if, a prefix and a set on one side`);
-            if (match?.connection_state || match?.tcp_flags) found.push(`${where}.if.connection_state and tcp_flags`);
+                found.push(`${where}.if: ${FortiOsUnsupported.PREFIX_AND_SET}`);
+            if (match?.connection_state || match?.tcp_flags)
+                found.push(`${where}.if.connection_state and tcp_flags: Central NAT on FortiOS cannot match these. Remove them.`);
         });
 
         (fw.nat?.destination ?? []).forEach((rule, index) => {
@@ -609,44 +659,50 @@ export class FortiOsUnsupported {
             found.push(...FortiOsUnsupported.listGaps(where, match));
 
             if (rule.then !== "dnat") {
-                found.push(`${where}.then ${rule.then}, in destination NAT`);
+                found.push(`${where}.then ${rule.then}, in destination NAT: Circuit builds only dnat here on FortiOS. Write dnat.`);
                 return;
             }
 
             const dst = FortiOsNames.single(match?.dst);
             if (!dst || Address.split(dst.includes("/") ? dst : `${dst}/32`).len !== 32) {
-                found.push(`${where}.if.dst, one IPv4 address the virtual IP answers on`);
+                found.push(`${where}.if.dst: A virtual IP on FortiOS must have one IPv4 address. Write that address.`);
             }
 
             const src = FortiOsNames.single(match?.src);
             const sources = src ? [src] : match?.src_address_set ? Derive.addressSet(device, match.src_address_set) : [];
             if (Derive.isExternal(device, match?.src_address_set))
                 found.push(
-                    `${where}.if.src_address_set, whose members are written outside Circuit: a virtual IP takes its sources as addresses`
+                    `${where}.if.src_address_set: Circuit does not have the addresses of this set, and a virtual IP accepts only addresses. Write the addresses.`
                 );
             if (Address.family(rule.to_address) === "ipv6" || sources.some((source) => Address.family(Address.host(source)) === "ipv6"))
-                found.push(`${where}, IPv6`);
-            if (match?.dst_port !== undefined && Array.isArray(match.dst_port)) found.push(`${where}.if.dst_port, one port or range`);
+                found.push(`${where}, IPv6: Circuit builds a virtual IP on FortiOS only for IPv4. Write IPv4 addresses.`);
+            if (match?.dst_port !== undefined && Array.isArray(match.dst_port))
+                found.push(`${where}.if.dst_port: FortiOS accepts only one port or one range here. Write a rule for each.`);
             if (match?.dst_port !== undefined && match.protocol !== "tcp" && match.protocol !== "udp") {
-                found.push(`${where}.if.protocol, tcp or udp with a port`);
+                found.push(`${where}.if.protocol: A rule with a port must have the protocol tcp or udp. Write one of these.`);
             }
 
             if (match?.dst_port === undefined && (match?.protocol || rule.to_port)) {
-                found.push(`${where}.if.dst_port, a protocol or port is forwarded by its port`);
+                found.push(`${where}.if.dst_port: A virtual IP with a protocol or a to_port must have a destination port. Write dst_port.`);
             }
 
-            if (match?.src && match.src_address_set) found.push(`${where}.if, a prefix and a set on one side`);
+            if (match?.src && match.src_address_set) found.push(`${where}.if: ${FortiOsUnsupported.PREFIX_AND_SET}`);
 
             for (const field of ["dst_address_set", "src_port", "out_interface", "connection_state", "tcp_flags", "family"] as const) {
-                if (match?.[field] !== undefined) found.push(`${where}.if.${field}`);
+                if (match?.[field] !== undefined)
+                    found.push(`${where}.if.${field}: Circuit does not write this in a virtual IP of FortiOS. Remove ${field}.`);
             }
         });
 
         for (const name of Object.keys(fw.address_sets ?? {})) {
             if (name.length > FortiOsUnsupported.NAME_LENGTH.object)
-                found.push(`firewall.address_sets.${name}, a name longer than ${FortiOsUnsupported.NAME_LENGTH.object} characters`);
+                found.push(
+                    `firewall.address_sets.${name}: The name of a set has a maximum of ${FortiOsUnsupported.NAME_LENGTH.object} characters on FortiOS. Write a shorter name.`
+                );
             if (name.startsWith("circuit-"))
-                found.push(`firewall.address_sets.${name}, a name Circuit keeps for the sources of management`);
+                found.push(
+                    `firewall.address_sets.${name}: Circuit gives names that start with circuit- to its sets for management. Write a different name.`
+                );
         }
 
         return found;
@@ -657,34 +713,46 @@ export class FortiOsUnsupported {
         const match = rule.if;
         const state = match?.connection_state ?? [];
 
-        // The platform is stateful: replies pass on their own, and a rule matches a session's first packet.
-        if (state.some((one) => one === "invalid" || one === "untracked")) found.push(`${where}.if.connection_state ${state.join(", ")}`);
-        else if (state.length && rule.then !== "accept") found.push(`${where}.if.connection_state, on a rule that does not accept`);
+        if (state.some((one) => one === "invalid" || one === "untracked"))
+            found.push(
+                `${where}.if.connection_state ${state.join(", ")}: A rule on FortiOS matches only the first packet of a session. Remove connection_state.`
+            );
+        else if (state.length && rule.then !== "accept")
+            found.push(
+                `${where}.if.connection_state on a rule that does not accept: FortiOS always accepts the replies of a session. Remove connection_state.`
+            );
 
-        if (match?.tcp_flags) found.push(`${where}.if.tcp_flags, the platform matches no TCP flags`);
+        if (match?.tcp_flags) found.push(`${where}.if.tcp_flags: A policy on FortiOS cannot match TCP flags. Remove tcp_flags.`);
         if ((match?.src && match.src_address_set) || (match?.dst && match.dst_address_set))
-            found.push(`${where}.if, a prefix and a set on one side`);
+            found.push(`${where}.if: ${FortiOsUnsupported.PREFIX_AND_SET}`);
         found.push(...FortiOsUnsupported.listGaps(where, match));
         if (FortiOsFirewall.isImplied(rule)) return found;
 
         const families = FortiOsFirewall.familiesOf(device, match);
-        if (!families.length) found.push(`${where}, its addresses share no family`);
+        if (!families.length)
+            found.push(`${where}: Its source and its destination do not have the same address family. Write addresses of one family.`);
 
         const src = FortiOsNames.single(match?.src);
         const dst = FortiOsNames.single(match?.dst);
         if (src && dst && Address.family(Address.host(src)) !== Address.family(Address.host(dst))) {
-            found.push(`${where}, a source and destination of two families`);
+            found.push(`${where}: The source and the destination must be of the same address family. Write addresses of one family.`);
         }
 
-        for (const family of families) {
-            if (FortiOsFirewall.serviceOf(match, family).name.length > FortiOsUnsupported.NAME_LENGTH.object)
-                found.push(`${where}.if ports, too many for one service`);
-        }
+        const longest = FortiOsUnsupported.NAME_LENGTH.object;
+        if (families.some((family) => FortiOsFirewall.serviceOf(match, family).name.length > longest))
+            found.push(`${where}.if: This rule has too many ports for one service of FortiOS. Divide it into more rules.`);
 
         if (chain === "input") {
-            if (match?.out_interface) found.push(`${where}.if.out_interface, on traffic to the device`);
-            if (rule.then === "reject") found.push(`${where}.then reject, the platform drops traffic to itself silently`);
-            if (rule.fast_path) found.push(`${where}.fast_path, on traffic to the device`);
+            if (match?.out_interface)
+                found.push(
+                    `${where}.if.out_interface: The traffic of this rule goes to the device, and has no output interface. Remove out_interface.`
+                );
+            if (rule.then === "reject")
+                found.push(`${where}.then reject: When FortiOS rejects traffic to the device, it sends no reply. Write drop.`);
+            if (rule.fast_path)
+                found.push(
+                    `${where}.fast_path: The traffic of this rule goes to the device, and FortiOS cannot offload it. Remove fast_path.`
+                );
         }
 
         return found;
@@ -692,28 +760,28 @@ export class FortiOsUnsupported {
 
     private static serviceGaps(device: Device): string[] {
         const found: string[] = [];
-        if (device.services?.pppoe_server) found.push("services.pppoe_server, FortiOS has a PPPoE client only, no server");
-        // `get` in a server's entry lists no RADIUS setting (TRAPS.md).
+        if (device.services?.pppoe_server) found.push("services.pppoe_server: FortiOS has only a PPPoE client, and no server. Remove it.");
         for (const where of Derive.radiusLeases(device))
-            found.push(`${where}, a lease checked by RADIUS: a FortiOS DHCP or DHCPv6 server has no RADIUS setting, up to 7.6`);
+            found.push(
+                `${where}, a lease with RADIUS: The DHCP and DHCPv6 servers of FortiOS have no RADIUS setting, up to FortiOS 7.6. Remove it.`
+            );
 
         for (const [name, server] of Object.entries(device.services?.dhcp_server ?? {})) {
             if ((server.dns?.length ?? 0) > FortiOsRender.RESOLVERS.dhcp)
-                found.push(`services.dhcp_server.${name}.dns, at most ${FortiOsRender.RESOLVERS.dhcp}`);
-            // The device answers a relayed request from the server whose network holds the relay's address (TRAPS.md).
+                found.push(
+                    `services.dhcp_server.${name}.dns: FortiOS accepts a maximum of ${FortiOsRender.RESOLVERS.dhcp} DNS servers. Remove the others.`
+                );
             if (server.relay !== undefined && !Address.contains(server.network, server.relay))
                 found.push(
-                    `services.dhcp_server.${name}.relay ${server.relay}, outside network ${server.network}: FortiOS answers a relay from the server whose network holds its address, so write the network the relay is in`
+                    `services.dhcp_server.${name}.relay ${server.relay}: This address is not in the network ${server.network}. FortiOS uses the DHCP server whose network contains the address of the relay. Write the network of the relay.`
                 );
         }
 
-        // An interface has one relay, so its relays add Option 82 alike.
         const relays = Object.entries(device.services?.dhcp_relay ?? {});
         for (const [name, relay] of relays) {
-            // A loopback takes no `dhcp-relay-service` (TRAPS.md).
             if (device.interfaces?.loopback?.[relay.interface])
                 found.push(
-                    `services.dhcp_relay.${name}.interface ${relay.interface}, a loopback, which takes no DHCP relay on FortiOS: write the interface the clients are on`
+                    `services.dhcp_relay.${name}.interface ${relay.interface}, a loopback: A loopback on FortiOS has no DHCP relay. Write the interface of the clients.`
                 );
             const other = relays.find(
                 ([, each]) =>
@@ -721,7 +789,7 @@ export class FortiOsUnsupported {
             );
             if (other && relay.relay_agent_information)
                 found.push(
-                    `services.dhcp_relay.${name}.relay_agent_information, FortiOS has one relay on ${relay.interface}, and services.dhcp_relay.${other[0]} adds no Option 82: write it on both or neither`
+                    `services.dhcp_relay.${name}.relay_agent_information: FortiOS has only one relay on ${relay.interface}, and services.dhcp_relay.${other[0]} adds no Option 82. Write the same value in the two.`
                 );
         }
 
@@ -730,35 +798,43 @@ export class FortiOsUnsupported {
             const { min, max } = FortiOsRender.DHCPV6_LEASE_TIME;
             if (!server.pool)
                 found.push(
-                    `${where} without pool: FortiOS 6.2 has no setting that keeps a DHCPv6 server from giving addresses. Write pool, or announce the DNS servers in ipv6_ra.dns_servers`
+                    `${where} without pool: A DHCPv6 server on FortiOS 6.2 always gives addresses. Write pool, or announce the DNS servers in ipv6_ra.dns_servers.`
                 );
             if ((server.dns?.length ?? 0) > FortiOsRender.RESOLVERS.dhcp)
-                found.push(`${where}.dns, at most ${FortiOsRender.RESOLVERS.dhcp}`);
+                found.push(`${where}.dns: FortiOS accepts a maximum of ${FortiOsRender.RESOLVERS.dhcp} DNS servers. Remove the others.`);
             if (server.lease_time !== undefined && (server.lease_time < min || server.lease_time > max))
-                found.push(`${where}.lease_time ${server.lease_time}, FortiOS takes ${min} to ${max} seconds`);
+                found.push(
+                    `${where}.lease_time ${server.lease_time}: FortiOS accepts ${min} to ${max} seconds. Write a number in that range.`
+                );
         }
 
         const flow = device.monitoring?.flow_export;
-        if (flow?.protocol === "ipfix") found.push("monitoring.flow_export.protocol ipfix, the platform exports sFlow and NetFlow 9");
-        if (flow && flow.collectors.length > 1) found.push("monitoring.flow_export.collectors, one collector");
+        if (flow?.protocol === "ipfix")
+            found.push("monitoring.flow_export.protocol ipfix: FortiOS exports only sFlow and NetFlow 9. Write sflow or netflow-v9.");
+        if (flow && flow.collectors.length > 1)
+            found.push("monitoring.flow_export.collectors: FortiOS 6.2 accepts only one collector. Remove the others.");
         for (const name of flow?.interfaces ?? []) {
             if (FortiOsNames.isTunnel(device, name))
-                found.push(`monitoring.flow_export.interfaces ${name}, a tunnel: the platform samples the interface it leaves through`);
+                found.push(
+                    `monitoring.flow_export.interfaces ${name}, a tunnel: FortiOS cannot sample a tunnel. Write the interface through which the tunnel goes.`
+                );
         }
         if (flow?.protocol === "netflow-v9" && flow.sampling !== undefined)
-            found.push("monitoring.flow_export.sampling, NetFlow here exports every flow");
+            found.push("monitoring.flow_export.sampling with netflow-v9: NetFlow on FortiOS exports all flows. Remove sampling.");
 
         const { active, inactive } = FortiOsMonitoring.FLOW_TIMEOUTS;
         const minutes = flow?.active_timeout;
         if (minutes !== undefined && (minutes % active.min !== 0 || minutes < active.min || minutes > active.max))
             found.push(
-                `monitoring.flow_export.active_timeout, from ${active.min} to ${active.max} seconds in whole minutes: the platform sets it in minutes`
+                `monitoring.flow_export.active_timeout: FortiOS keeps this value in minutes. Write ${active.min} to ${active.max} seconds, as a multiple of ${active.min}.`
             );
         const idle = flow?.idle_timeout;
         if (idle !== undefined && (idle < inactive.min || idle > inactive.max))
-            found.push(`monitoring.flow_export.idle_timeout, from ${inactive.min} to ${inactive.max} seconds on the platform`);
+            found.push(
+                `monitoring.flow_export.idle_timeout: FortiOS accepts ${inactive.min} to ${inactive.max} seconds. Write a number in that range.`
+            );
         if (flow?.protocol === "sflow" && (flow.sampling === undefined || flow.sampling < 10 || flow.sampling > 99999)) {
-            found.push("monitoring.flow_export.sampling, required and from 10 to 99999: the platform samples");
+            found.push("monitoring.flow_export.sampling: On FortiOS, sFlow must have a sample rate from 10 to 99999. Write sampling.");
         }
         found.push(...FortiOsMonitoring.probeGaps(device));
 

@@ -1,5 +1,3 @@
-// 0.x's `circuit.config.ts` is plain data, as `defineNetwork` and `defineDevice` only return what they are given. So Circuit imports it with the project's own 0.x package. What v1 cannot take goes in MIGRATION.md.
-
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -17,7 +15,6 @@ import { Ui } from "./ui";
 
 type Json = any;
 
-/** The part of 0.x's `defineNetwork` that a migration reads. */
 type V0Network = {
     devices: readonly Json[];
     checks?: readonly unknown[];
@@ -30,36 +27,29 @@ type V0Network = {
 };
 
 export type Migrated = {
-    /** The network's name in `circuit.ts`, such as `as64500`. */
     name: string;
     settings: Json;
     devices: { site: string; device: Json }[];
-    /** Certificate text, by path in the project. */
     files: Record<string, string>;
-    /** What did not move, by device. The network's notes are under "". */
     notes: Record<string, string[]>;
 };
 
 export class Migrate {
-    /** 0.x's built-in checks, by their name in v1's `checks`. */
-    private static readonly CHECKS: Record<string, string> = {
+    private static readonly CHECK_NAMES: Record<string, string> = {
         exportsEndInReject: "exports_end_in_reject",
         importsEndInAcceptOrReject: "imports_end_in_accept_or_reject",
         tunnelsOutsideOffered: "tunnels_outside_offered",
         nativeVlansAreDeadEnds: "native_vlans_are_dead_ends",
     };
 
-    /** The site a device is at when 0.x's network names none. */
     static readonly DEFAULT_SITE = "site-1";
+    static readonly NETWORK_NOTES = "";
 
-    /** The longest value `print` writes on one line, in characters. */
-    private static readonly LINE_LENGTH = 100;
+    private static readonly MAX_LINE_CHARS = 100;
 
-    /** 0.x's burst for a rate on Junos, in seconds at the rate, and its least, in bytes. */
-    private static readonly BURST_SECONDS = 0.01;
-    private static readonly FULL_FRAME = 1500;
+    private static readonly JUNOS_BURST_SECONDS = 0.01;
+    private static readonly FULL_FRAME_BYTES = 1500;
 
-    /** A 0.x device in v1's groups and field names, every rule as `{ if, then }`. `certificate` gives the path where a certificate's text is kept. */
     static device(d: Json, site: string, certificate: (name: string, pem: string) => string): Json {
         const {
             name,
@@ -170,7 +160,6 @@ export class Migrate {
         });
     }
 
-    /** Drops each key whose value is undefined, and the map itself when nothing is left. */
     private static clean(map: Json): Json {
         if (!map || typeof map !== "object" || Array.isArray(map)) return map;
         const kept = Object.fromEntries(Object.entries(map).filter(([, v]) => v !== undefined));
@@ -181,7 +170,6 @@ export class Migrate {
         return map && Object.fromEntries(Object.entries<Json>(map).map(([k, v]) => [k, change(v, k)]));
     }
 
-    /** A filter or NAT rule's match. */
     private static filterMatch(m: Json): Json {
         return (
             m &&
@@ -205,19 +193,19 @@ export class Migrate {
         return Migrate.clean({ ...rest, if: Migrate.filterMatch(match), then: action, to_address: to });
     }
 
-    /** 0.x gave a rate on Junos a burst of its own, which v1 writes out, so the device keeps it. */
     private static aclRule({ match, action, ...rest }: Json, platform: string): Json {
         if (rest.rate && platform === "junos") rest.rate = { cir: rest.rate, bc: Migrate.junosBurst(rest.rate) };
         return Migrate.clean({ ...rest, if: match, then: action });
     }
 
-    /** 0.x's burst on Junos: 10 ms at the rate, and never less than one full frame. */
     private static junosBurst(rate: Rate): number {
-        return Math.max(Migrate.FULL_FRAME, Math.round((Derive.bitsPerSecond(rate) * Migrate.BURST_SECONDS) / Derive.BITS_PER_BYTE));
+        return Math.max(
+            Migrate.FULL_FRAME_BYTES,
+            Math.round((Derive.bitsPerSecond(rate) * Migrate.JUNOS_BURST_SECONDS) / Derive.BITS_PER_BYTE)
+        );
     }
 
     private static policyRule(rule: Json): Json {
-        // A v1 call rule holds nothing but `call`: 0.x's description on one has no place.
         if (rule.call !== undefined) return { call: rule.call };
         const { match, set, action, ...rest } = rule;
         const m =
@@ -262,10 +250,8 @@ export class Migrate {
         return list?.map((a: Json) => (typeof a === "string" ? a : Migrate.clean({ address: a.address, peer_address: a.peer })));
     }
 
-    /** A port or an interface, in v1's names. */
     private static routed(x: Json): Json {
         const { lag, acl, local, remote, members, addresses: list, ...rest } = x;
-        // A port with no settings stays: it is on, where a port left out is shut down.
         return (
             Migrate.clean({
                 ...rest,
@@ -279,7 +265,6 @@ export class Migrate {
         );
     }
 
-    /** Values of a 0.x device that have no place in v1, for a person to handle. */
     private static deviceNotes(d: Json): string[] {
         const notes: string[] = [];
 
@@ -287,22 +272,24 @@ export class Migrate {
             const described = (rules as Json[]).filter((rule) => rule.call !== undefined && rule.description !== undefined).length;
             if (described)
                 notes.push(
-                    `Route policy \`${name}\`: ${described} \`call\` rule(s) had a description. A v1 call rule holds only \`call\`, so it was left out.`
+                    `Route policy \`${name}\`: ${described} \`call\` rule(s) had a description. Version 1 has no description in a \`call\` rule, thus Circuit removed it.`
                 );
         }
 
         return notes;
     }
 
-    /** Imports 0.x's `circuit.config.ts` with the project's own 0.x package. */
     static async load(folder: string, config: string): Promise<{ network: V0Network; checks: Record<string, unknown> }> {
         const path = resolve(folder, config);
-        if (!existsSync(path)) Ui.fail(`No ${config} in ${folder}. Give the 0.x project's folder, or its config file with --config.`);
+        if (!existsSync(path))
+            Ui.fail(
+                `The folder ${folder} has no ${config}. Give the folder of the 0.x project, or give its config file with \`--config\`.`
+            );
 
         const installed = join(folder, "node_modules", "@takodotid", "circuit", "package.json");
         if (readFileSync(path, "utf8").includes("@takodotid/circuit") && !existsSync(installed)) {
             Ui.fail(
-                `${folder} has no node_modules/@takodotid/circuit. Install the 0.x project's packages first, as you did to run it: npm install (or bun install) in that folder.`
+                `${folder} has no \`node_modules/@takodotid/circuit\`. First install the packages of the 0.x project: run \`npm install\` or \`bun install\` in that folder.`
             );
         }
 
@@ -310,14 +297,13 @@ export class Migrate {
         try {
             module = await import(pathToFileURL(path).href);
         } catch (error) {
-            Ui.fail(`Circuit 0.x's config could not be read: ${(error as Error).message}`);
+            Ui.fail(`Circuit cannot read the 0.x config: ${(error as Error).message}`);
         }
 
         const network = module.default as V0Network | undefined;
         if (!network || !Array.isArray(network.devices))
-            Ui.fail(`${config} does not export a network: export default defineNetwork({ devices: [...] }).`);
+            Ui.fail(`${config} does not export a network. It must have \`export default defineNetwork({ devices: [...] })\`.`);
 
-        // 0.x's built-in checks, the same functions the config put in `checks`, so a project's own can be told apart.
         let checks: Record<string, unknown> = {};
         try {
             const helpers = join(dirname(installed), "src", "helpers", "index.ts");
@@ -330,14 +316,14 @@ export class Migrate {
     }
 
     static convert(network: V0Network, v0Checks: Record<string, unknown> = {}): Migrated {
-        const notes: Record<string, string[]> = { "": [] };
+        const notes: Record<string, string[]> = { [Migrate.NETWORK_NOTES]: [] };
         const files: Record<string, string> = {};
         const name = network.asn ? `as${network.asn}` : "network";
 
         const siteOf = (device: Json) => network.site?.(device) ?? Migrate.DEFAULT_SITE;
         if (!network.site)
-            notes[""]!.push(
-                `0.x's network has no \`site\`, so every device is at \`${Migrate.DEFAULT_SITE}\`. Rename it in circuit.ts, and its folder under sites/.`
+            notes[Migrate.NETWORK_NOTES]!.push(
+                `The 0.x network has no \`site\`. Thus all devices are at \`${Migrate.DEFAULT_SITE}\`. Rename this site in \`circuit.ts\`, and rename its folder in \`sites/\`.`
             );
 
         const devices = network.devices.map((d) => {
@@ -358,26 +344,26 @@ export class Migrate {
         const checks: Record<string, true> = {};
         let own = 0;
         for (const check of network.checks ?? []) {
-            const builtIn = Object.entries(Migrate.CHECKS).find(([v0]) => v0Checks[v0] === check)?.[1];
+            const builtIn = Object.entries(Migrate.CHECK_NAMES).find(([v0]) => v0Checks[v0] === check)?.[1];
             if (builtIn) checks[builtIn] = true;
             else own++;
         }
         if (own) {
-            notes[""]!.push(
-                `${own} check(s) in \`checks\` are your own, or \`Checks.trustBoundary\`. They are code, so they did not move: write them again in circuit.ts. \`trustBoundary\` is now the built-in \`untrusted_vlans\`.`
+            notes[Migrate.NETWORK_NOTES]!.push(
+                `${own} check(s) in \`checks\` are not in v1, because they are your code or \`Checks.trustBoundary\`. Write your checks again in \`circuit.ts\`. For \`trustBoundary\`, use the built-in check \`untrusted_vlans\`.`
             );
         }
 
         if (network.communities?.length) {
-            notes[""]!.push(
-                `0.x's \`communities\` listed ${network.communities.length} communities. v1 writes the network's community scheme instead, in \`circuit()\`'s \`communities\`: write it by hand. They were:`,
+            notes[Migrate.NETWORK_NOTES]!.push(
+                `The 0.x network had ${network.communities.length} communities in \`communities\`. Version 1 uses a community scheme, in \`communities\` of \`circuit()\`. Write the scheme manually, from these communities:`,
                 ...network.communities.map((entry) => `    - \`${entry.community}\`: ${entry.description}`)
             );
         }
 
         if (network.netbox?.device)
-            notes[""]!.push(
-                "NetBox: each device's `role` came from `netbox.device`. A `device_type` other than the model has no place in v1."
+            notes[Migrate.NETWORK_NOTES]!.push(
+                "NetBox: the `role` of each device comes from `netbox.device`. Version 1 always uses the model as the `device_type`."
             );
 
         const integrations = Migrate.clean({
@@ -397,7 +383,6 @@ export class Migrate {
         return { name, settings, devices, files, notes };
     }
 
-    /** A value written as TypeScript a person reads: keys bare where they can be, a secret as `secret("NAME")`, short lists on one line. */
     static print(value: Json, indent = ""): string {
         const inner = `${indent}    `;
 
@@ -417,7 +402,7 @@ export class Migrate {
                   .map(([key, item]) => `${Migrate.key(key)}: ${Migrate.print(item, inner)}`)
                   .join(", ")} }`;
 
-        if (!flat.includes("\n") && flat.length + indent.length <= Migrate.LINE_LENGTH) return flat;
+        if (!flat.includes("\n") && flat.length + indent.length <= Migrate.MAX_LINE_CHARS) return flat;
 
         const lines = Array.isArray(value)
             ? value.map((item) => `${inner}${Migrate.print(item, inner)},`)
@@ -430,16 +415,15 @@ export class Migrate {
         return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : JSON.stringify(key);
     }
 
-    /** `out` must be empty or missing. 0.x's `.env` is copied into `.circuit/secrets`, encrypted, only when a password is given. */
     static write(out: string, migrated: Migrated, from: { root: string; password?: string }): void {
-        if (existsSync(out) && readdirSync(out).length) Ui.fail(`${out} already holds files. Give an empty folder with --out.`);
+        if (existsSync(out) && readdirSync(out).length) Ui.fail(`${out} is not empty. Give an empty folder with \`--out\`.`);
 
         mkdirSync(join(out, "sites"), { recursive: true });
         mkdirSync(join(out, "tenants"), { recursive: true });
 
         writeFileSync(
             join(out, "circuit.ts"),
-            `// The network, moved from Circuit 0.x by circuit migrate. What did not move is in MIGRATION.md.\n\nexport const ${migrated.name} = circuit(${Migrate.print(migrated.settings)});\n`
+            `// The network, from Circuit 0.x. MIGRATION.md shows the tasks that you must do manually.\n\nexport const ${migrated.name} = circuit(${Migrate.print(migrated.settings)});\n`
         );
 
         for (const { site, device } of migrated.devices) {
@@ -455,14 +439,8 @@ export class Migrate {
             writeFileSync(join(out, path), text);
         }
 
-        writeFileSync(
-            join(out, "sites", "README.md"),
-            "One folder per site, named as in circuit.ts, with one file per device: sites/<site>/<device>.ts.\n"
-        );
-        writeFileSync(
-            join(out, "tenants", "README.md"),
-            "What tenants share with your devices, one file each, merged in `tenants/index.ts`.\n"
-        );
+        writeFileSync(join(out, "sites", "README.md"), Setup.SITES_README);
+        writeFileSync(join(out, "tenants", "README.md"), Setup.TENANTS_README);
         writeFileSync(join(out, ".gitignore"), Setup.GITIGNORE);
         writeFileSync(join(out, "tsconfig.json"), EditorTypes.TSCONFIG);
         EditorTypes.write(out);
@@ -471,7 +449,6 @@ export class Migrate {
         Migrate.writeSecrets(out, from);
     }
 
-    /** A value 0.x encrypted itself is left out, to set again. No value is ever printed. */
     private static writeSecrets(out: string, from: { root: string; password?: string }): void {
         const source = join(from.root, ".env");
         if (from.password === undefined || !existsSync(source)) return;
@@ -485,10 +462,11 @@ export class Migrate {
             else file.set(name, value);
         }
         if (skipped.length)
-            Ui.warn(`${skipped.join(", ")}: encrypted in 0.x's .env, so not copied. Set each with circuit secrets set NAME.`);
+            Ui.warn(
+                `Circuit did not copy these secrets, because they are encrypted in the \`.env\` file of 0.x: ${skipped.join(", ")}. Set each one with \`circuit secrets set NAME\`.`
+            );
     }
 
-    /** The files `secretFile()` uses. A migration doesn't copy them, as they stay out of git. */
     private static secretFiles(value: Json, found = new Set<string>()): Set<string> {
         if (value && typeof value === "object") {
             if (typeof value.secret_file === "string") found.add(value.secret_file);
@@ -497,43 +475,47 @@ export class Migrate {
         return found;
     }
 
-    /** MIGRATION.md: the network's notes, then each device's, then what Circuit v1 finds in the project. */
     static report(migrated: Migrated, found: string[]): string {
         const lines = [
-            "# Moved from Circuit 0.x",
+            "# Project from Circuit 0.x",
             "",
-            "`circuit migrate` wrote this project from a Circuit 0.x project. Each line below is something to do by hand. Delete this file when they are done.",
+            "`circuit migrate` wrote this project from a Circuit 0.x project. Each item below is a task that you must do manually. After you complete them, delete this file.",
             "",
-            "0.x's snapshots (`.circuit/state`) did not move: v1 reads each device when it plans.",
+            "The project does not have the snapshots of 0.x (`.circuit/state`), because v1 reads each device before it makes a plan.",
         ];
 
         const files = [...Migrate.secretFiles(migrated.devices.map((entry) => entry.device)), ...Migrate.secretFiles(migrated.settings)];
         if (files.length)
-            migrated.notes[""]!.push(
-                `Copy the files that \`secretFile()\` uses into this folder, and keep them out of git: ${files.map((file) => `\`${file}\``).join(", ")}.`
+            migrated.notes[Migrate.NETWORK_NOTES]!.push(
+                `Put the files that \`secretFile()\` uses in this folder, and do not commit them: ${files.map((file) => `\`${file}\``).join(", ")}.`
             );
 
-        if (migrated.notes[""]!.length)
-            lines.push("", "## The network", "", ...migrated.notes[""]!.map((note) => (note.startsWith("    ") ? note : `- ${note}`)));
+        if (migrated.notes[Migrate.NETWORK_NOTES]!.length)
+            lines.push(
+                "",
+                "## The network",
+                "",
+                ...migrated.notes[Migrate.NETWORK_NOTES]!.map((note) => (note.startsWith("    ") ? note : `- ${note}`))
+            );
 
         for (const { device } of migrated.devices) {
             const notes = migrated.notes[device.name] ?? [];
             if (notes.length) lines.push("", `## ${device.name}`, "", ...notes.map((note) => `- ${note}`));
         }
 
-        lines.push("", "## What Circuit v1 finds", "");
+        lines.push("", "## Errors and warnings", "");
         if (found.length)
             lines.push(
-                "An error stops `diff` and `apply` until it is fixed; a warning does not. Then run `circuit validate`:",
+                "An error stops `diff` and `apply`, but a warning does not. Correct each error, and then run `circuit validate`.",
                 "",
                 ...found.map((line) => `- ${line}`)
             );
-        else lines.push("Nothing: the project reads and validates. Run `circuit diff <device>` on each device before the first `apply`.");
+        else
+            lines.push("The project has no errors and no warnings. Before the first `apply`, run `circuit diff <device>` for each device.");
 
         return `${lines.join("\n")}\n`;
     }
 
-    /** Errors reading the new project, then each error and warning of its checks. */
     static async findings(out: string): Promise<string[]> {
         try {
             const read = await Project.read(out);
@@ -554,42 +536,43 @@ export class Migrate {
     static async run(folder: string, options: { out?: string; config: string; yes: boolean }): Promise<void> {
         const root = resolve(process.cwd(), folder);
         const out = resolve(process.cwd(), options.out ?? `${root}-v1`);
-        if (existsSync(out) && readdirSync(out).length) Ui.fail(`${out} already holds files. Give an empty folder with --out.`);
+        if (existsSync(out) && readdirSync(out).length) Ui.fail(`${out} is not empty. Give an empty folder with \`--out\`.`);
 
-        const { network, checks } = await Ui.step("Reading the Circuit 0.x project", () => Migrate.load(root, options.config));
+        const { network, checks } = await Ui.step("Read the Circuit 0.x project", () => Migrate.load(root, options.config));
         const migrated = Migrate.convert(network, checks);
 
         let copyEnv = false;
         if (existsSync(join(root, ".env"))) {
             if (options.yes) copyEnv = true;
-            else if (Ui.interactive) copyEnv = await Ui.confirm("Copy the 0.x project's .env into the new project's secrets, encrypted?");
+            else if (Ui.interactive)
+                copyEnv = await Ui.confirm("Encrypt the values of the 0.x `.env` file, and add them to the secrets of the new project?");
         }
 
         let password: string | undefined;
         if (copyEnv) {
             password = process.env[SecretsFile.PASSWORD];
             if (password?.startsWith("op://")) password = OnePassword.read(password, "The secrets password");
-            password ||= await SecretsPassword.choose(SecretsFile.at(out), "a password for the new project's secrets");
+            password ||= await SecretsPassword.choose(SecretsFile.at(out), "a password for the secrets of the new project");
         }
 
-        await Ui.step(`Writing ${migrated.devices.length} device(s) to ${out}`, async () =>
+        await Ui.step(`Write ${migrated.devices.length} device(s) to ${out}`, async () =>
             Migrate.write(out, migrated, { root, ...(password !== undefined ? { password } : {}) })
         );
 
-        const found = await Ui.step("Checking the new project", () => Migrate.findings(out));
+        const found = await Ui.step("Check the new project", () => Migrate.findings(out));
         writeFileSync(join(out, "MIGRATION.md"), Migrate.report(migrated, found));
 
         Ui.done(
-            `${basename(out)}: ${migrated.devices.length} device(s) moved${copyEnv ? `, .env copied into ${SecretsFile.DEFAULT}, encrypted` : ""}.`
+            `${basename(out)} has ${migrated.devices.length} device(s)${copyEnv ? `, and the encrypted values of the .env file in ${SecretsFile.DEFAULT}` : ""}.`
         );
         Ui.note(
             [
                 `cd ${out}`,
-                "Read MIGRATION.md: what did not move, and what to fix.",
+                "Do the tasks in `MIGRATION.md`.",
                 copyEnv
-                    ? `Keep the secrets password in your password manager. In 1Password, Circuit can read it: circuit secrets password --1password op://vault/item/field`
-                    : "Set each secret with circuit secrets set NAME.",
-                "Run circuit validate, then circuit diff <device> on each device.",
+                    ? "Keep the password of the secrets in your password manager. If it is in 1Password, run `circuit secrets password --1password op://vault/item/field`."
+                    : "Set each secret with `circuit secrets set NAME`.",
+                "Run `circuit validate`, and then `circuit diff <device>` for each device.",
             ].join("\n"),
             "Next"
         );

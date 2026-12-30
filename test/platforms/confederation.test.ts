@@ -1,5 +1,3 @@
-// BGP confederations (RFC 5065), tested on a QFX5100 with Junos 21.4R3 and a FortiGate 3700D with FortiOS 6.2.2. RouterOS is refused after tests on a CCR2216 and on three CHRs with 7.24.6 (TRAPS.md). Each device held a neighbor in another member AS and an external one. The lines it printed are fed to the adapters, with names and addresses replaced.
-
 import { expect, test } from "bun:test";
 import type { Device, Neighbor } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -7,7 +5,6 @@ import { Fixtures } from "../fixtures";
 
 const options = { secrets: false, rollback: 10 };
 
-/** A fixture's device in member AS 65001, with a neighbor in member AS 65002 and one outside, and in confederation 64500 when its other members are given. */
 function member(fixture: string, others?: number[]): Device {
     const device = Fixtures.device(fixture);
     const neighbors: Record<string, Neighbor> = {
@@ -23,13 +20,13 @@ const sent = (platform: string, desired: string, current: string) =>
         .plan(desired, current, options)
         .steps.flatMap((step) => step.send);
 
-test("RouterOS refuses a confederation", () => {
+test("RouterOS rejects a confederation", () => {
     expect(Platforms.get("routeros").unsupported(member("edge-router--edge-01", [65002]))).toContain(
-        "routing.bgp.confederation, RouterOS 7.24 shows the identifier, not the member AS, to neighbors inside the confederation, which RFC 5065 forbids"
+        "routing.bgp.confederation: To neighbors in the confederation, RouterOS 7.24 shows the identifier, not the member AS. RFC 5065 does not permit this. Remove confederation."
     );
 });
 
-test("Junos lists every member AS, its own too, as the device prints them, and changes or removes them as it takes them", () => {
+test("Junos writes all member ASes with the AS of the router, as the device prints them, and changes or removes them", () => {
     const junos = Platforms.get("junos");
     const confederation = (text: string) => text.split("\n").filter((line) => line.includes("confederation"));
     const desired = junos.render(member("platforms--example-aggregation-switch", [65002, 65003]));
@@ -52,7 +49,7 @@ test("Junos lists every member AS, its own too, as the device prints them, and c
     expect(sent("junos", without, desired)).toEqual(["delete routing-options confederation"]);
 });
 
-test("FortiOS writes the identifier and the other member ASes, plans nothing against how the device prints them, and unsets them", () => {
+test("FortiOS writes the identifier and the other member ASes, unsets them, and the plan against the printed config is empty", () => {
     const fortios = Platforms.get("fortios");
     const bgp = /^config router bgp\n[\s\S]*?^end\n/m;
     const desired = fortios.render(member("platforms--example-firewall", [65002, 65003])).match(bgp)![0];

@@ -1,5 +1,3 @@
-// A metro router, a MikroTik CCR2216, linked to ring-02 by a carrier's protected wave, and to ring-01 by dark fiber. A pseudowire carries the TV station's frames from studio 2 back to studio 1 at ring-01, in a tunnel that takes the long way round the ring, through ring-02.
-
 import { as64500 } from "../../circuit";
 
 export default as64500.device({
@@ -58,7 +56,6 @@ export default as64500.device({
         },
         mpls: {
             ldp: { lsr_id: "10.255.1.3", interfaces: ["100g-1", "100g-2"] },
-            // The tunnel to ring-01 follows its hops: strict to ring-02 by its address on the link from here, then strict to ring-01 by its address on the link from ring-02. While that path is down, the tunnel takes the dark fiber alone, and failing that, any fiber or protected wave.
             rsvp_te: {
                 admin_groups: { "dark-fiber": 0, wave: 1, protected: 2, "low-latency": 3 },
                 interfaces: {

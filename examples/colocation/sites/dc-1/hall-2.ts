@@ -1,5 +1,3 @@
-// The router of hall 2, a CloudEngine switch. edge-01 reflects our routes to it, and it hands edge-01 the routes of the hall's transit customer, Aluxis (AS402237), which announces its own block over BGP.
-
 import { as64500 } from "../../circuit";
 import { dc_1 } from "./site";
 
@@ -17,7 +15,6 @@ export default as64500.device({
     },
     management: { allow: [dc_1.addresses.management], ssh: {} },
 
-    // A switch routes between VLAN interfaces, so each routed port is in a VLAN of its own.
     interfaces: {
         ethernet: {
             "40g-1": { description: "edge-01, routers of halls 2 and 3", access_vlan: "core" },
@@ -33,7 +30,6 @@ export default as64500.device({
             core: { id: 10, description: "edge-01 and the halls' routers" },
             aluxis: { id: 101, description: "Aluxis, AS402237, a transit customer" },
         },
-        // Source address validation (BCP 38, RFC 2827): Aluxis sends from the block we gave it and its end of the link, nothing else.
         acls: {
             "aluxis-in": [
                 { description: "Its own addresses", if: { src: ["198.51.100.128/26", "198.51.100.250/32"] }, then: "accept" },
@@ -47,7 +43,6 @@ export default as64500.device({
         static_routes: [{ prefix: presets.default_routes.ipv4, next_hop: "10.0.1.1" }],
         bgp: {
             neighbors: {
-                // A route reflector client: it needs no session with hall 3's router (RFC 4456).
                 "edge-01": {
                     address: "10.0.1.1",
                     remote_as: 64500,
@@ -70,7 +65,6 @@ export default as64500.device({
             ours: { prefixes: as64500.prefixes.ours },
         },
         policies: {
-            // Aluxis announces the block we gave it, and nothing else. Its routes are tagged as a customer's.
             "aluxis-import": [
                 {
                     description: "The block we gave it",
@@ -82,7 +76,6 @@ export default as64500.device({
             ],
             "aluxis-export": [{ description: "Our own space", if: { prefix_set: "ours" }, then: "accept" }, { then: "reject" }],
             "from-edge": [{ description: "Our own space", if: { prefix_set: "ours" }, then: "accept" }, { then: "reject" }],
-            // Only a customer's routes go to edge-01, by their tag.
             "to-edge": [{ description: "Customers' routes", if: { standard_community: "64500:300" }, then: "accept" }, { then: "reject" }],
         },
     },

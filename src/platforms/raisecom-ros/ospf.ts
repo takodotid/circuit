@@ -1,5 +1,3 @@
-// OSPF on Raisecom ROS: one process, `router ospf 1`, its networks and areas, and each interface's settings on the interface. A RAX721 on ROS 6.5.2 showed which commands it has and how it prints them.
-
 import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
 import { Secrets } from "../../core/secrets";
@@ -8,18 +6,14 @@ import type { Device, OspfInterface } from "../../model";
 export class RaisecomRosOspf {
     static readonly PROCESS = 1;
 
-    /** A router's priority unless set, which the switch does not print. */
     private static readonly PRIORITY = 1;
 
-    /** The hello interval of a link unless set, which the switch does not print: an NBMA link's is longer. Its dead interval is four hellos unless set. */
     private static readonly HELLO = 10;
     private static readonly NBMA_HELLO = 30;
     private static readonly HELLOS_PER_DEAD = 4;
 
-    /** The key IDs an MD5 key takes. */
     static readonly KEY_ID = { min: 1, max: 255 };
 
-    /** What tako-mmr-01 took, printed, and planned empty, but never removed one by one: the switch restarted before the removal reached them. */
     static experimental(device: Device): string[] {
         const found: string[] = [];
 
@@ -38,15 +32,12 @@ export class RaisecomRosOspf {
         return found;
     }
 
-    /** The OSPF settings of an interface, from the area that holds it. */
     static settingsOf(device: Device, name: string): OspfInterface | undefined {
         return Object.values(device.routing?.ospf?.areas ?? {}).find((area) => area.interfaces[name])?.interfaces[name];
     }
 
-    /** An interface's OSPF lines. The network type comes first: a new one sets the timers back to its own. */
     static interfaceLines(device: Device, name: string): string[] {
         const settings = RaisecomRosOspf.settingsOf(device, name);
-        // A loopback forms no adjacency, and takes no OSPF setting: `unsupported()` refuses any.
         if (!settings || device.interfaces?.loopback?.[name]) return [];
 
         const lines: string[] = [];
@@ -54,7 +45,6 @@ export class RaisecomRosOspf {
         if (settings.network === "point-to-point") lines.push("ip ospf network ptp");
         if (nbma) lines.push("ip ospf network non-broadcast");
 
-        // The switch prints a hello interval other than the link's own, and a dead interval other than four hellos.
         const hello = settings.hello_interval ?? (nbma ? RaisecomRosOspf.NBMA_HELLO : RaisecomRosOspf.HELLO);
         if (settings.hello_interval !== undefined && hello !== (nbma ? RaisecomRosOspf.NBMA_HELLO : RaisecomRosOspf.HELLO))
             lines.push(`ip ospf hello-interval ${hello}`);
@@ -73,7 +63,6 @@ export class RaisecomRosOspf {
         return lines;
     }
 
-    /** The process: its networks by area, each area's type and ranges, the neighbors of its NBMA links, and what it redistributes. */
     static process(device: Device): string[] {
         const ospf = device.routing?.ospf;
         if (!ospf) return [];

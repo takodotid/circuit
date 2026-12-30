@@ -1,5 +1,3 @@
-// IS-IS keys and BFD on a VRP VLAN interface, tried on a CE6855 on V200R005C00SPC800 with VLAN interfaces of VLANs no port carries. Circuit's plan was committed with `commit trial`, and the plan after it was empty. A change and the removal went into a candidate during the trial. `PRINTED` is what the switch printed, with each cipher shortened.
-
 import { expect, test } from "bun:test";
 import type { Device, Isis } from "../../src/model";
 import { LineDiff } from "../../src/platforms/line-diff";
@@ -11,7 +9,6 @@ const options = { secrets: false, rollback: 10 };
 const base = Fixtures.device("single-site--switch");
 const sent = (desired: string, current: string) => vrp.plan(desired, current, options).steps.flatMap((step) => step.send);
 
-/** A key for each level, a broadcast link with BFD, and IPv6 in a topology of its own. */
 const perLevel: Isis = {
     net: "49.0001.1920.0000.2001.00",
     level_capability: "level-1-2",
@@ -24,12 +21,10 @@ const perLevel: Isis = {
     interfaces: { mgmt: { metric: 100, bfd: true } },
 };
 
-/** The single-site switch with this IS-IS, and BFD's timers. */
 function routed(isis: Isis): Device {
     return { ...base, routing: { ...base.routing, bfd: { interval: 100, multiplier: 5 }, isis } };
 }
 
-/** The VLAN interface, the process, and BFD as the switch printed them, as the read hands them on. */
 const PRINTED = LineDiff.scrub(`interface Vlanif10
  ipv6 enable
  ip address 192.168.10.2 255.255.255.0
@@ -55,14 +50,13 @@ bfd
 #
 `);
 
-/** The render with the VLAN interface, the process, and BFD as the switch printed them. */
 const printed = (render: string) =>
     `${render
         .replace(/^interface Vlanif10\n[\s\S]*?^#\n/m, "")
         .replace(/^isis 1\n[\s\S]*?^#\n/m, "")
         .replace(/^bfd\n#\n/m, "")}${PRINTED}`;
 
-test("VRP signs each level with its key, and each level's hellos, and runs BFD, as the switch prints them", () => {
+test("VRP signs each level and its hellos with the key of the level, and runs BFD, as the switch prints them", () => {
     const desired = vrp.render(routed(perLevel));
 
     expect(desired).toContain(" area-authentication-mode hmac-sha256 key-id 1 cipher <secret:ISIS_L1_KEY>\n");
@@ -75,7 +69,7 @@ test("VRP signs each level with its key, and each level's hellos, and runs BFD, 
     expect(vrp.experimental(routed(perLevel))).toEqual([]);
 });
 
-test("VRP sends a level's new key over the old, and undoes a hello's key by its level", () => {
+test("VRP replaces the key of a level with one command, and removes the key of a hello by its level", () => {
     const oneKey: Isis = {
         ...perLevel,
         levels: undefined,
@@ -83,7 +77,6 @@ test("VRP sends a level's new key over the old, and undoes a hello's key by its 
         interfaces: { mgmt: { metric: 200, network: "point-to-point" } },
     };
 
-    // No interface runs BFD any more. The switch asks before it deletes BFD, and took this order in a candidate.
     expect(sent(vrp.render(routed(oneKey)), printed(vrp.render(routed(perLevel))))).toEqual([
         "undo bfd",
         "isis 1",
@@ -102,7 +95,6 @@ test("VRP sends a level's new key over the old, and undoes a hello's key by its 
         "quit",
     ]);
 
-    // BFD goes once no interface runs it, and the switch asks first.
     expect(sent(vrp.render(base), printed(vrp.render(routed(perLevel))))).toEqual(
         expect.arrayContaining(["undo isis 1", "undo bfd", "undo isis authentication-mode level-1", "undo ipv6 enable"])
     );

@@ -1,5 +1,3 @@
-// The flow every `circuit sync` target shares. The targets in src/integrations only read, plan, and send.
-
 import { Secrets } from "../core/secrets";
 import type { Device } from "../model";
 import { LibreNms } from "../integrations/librenms";
@@ -16,31 +14,24 @@ import type { Choice } from "./ui";
 
 export type SyncTargetName = (typeof SyncCommand.TARGETS)[number];
 
-/** How a sync ended: `matches` and `sent` and `declined` exit 0; `not-sent` and `left` exit 1. */
 export type SyncOutcome = "matches" | "declined" | "not-sent" | "sent" | "left";
 
 export type SyncAnswers = {
-    /** `--confirm`: send without asking. */
     confirmed: boolean;
-    /** A person is at a terminal. */
     interactive: boolean;
-    /** Ask a yes or no question, No by default. */
     ask: (question: string) => Promise<boolean>;
 };
 
 export class SyncCommand {
-    /** The targets, in the order Circuit lists them. */
     static readonly TARGETS = ["netbox", "librenms", "peeringdb", "prometheus"] as const;
 
-    /** Each target's name as people write it, and what it sends, for the list. */
     private static readonly LABELS: Record<SyncTargetName, { label: string; hint: string }> = {
         netbox: { label: "NetBox", hint: "devices, ports, VLANs, addresses, and cables" },
-        librenms: { label: "LibreNMS", hint: "the devices to monitor, with SNMP settings and sites" },
-        peeringdb: { label: "PeeringDB", hint: "your exchange presence" },
-        prometheus: { label: "Prometheus", hint: "the targets and snmp_exporter auths files" },
+        librenms: { label: "LibreNMS", hint: "monitored devices, SNMP settings, and sites" },
+        peeringdb: { label: "PeeringDB", hint: "your connections to internet exchanges" },
+        prometheus: { label: "Prometheus", hint: "the targets file, and the auths file of snmp_exporter" },
     };
 
-    /** How each target is set in `circuit.ts`, for a message. */
     private static readonly EXAMPLES: Record<SyncTargetName, string> = {
         netbox: 'netbox: { url: "https://netbox.example.com", api_token: secret("NETBOX_API_TOKEN") }',
         librenms: 'librenms: { url: "https://librenms.example.com", api_token: secret("LIBRENMS_API_TOKEN") }',
@@ -48,7 +39,6 @@ export class SyncCommand {
         prometheus: 'prometheus: { targets: "monitoring/targets.json", auths: "monitoring/snmp-auths.yml" }',
     };
 
-    /** Each group of networks naming the same system in turn. Exits 1 when something was not sent, or is still left. */
     static async run(root: string, project: ProjectRead, given: string | undefined, confirmed: boolean): Promise<void> {
         const name = await SyncCommand.pick(project, given);
         const outcomes: SyncOutcome[] = [];
@@ -76,36 +66,36 @@ export class SyncCommand {
         if (outcomes.some((outcome) => outcome === "not-sent" || outcome === "left")) process.exitCode = 1;
     }
 
-    /** The target named, or one a person picks; a script must name it. */
     private static async pick(project: ProjectRead, given: string | undefined): Promise<SyncTargetName> {
         const all = SyncCommand.TARGETS.join(", ").replace(/, (\w+)$/, ", or $1");
         const isSet = (name: SyncTargetName) => project.networks.some((network) => network.settings.integrations?.[name]);
 
         if (given !== undefined) {
-            const name = SyncCommand.TARGETS.find((target) => target === given) ?? Ui.fail(`No target ${given}. Give one of: ${all}.`);
+            const name =
+                SyncCommand.TARGETS.find((target) => target === given) ??
+                Ui.fail(`${given} is not a target of \`circuit sync\`. Give one of these: ${all}.`);
             if (!isSet(name))
                 Ui.fail(
-                    `No network in circuit.ts sets integrations.${name}. Write it in circuit({ integrations }), such as ${SyncCommand.EXAMPLES[name]}.`
+                    `No network in \`circuit.ts\` has \`integrations.${name}\`. Add it to \`integrations\` in \`circuit()\`, such as \`${SyncCommand.EXAMPLES[name]}\`.`
                 );
             return name;
         }
 
-        if (!Ui.interactive) Ui.fail(`Give the target: ${all}.`);
+        if (!Ui.interactive) Ui.fail(`Give one of these targets: ${all}.`);
         if (!SyncCommand.TARGETS.some(isSet))
             Ui.fail(
-                `No network in circuit.ts sets integrations. Write them in circuit({ integrations }), such as ${SyncCommand.EXAMPLES.netbox}.`
+                `No network in \`circuit.ts\` has \`integrations\`. Add one to \`integrations\` in \`circuit()\`, such as \`${SyncCommand.EXAMPLES.netbox}\`.`
             );
 
         const choices: Choice<SyncTargetName>[] = SyncCommand.TARGETS.map((name) => ({
             value: name,
             label: SyncCommand.LABELS[name].label,
-            hint: isSet(name) ? SyncCommand.LABELS[name].hint : "not set in circuit.ts",
+            hint: isSet(name) ? SyncCommand.LABELS[name].hint : "not in circuit.ts",
             disabled: !isSet(name),
         }));
-        return Ui.select("Which system?", choices);
+        return Ui.select("Select a system.", choices);
     }
 
-    /** The plan as the lines Circuit prints: the changes, the counts, then what is left alone. */
     static text(heading: string, plan: SyncPlan): string[] {
         const lines: string[] = [];
 
@@ -123,56 +113,59 @@ export class SyncCommand {
 
         if (plan.leftAlone.length) {
             if (lines.length) lines.push("");
-            lines.push("Left alone:", ...plan.leftAlone.map((line) => `  ${line}`));
+            lines.push("Circuit does not change these items:", ...plan.leftAlone.map((line) => `  ${line}`));
         }
 
         return lines;
     }
 
-    /** Read, plan, print, ask, send, then read and plan again. Returns how it ended; the caller sets the exit code. */
     static async apply<P extends SyncPlan>(target: SyncTarget<P>, answers: SyncAnswers): Promise<SyncOutcome> {
-        const plan = await Ui.step(`Reading ${target.where}`, () => target.plan());
+        const plan = await Ui.step(`Read ${target.where}`, () => target.plan());
         const lines = SyncCommand.text(target.heading, plan);
         if (lines.length) console.log(`\n${lines.join("\n")}\n`);
 
         if (!plan.changes.length) {
-            Ui.done(`${target.name} already matches the project.`);
+            Ui.done(`${target.name} matches the project.`);
             return "matches";
         }
 
         if (!answers.confirmed) {
             if (!answers.interactive) {
-                console.error(Ui.red("Not sent. Without a terminal, add --confirm to send.", process.stderr));
+                console.error(Ui.red("Circuit did not send the changes. Without a terminal, add `--confirm`.", process.stderr));
                 return "not-sent";
             }
             if (!(await answers.ask(`Send these changes to ${target.name}?`))) {
-                console.log("Nothing sent.");
+                console.log("Circuit did not send the changes.");
                 return "declined";
             }
         }
 
-        await Ui.step(`Sending the changes to ${target.name}`, () => target.send(plan));
+        await Ui.step(`Send the changes to ${target.name}`, () => target.send(plan));
 
-        const left = await Ui.step(`Reading ${target.where} again`, () => target.plan());
+        const left = await Ui.step(`Read ${target.where} again`, () => target.plan());
         if (left.changes.length) {
             console.log(`\n${SyncCommand.text(target.heading, left).join("\n")}\n`);
-            console.error(Ui.red(`Sent, but ${target.name} still differs from the project as shown above.`, process.stderr));
+            console.error(
+                Ui.red(
+                    `Circuit sent the changes, but ${target.name} does not match the project. The differences are above.`,
+                    process.stderr
+                )
+            );
             return "left";
         }
 
-        Ui.done(`${target.name} matches the project now.`);
+        Ui.done(`Circuit sent the changes, and ${target.name} matches the project.`);
         return "sent";
     }
 
-    /** The networks that set the target, put together when they name the same system: the same NetBox or LibreNMS, the same AS, the same files. */
     static groups(project: ProjectRead, name: SyncTargetName): ProjectNetwork[][] {
         const setting = (network: ProjectNetwork) => network.settings.integrations?.[name];
         const groups = new Map<string, ProjectNetwork[]>();
 
         if (name === "peeringdb") {
-            // Every network of the AS counts, so one without the key isn't taken for a presence the project doesn't have. The one with the key comes first.
             for (const network of project.networks.filter(setting)) {
-                if (network.asn === undefined) Ui.fail(`${network.name}: integrations.peeringdb needs asn in circuit.ts.`);
+                if (network.asn === undefined)
+                    Ui.fail(`${network.name}: \`asn\` in \`circuit.ts\` is necessary for \`integrations.peeringdb\`.`);
 
                 const key = String(network.asn);
                 if (!groups.has(key))
@@ -190,7 +183,6 @@ export class SyncCommand {
         return [...groups.values()];
     }
 
-    /** Open each network's secrets file when what the target needs is encrypted in it: its token, and for LibreNMS each device's SNMP secrets. */
     private static async unlock(networks: readonly ProjectNetwork[], name: SyncTargetName): Promise<void> {
         if (name === "prometheus") return;
 
@@ -208,7 +200,6 @@ export class SyncCommand {
         await Remember.offer();
     }
 
-    /** A network as the sync targets read it, its secrets read from its own file. */
     private static syncNetwork(network: ProjectNetwork): SyncNetwork {
         const file = Project.secretsFile(network);
         const devices: Device[] = Object.values(network.devices);

@@ -1,5 +1,3 @@
-// Flood limits as FortiOS DoS policies. The device's answers copy tako-fwl-01 (FG-3700D, 6.2.2), in a test VDOM.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, FloodLimitRule } from "../../src/model";
@@ -9,7 +7,6 @@ import { FortiOsDos } from "../../src/platforms/fortios/dos";
 const platform = new FortiOs();
 const options = { secrets: false, rollback: 10 };
 
-/** A firewall with these flood limits. */
 function firewall(rules: FloodLimitRule[]): Device {
     return {
         name: "fw-01",
@@ -32,13 +29,11 @@ const TENANTS: FloodLimitRule = {
     },
 };
 
-/** A section of the render, from its `config` line to its `end`. */
 function section(text: string, name: string): string {
     const start = text.indexOf(`config ${name}\n`);
     return text.slice(start, text.indexOf("\nend\n", start) + 5);
 }
 
-/** The anomalies a policy lists, each with its threshold alone, as `show` printed them unused. */
 const UNUSED = [
     ["tcp_port_scan", 1000],
     ["tcp_src_session", 5000],
@@ -54,7 +49,6 @@ const UNUSED = [
     ["ip_src_session", 5000],
 ] as const;
 
-/** What `show firewall DoS-policy` printed for the tenants' rule: the actions at their default are left out, the thresholds never. */
 const SHOWN = [
     "config firewall DoS-policy",
     "    edit 1",
@@ -91,7 +85,7 @@ const SHOWN = [
     "end",
 ].join("\n");
 
-test("a rule is a DoS policy on its interface, with every anomaly the device lists, and nothing to plan against what it printed", () => {
+test("a rule becomes a DoS policy with each anomaly that the device shows, and the plan is then empty", () => {
     const rendered = platform.render(firewall([TENANTS]));
     const policy = section(rendered, "firewall DoS-policy");
 
@@ -100,14 +94,13 @@ test("a rule is a DoS policy on its interface, with every anomaly the device lis
     expect(policy).toContain(
         'edit "tcp_syn_flood"\n                set status enable\n                set log enable\n                set action block'
     );
-    // An IPv4 destination makes no IPv6 policy.
     expect(section(rendered, "firewall DoS-policy6")).toBe("config firewall DoS-policy6\nend\n");
 
     const current = rendered.replace(policy, `${SHOWN}\n`);
     expect(platform.plan(rendered, current, options).steps).toEqual([]);
 });
 
-test("a limit that logs, then drops, changes its action in place", () => {
+test("when a limit changes from log to drop, the plan changes only its action", () => {
     const logging = firewall([{ ...TENANTS, limits: { ...TENANTS.limits, tcp_syn: { pps: 2000, then: "log" } } }]);
     const current = platform
         .render(logging)
@@ -129,7 +122,7 @@ test("a limit that logs, then drops, changes its action in place", () => {
     ]);
 });
 
-test("a rule without addresses limits both families, and a SYN proxy and a source's block are written as the device takes them", () => {
+test("a rule without addresses applies to IPv4 and IPv6, with its SYN proxy and its source block", () => {
     const rendered = platform.render(
         firewall([
             {
@@ -153,7 +146,7 @@ test("a rule without addresses limits both families, and a SYN proxy and a sourc
     ).toContain("firewall.flood_limits[0].limits.tcp_syn.then syn_proxy");
 });
 
-test("a quarantine is written as the device prints it", () => {
+test("Circuit writes the time of a quarantine as the device shows it", () => {
     expect([7, 65, 120, 1440, 1445, 1500, 525_599].map(FortiOsDos.expiry)).toEqual([
         "7m",
         "1h5m",
@@ -165,33 +158,33 @@ test("a quarantine is written as the device prints it", () => {
     ]);
 });
 
-test("a rule needs one interface, and limits the device takes", () => {
+test("Circuit rejects a rule without an interface, and a limit that is too large for the device", () => {
     const device = firewall([
         { if: { dst: "198.51.100.0/24" }, limits: { udp: { pps: 3_000_000_000, then: "drop", block_source_minutes: 600_000 } } },
     ]);
 
     expect(platform.unsupported(device)).toEqual([
-        "firewall.flood_limits[0].if.in_interface, which a FortiOS DoS policy needs: it takes one interface, and not any",
-        "firewall.flood_limits[0].limits.udp 3000000000, the platform takes up to 2147483647",
-        "firewall.flood_limits[0].limits.udp.block_source_minutes 600000, the platform takes up to 525599",
+        "firewall.flood_limits[0].if.in_interface: A FortiOS DoS policy must have one interface, and does not accept all interfaces. Write the interface.",
+        "firewall.flood_limits[0].limits.udp 3000000000: The maximum on FortiOS is 2147483647. Write a smaller number.",
+        "firewall.flood_limits[0].limits.udp.block_source_minutes 600000: The maximum on FortiOS is 525599. Write a smaller number.",
     ]);
 });
 
-test("with hardware offload, each rule warns that what it matches runs on the CPU", () => {
+test("with hardware offload, each rule gives a warning that the CPU forwards its traffic", () => {
     const device = firewall([TENANTS]);
 
     expect(
         platform.checks({ ...device, system: { ...device.system, hardware_offload: true } }).map((finding) => finding.message)
     ).toContain(
-        "firewall.flood_limits[0]: the NP6 chips don't offload a session a DoS policy matches, so all it matches runs on the CPU. Match only the traffic the limits protect."
+        "firewall.flood_limits[0]: The NP6 chips do not offload a session that a DoS policy matches. Thus the CPU forwards all the traffic of this rule. Match only the traffic to which the limits apply."
     );
     expect(platform.checks(device).filter((finding) => finding.message.startsWith("firewall.flood_limits"))).toEqual([]);
 });
 
-test("a protocol by number is checked as in a filter rule", () => {
+test("in a flood limit, Circuit rejects the number of a protocol that has a name", () => {
     const device = firewall([{ if: { in_interface: "10g-1", protocol: 6 }, limits: { udp: { pps: 20000, then: "drop" } } }]);
 
     expect(Checks.run([device], undefined).map((finding) => finding.message)).toContain(
-        'firewall.flood_limits[0].if.protocol 6 is tcp: write protocol: "tcp"'
+        'firewall.flood_limits[0].if.protocol 6 is tcp. Write protocol: "tcp".'
     );
 });

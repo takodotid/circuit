@@ -1,47 +1,34 @@
-// Circuit checks each device's SSH host key as OpenSSH's `StrictHostKeyChecking accept-new` does. The first key a host shows is added to the user's known_hosts. A later key that matches none known for the host is refused before any password or key is sent. The file format is sshd(8)'s SSH_KNOWN_HOSTS FILE FORMAT.
-
 import { createHash, createHmac } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ServerHostKeyAlgorithm } from "ssh2";
 
-/** A key line of a known_hosts file whose host patterns match the host. */
 type Entry = { file: string; line: number; type: string; key: Buffer; revoked: boolean };
 
-/** How one login checks the device's host key. */
 export type HostKeyCheck = {
-    /** The host key algorithms to offer: only those of the keys known for the host, so the device shows one of them. Undefined leaves ssh2's own. */
     algorithms: ServerHostKeyAlgorithm[] | undefined;
-    /** Whether the key the device shows, in SSH's wire format, may log in. A new host's key is added to the user's file. ssh2 calls it before it sends any password or key. */
     verify: (key: Buffer) => boolean;
-    /** The error to give for one ssh2 gave: why `verify` refused, or why the device offered no host key type known for it. Any other error as it is. */
     explain: (error: Error) => Error;
 };
 
+/** Checks host keys in the same way as OpenSSH with `StrictHostKeyChecking accept-new`. */
 export class KnownHosts {
-    /** The system's file, which Circuit reads but never writes. */
     static readonly SYSTEM_FILE = "/etc/ssh/ssh_known_hosts";
 
-    /** The `level` of an error that refuses a host key, as ssh2 gives its errors one, so the login is not tried again. */
     static readonly LEVEL = "host-key";
 
-    /** The port a known_hosts name leaves out. Any other is written `[host]:port`. */
     private static readonly PORT = 22;
 
-    /** The bytes of the length before a string in SSH's wire format. */
     private static readonly LENGTH_BYTES = 4;
 
     private static readonly FOLDER_MODE = 0o700;
     private static readonly FILE_MODE = 0o600;
 
-    /** A hashed name: `|1|salt|hash`, the hash an HMAC-SHA1 of the name keyed with the salt, both in base64. */
     private static readonly HASHED = /^\|1\|([^|]+)\|([^|]+)$/;
 
-    /** What ssh2 says when the device offers none of the host key algorithms Circuit offered. */
     private static readonly NO_COMMON_TYPE = /no matching host key format/;
 
-    /** Each key type known_hosts holds, and the algorithms that sign with it, in ssh2's order of preference. An `ssh-rsa` key signs with SHA-2 too (RFC 8332). */
     private static readonly ALGORITHMS: Readonly<Record<string, readonly ServerHostKeyAlgorithm[]>> = {
         "ssh-ed25519": ["ssh-ed25519"],
         "ecdsa-sha2-nistp256": ["ecdsa-sha2-nistp256"],
@@ -50,7 +37,6 @@ export class KnownHosts {
         "ssh-rsa": ["rsa-sha2-512", "rsa-sha2-256", "ssh-rsa"],
     };
 
-    /** A key type as OpenSSH prints it. */
     private static readonly LABELS: Readonly<Record<string, string>> = {
         "ssh-ed25519": "ED25519",
         "ecdsa-sha2-nistp256": "ECDSA",
@@ -60,38 +46,27 @@ export class KnownHosts {
         "ssh-dss": "DSA",
     };
 
-    /** The user's file and the system's. A test points them at a file of its own, so it never reads or writes the machine's. */
     static files = (): KnownHosts => new KnownHosts(join(homedir(), ".ssh", "known_hosts"), [KnownHosts.SYSTEM_FILE]);
 
     constructor(
-        /** The user's file, which a new host's key is added to. */
         private readonly file: string,
-        /** Files that are only read, such as the system's. */
         private readonly readOnly: readonly string[] = []
     ) {}
 
-    /** The name known_hosts gives a host: the host, or `[host]:port` for a port other than 22. */
     static nameOf(host: string, port: number): string {
         const lower = host.toLowerCase();
         return port === KnownHosts.PORT ? lower : `[${lower}]:${port}`;
     }
 
-    /** A key's fingerprint as OpenSSH prints it: SHA-256 in base64, without padding. */
     static fingerprint(key: Buffer): string {
         return `SHA256:${createHash("sha256").update(key).digest("base64").replace(/=+$/, "")}`;
     }
 
-    /** The key type a key in SSH's wire format starts with, such as `ssh-ed25519` (RFC 4253, section 6.6). */
     static typeOf(key: Buffer): string {
         const length = key.length >= KnownHosts.LENGTH_BYTES ? key.readUInt32BE(0) : 0;
         return key.subarray(KnownHosts.LENGTH_BYTES, KnownHosts.LENGTH_BYTES + length).toString("latin1");
     }
 
-    /**
-     * How a login to `host` checks its key. `allowed` are the host key algorithms the platform takes, and `tell` says a first login.
-     *
-     * Throws when the host has known keys but none of a type the platform takes, before anything is sent.
-     */
     check(host: string, port: number, allowed?: readonly string[], tell?: (message: string) => void): HostKeyCheck {
         const name = KnownHosts.nameOf(host, port);
         const where = port === KnownHosts.PORT ? host : `${host} on port ${port}`;
@@ -104,7 +79,7 @@ export class KnownHosts {
             const takes = allowed ?? Object.values(KnownHosts.ALGORITHMS).flat();
             const scan = `ssh-keyscan${port === KnownHosts.PORT ? "" : ` -p ${port}`} ${host} >> ${KnownHosts.shown(this.file)}`;
             throw KnownHosts.refusal(
-                `Circuit can't check the host key of ${where}: ${KnownHosts.lines(known)} holds its ${types} key, and Circuit logs in to it only with a host key of type ${takes.join(", ")}. If you trust the device, add its other keys with \`${scan}\`, then connect again.`
+                `Circuit cannot check the host key of ${where}. ${KnownHosts.lines(known)} contains its ${types} key, and Circuit logs in to it only with a host key of type ${takes.join(", ")}. If you trust the device, add its other keys with \`${scan}\`, and connect again.`
             );
         }
 
@@ -117,7 +92,7 @@ export class KnownHosts {
             const revoked = entries.find((entry) => entry.revoked && entry.key.equals(key));
             if (revoked) {
                 refused = KnownHosts.refusal(
-                    `${where} shows ${shows}, which ${KnownHosts.lines([revoked])} marks @revoked, so Circuit sent nothing. Give the device a new host key.`
+                    `${where} shows ${shows}, and ${KnownHosts.lines([revoked])} marks that key as @revoked. Thus Circuit sent no password and no key. Give the device a new host key.`
                 );
                 return false;
             }
@@ -130,9 +105,9 @@ export class KnownHosts {
 
             const sameType = known.filter((entry) => entry.type === type);
             const held = sameType.length ? sameType : known;
-            const holds = held.map((entry) => `${KnownHosts.lines([entry])} holds ${KnownHosts.fingerprint(entry.key)}`).join(", and ");
+            const holds = held.map((entry) => `${KnownHosts.lines([entry])} contains ${KnownHosts.fingerprint(entry.key)}`).join(", and ");
             refused = KnownHosts.refusal(
-                `The host key of ${where} changed: it shows ${shows}, but ${holds}. Someone may be in the middle, posing as the device to take the password, so Circuit sent nothing. If the device was replaced or reinstalled, remove the old key with ${KnownHosts.removal(held, name)}, then connect again.`
+                `The host key of ${where} changed: it shows ${shows}, but ${holds}. It is possible that an attacker between you and the device wants the password. Thus Circuit sent no password and no key. If you replaced the device or installed it again, remove the previous key with ${KnownHosts.removal(held, name)}, and connect again.`
             );
             return false;
         };
@@ -143,14 +118,13 @@ export class KnownHosts {
 
             const types = [...new Set(known.map((entry) => KnownHosts.LABELS[entry.type] ?? entry.type))].join(", ");
             return KnownHosts.refusal(
-                `${where} offers none of the host key types ${KnownHosts.lines(known)} holds for it (${types}): it may be another device, or someone in the middle, so Circuit sent nothing. If the device was replaced or reinstalled, remove the old key with ${KnownHosts.removal(known, name)}, then connect again.`
+                `${where} has none of the host key types that ${KnownHosts.lines(known)} contains for it (${types}). It can be a different device, or an attacker between you and the device. Thus Circuit sent no password and no key. If you replaced the device or installed it again, remove the previous key with ${KnownHosts.removal(known, name)}, and connect again.`
             );
         };
 
         return { algorithms, verify, explain };
     }
 
-    /** The key lines of every file whose host patterns match `name`. A `@cert-authority` line is left out: Circuit doesn't check host certificates. */
     private entries(name: string): Entry[] {
         return [this.file, ...this.readOnly].flatMap((file) => {
             if (!existsSync(file)) return [];
@@ -171,7 +145,6 @@ export class KnownHosts {
         });
     }
 
-    /** Whether a line's host field takes `name`: one hashed name, or patterns with `*`, `?`, and `!` to leave a host out. */
     static matches(hosts: string, name: string): boolean {
         const hashed = KnownHosts.HASHED.exec(hosts);
         if (hashed) {
@@ -194,7 +167,6 @@ export class KnownHosts {
         return matched;
     }
 
-    /** The algorithms to offer for the key types known for a host, or all for a host not known, narrowed to those the platform takes. */
     private static offered(
         types: ReadonlySet<string> | undefined,
         allowed: readonly string[] | undefined
@@ -207,7 +179,6 @@ export class KnownHosts {
             .filter((algorithm) => !allowed || allowed.includes(algorithm));
     }
 
-    /** Adds a new host's key to the user's file, creating it private as OpenSSH does, and says so. A file that can't be written is said, and the login goes on, as with OpenSSH. */
     private add(name: string, key: Buffer, first: string): string {
         try {
             mkdirSync(dirname(this.file), { recursive: true, mode: KnownHosts.FOLDER_MODE });
@@ -216,18 +187,16 @@ export class KnownHosts {
             appendFileSync(this.file, `${start}${name} ${KnownHosts.typeOf(key)} ${key.toString("base64")}\n`, {
                 mode: KnownHosts.FILE_MODE,
             });
-            return `${first} is now in ${KnownHosts.shown(this.file)}.`;
+            return `${first} was not in ${KnownHosts.shown(this.file)}. Circuit added it.`;
         } catch (error) {
-            return `${first} could not be added to ${KnownHosts.shown(this.file)} (${(error as Error).message}), so the next login can't check it.`;
+            return `${first} is not in ${KnownHosts.shown(this.file)}, and Circuit could not add it (${(error as Error).message}). Thus the next login cannot check the key.`;
         }
     }
 
-    /** Where each entry is, such as `~/.ssh/known_hosts line 3`. */
     private static lines(entries: readonly Entry[]): string {
         return [...new Set(entries.map((entry) => `${KnownHosts.shown(entry.file)} line ${entry.line}`))].join(" and ");
     }
 
-    /** The command that removes the host's keys from each file that holds them, as OpenSSH prints it. */
     private static removal(entries: readonly Entry[], name: string): string {
         const quoted = name.startsWith("[") ? `'${name}'` : name;
         return [...new Set(entries.map((entry) => entry.file))]
@@ -235,7 +204,6 @@ export class KnownHosts {
             .join(" and ");
     }
 
-    /** A path under the home folder as `~/...`. */
     private static shown(path: string): string {
         const home = homedir();
         return path.startsWith(home) ? `~${path.slice(home.length)}` : path;

@@ -11,9 +11,7 @@ import { VERSION } from "./version";
 
 export type Release = { version: string; deprecated?: string };
 
-/** What Circuit learns from the registry. */
 export type Latest = {
-    /** The npm dist-tags, such as `{ latest: "1.0.0", rc: "1.1.0-rc.1", "latest-1.9": "1.9.5" }`. */
     tags: Record<string, string>;
     deprecated?: string;
 };
@@ -23,32 +21,26 @@ export class Releases {
     static readonly PACKAGE = "@takodotid/circuit";
     static readonly DOWNLOADS = "https://github.com/takodotid/circuit/releases/download";
 
-    /** How long a check counts before Circuit asks again. */
     private static readonly FRESH_SECONDS = 30;
-    /** How long Circuit waits for the registry before going on without it. */
     private static readonly TIMEOUT_MS = 3000;
-    /** Set for the Circuit a manager started after updating itself, so it doesn't update again. */
-    private static readonly UPDATED = "CIRCUIT_UPDATED";
+    private static readonly ALREADY_UPDATED = "CIRCUIT_UPDATED";
 
-    /** How many versions `circuit update` offers, newest first. */
     static readonly OFFERED = 5;
 
-    /** The list of every version is larger than the dist-tags, so it gets longer. */
     private static readonly VERSIONS_TIMEOUT_MS = 9000;
+
+    private static readonly SHORT_PACKUMENT = "application/vnd.npm.install-v1+json";
 
     private static readonly SECOND_MS = 1000;
 
-    /** Major, minor, and patch. */
     private static readonly CORE_PARTS = 3;
 
-    /** A binary's mode on Linux and macOS. */
     static readonly EXECUTABLE_MODE = 0o755;
 
     private static cachePath(): string {
         return join(Installation.home(), "latest.json");
     }
 
-    /** Below 0 when `a` is older than `b`, 0 when the same, above 0 when newer. Versions as semver writes them, such as `1.0.0-rc.2`. */
     static compare(a: string, b: string): number {
         const parse = (version: string) => {
             const [core, pre] = version.replace(/^v/, "").split("-", 2) as [string, string | undefined];
@@ -62,7 +54,6 @@ export class Releases {
             if (difference) return difference;
         }
 
-        // A release candidate comes before its release.
         if (!left.pre.length || !right.pre.length) return right.pre.length - left.pre.length;
 
         for (let i = 0; i < Math.max(left.pre.length, right.pre.length); i++) {
@@ -82,7 +73,6 @@ export class Releases {
         return Number(version.replace(/^v/, "").split(".")[0]);
     }
 
-    /** The newest stable version of this major version, or the newest release candidate while it runs one. Undefined when the registry names none. */
     static target(latest: Latest, current = VERSION): string | undefined {
         const candidates = [latest.tags.latest, current.includes("-") ? latest.tags.rc : undefined].filter(
             (version): version is string => version !== undefined && Releases.major(version) === Releases.major(current)
@@ -107,21 +97,20 @@ export class Releases {
 
     private static async json(url: string): Promise<Record<string, unknown>> {
         const response = await fetch(url, { signal: AbortSignal.timeout(Releases.TIMEOUT_MS), headers: { accept: "application/json" } });
-        if (!response.ok) throw new Error(`the registry answered ${response.status}`);
+        if (!response.ok) throw new Error(`the registry sent the status ${response.status}`);
         return (await response.json()) as Record<string, unknown>;
     }
 
-    /** From the cache when read in the last `FRESH_SECONDS`. `offline` when the registry could not be read, with the last answer, if any. */
     static async latest(fresh = false): Promise<{ latest?: Latest; offline: boolean }> {
         const cached = Releases.readCache();
         if (!fresh && cached && Date.now() - cached.checked < Releases.FRESH_SECONDS * Releases.SECOND_MS)
             return { latest: cached.latest, offline: false };
 
         try {
+            const notPublished: Record<string, unknown> = {};
             const [tags, own] = await Promise.all([
                 Releases.json(`${Releases.REGISTRY}/-/package/${Releases.PACKAGE}/dist-tags`),
-                // A version not published, such as one built from the sources, is not deprecated.
-                Releases.json(`${Releases.REGISTRY}/${Releases.PACKAGE}/${VERSION}`).catch(() => ({}) as Record<string, unknown>),
+                Releases.json(`${Releases.REGISTRY}/${Releases.PACKAGE}/${VERSION}`).catch(() => notPublished),
             ]);
             const latest: Latest = {
                 tags: tags as Record<string, string>,
@@ -146,22 +135,19 @@ export class Releases {
         return Advisories.affecting(advisories, version, Releases.compare);
     }
 
-    /**
-     * Before every command but `uninstall`, the manager updates itself to the newest release of its major version. Then it runs the command again as that version. A project's own version changes only with `circuit update`. Run from the sources, installed by a package manager, or started by a manager, it only checks.
-     */
     static async check(argv: readonly string[]): Promise<void> {
-        const [{ latest, offline }, advisories] = await Ui.wait("Checking for a newer Circuit", () =>
+        const [{ latest, offline }, advisories] = await Ui.wait("Find a newer version of Circuit", () =>
             Promise.all([Releases.latest(), Releases.advisories()])
         );
 
         if (offline || advisories.offline)
-            Ui.warn("Circuit couldn't reach the npm registry or GitHub, so it couldn't check for updates and security advisories.");
+            Ui.warn("Circuit cannot connect to the npm registry or to GitHub. Thus it did not check for updates or security advisories.");
         if (latest?.deprecated) Ui.warn(`Circuit ${VERSION} is deprecated: ${latest.deprecated}`);
 
         const major = latest && Releases.newerMajor(latest);
         if (major)
             Ui.warn(
-                `Circuit ${major}, a new major version, is out. This Circuit stays on ${Releases.major(VERSION)}.x. Read what changed at https://circuit.tako.id before you move.`
+                `Circuit ${major}, a new major version, is available. This Circuit stays on ${Releases.major(VERSION)}.x. Before you update, read the changes at https://circuit.tako.id.`
             );
 
         const target = latest && Releases.target(latest);
@@ -169,25 +155,24 @@ export class Releases {
 
         const binary = Installation.binary();
         const packaged = Installation.packaged();
-        if (!binary || packaged || process.env[Releases.UPDATED]) {
-            Ui.warn(`Circuit ${target} is out, and this is ${VERSION}.${packaged ? ` Update it with: ${packaged.update}` : ""}`);
+        if (!binary || packaged || process.env[Releases.ALREADY_UPDATED]) {
+            Ui.warn(`Circuit ${target} is available, and this is ${VERSION}.${packaged ? ` To update it, run: ${packaged.update}` : ""}`);
             return;
         }
 
         try {
-            Releases.replace(binary, await Ui.step(`Updating Circuit to ${target}`, () => Releases.fetchBinary(target)));
+            Releases.replace(binary, await Ui.step(`Update Circuit to ${target}`, () => Releases.fetchBinary(target)));
         } catch (error) {
-            Ui.warn(`Circuit ${target} is out, but Circuit couldn't install it: ${(error as Error).message}`);
+            Ui.warn(`Circuit ${target} is available, but Circuit cannot install it: ${(error as Error).message}`);
             return;
         }
-        Ui.done(`Updated Circuit to ${target}. Projects keep the version they pin.`);
+        Ui.done(`Circuit updated the app to ${target}. The version of each project does not change.`);
 
-        const result = spawnSync(binary, argv, { stdio: "inherit", env: { ...process.env, [Releases.UPDATED]: "1" } });
-        if (result.error) Ui.fail(`Circuit ${target} could not start: ${result.error.message}`);
+        const result = spawnSync(binary, argv, { stdio: "inherit", env: { ...process.env, [Releases.ALREADY_UPDATED]: "1" } });
+        if (result.error) Ui.fail(`Circuit ${target} did not start: ${result.error.message}`);
         process.exit(result.status ?? 1);
     }
 
-    /** The release file for this system, such as `circuit-linux-x64`. Undefined on a system Circuit is not built for. */
     static asset(platform: string = process.platform, arch: string = process.arch): string | undefined {
         const systems: Record<string, string> = { linux: "linux", darwin: "darwin", win32: "windows" };
         const system = systems[platform];
@@ -196,61 +181,58 @@ export class Releases {
         return `circuit-${system}-${arch}${system === "windows" ? ".exe" : ""}`;
     }
 
-    /** Remove what an update on Windows left: the old binary, kept aside while it still ran. */
     static tidy(): void {
         const binary = Installation.binary();
         if (!binary) return;
 
         const folder = dirname(binary);
         for (const name of readdirSync(folder).filter((file) => file.startsWith(`${basename(binary)}.old`))) {
-            // One still running in another terminal is locked on Windows: it goes on a later run.
             try {
                 rmSync(join(folder, name), { force: true });
             } catch {}
         }
     }
 
-    /** `asset`'s hash in a release's SHA256SUMS. Throws when a release key didn't sign SHA256SUMS, or it has no line for `asset`. */
     static expectedHash(sums: Buffer, signature: string, asset: string, keys: readonly string[] = Signing.KEYS): string {
         if (!Signing.verify(sums, signature, keys))
-            throw new Error("the release's SHA256SUMS is not signed with Circuit's release key, so nothing was installed");
+            throw new Error(
+                "The file SHA256SUMS of the release does not have the signature of Circuit. Circuit did not install the release."
+            );
 
         const expected = sums
             .toString("utf8")
             .split("\n")
             .find((line) => line.trim().endsWith(` ${asset}`) || line.trim().endsWith(`*${asset}`))
             ?.split(/\s+/)[0];
-        if (!expected) throw new Error(`the release's SHA256SUMS has no line for ${asset}`);
+        if (!expected) throw new Error(`The file SHA256SUMS of the release has no line for ${asset}.`);
         return expected;
     }
 
-    /** Checked against the release's SHA256SUMS and its signature. */
     static async fetchBinary(version: string): Promise<Buffer> {
-        const asset = Releases.asset() ?? Ui.fail(`Circuit is not built for ${process.platform} ${process.arch}.`);
+        const asset = Releases.asset() ?? Ui.fail(`Circuit is not available for ${process.platform} ${process.arch}.`);
         const download = async (file: string) => {
             const response = await fetch(`${Releases.DOWNLOADS}/v${version}/${file}`);
-            if (!response.ok) throw new Error(`${file} of Circuit ${version}: GitHub answered ${response.status}`);
+            if (!response.ok) throw new Error(`${file} of Circuit ${version}: GitHub sent the status ${response.status}`);
             return Buffer.from(await response.arrayBuffer());
         };
 
         const [file, sums, signature] = await Promise.all([download(asset), download("SHA256SUMS"), download("SHA256SUMS.sig")]);
         const expected = Releases.expectedHash(sums, signature.toString("utf8"), asset);
         const actual = createHash("sha256").update(file).digest("hex");
-        if (expected !== actual) throw new Error(`${asset} does not match the release's signed SHA256SUMS, so it was not installed`);
+        if (expected !== actual)
+            throw new Error(`${asset} does not match the signed SHA256SUMS of the release. Circuit did not install it.`);
 
         return file;
     }
 
-    /** Every published version, and which are deprecated. Stops when the registry can't be read. */
     static async all(): Promise<Release[]> {
         try {
-            const packument = await Ui.step("Checking for a newer Circuit", async () => {
+            const packument = await Ui.step("Find a newer version of Circuit", async () => {
                 const response = await fetch(`${Releases.REGISTRY}/${Releases.PACKAGE}`, {
                     signal: AbortSignal.timeout(Releases.VERSIONS_TIMEOUT_MS),
-                    // The short form npm itself installs from: each version and whether it is deprecated.
-                    headers: { accept: "application/vnd.npm.install-v1+json" },
+                    headers: { accept: Releases.SHORT_PACKUMENT },
                 });
-                if (!response.ok) throw new Error(`the registry answered ${response.status}`);
+                if (!response.ok) throw new Error(`the registry sent the status ${response.status}`);
                 return (await response.json()) as { versions?: Record<string, { deprecated?: string }> };
             });
             return Object.entries(packument.versions ?? {}).map(([version, about]) => ({
@@ -258,13 +240,12 @@ export class Releases {
                 ...(about.deprecated ? { deprecated: about.deprecated } : {}),
             }));
         } catch {
-            return Ui.fail("Could not reach the npm registry to learn the newest Circuit. Check the internet connection and try again.");
+            return Ui.fail(
+                "Circuit cannot connect to the npm registry to find the newest version. Check the internet connection, and then try again."
+            );
         }
     }
 
-    /**
-     * The versions to offer after `current`, newest first, at most `count`: of its major version, never one an advisory affects. A release candidate only while `current` is one. The safe version closest to `current`, the fix that changes the least, is always among them.
-     */
     static choices(
         releases: readonly Release[],
         current: string,
@@ -282,14 +263,11 @@ export class Releases {
             .sort((a, b) => Releases.compare(b.version, a.version));
 
         const offered = safe.slice(0, count);
-        const closest = safe.at(-1);
-        if (closest && !offered.includes(closest)) offered[offered.length - 1] = closest;
+        const smallestUpdate = safe.at(-1);
+        if (smallestUpdate && !offered.includes(smallestUpdate)) offered[offered.length - 1] = smallestUpdate;
         return offered;
     }
 
-    /**
-     * The version `what` moves to, picked by the person from the newest few. They may stay, unless an advisory affects the version it runs. With `confirmed`, the newest. Undefined when it stays.
-     */
     static async pick(current: string, confirmed: boolean, what: string): Promise<string | undefined> {
         const [releases, { advisories }] = await Promise.all([Releases.all(), Releases.advisories(true)]);
         const choices = Releases.choices(releases, current, advisories);
@@ -299,26 +277,26 @@ export class Releases {
         if (!choices.length) {
             if (affected.length)
                 Ui.fail(
-                    `${what} runs Circuit ${current}, which ${affected[0]!.id} affects, and no fixed version of ${Releases.major(current)}.x is out yet. See ${affected[0]!.url}`
+                    `${what} uses Circuit ${current}, which has the security problem ${affected[0]!.id}. No version of ${Releases.major(current)}.x fixes this problem at this time. Refer to ${affected[0]!.url}.`
                 );
-            Ui.done(`${what} runs Circuit ${current}, the newest of ${Releases.major(current)}.x.`);
+            Ui.done(`${what} uses Circuit ${current}, the newest version of ${Releases.major(current)}.x.`);
             return undefined;
         }
         if (confirmed) return choices[0]!.version;
-        if (!Ui.interactive) Ui.fail("Not updated. Without a terminal, add --confirm to take the newest.");
+        if (!Ui.interactive) Ui.fail("Circuit did not update. Without a terminal, add `--confirm` to get the newest version.");
 
         const problem = affected.map((advisory) => `${advisory.summary} (${advisory.severity}): ${advisory.url}`).join("\n");
         Ui.note(
-            `${what} runs Circuit ${current}.${affected.length ? `\nIt has a security problem, so it must move to a fixed version:\n${problem}` : ""}\nWhat changed: https://github.com/takodotid/circuit/releases\nAfter the update, run circuit validate and circuit diff before you apply.`,
-            affected.length ? "Update required" : "Update"
+            `${what} uses Circuit ${current}.${affected.length ? `\nThis version has a security problem. An update is mandatory:\n${problem}` : ""}\nThe changes are at https://github.com/takodotid/circuit/releases.\nAfter the update, run \`circuit validate\` and \`circuit diff\` before you use \`circuit apply\`.`,
+            affected.length ? "Mandatory update" : "Update"
         );
-        const picked = await Ui.select<string>(affected.length ? "Move to which fixed version?" : "Which version?", [
+        const picked = await Ui.select<string>(affected.length ? "Select a version without the problem." : "Select a version.", [
             ...choices.map((release, i) => ({
                 value: release.version,
                 label: release.version,
                 hint: [
                     i === 0 ? "newest" : "",
-                    release.version === closest && choices.length > 1 ? "closest to yours, fewest changes" : "",
+                    release.version === closest && choices.length > 1 ? "nearest to your version, with the smallest changes" : "",
                     release.version.includes("-") ? "release candidate" : "",
                     release.deprecated ? `deprecated: ${release.deprecated}` : "",
                 ]
@@ -330,27 +308,25 @@ export class Releases {
         return picked || undefined;
     }
 
-    /** Update the installed manager to a version the person picks. Gives back that version. */
     static async updateApp(confirmed: boolean): Promise<string | undefined> {
         const binary =
-            Installation.binary() ?? Ui.fail("This Circuit runs from its sources. Update it where it came from, such as with git pull.");
+            Installation.binary() ??
+            Ui.fail("This Circuit runs from its source code. Update the source code, for example with `git pull`.");
         const packaged = Installation.packaged();
-        if (packaged) Ui.fail(`A package manager installed this Circuit. Update it with: ${packaged.update}`);
+        if (packaged) Ui.fail(`A package manager installed this Circuit. To update it, run: ${packaged.update}`);
         const target = await Releases.pick(VERSION, confirmed, "The app");
         if (!target) return undefined;
 
-        Releases.replace(binary, await Ui.step(`Downloading Circuit ${target}`, () => Releases.fetchBinary(target)));
-        Ui.done(`Updated Circuit to ${target}.`);
+        Releases.replace(binary, await Ui.step(`Download Circuit ${target}`, () => Releases.fetchBinary(target)));
+        Ui.done(`Circuit updated the app to ${target}.`);
         return target;
     }
 
-    /** Windows does not let a running program be overwritten, but lets it be renamed. So the old binary is moved aside and removed on the next run. */
     static replace(binary: string, bytes: Buffer): void {
         const next = `${binary}.new`;
         writeFileSync(next, bytes);
 
         if (process.platform === "win32") {
-            // An older one still running elsewhere can't be removed, so it moves aside under another name.
             try {
                 rmSync(`${binary}.old`, { force: true });
             } catch {}

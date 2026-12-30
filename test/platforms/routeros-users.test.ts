@@ -1,5 +1,3 @@
-// RouterOS users and the groups Circuit writes for their roles (#467). Each printed line below is how a CHR on 7.24.6 printed what the render writes, so a device that runs the config plans nothing.
-
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -14,7 +12,6 @@ const router = Fixtures.device("single-site--router");
 const READ_ONLY = "local,telnet,ssh,read,test,winbox,web,api,rest-api,!ftp,!reboot,!write,!policy,!password,!sniff,!sensitive,!romon";
 const OPERATOR = "local,telnet,ssh,reboot,read,write,test,winbox,web,api,rest-api,!ftp,!policy,!password,!sniff,!sensitive,!romon";
 
-/** The router with an admin, a read-only user, and an operator, and RADIUS logins as read-only. */
 const withUsers: Device = {
     ...router,
     system: {
@@ -32,7 +29,6 @@ const withUsers: Device = {
     },
 };
 
-/** The users' menus as the CHR printed them: in its export, `/user group` and `/user aaa`, and in `/user export`, the users too. */
 const groupsPrinted = `/user group
 add name=circuit-read-only policy="local,telnet,ssh,read,test,winbox,web,api,r\\
     est-api,!ftp,!reboot,!write,!policy,!password,!sniff,!sensitive,!romon"
@@ -48,7 +44,6 @@ add group=circuit-operator name=noc`;
 
 const radiusPrinted = "/radius\nadd address=192.0.2.10 service=login";
 
-/** The render with its users' menus and its RADIUS servers replaced by `menus`, as the device printed them. */
 function printed(device: Device, menus: string): string {
     const kept = platform
         .render(device)
@@ -59,7 +54,7 @@ function printed(device: Device, menus: string): string {
 
 const sent = (desired: string, current: string) => platform.plan(desired, current, options).steps.flatMap((step) => step.send);
 
-test("a group is written for each role a user or RADIUS takes, admin aside, and its policies deny the rest", () => {
+test("The render writes a group for each role of a user or RADIUS, but not for admin, and its policies deny all other permissions", () => {
     const rendered = platform.render(withUsers);
 
     expect(rendered).toContain(
@@ -71,12 +66,11 @@ test("a group is written for each role a user or RADIUS takes, admin aside, and 
         'default-group=circuit-read-only exclude-groups="circuit-operator,circuit-read-only,full,read,write" use-radius=yes'
     );
 
-    // Admins alone take RouterOS's own group full, and no group is written.
     expect(platform.render(router)).not.toContain("/user group");
     expect(platform.render(router)).toContain("group=full");
 });
 
-test("a router that runs the config plans nothing, with a group printed with skin=default after a set", () => {
+test("If a router runs the config, the plan has no changes, also when a set makes the router print `skin=default` for a group", () => {
     const desired = platform.render(withUsers);
     expect(sent(desired, printed(withUsers, [radiusPrinted, groupsPrinted, usersPrinted, aaaPrinted].join("\n")))).toEqual([]);
 
@@ -87,7 +81,7 @@ test("a router that runs the config plans nothing, with a group printed with ski
     expect(sent(desired, printed(withUsers, [radiusPrinted, afterSet, usersPrinted, aaaPrinted].join("\n")))).toEqual([]);
 });
 
-test("users in RouterOS's own groups, as Circuit 1.4 wrote them, move to Circuit's, which are added first", () => {
+test("Circuit 1.4 wrote the users in the default groups of RouterOS. The plan moves them to the groups of Circuit, which it adds first", () => {
     const old = `${radiusPrinted}
 /user
 add group=full name=operator
@@ -105,7 +99,7 @@ set exclude-groups=full,read,write use-radius=yes`;
     ]);
 });
 
-test("a change to one of RouterOS's own groups, which can't be removed, is reset", () => {
+test("The plan resets a changed default group of RouterOS, because it cannot remove that group", () => {
     const changed = `/user group
 set read policy="local,telnet,ssh,reboot,read,test,winbox,password,web,sensiti\\
     ve,api,romon,rest-api,!ftp,!write,!policy,!sniff"`;
@@ -115,7 +109,6 @@ set read policy="local,telnet,ssh,reboot,read,test,winbox,password,web,sensiti\\
     ]);
 });
 
-// The export prints `/user group` and `/user aaa`, and `/user export` prints them again with the users. Read twice, a group would be two entries of one name.
 const fake = new FakeSshDevice("operator", (command) => {
     const running = printed(withUsers, [radiusPrinted, groupsPrinted, aaaPrinted].join("\n"));
     if (command === ":put [/system resource get version]") return "7.24.6\n";
@@ -137,7 +130,7 @@ afterAll(() => {
     fake.close();
 });
 
-test("a read takes each users' menu once, from the export or from /user export, and plans nothing", async () => {
+test("A read gets each menu for users one time, from the export or from /user export, and the plan has no changes", async () => {
     const read = await platform.read(device, [device]);
 
     expect(read.match(/^\/user group$/gm)).toHaveLength(1);

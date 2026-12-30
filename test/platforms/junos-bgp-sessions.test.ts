@@ -1,5 +1,3 @@
-// What `circuit bgp` and the check after an apply read on Junos, over real SSH against a fake device. `NOT_RUNNING` is what a QFX5100 on 21.4R3-S8.5 printed. No device running BGP was at hand, so the sessions are in the form of Juniper's documentation of `show bgp neighbor` and `show bgp summary`.
-
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -10,7 +8,6 @@ import { FakeSshDevice } from "./fake-ssh";
 const platform = Platforms.get("junos");
 const aggregationSwitch = Fixtures.device("platforms--example-aggregation-switch");
 const [transit, customer, collector] = Object.values(aggregationSwitch.routing!.bgp!.neighbors!);
-/** The fixture's three neighbors, named for who they are: Hurricane Electric, a customer, and a route collector in our own AS. */
 const withNeighbors: Device = {
     ...aggregationSwitch,
     routing: {
@@ -28,7 +25,6 @@ const withNeighbors: Device = {
 const quick = { bgp: { seconds: 0.5, every: 0.05 } };
 const noPlan = { steps: [], problems: [] };
 
-/** What a switch with no BGP configured printed for both commands, as JSON. */
 const NOT_RUNNING = `{
     "output" : [
     {
@@ -37,7 +33,6 @@ const NOT_RUNNING = `{
     ]
 }`;
 
-/** An element as `| display json` writes it: a list of objects, the value in `data`. */
 const value = (data: string) => [{ data }];
 
 type PeerShape = {
@@ -50,7 +45,6 @@ type PeerShape = {
     ribs?: Record<string, number>;
 };
 
-/** A peer as `show bgp neighbor` or `show bgp summary` prints it, with only the fields Circuit reads and a few around them. */
 function peer(shape: PeerShape): Record<string, unknown> {
     return {
         attributes: { "junos:style": shape.group ? "detail" : "terse" },
@@ -79,7 +73,6 @@ function answer(peers: PeerShape[]): string {
     return JSON.stringify({ "bgp-information": [information] }, null, 4);
 }
 
-/** Hurricane Electric and the customer are up, the customer in both families. The collector is passive and still waits. A peer in the VRF `guests` has the collector's address. */
 const UP: PeerShape[] = [
     { address: "198.51.100.4+179", group: "hurricane-electric", state: "Established", flags: "Sync", ribs: { "inet.0": 812345 } },
     { address: "192.0.2.30+51234", group: "as64501", state: "Established", flags: "Sync", ribs: { "inet.0": 3, "inet6.0": 2 } },
@@ -101,16 +94,13 @@ const SUMMARY: PeerShape[] = [
     { address: "192.0.2.90", state: "Established", elapsed: "5:00", ribs: { "guests.inet.0": 1 } },
 ];
 
-/** Hurricane Electric's session closed on its prefix limit. */
 const LIMIT_CLOSED: PeerShape[] = [
     { address: "198.51.100.4", group: "hurricane-electric", state: "Idle", flags: "PrefixLimitIdle" },
     ...UP.slice(1),
 ];
 
-/** The customer's session is down and connecting again. */
 const ONE_DOWN: PeerShape[] = [UP[0]!, { address: "192.0.2.30", group: "as64501", state: "Connect", flags: "" }, ...UP.slice(2)];
 
-/** What `show bgp neighbor` answers, read by read. The last read repeats. */
 let neighborReads: string[];
 let summary: string;
 
@@ -146,7 +136,7 @@ async function read(): Promise<Awaited<ReturnType<NonNullable<typeof platform.bg
     }
 }
 
-test("where BGP is not running, as the switch says, every neighbor has no session", async () => {
+test("if the switch does not run BGP, no neighbor has a session", async () => {
     neighborReads = [NOT_RUNNING];
     summary = NOT_RUNNING;
 
@@ -157,7 +147,7 @@ test("where BGP is not running, as the switch says, every neighbor has no sessio
     ]);
 });
 
-test("each neighbor is its peer in its routing instance, with the prefixes of every table and the uptime from the summary", async () => {
+test("each neighbor is a peer in its routing instance, with the prefixes of all tables and the uptime from the summary", async () => {
     expect(await read()).toEqual([
         { neighbor: "hurricane-electric", remote: "198.51.100.4", established: true, prefixes: "812345", uptime: "3d 4:04:05" },
         { neighbor: "as64501", remote: "192.0.2.30", established: true, prefixes: "5", uptime: "1w2d 3:04:05" },
@@ -165,7 +155,14 @@ test("each neighbor is its peer in its routing instance, with the prefixes of ev
     ]);
 });
 
-test("a peer idle on its prefix limit is down because of it", async () => {
+test("if the address of a peer is not in the config, Circuit finds the peer by its group and shows the address on the device", async () => {
+    neighborReads = [answer([{ ...UP[0]!, address: "198.51.100.6+179" }, ...UP.slice(1)])];
+
+    const [hurricane] = await read();
+    expect(hurricane).toMatchObject({ neighbor: "hurricane-electric", remote: "198.51.100.6", established: true, prefixes: "812345" });
+});
+
+test("a peer that is idle on its prefix limit is down because of the limit", async () => {
     neighborReads = [answer(LIMIT_CLOSED)];
 
     const [hurricane] = await read();
@@ -180,7 +177,7 @@ test("a peer idle on its prefix limit is down because of it", async () => {
     });
 });
 
-test("on the console, the line before the prompt that names the routing engine is not part of the JSON", () => {
+test("on the console, the line of the routing engine before the prompt is not a part of the JSON", () => {
     expect(JunosBgpSessions.peers(`${NOT_RUNNING}\n\n{master:0}`)).toEqual([]);
     expect(JunosBgpSessions.peers(`${answer(SUMMARY)}\n\n{master:0}`).map((peer) => peer.elapsed)).toEqual([
         "3d 4:04:05",
@@ -190,15 +187,21 @@ test("on the console, the line before the prompt that names the routing engine i
     ]);
 });
 
-test("an answer that is not the JSON asked for fails, quoting the device", async () => {
+test("an answer that is not JSON gives an error with the answer of the device", async () => {
     neighborReads = ["error: the routing subsystem is not running"];
 
+    await expect(read()).rejects.toThrow("The device did not answer with JSON: error: the routing subsystem is not running");
+});
+
+test("an answer that has JSON, but no BGP peers, gives an error with the answer of the device", async () => {
+    neighborReads = ['{"output": [{"data": "the routing subsystem is not running"}]}'];
+
     await expect(read()).rejects.toThrow(
-        "the device's answer is not the JSON Circuit asked for: error: the routing subsystem is not running"
+        'The device did not list its BGP peers: {"output": [{"data": "the routing subsystem is not running"}]}'
     );
 });
 
-test("after an apply, a session established before must be again: one that is not is named, one closed on its limit is told to be cleared", async () => {
+test("after an apply, Circuit names each session that did not become established again, and tells how to clear a session at its limit", async () => {
     neighborReads = [answer(UP), answer(ONE_DOWN), answer(ONE_DOWN), answer(UP)];
     expect(await (await platform.health!(device, noPlan, quick)).run()).toEqual([]);
 
@@ -209,11 +212,11 @@ test("after an apply, a session established before must be again: one that is no
 
     neighborReads = [answer(UP), answer(LIMIT_CLOSED)];
     expect(await (await platform.health!(device, noPlan, quick)).run()).toEqual([
-        "BGP session hurricane-electric was established before the apply and closed on its limit: the neighbor sends more than it may. Find out why, then: clear the session on the device",
+        "BGP session hurricane-electric was established before the apply and closed on its limit: the neighbor sends more prefixes than its limit. Find the cause, then: clear the session on the device",
     ]);
 });
 
-test("after an apply on a device whose sessions were all down, there is nothing to wait for", async () => {
+test("Circuit does not wait for sessions after an apply if all sessions were down before it", async () => {
     neighborReads = [NOT_RUNNING];
     summary = NOT_RUNNING;
     const count = fake.commands.length;

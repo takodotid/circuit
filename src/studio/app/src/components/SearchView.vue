@@ -1,4 +1,3 @@
-<!-- What the search finds: any field of any device, by its name or its value, with where it is and a link to the tab that shows it, and lines of each device's config. -->
 <script setup lang="ts">
 import { computed } from "vue";
 import type { StudioData } from "../../../types";
@@ -8,13 +7,10 @@ import type { Row } from "./DataTable.vue";
 
 const props = defineProps<{ data: StudioData; query: string }>();
 
-/** Past this many matches the search stops, so a short word does not fill the page. */
-const MOST = 200;
-/** A value longer than this is cut, and a config shows this many of its matching lines. */
-const LONGEST = 120;
-const CONFIG_LINES = 3;
+const MAX_MATCHES = 200;
+const MAX_TEXT_LENGTH = 120;
+const MAX_CONFIG_LINES = 3;
 
-/** The tab of a device's page that shows a field, by where the field is. */
 function sectionOf(path: readonly string[]): string {
     if (path[0] === "interfaces") return path[1] === "ethernet" ? "ports" : "interfaces";
     const sections = ["switching", "routing", "firewall", "management", "system", "monitoring", "services"];
@@ -27,19 +23,18 @@ const found = computed<Row[]>(() => {
 
     const rows: Row[] = [];
     const add = (device: string, path: string[], text: string) => {
-        if (rows.length >= MOST || !text.toLowerCase().includes(query)) return;
+        if (rows.length >= MAX_MATCHES || !text.toLowerCase().includes(query)) return;
         rows.push({
             cells: [
                 { device },
                 { link: { name: "device", params: { name: device, section: sectionOf(path) } }, label: path.join(" › ") },
-                text.length > LONGEST ? `${text.slice(0, LONGEST)}…` : text,
+                text.length > MAX_TEXT_LENGTH ? `${text.slice(0, MAX_TEXT_LENGTH)}…` : text,
             ],
         });
     };
 
-    // Every field, however deep. A name a device gives, such as a port or a VLAN, matches too. A secret shows as the project writes it.
     const walk = (device: string, path: string[], value: unknown): void => {
-        if (rows.length >= MOST || value === undefined || value === null) return;
+        if (rows.length >= MAX_MATCHES || value === undefined || value === null) return;
         if (Format.isSecret(value)) return add(device, path, Format.compact(value));
         if (Array.isArray(value)) return value.forEach((item, index) => walk(device, [...path, String(index + 1)], item));
         if (Format.isObject(value)) {
@@ -56,7 +51,7 @@ const found = computed<Row[]>(() => {
 
     for (const device of props.data.devices) {
         const lines = (props.data.rendered[device.name] ?? "").split("\n").filter((line) => line.toLowerCase().includes(query));
-        if (!lines.length || rows.length >= MOST) continue;
+        if (!lines.length || rows.length >= MAX_MATCHES) continue;
 
         rows.push({
             cells: [
@@ -66,9 +61,9 @@ const found = computed<Row[]>(() => {
                     label: `config, ${Format.count(lines.length, "line")}`,
                 },
                 lines
-                    .slice(0, CONFIG_LINES)
+                    .slice(0, MAX_CONFIG_LINES)
                     .map((line) => line.trim())
-                    .join(" · ") + (lines.length > CONFIG_LINES ? " …" : ""),
+                    .join(" · ") + (lines.length > MAX_CONFIG_LINES ? " …" : ""),
             ],
         });
     }
@@ -82,8 +77,8 @@ const found = computed<Row[]>(() => {
     <p v-if="!found.length" class="muted">No matches.</p>
     <template v-else>
         <p class="muted">
-            {{ found.length >= MOST ? `The first ${MOST} matches.` : Format.count(found.length, "match", "matches") + "." }}
+            {{ found.length >= MAX_MATCHES ? `The first ${MAX_MATCHES} matches.` : Format.count(found.length, "match", "matches") + "." }}
         </p>
-        <DataTable :head="['Device', 'Where', 'Found']" :rows="found" csv="search" />
+        <DataTable :head="['Device', 'Location', 'Text']" :rows="found" csv="search" />
     </template>
 </template>

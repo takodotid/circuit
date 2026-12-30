@@ -1,10 +1,9 @@
 import { expect, test } from "bun:test";
 import { Derive } from "../../src/core/derive";
-import type { Device } from "../../src/model";
+import type { Device, Rate, RouteMatch } from "../../src/model";
 
 type Routing = NonNullable<Device["routing"]>;
 
-/** A router of AS64500 that originates one IPv4 and one IPv6 block, with these neighbors, policies, and aggregates. */
 function router(
     bgp: Pick<NonNullable<Routing["bgp"]>, "neighbors" | "neighbor_groups" | "aggregates">,
     policies: Routing["policies"]
@@ -26,7 +25,7 @@ function router(
 const OURS = { if: { prefix_set: "ours" }, then: "accept" } as const;
 const NOTHING_ELSE = { then: "reject" } as const;
 
-test("a neighbor gets what its export accepts, in the families its session carries, and nothing without an export", () => {
+test("a neighbor receives the routes that its export accepts, in the families of its session, and no routes without an export", () => {
     const device = router(
         {
             neighbor_groups: { "route-servers": { address_families: ["ipv4", "ipv6"], export_policy: "exchange-export" } },
@@ -48,7 +47,7 @@ test("a neighbor gets what its export accepts, in the families its session carri
     ]);
 });
 
-test("send_default_route sends a default route in each family, whatever the export says", () => {
+test("`send_default_route` sends a default route in each family, although the export does not accept it", () => {
     const device = router(
         {
             neighbors: {
@@ -70,8 +69,7 @@ test("send_default_route sends a default route in each family, whatever the expo
     ]);
 });
 
-test("a community rule before the accept doesn't match a route that carries none, until a rule adds one", () => {
-    // As a communities export writes out: rejects on requests, then our communities taken off.
+test("a community rule before the accept does not match a route without communities, until a rule adds one", () => {
     const requests = [
         { if: { large_community: "64500:1:0" }, then: "reject" },
         { if: { standard_community: "64500:*" }, then: "reject" },
@@ -92,7 +90,7 @@ test("a community rule before the accept doesn't match a route that carries none
     expect(Derive.exportOf(device, "tagged", "198.51.100.0/24", "originated")).toBe("unknown");
 });
 
-test("an export decided by what the config can't tell sends nothing a check could wait for", () => {
+test("when the config cannot give the result of an export, the export sends no route that a check can wait for", () => {
     const device = router(
         { neighbors: { transit: { address: "203.0.113.1", remote_as: 6939, export_policy: "export" } } },
         {
@@ -104,7 +102,7 @@ test("an export decided by what the config can't tell sends nothing a check coul
     expect(Derive.announcements(device)).toEqual([]);
 });
 
-test("an aggregate the export accepts is sent, and summary_only holds back the prefixes inside it", () => {
+test("the device sends an aggregate that the export accepts, and `summary_only` stops the prefixes in the aggregate", () => {
     const device = router(
         {
             aggregates: [{ prefix: "2001:db8::/32", summary_only: true }],
@@ -121,7 +119,7 @@ test("an aggregate the export accepts is sent, and summary_only holds back the p
     ]);
 });
 
-test("an address shares a network of its VRF, a peer address too, and is unknown beside a DHCP client", () => {
+test("an address shares a network of its VRF, as a peer address does, and the result is unknown with a DHCP client", () => {
     const base = router({}, {});
     const device: Device = {
         ...base,
@@ -142,7 +140,7 @@ test("an address shares a network of its VRF, a peer address too, and is unknown
     expect(Derive.sharesNetwork(device, "2001:db8::2", "isp")).toBe(false);
 });
 
-test("a pool gives each address the same number of subscribers, in address order, each with the next block of ports from 1024", () => {
+test("a pool gives each address the same number of subscribers, in sequence, and each subscriber gets the next port block from 1024", () => {
     const addresses = Derive.poolAddresses({
         if: { src: "100.64.0.0/22" },
         then: "snat",
@@ -163,10 +161,75 @@ test("a pool gives each address the same number of subscribers, in address order
     expect(addresses[31]!.blocks.at(-1)).toEqual({ subscriber: "100.64.3.255", ports: { min: 63520, max: 65535 } });
 });
 
-test("a rate in bits per second is exact", () => {
-    expect(Derive.bitsPerSecond("1.001M")).toBe(1_001_000);
-    expect(Derive.bitsPerSecond("0.067G")).toBe(67_000_000);
-    expect(Derive.bitsPerSecond("1.0005k")).toBe(1000.5);
+test("a rule for one family or one range of prefix lengths matches only the routes of that family or range", () => {
+    const announced = (match: RouteMatch) =>
+        Derive.announcements(
+            router(
+                {
+                    neighbors: {
+                        far: { address: "192.0.2.1", remote_as: 64501, address_families: ["ipv4", "ipv6"], export_policy: "export" },
+                    },
+                },
+                { export: [{ if: match, then: "accept" }] }
+            )
+        ).map((announcement) => announcement.prefix);
+
+    expect(announced({ family: "ipv6" })).toEqual(["2001:db8:100::/48"]);
+    expect(announced({ prefix_length: { max: 24 } })).toEqual(["198.51.100.0/24"]);
+    expect(announced({ prefix_length: { min: 25 } })).toEqual(["2001:db8:100::/48"]);
+});
+
+test("a platform rejects each field of a feature that its adapter does not have", () => {
+    const device: Device = {
+        ...router({}, {}),
+        interfaces: {
+            ethernet: { ether1: { urpf: { ipv4: "strict" }, scheduler: "uplink", qos_trust: ["dscp"] } },
+        },
+        qos: {
+            classes: { voice: { dscp: ["ef"] } },
+            default_class: "voice",
+            schedulers: { uplink: { queues: [{ class: "voice", share: 100 }] } },
+            marking: [{ then: { class: "voice" } }],
+        },
+        routing: {
+            ospf: { areas: { "0.0.0.0": { interfaces: { ether1: { network: "non-broadcast", neighbors: ["192.0.2.2"] } } } } },
+            bgp: { asn: 64500, neighbor_groups: { transit: { routing_table: "isp" } } },
+        },
+    };
+    const notBuilt = "Circuit does not have this for this platform. Remove it.";
+    const untested = "This is not tested on a device of this platform. Remove it.";
+    const area = "routing.ospf.areas.0.0.0.0.interfaces.ether1";
+
+    expect(Derive.unbuilt(device)).toEqual([
+        `interfaces.ethernet.ether1.urpf: ${notBuilt}`,
+        `qos.marking: ${notBuilt}`,
+        `qos.classes: ${notBuilt}`,
+        `qos.default_class: ${notBuilt}`,
+        `qos.schedulers: ${notBuilt}`,
+        `interfaces.ethernet.ether1.scheduler: ${notBuilt}`,
+        `interfaces.ethernet.ether1.qos_trust: ${notBuilt}`,
+        `${area}.network non-broadcast: ${untested}`,
+        `${area}.neighbors: ${untested}`,
+    ]);
+    expect(Derive.unbuilt(device, ["urpf", "marking", "queues", "qos-trust", "ospf-unicast-links"])).toEqual([
+        `qos.marking[0].then.class: ${notBuilt}`,
+    ]);
+    expect(Derive.untested(device)).toEqual([`routing.bgp.neighbor_groups.transit.routing_table: ${untested}`]);
+});
+
+test("`Derive.bitsPerSecond` gives the exact number of bits, and an integer only for a rate without a part of a bit", () => {
+    const rates: [Rate, number][] = [
+        ["64k", 64_000],
+        ["1.001M", 1_001_000],
+        ["4.35M", 4_350_000],
+        ["0.067G", 67_000_000],
+        ["2.3G", 2_300_000_000],
+        ["1.000000001G", 1_000_000_001],
+        ["1.0005k", 1000.5],
+        ["0.0001k", 0.1],
+    ];
+
+    expect(rates.map(([rate]) => Derive.bitsPerSecond(rate))).toEqual(rates.map(([, bits]) => bits));
 
     const steps = Array.from({ length: 9999 }, (_, index) => index + 1);
     expect(steps.filter((step) => Derive.bitsPerSecond(`${step / 1000}M`) !== step * 1000)).toEqual([]);

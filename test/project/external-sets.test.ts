@@ -1,5 +1,3 @@
-// An address set whose members are written outside Circuit can't say who reaches the device: Circuit doesn't know them.
-
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,8 +33,8 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-test("management.allow may not name a set written outside Circuit", () => {
+test("`management.allow` cannot use a set that an external program fills, because Circuit does not know its members", () => {
     expect(stopped).toEqual([
-        "edge-01: management.allow: ddos-targets's members are written outside Circuit, so Circuit can't write who reaches the device. List the addresses, or a set of them.",
+        "edge-01: management.allow: ddos-targets has members that Circuit does not know, thus Circuit cannot find which hosts can connect to the device. Write the addresses, or a set of addresses.",
     ]);
 });

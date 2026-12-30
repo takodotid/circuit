@@ -1,4 +1,3 @@
-# A local .env for trying things out stays out of git.
 .env
 *.key
 
@@ -11,29 +10,21 @@ Thumbs.db
 *.swp
 .idea/
 
-# The documentation site, built.
 docs/.vitepress/dist/
 docs/.vitepress/cache/
 
-# Built by scripts/build.ts and scripts/studio.ts: the binaries, which the release workflow attaches to the GitHub release, and Studio's page.
 /dist/
-# Studio's page, built by scripts/studio.ts into the binary: written on bun install and each build.
 /src/studio/assets.generated.ts
-# The files Circuit writes into a project's .circuit/types, by scripts/editor-types.ts: written on bun install, typecheck, test and each build.
 /src/cli/editor-types.generated.ts
 
-# Skills a person installs for themselves stay on their machine. The project's own skills are listed here, so git keeps them.
 /.claude/skills/*
 !/.claude/skills/implement-device/
 !/.claude/skills/fix-device/
 !/.claude/skills/prove-on-device/
 !/.claude/skills/release/
 /.claude/settings.local.json
-# Claude Code's worktrees for agents.
 .claude/worktrees/
 
-# What bun build leaves when it cannot replace a binary that is running.
 *.bun-build
 
-# Vale's Google style, downloaded by `vale sync` (bun install runs it).
 .vale/styles/Google/

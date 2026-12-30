@@ -1,5 +1,3 @@
-// SNMP traps, syslog over TLS, and flow timeouts. They were tested on a CCR2216 with RouterOS 7.24.6, a QFX5100 with Junos 21.4R3, and a FortiGate 3700D with FortiOS 6.2.2. VRP's were tested on a CE6855 with V200R005C00SPC800. On each, receivers at documentation addresses were set, then taken away. The lines each device printed are fed to the adapters.
-
 import { expect, test } from "bun:test";
 import { Checks } from "../../src/checks";
 import type { Device, FlowExport, SnmpTrapTarget, SyslogServer } from "../../src/model";
@@ -15,7 +13,6 @@ const USER = {
     privacy_password: { secret: "SNMP_PRIVACY" },
 } as const;
 
-/** A fixture's device with SNMP user `noc`, these trap receivers, and the syslog collectors and flow export given. */
 function monitored(
     fixture: string,
     traps: readonly SnmpTrapTarget[],
@@ -34,7 +31,7 @@ const sent = (platform: string, desired: string, current: string) =>
 
 const lines = (text: string, start: string) => text.split("\n").filter((line) => line.startsWith(start));
 
-test("a trap receiver has a community or a user, and flow timeouts are whole seconds of flows", () => {
+test("a trap receiver has a community or a user, and a flow timeout is an integer in seconds", () => {
     const device: Device = {
         ...monitored("platforms--example-router", [
             { address: "192.0.2.10" },
@@ -53,14 +50,14 @@ test("a trap receiver has a community or a user, and flow timeouts are whole sec
         .filter((message) => message.startsWith("monitoring."));
 
     expect(found).toEqual([
-        "monitoring.snmp.traps[0]: write community for version 2c, or user for version 3, not both or neither",
-        "monitoring.snmp.traps[1]: write community for version 2c, or user for version 3, not both or neither",
-        "monitoring.flow_export.active_timeout 1.5: write a whole number of seconds, from 1",
-        "monitoring.flow_export.active_timeout: sFlow sends packet samples, not flows. Remove it, or export netflow-v9 or ipfix",
+        "monitoring.snmp.traps[0] must have only one of community and user. For version 2c, write community. For version 3, write user.",
+        "monitoring.snmp.traps[1] must have only one of community and user. For version 2c, write community. For version 3, write user.",
+        "monitoring.flow_export.active_timeout 1.5 is not an integer of 1 or more, in seconds.",
+        'monitoring.flow_export.active_timeout has no effect, because sFlow sends packet samples and not flows. Remove it, or write protocol: "netflow-v9" or "ipfix".',
     ]);
 });
 
-test("RouterOS sends every trap as one user, to the generators it has, and plans nothing against how it prints them", () => {
+test("RouterOS sends all traps as one user, only from its `trap-generators`, and the plan against the printed config is empty", () => {
     const routeros = Platforms.get("routeros");
     const device = monitored("edge-router--edge-01", [
         { address: "192.0.2.10", user: "noc" },
@@ -72,7 +69,6 @@ test("RouterOS sends every trap as one user, to the generators it has, and plans
 
     expect(routeros.unsupported(device)).toEqual(routeros.unsupported(monitored("edge-router--edge-01", [])));
 
-    // As the CCR2216 printed them, without its contact and location, which are empty.
     const printed = desired.replace(/^set contact="" enabled=yes location="" .*$/m, `set enabled=yes ${snmp}`);
     expect(printed).toContain(snmp);
     expect(sent("routeros", desired, printed)).toEqual([]);
@@ -80,13 +76,12 @@ test("RouterOS sends every trap as one user, to the generators it has, and plans
         `/snmp set ${snmp}`,
     ]);
 
-    // Without receivers, each is set back to what the device shipped with.
     expect(sent("routeros", routeros.render(monitored("edge-router--edge-01", [])), printed)).toEqual([
         '/snmp set trap-community=public trap-generators=temp-exception trap-interfaces="" trap-target="" trap-version=1',
     ]);
 });
 
-test("RouterOS sends version 2c traps with the read community, which it keeps as the device names it", () => {
+test("RouterOS sends version 2c traps with the read community, with the name that the device gives it", () => {
     const routeros = Platforms.get("routeros");
     const device = monitored("edge-router--edge-01", [{ address: "192.0.2.10", community: COMMUNITY }], { community: COMMUNITY });
     const desired = routeros.render(device);
@@ -94,12 +89,11 @@ test("RouterOS sends version 2c traps with the read community, which it keeps as
     expect(desired).toContain('trap-community="<secret:TRAP_COMMUNITY>"');
     expect(desired).toContain("trap-version=2");
 
-    // The device prints the community by its value, which a plan without secrets leaves as it is.
     const printed = desired.replace(/<secret:TRAP_COMMUNITY>/g, "sesame-trap");
     expect(sent("routeros", desired, printed)).toEqual([]);
 });
 
-test("RouterOS refuses what it cannot send: another port, a second sender, a community of its own, and syslog over TLS", () => {
+test("RouterOS rejects a different trap port, a second sender, a different trap community, and syslog with TLS", () => {
     const device = monitored(
         "edge-router--edge-01",
         [
@@ -111,15 +105,15 @@ test("RouterOS refuses what it cannot send: another port, a second sender, a com
 
     expect(Platforms.get("routeros").unsupported(device)).toEqual(
         expect.arrayContaining([
-            "monitoring.snmp.traps[0].port, the platform sends traps to port 162",
-            "monitoring.snmp.traps[1], with another community or user than traps[0]: the platform sends every trap with one",
-            "monitoring.snmp.traps[1].community, other than monitoring.snmp.community: the platform sends traps with one of its communities",
-            "monitoring.syslog[0].transport_security, RouterOS sends each message over TLS without the framing of RFC 5425, no length before it and no line feed after it (TRAPS.md)",
+            "monitoring.snmp.traps[0].port: RouterOS sends traps only to port 162. Remove port.",
+            "monitoring.snmp.traps[1]: Its community or user is different from that of traps[0]. RouterOS sends all traps with one community or user. Write the same community or user for each trap.",
+            "monitoring.snmp.traps[1].community: It is different from monitoring.snmp.community. RouterOS sends traps only with one of its communities. Write the same community in the two keys.",
+            "monitoring.syslog[0].transport_security: RouterOS sends each message through TLS, but not in the format of RFC 5425. It sends no length before the message, and no line feed after it. Remove transport_security.",
         ])
     );
 });
 
-test("RouterOS writes flow timeouts as durations, and sets them back to its own", () => {
+test("RouterOS writes flow timeouts in minutes and seconds, and resets them to its defaults", () => {
     const routeros = Platforms.get("routeros");
     const flow = (timeouts: Partial<FlowExport>) =>
         monitored("edge-router--edge-01", [], {
@@ -132,7 +126,7 @@ test("RouterOS writes flow timeouts as durations, and sets them back to its own"
     expect(sent("routeros", off, on)).toEqual(["/ip traffic-flow set active-flow-timeout=30m inactive-flow-timeout=15s"]);
 });
 
-test("Junos names a version 2c trap group by its community and a version 3 receiver by its address, as the switch prints them", () => {
+test("Junos uses the community as the name of a version 2c trap group, and the address as the name of a version 3 receiver", () => {
     const junos = Platforms.get("junos");
     const traps: SnmpTrapTarget[] = [
         { address: "192.0.2.10", community: COMMUNITY, port: 1162 },
@@ -158,7 +152,6 @@ test("Junos names a version 2c trap group by its community and a version 3 recei
     expect(desired).toContain("set snmp v3 notify circuit tag circuit");
     expect(desired).toContain("security-level privacy notify-view all");
 
-    // The read redacts the group's name, as it is the community.
     const printed = desired.replace(/<secret:TRAP_COMMUNITY>/g, "<redacted>").replace(/<secret:SNMP_\w+>/g, "<redacted>");
     expect(sent("junos", desired, printed)).toEqual([]);
 
@@ -173,7 +166,7 @@ test("Junos names a version 2c trap group by its community and a version 3 recei
     ]);
 });
 
-test("Junos refuses a community's receivers on two ports, syslog over TLS, and flow timeouts", () => {
+test("Junos rejects receivers of one community on two ports, syslog with TLS, and flow timeouts", () => {
     const device = monitored(
         "platforms--example-aggregation-switch",
         [
@@ -188,14 +181,14 @@ test("Junos refuses a community's receivers on two ports, syslog over TLS, and f
 
     expect(Platforms.get("junos").unsupported(device)).toEqual(
         expect.arrayContaining([
-            "monitoring.snmp.traps[1].port, unlike another receiver of its community: a trap group has one port",
-            "monitoring.syslog[0].transport_security, which needs its CA certificate on the switch: Junos loads one with an operational command, request security pki ca-certificate load, not a statement",
-            "monitoring.flow_export.idle_timeout, a QFX5100 exports sFlow only, which has no flows: Juniper lists IPFIX for no QFX5100",
+            "monitoring.snmp.traps[1].port: A trap group has one port, but the receivers of this community have different ports. Write the same port.",
+            "monitoring.syslog[0].transport_security: The switch needs the CA certificate. Junos loads it with the command `request security pki ca-certificate load`, and no statement can do this. Remove it.",
+            "monitoring.flow_export.idle_timeout: A QFX5100 exports only sFlow, which has no flows. Juniper gives IPFIX to no QFX5100. Remove it.",
         ])
     );
 });
 
-test("FortiOS sends traps from a community of their own and from a user, and plans nothing against how it prints them", () => {
+test("FortiOS sends traps from a community for traps and from a user, and the plan against the printed config is empty", () => {
     const fortios = Platforms.get("fortios");
     const traps: SnmpTrapTarget[] = [
         { address: "192.0.2.10", community: COMMUNITY, port: 1162 },
@@ -206,7 +199,6 @@ test("FortiOS sends traps from a community of their own and from a user, and pla
     const desired = fortios.render(monitored("platforms--example-firewall", traps));
     const section = (name: string, text: string) => text.match(new RegExp(`^config ${name}\\n[\\s\\S]*?^end\\n`, "m"))![0];
 
-    // As the FortiGate printed them.
     const community = `config system snmp community
     edit 1
         set name "<redacted>"
@@ -244,7 +236,7 @@ end
     expect(sent("fortios", section("system snmp user", desired), user)).toEqual([]);
 });
 
-test("FortiOS sends syslog over TLS on its own port after the settings that reset it, and refuses what it cannot set", () => {
+test("FortiOS sends syslog with TLS on its port after the settings that reset it, and rejects the settings that it does not have", () => {
     const fortios = Platforms.get("fortios");
     const collector = { address: "192.0.2.20", level: "info", transport_security: { ca_certificate: "noc-ca" } } as const;
     const device = monitored("platforms--example-firewall", [], {
@@ -263,8 +255,8 @@ end`);
     expect(fortios.experimental!(device)).toContain("monitoring.syslog[0].transport_security");
     expect(fortios.unsupported(device)).toEqual(
         expect.arrayContaining([
-            "monitoring.flow_export.active_timeout, from 60 to 3600 seconds in whole minutes: the platform sets it in minutes",
-            "monitoring.flow_export.idle_timeout, from 10 to 600 seconds on the platform",
+            "monitoring.flow_export.active_timeout: FortiOS keeps this value in minutes. Write 60 to 3600 seconds, as a multiple of 60.",
+            "monitoring.flow_export.idle_timeout: FortiOS accepts 10 to 600 seconds. Write a number in that range.",
         ])
     );
 
@@ -274,7 +266,7 @@ end`);
     expect(fortios.render(timeouts)).toContain("    set active-flow-timeout 5\n    set inactive-flow-timeout 60\n");
 });
 
-test("Raisecom ROS sends traps, and refuses syslog over TLS and flow export, which ROS 6.5.2 has none of", () => {
+test("Raisecom ROS sends traps, and rejects syslog with TLS and flow export, because ROS 6.5.2 does not have them", () => {
     const device = monitored("platforms--example-core-switch", [{ address: "192.0.2.10", user: "noc" }], {
         syslog: [{ address: "192.0.2.20", level: "info", transport_security: { ca_certificate: "noc-ca" } }],
         flow_export: { protocol: "sflow", collectors: [{ address: "192.0.2.30" }], sampling: 1000, active_timeout: 60 },
@@ -282,14 +274,14 @@ test("Raisecom ROS sends traps, and refuses syslog over TLS and flow export, whi
 
     expect(Platforms.get(device.platform).unsupported(device)).toEqual(
         expect.arrayContaining([
-            "monitoring.syslog[0].transport_security, which the platform does not build",
-            "monitoring.flow_export, ROS 6.5.2 has no sFlow, NetFlow, or IPFIX",
+            "monitoring.syslog[0].transport_security: Circuit does not have this for this platform. Remove it.",
+            "monitoring.flow_export: ROS 6.5.2 has no sFlow, NetFlow, or IPFIX. Remove monitoring.flow_export.",
         ])
     );
-    expect(Platforms.get(device.platform).unsupported(device)).not.toContain(expect.stringContaining("monitoring.snmp.traps"));
+    expect(Platforms.get(device.platform).unsupported(device)).not.toContainEqual(expect.stringContaining("monitoring.snmp.traps"));
 });
 
-test("VRP sends every trap as a user, and plans nothing against how a CE6855 printed them", () => {
+test("VRP sends all traps as a user, and the plan against the config that a CE6855 printed is empty", () => {
     const vrp = Platforms.get("vrp");
     const device = monitored("platforms--example-switch", [
         { address: "192.0.2.10", user: "noc" },
@@ -305,21 +297,20 @@ test("VRP sends every trap as a user, and plans nothing against how a CE6855 pri
     ]);
     expect(sent("vrp", desired, desired)).toEqual([]);
 
-    // A receiver is undone without its version.
     const left = monitored("platforms--example-switch", [{ address: "192.0.2.11", port: 1162, user: "noc" }]);
     expect(sent("vrp", vrp.render(left), desired)).toEqual([
         "undo snmp-agent target-host trap address udp-domain 192.0.2.10 params securityname noc",
     ]);
 });
 
-test("VRP refuses a community's receiver, which the switch takes away only by the community it can't show", () => {
+test("VRP rejects a receiver with a community, because the switch removes it only by the community, which it prints as a cipher", () => {
     const device = monitored("platforms--example-switch", [{ address: "192.0.2.11", community: COMMUNITY }]);
     expect(Platforms.get("vrp").unsupported(device)).toContain(
-        "monitoring.snmp.traps[0].community, the switch takes a receiver away only by its community, which it keeps as a cipher Circuit can't read back: write user"
+        "monitoring.snmp.traps[0].community: The switch removes a receiver only with its community, and shows the community as a cipher that Circuit cannot read. Write user."
     );
 });
 
-test("VRP exports NetFlow v9 of both families from the ports it watches, and plans nothing against how a CE6855 printed it", () => {
+test("VRP exports NetFlow v9 of the two families from the ports in the config, and the config from a CE6855 causes no change", () => {
     const vrp = Platforms.get("vrp");
     const flow: FlowExport = {
         protocol: "netflow-v9",
@@ -333,7 +324,6 @@ test("VRP exports NetFlow v9 of both families from the ports it watches, and pla
     const desired = vrp.render(device);
 
     expect(vrp.unsupported(device)).toEqual([]);
-    // No packet crossed a watched port, and Huawei lists no NetStream for the CE6855HI.
     expect(vrp.experimental!(device)).toContain("monitoring.flow_export");
     expect(lines(desired, "netstream")).toEqual([
         "netstream export ip version 9",
@@ -349,11 +339,9 @@ test("VRP exports NetFlow v9 of both families from the ports it watches, and pla
     ]);
     expect(desired).toContain(" netstream inbound ip\n netstream inbound ipv6\n netstream sampler random-packets 4096 inbound\n");
 
-    // The switch prints the version with a space after it.
     const printed = desired.replace(/netstream export (ip|ipv6) version 9\n/g, "netstream export $1 version 9 \n");
     expect(sent("vrp", desired, printed)).toEqual([]);
 
-    // Its own timeouts, 30 minutes and 30 seconds, are not printed. A new rate replaces the port's sampler.
     const plain = vrp.render(
         monitored("platforms--example-switch", [], { flow_export: { ...flow, sampling: 8192, active_timeout: 1800, idle_timeout: 30 } })
     );
@@ -369,16 +357,16 @@ test("VRP exports NetFlow v9 of both families from the ports it watches, and pla
     ]);
 });
 
-test("VRP refuses syslog over TLS, whose CA the switch loads from a file", () => {
+test("VRP rejects syslog with TLS, because the switch loads the CA from a file", () => {
     const device = monitored("platforms--example-switch", [], {
         syslog: [{ address: "192.0.2.20", level: "info", transport_security: { ca_certificate: "noc-ca" } }],
     });
     expect(Platforms.get("vrp").unsupported(device)).toContain(
-        "monitoring.syslog[0].transport_security, the switch loads a CA only from a file on its flash, which Circuit does not copy there"
+        "monitoring.syslog[0].transport_security: The switch loads a CA only from a file on its flash, and Circuit does not copy the file there. Remove transport_security."
     );
 });
 
-test("VRP refuses what NetStream can't do", () => {
+test("VRP rejects the flow settings that NetStream does not have", () => {
     const device = monitored("platforms--example-switch", [], {
         flow_export: {
             protocol: "netflow-v9",
@@ -391,12 +379,12 @@ test("VRP refuses what NetStream can't do", () => {
 
     expect(Platforms.get("vrp").unsupported(device)).toEqual(
         expect.arrayContaining([
-            "monitoring.flow_export.sampling, required and from 1 to 65535 on the platform: whether the switch keeps every packet without a sampler is not known",
-            "monitoring.flow_export.collectors, 2 at most on the platform",
-            "monitoring.flow_export.collectors 2001:db8::30, IPv6 is not tested",
-            "monitoring.flow_export.interfaces uplink, the platform watches ports: NetStream elsewhere is not tested",
-            "monitoring.flow_export.active_timeout, whole minutes from 60 to 3600 seconds on the platform",
-            "monitoring.flow_export.idle_timeout, from 5 to 600 seconds on the platform",
+            "monitoring.flow_export.sampling: The switch accepts 1 to 65535. It is not known if the switch counts each packet without a sampler. Write a number in that range.",
+            "monitoring.flow_export.collectors: The switch accepts a maximum of 2 collectors. Remove the others.",
+            "monitoring.flow_export.collectors 2001:db8::30: IPv6 is not tested on a switch. Write an IPv4 address.",
+            "monitoring.flow_export.interfaces uplink: On VRP, Circuit monitors only ports. NetStream is not tested on other interfaces. Write a port.",
+            "monitoring.flow_export.active_timeout: The switch accepts an integer number of minutes, from 60 to 3600 seconds. Write a multiple of 60 in that range.",
+            "monitoring.flow_export.idle_timeout: The switch accepts 5 to 600 seconds. Write a number in that range.",
         ])
     );
 });

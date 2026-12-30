@@ -1,5 +1,3 @@
-// Hall 1's spine switch, a Huawei CloudEngine, on both levels of hall 1's area, 49.0001: level 1 to the hall's leaf switches, and level 2 to hall 2's spine. Each level has its own key.
-
 import { dc } from "../../circuit";
 
 export default dc.device({
@@ -15,7 +13,6 @@ export default dc.device({
     },
     management: { allow: ["10.0.0.0/24"], ssh: {} },
 
-    // Each link to another switch is a routed port. Management is a VLAN, as the hall's other devices are on it too.
     interfaces: {
         ethernet: {
             "40g-1": {
@@ -34,7 +31,6 @@ export default dc.device({
         vlans: {
             mgmt: { id: 10, description: "Management" },
         },
-        // The switch routes a port on a VLAN of its own, one of these for each routed port. No VLAN above may be in the range.
         reserved_vlans: { min: 4000, max: 4063 },
     },
 
@@ -53,12 +49,10 @@ export default dc.device({
                 1: { authentication: { algorithm: "hmac-sha-256", key_id: 1, key: secret("ISIS_HALL_1_KEY") } },
                 2: { authentication: { algorithm: "hmac-sha-256", key_id: 2, key: secret("ISIS_SPINE_KEY") } },
             },
-            // Broadcast links: VRP signs the one hello of a point-to-point link with one key, and each level here has its own.
             interfaces: {
                 "40g-1": { metric: 10, bfd: true },
                 "40g-2": { metric: 100, bfd: true },
             },
-            // A leaf takes the nearest spine to hall 2, not the default route to any spine.
             level2_to_level1: { import_policy: "hall-2" },
         },
     },

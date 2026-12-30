@@ -3,20 +3,13 @@ import type { RouterOsRender } from "./render";
 import { RouterOsSyntax } from "./syntax";
 import { RouterOsVlanTags } from "./vlan-tags";
 
-/** Pseudowires on RouterOS: what they cannot take, and the VPLSs whose PEs BGP finds. The render writes each pseudowire as a VPLS interface on the bridge. */
 export class RouterOsPseudowire {
-    /** The split horizon of every pseudowire, so a frame from one never leaves by another (RFC 4762, section 4.4; RFC 4761, section 4). */
     static readonly HORIZON = 2;
 
-    /** A pseudowire's L2MTU, the MTU it tells the far PE when its `mtu` is left out, and the least `mtu` Circuit writes. */
     private static readonly MTU = 1500;
 
-    /** The largest MTU of a VLAN interface on a bridge where a pseudowire runs: `MTU` less a VLAN tag (TRAPS.md). */
     private static readonly VLAN_MTU = 1496;
 
-    /**
-     * A VLAN with `vpls` is a BGP VPLS entry named after the VLAN. Each pseudowire it sets up is a port of the VLAN, untagged, in the pseudowires' split horizon. With `vpls_id`, MikroTik's `cisco-id` is the PE's address, its LSR ID, and the VPLS-id (RFC 6074, section 3.2.1).
-     */
     static render(render: RouterOsRender, device: Device): void {
         const lsrId = device.routing?.mpls?.ldp?.lsr_id;
         for (const [name, vlan] of RouterOsSyntax.entries(device.switching?.vlans)) {
@@ -37,7 +30,6 @@ export class RouterOsPseudowire {
         }
     }
 
-    /** The VLANs in a VPLS whose PEs BGP finds. */
     static vplsVlans(device: Device): string[] {
         return RouterOsSyntax.entries(device.switching?.vlans).flatMap(([name, vlan]) => (vlan.vpls ? [name] : []));
     }
@@ -50,36 +42,37 @@ export class RouterOsPseudowire {
             const at = `interfaces.pseudowire.${name}`;
             const access = pseudowire.access_vlan;
             if (access && device.switching?.vlans?.[access]?.private_vlan)
-                found.push(`${at}.access_vlan ${access}, a private VLAN, not built for a pseudowire yet`);
-            // A lower MTU would lower the bridge's VLAN interfaces with it, before which RouterOS refuses it (TRAPS.md).
+                found.push(
+                    `${at}.access_vlan ${access}: Circuit does not build a pseudowire in a private VLAN. Use a VLAN without private_vlan.`
+                );
             if (pseudowire.mtu !== undefined && pseudowire.mtu < RouterOsPseudowire.MTU)
                 found.push(
-                    `${at}.mtu ${pseudowire.mtu}: RouterOS refuses a pseudowire MTU below a VLAN interface's on its bridge with a tag, and the plan does not lower those first. Write ${RouterOsPseudowire.MTU} or more`
+                    `${at}.mtu ${pseudowire.mtu}: The MTU of a pseudowire must not be less than the MTU of a VLAN interface on its bridge plus a tag. The plan does not decrease those first. Write ${RouterOsPseudowire.MTU} or more.`
                 );
             for (const vlan of [access, pseudowire.qinq_vlan, ...(pseudowire.trunk_vlans ?? [])])
                 if (vlan && vplsVlans.includes(vlan))
                     found.push(
-                        `${at} in VLAN ${vlan}, a VPLS whose PEs BGP finds: its pseudowires and this one share one split horizon, so no frame passes between them. Put this pseudowire in another VLAN, or remove vpls there`
+                        `${at} in VLAN ${vlan}: BGP finds the PEs of the VPLS in this VLAN. Its pseudowires and this one are in one split-horizon group, thus no frame goes between them. Put this pseudowire in a different VLAN, or remove vpls from the VLAN.`
                     );
-            // As on a port, the bridge snoops every VLAN, a QinQ one too.
             for (const field of ["dhcp_snooping", "ra_guard"] as const)
                 if (pseudowire.qinq_vlan && device.switching?.[field])
-                    found.push(`${at}.qinq_vlan beside switching.${field}, which the platform runs on every VLAN`);
+                    found.push(
+                        `${at}.qinq_vlan with switching.${field}: RouterOS runs ${field} on all VLANs. Remove qinq_vlan or ${field}.`
+                    );
         }
         for (const name of vplsVlans)
-            if (device.switching?.vlans?.[name]?.private_vlan) found.push(`switching.vlans.${name}.vpls, in a private VLAN, not built yet`);
+            if (device.switching?.vlans?.[name]?.private_vlan)
+                found.push(`switching.vlans.${name}.vpls: Circuit does not build a VPLS in a private VLAN. Remove vpls or private_vlan.`);
 
-        // A running pseudowire's L2MTU is the bridge's, so each VLAN interface on the bridge is lowered to it less a tag (TRAPS.md).
         const running = pseudowires.length > 0 || vplsVlans.length > 0;
         for (const [name, iface] of running ? RouterOsSyntax.entries(device.interfaces?.vlan_interface) : [])
             if (iface.mtu === undefined || iface.mtu > RouterOsPseudowire.VLAN_MTU)
                 found.push(
-                    `interfaces.vlan_interface.${name}.mtu ${iface.mtu ?? "left out, 1500"} beside a pseudowire: RouterOS lowers it to ${RouterOsPseudowire.VLAN_MTU} once the pseudowire runs, and refuses more. Write mtu: ${RouterOsPseudowire.VLAN_MTU} or less`
+                    `interfaces.vlan_interface.${name}.mtu ${iface.mtu ?? "1500 (the default)"} with a pseudowire: When the pseudowire runs, RouterOS decreases the MTU to ${RouterOsPseudowire.VLAN_MTU}, and accepts no larger MTU. Write mtu: ${RouterOsPseudowire.VLAN_MTU} or less.`
                 );
-        // The VLAN interface of an outer tag that the render adds has no MTU of its own, which RouterOS would lower too (TRAPS.md).
         for (const vlan of running ? RouterOsVlanTags.madeOuter(device) : [])
             found.push(
-                `switching.vlans.${vlan}: Circuit adds the VLAN interface of its outer tag at MTU 1500, and RouterOS lowers it to ${RouterOsPseudowire.VLAN_MTU} beside a pseudowire. Write a plain VLAN interface on ${vlan} with mtu: ${RouterOsPseudowire.VLAN_MTU}`
+                `switching.vlans.${vlan}: Circuit adds the VLAN interface of its outer tag with MTU 1500. With a pseudowire, RouterOS decreases that MTU to ${RouterOsPseudowire.VLAN_MTU}. Write a plain VLAN interface on ${vlan} with mtu: ${RouterOsPseudowire.VLAN_MTU}.`
             );
         return found;
     }

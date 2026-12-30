@@ -1,5 +1,3 @@
-// The north region's core router, a Juniper QFX5100. The region is member AS 65001: its routers run iBGP with each other, and core-01 runs eBGP with the south region's core-02. Hurricane Electric sees AS64500, the confederation.
-
 import { as64500 } from "../../circuit";
 
 export default as64500.device({
@@ -11,7 +9,6 @@ export default as64500.device({
     connection: { host: "10.0.1.1", user: "netops" },
 
     system: {
-        // Junos refuses a config without a root password.
         users: {
             root: { role: "admin", password: secret("CORE_01_ROOT_PASSWORD") },
             netops: { role: "admin", password: secret("CORE_01_PASSWORD") },
@@ -32,29 +29,23 @@ export default as64500.device({
     routing: {
         router_id: "10.255.1.1",
         static_routes: [{ prefix: as64500.prefixes.ours.v4, blackhole: true }],
-        // IS-IS carries the loopbacks, so BGP runs between them. Both core routers are in area 49.0001 and run both levels. The system ID is the loopback address.
         isis: {
             net: "49.0001.0102.5500.1001.00",
             level_capability: "level-1-2",
             address_families: ["ipv4"],
-            // One key signs both levels.
             authentication: { algorithm: "hmac-md5", key: secret("ISIS_KEY") },
             interfaces: {
                 loopback: { passive: true },
                 "40g-1": { network: "point-to-point", metric: 100 },
-                // FortiOS has no BFD for IS-IS, so BFD runs to edge-11 only, not to core-02.
                 "40g-2": { network: "point-to-point", metric: 100, bfd: true },
             },
         },
         bgp: {
-            // This router's member AS.
             asn: 65001,
             confederation: { identifier: 64500, member_as: [65002] },
             originated_prefixes: [as64500.prefixes.ours.v4],
             neighbors: {
-                // Another member AS, so the router shows it AS65001.
                 "core-02": { address: "10.0.12.2", remote_as: 65002, import_policy: "backbone", export_policy: "backbone" },
-                // A router of the north region, in the same member AS: iBGP.
                 "edge-11": {
                     address: "10.255.1.11",
                     remote_as: 65001,
@@ -62,7 +53,6 @@ export default as64500.device({
                     import_policy: "backbone",
                     export_policy: "backbone",
                 },
-                // Outside the confederation, so the router shows it AS64500.
                 "hurricane-electric": {
                     address: "203.0.113.1",
                     remote_as: 6939,
@@ -78,7 +68,6 @@ export default as64500.device({
         },
         policies: {
             sanity: presets.bgp_sanity,
-            // Inside the confederation, every route goes everywhere.
             backbone: [{ then: "accept" }],
             "transit-import": [
                 { call: "sanity" },

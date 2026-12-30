@@ -1,5 +1,3 @@
-// `circuit exec --vdom` and `--global` are FortiOS's. On another platform Circuit refuses them before it connects. A command of several lines is refused before it connects too, as a shell would run its second line unchecked.
-
 import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +14,6 @@ beforeAll(async () => {
     cpSync(join(import.meta.dir, "..", "..", "examples", "backbone"), folder, { recursive: true });
     process.chdir(folder);
     spyOn(console, "error").mockImplementation((...line: unknown[]) => void printed.push(line.join(" ")));
-    // A project is read once in a process, as the CLI reads it.
     commands = await ProjectCommands.open({});
 });
 
@@ -26,7 +23,7 @@ afterAll(() => {
     rmSync(folder, { recursive: true, force: true });
 });
 
-test("exec refuses a VDOM on a platform without VDOMs, before it connects", async () => {
+test("exec rejects a VDOM on a platform without VDOMs, before it connects", async () => {
     const exit = spyOn(process, "exit").mockImplementation(() => {
         throw new Error("exit");
     });
@@ -35,10 +32,10 @@ test("exec refuses a VDOM on a platform without VDOMs, before it connects", asyn
     await expect(commands.exec("core-01", ["show version"], undefined, 10, { vdom: "root" })).rejects.toThrow("exit");
     expect(exit).toHaveBeenCalledWith(1);
     expect(session).not.toHaveBeenCalled();
-    expect(printed.join("\n")).toContain("--vdom and --global are for a FortiGate with VDOMs; core-01 runs junos. Leave them out.");
+    expect(printed.join("\n")).toContain("Use `--vdom` and `--global` only for a FortiGate with VDOMs. core-01 runs junos.");
 });
 
-test("exec refuses a command of several lines before it connects, even if each line only reads", async () => {
+test("exec rejects a command of two lines before it connects, although each line only reads", async () => {
     const exit = spyOn(process, "exit").mockImplementation(() => {
         throw new Error("exit");
     });
@@ -48,10 +45,10 @@ test("exec refuses a command of several lines before it connects, even if each l
     await expect(commands.exec("core-01", ["show version\nshow route"], undefined, 10)).rejects.toThrow("exit");
     expect(exit).toHaveBeenCalledWith(1);
     expect(session).not.toHaveBeenCalled();
-    expect(printed.join("\n")).toContain("Nothing sent: a command is one line");
+    expect(printed.join("\n")).toContain("Circuit did not send the commands. A command must be one line");
 });
 
-test("exec refuses a control character, which would edit the line in the device's shell", async () => {
+test("exec rejects a control character, because it can change the line in the shell of the device", async () => {
     const exit = spyOn(process, "exit").mockImplementation(() => {
         throw new Error("exit");
     });
@@ -61,10 +58,10 @@ test("exec refuses a control character, which would edit the line in the device'
     await expect(commands.exec("core-01", ["show version\u0015request system reboot"], undefined, 10)).rejects.toThrow("exit");
     expect(exit).toHaveBeenCalledWith(1);
     expect(session).not.toHaveBeenCalled();
-    expect(printed.join("\n")).toContain("Nothing sent: a command is one line");
+    expect(printed.join("\n")).toContain("Circuit did not send the commands. A command must be one line");
 });
 
-test("exec refuses a PFE command that doesn't start with show before it connects, even beside one that does", async () => {
+test("exec rejects a PFE command that does not start with show, although a different command does", async () => {
     const exit = spyOn(process, "exit").mockImplementation(() => {
         throw new Error("exit");
     });
@@ -75,5 +72,20 @@ test("exec refuses a PFE command that doesn't start with show before it connects
     await expect(commands.exec("core-01", [pfe("show sfp list"), pfe("set sfp list")], undefined, 10)).rejects.toThrow("exit");
     expect(exit).toHaveBeenCalledWith(1);
     expect(session).not.toHaveBeenCalled();
-    expect(printed.join("\n")).toEndWith(`Make changes with circuit apply.\n  ${pfe("set sfp list")}`);
+    expect(printed.join("\n")).toEndWith(`To make a change, use \`circuit apply\`.\n  ${pfe("set sfp list")}`);
+});
+
+test("after a command that did not complete, exec sends no more commands and the exit code is 1", async () => {
+    const sent: string[] = [];
+    const run = async (command: string) => {
+        sent.push(command);
+        throw new Error("no answer");
+    };
+    spyOn(Platforms.get("junos"), "session").mockResolvedValue({ run, close: () => {} });
+    spyOn(process.stdout, "write").mockImplementation(() => true);
+
+    await commands.exec("core-01", ["show version", "show route"], undefined, 10);
+    expect(sent).toEqual(["show version"]);
+    expect(process.exitCode).toBe(1);
+    process.exitCode = 0;
 });

@@ -1,5 +1,3 @@
-// Flood limits are DoS policies, `firewall DoS-policy` and `DoS-policy6`: one for each rule and family, on the interface the traffic arrives on, with an entry for every anomaly the device knows.
-
 import type { Device, Finding, FloodLimitRule, FloodLimits } from "../../model";
 import { FortiOsFirewall } from "./firewall";
 import { FortiOsNames } from "./names";
@@ -11,7 +9,6 @@ type Limit = NonNullable<FloodLimits[keyof FloodLimits]>;
 export class FortiOsDos {
     static readonly SECTIONS = { ipv4: "firewall DoS-policy", ipv6: "firewall DoS-policy6" } as const;
 
-    /** Each anomaly in the order `show` lists it, with the limit it is and the threshold it holds unused, as FortiOS 6.2.2 printed them in both families. */
     private static readonly ANOMALIES: readonly { name: string; limit: keyof FloodLimits; threshold: number }[] = [
         { name: "tcp_syn_flood", limit: "tcp_syn", threshold: 2000 },
         { name: "tcp_port_scan", limit: "tcp_syn_from_source", threshold: 1000 },
@@ -33,7 +30,6 @@ export class FortiOsDos {
         { name: "sctp_dst_session", limit: "sctp_sessions_to_destination", threshold: 5000 },
     ];
 
-    /** An anomaly's settings that `show` leaves out at their defaults. `quarantine-log` shows `disable` once a quarantine is set. */
     static readonly DEFAULTS: Readonly<Record<string, string>> = {
         status: "disable",
         log: "disable",
@@ -43,13 +39,10 @@ export class FortiOsDos {
         "quarantine-log": "enable",
     };
 
-    /** Each `then`, as the device writes it. `pass` is the default, which `show` leaves out. */
     private static readonly ACTIONS: Readonly<Record<Limit["then"], string>> = { log: "pass", drop: "block", syn_proxy: "proxy" };
 
-    /** What a threshold takes: `The threshold value 0 must be in the range of 1-2147483647.` */
     private static readonly MAX_THRESHOLD = 2_147_483_647;
 
-    /** The longest quarantine, `364d23h59m`, in minutes. */
     private static readonly MAX_MINUTES = 525_599;
 
     private static readonly MINUTES_PER_HOUR = 60;
@@ -65,7 +58,6 @@ export class FortiOsDos {
                 const match = rule.if;
 
                 if (rule.description) entry.set("comments", FortiOsTree.quote(rule.description));
-                // `unsupported()` refuses a rule without an interface: 6.2.2 takes no `any` here.
                 entry.set("interface", FortiOsFirewall.interfaceOf(device, FortiOsNames.single(match?.in_interface)));
                 entry.set("srcaddr", FortiOsTree.quote(objects.address(FortiOsNames.single(match?.src), match?.src_address_set, family)));
                 entry.set("dstaddr", FortiOsTree.quote(objects.address(FortiOsNames.single(match?.dst), match?.dst_address_set, family)));
@@ -75,7 +67,6 @@ export class FortiOsDos {
         }
     }
 
-    /** Every anomaly, as `show` prints each: one the rule doesn't limit holds its threshold alone. */
     private static anomalies(block: FortiOsNode, rule: FloodLimitRule): void {
         for (const anomaly of FortiOsDos.ANOMALIES) {
             const entry = block.entry(anomaly.name);
@@ -106,7 +97,6 @@ export class FortiOsDos {
         return limit.max;
     }
 
-    /** Minutes as the device prints a quarantine, `1d5m`: days, hours, and minutes, each left out at 0. */
     static expiry(minutes: number): string {
         const days = Math.floor(minutes / FortiOsDos.MINUTES_PER_DAY);
         const hours = Math.floor((minutes % FortiOsDos.MINUTES_PER_DAY) / FortiOsDos.MINUTES_PER_HOUR);
@@ -120,19 +110,21 @@ export class FortiOsDos {
         (device.firewall?.flood_limits ?? []).forEach((rule, index) => {
             const where = `firewall.flood_limits[${index}]`;
             if (!rule.if?.in_interface)
-                found.push(`${where}.if.in_interface, which a FortiOS DoS policy needs: it takes one interface, and not any`);
+                found.push(
+                    `${where}.if.in_interface: A FortiOS DoS policy must have one interface, and does not accept all interfaces. Write the interface.`
+                );
 
             for (const [name, limit] of Object.entries(rule.limits) as [string, Limit | undefined][]) {
                 if (!limit) continue;
                 if (FortiOsDos.valueOf(limit) > FortiOsDos.MAX_THRESHOLD)
                     found.push(
-                        `${where}.limits.${name} ${FortiOsDos.valueOf(limit)}, the platform takes up to ${FortiOsDos.MAX_THRESHOLD}`
+                        `${where}.limits.${name} ${FortiOsDos.valueOf(limit)}: The maximum on FortiOS is ${FortiOsDos.MAX_THRESHOLD}. Write a smaller number.`
                     );
 
                 const minutes = "block_source_minutes" in limit ? limit.block_source_minutes : undefined;
                 if (minutes !== undefined && minutes > FortiOsDos.MAX_MINUTES)
                     found.push(
-                        `${where}.limits.${name}.block_source_minutes ${minutes}, the platform takes up to ${FortiOsDos.MAX_MINUTES}`
+                        `${where}.limits.${name}.block_source_minutes ${minutes}: The maximum on FortiOS is ${FortiOsDos.MAX_MINUTES}. Write a smaller number.`
                     );
             }
         });
@@ -140,7 +132,6 @@ export class FortiOsDos {
         return found;
     }
 
-    /** A SYN proxy and a source's quarantine took and read back in a test VDOM, but no traffic showed what they do. ICMP past its limit was logged, then dropped. */
     static experimental(device: Device): string[] {
         const found: string[] = [];
 
@@ -156,14 +147,13 @@ export class FortiOsDos {
         return found;
     }
 
-    /** A session a DoS policy matches is not offloaded, so everything a rule matches runs on the CPU (Fortinet's hardware acceleration guide). */
     static warnings(device: Device): Finding[] {
         if (!device.system?.hardware_offload) return [];
 
         return (device.firewall?.flood_limits ?? []).map((_, index) => ({
             level: "warning",
             device: device.name,
-            message: `firewall.flood_limits[${index}]: the NP6 chips don't offload a session a DoS policy matches, so all it matches runs on the CPU. Match only the traffic the limits protect.`,
+            message: `firewall.flood_limits[${index}]: The NP6 chips do not offload a session that a DoS policy matches. Thus the CPU forwards all the traffic of this rule. Match only the traffic to which the limits apply.`,
         }));
     }
 }

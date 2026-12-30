@@ -1,5 +1,3 @@
-// Filtering becomes policies through the device and local-in policies to it. NAT becomes central source NAT and virtual IPs, and a port's ACL a stateless ACL.
-
 import { Address } from "../../core/address";
 import type {
     AclRule,
@@ -21,14 +19,12 @@ import { FortiOsNames } from "./names";
 
 import { FortiOsNode, FortiOsTree } from "./tree";
 
-/** The address objects, groups and services rules name, each created once. */
 class Objects {
     constructor(
         private readonly root: FortiOsNode,
         private readonly device: Device
     ) {}
 
-    /** The address a rule names on one side: one prefix, a set, or everything. */
     address(prefix: string | undefined, set: string | undefined, family: Family): string {
         if (set) return this.group(set, Derive.addressSet(this.device, set), family);
         if (!prefix) return "all";
@@ -45,15 +41,14 @@ class Objects {
         return name;
     }
 
-    /**
-     * A group of the members of one family, named once for both families. A group whose members are written outside Circuit holds `none`, the factory's address of no address, as 6.2.2 refuses a group without a member. Its comment is how the plan knows it.
-     */
     group(name: string, members: readonly string[], family: Family): string {
         const table = family === "ipv4" ? "firewall addrgrp" : "firewall addrgrp6";
         const entry = this.root.block(table).entry(name);
 
         if (Derive.isExternal(this.device, name)) {
-            entry.set("member", FortiOsTree.quote(FortiOsFirewall.NO_ADDRESS)).set("comment", FortiOsTree.quote(FortiOsFirewall.EXTERNAL));
+            entry
+                .set("member", FortiOsTree.quote(FortiOsFirewall.NO_ADDRESS))
+                .set("comment", FortiOsTree.quote(FortiOsFirewall.EXTERNAL_COMMENT));
             return name;
         }
 
@@ -64,13 +59,11 @@ class Objects {
         return name;
     }
 
-    /** A pool of one address, for source NAT to it, named after the address. */
     pool(address: string): string {
         this.root.block("firewall ippool").entry(address).set("startip", address).set("endip", address);
         return address;
     }
 
-    /** A pool that gives each subscriber blocks of ports as it needs them, and logs each block, named after its prefix. */
     blockPool(rule: DynamicPoolNatRule): string {
         const name = FortiOsNames.network(rule.to_pool);
         const { first, last } = Address.range(name);
@@ -78,13 +71,11 @@ class Objects {
         const entry = this.root
             .block("firewall ippool")
             .entry(name)
-            // Block sizes exist only in this type, so it comes first.
             .set("type", "port-block-allocation")
             .set("startip", Address.fromNumber(first, "ipv4"))
             .set("endip", Address.fromNumber(last, "ipv4"))
             .set("block-size", rule.port_set_size)
             .set("num-blocks-per-user", rule.port_sets_per_subscriber);
-        // The device doesn't print its default (TRAPS.md).
         const timeout = rule.port_set_timeout;
         if (timeout !== undefined && timeout !== FortiOsFirewall.BLOCK_POOL.timeout.default) entry.set("pba-timeout", timeout);
         return name;
@@ -93,7 +84,6 @@ class Objects {
     service(match: FilterMatch | undefined, family: Family): string {
         const { name, block } = FortiOsFirewall.serviceOf(match, family);
 
-        // Transparent mode deletes the factory's services, `ALL` with them, so every protocol is a service of Circuit's own there.
         if (name === "ALL" && FortiOsNames.isTransparent(this.device)) {
             this.root.block("firewall service custom").entry(FortiOsFirewall.ALL_IN_TRANSPARENT).set("protocol", "IP");
             return FortiOsFirewall.ALL_IN_TRANSPARENT;
@@ -108,14 +98,12 @@ class Objects {
 }
 
 export class FortiOsFirewall {
-    /** What `firewall ippool` takes in a pool of port blocks on 6.2.2: the ports in a block, the blocks one subscriber holds, and the seconds it keeps one unused. That is 30 when nothing says, which `show` doesn't print. */
     static readonly BLOCK_POOL = {
         size: { min: 64, max: 4096 },
         perSubscriber: { min: 1, max: 128 },
         timeout: { min: 3, max: 300, default: 30 },
     } as const;
 
-    /** The device's own services, by the name their guards take, with the protocol and port each listens on unless the config moves it. */
     private static readonly SERVICES = {
         ssh: { protocol: "tcp", port: 22 },
         https: { protocol: "tcp", port: 443 },
@@ -125,34 +113,27 @@ export class FortiOsFirewall {
         native: { protocol: "tcp", port: 541 },
     } as const;
 
-    /** The comment of a group whose members are written outside Circuit, which the plan keeps as the device holds them. */
-    static readonly EXTERNAL = "Members written outside Circuit";
+    static readonly EXTERNAL_COMMENT = "Members written outside Circuit";
 
-    /** The factory's address of no address, 0.0.0.0/32 and ::/128, in each family. */
     static readonly NO_ADDRESS = "none";
 
-    /** Every protocol, as a service of Circuit's own, for a device in transparent mode. */
     static readonly ALL_IN_TRANSPARENT = "circuit-all";
 
-    /** A service's settings in the config: SNMP is in `monitoring`, the native protocol is `management.native_protocol`. */
     private static serviceSettings(device: Device, service: keyof typeof FortiOsFirewall.SERVICES): Service | undefined {
         if (service === "snmp") return device.monitoring?.snmp;
         if (service === "native") return device.management?.native_protocol;
         return device.management?.[service];
     }
 
-    /** NAT rules of both directions that central NAT translates, which need it turned on. A NAT64 policy translates on its own. */
     static natRules(device: Device): NatRule[] {
         const nat = device.firewall?.nat;
         return [...(nat?.source ?? []), ...(nat?.destination ?? [])].filter((rule) => rule.then !== "nat64");
     }
 
-    /** The address objects, groups, services and pools a rule names, each created once in its table. */
     static objects(root: FortiOsNode, device: Device): Objects {
         return new Objects(root, device);
     }
 
-    /** Which families a rule applies to: its own, its addresses', or both. */
     static familiesOf(device: Device, match: FilterMatch | undefined): Family[] {
         if (match?.family) return [match.family];
 
@@ -164,7 +145,6 @@ export class FortiOsFirewall {
         let families: Family[] = ["ipv4", "ipv6"];
 
         for (const set of [match?.src_address_set, match?.dst_address_set]) {
-            // A set written outside Circuit may hold either family.
             if (!set || Derive.isExternal(device, set)) continue;
 
             const present = new Set(Derive.addressSet(device, set).map(FortiOsNames.familyOfPrefix));
@@ -174,7 +154,6 @@ export class FortiOsFirewall {
         return families;
     }
 
-    /** A port or ports as the platform writes them in a service: `22`, `1000-2000`. */
     static portList(ports: Ports | undefined): string[] {
         if (ports === undefined) return [];
 
@@ -182,7 +161,6 @@ export class FortiOsFirewall {
         return list.map((port) => (typeof port === "number" ? String(port) : `${port.min}-${port.max}`));
     }
 
-    /** The service a rule matches, by name, with what it holds. `ALL` when the rule names no protocol and no port; ports without a protocol are TCP's and UDP's. */
     static serviceOf(match: FilterMatch | undefined, family: Family): { name: string; block?: FortiOsNode } {
         const protocol = match?.protocol;
         const destinations = FortiOsFirewall.portList(match?.dst_port);
@@ -211,7 +189,6 @@ export class FortiOsFirewall {
         return { name: `protocol/${number}`, block: new FortiOsNode().set("protocol", "IP").set("protocol-number", number) };
     }
 
-    /** A rule the platform keeps without being told: replies to a session it let through, and packets that belong to one, pass on their own. */
     static isImplied(rule: FilterRule): boolean {
         const state = rule.if?.connection_state;
         return (
@@ -222,7 +199,6 @@ export class FortiOsFirewall {
         );
     }
 
-    /** Who reaches the device's own services, alone: for a management VDOM, which routes no traffic of its own. */
     static managementOnly(root: FortiOsNode, device: Device): void {
         const localIns = { ipv4: 0, ipv6: 0 };
         const localInEntry = (family: Family) =>
@@ -235,13 +211,11 @@ export class FortiOsFirewall {
         const fw = device.firewall;
         const objects = new Objects(root, device);
 
-        // A group written outside Circuit is there for whatever fills it, whether a rule uses it or not.
         for (const set of Derive.externalSets(device)) for (const family of ["ipv4", "ipv6"] as const) objects.group(set, [], family);
 
         const forward = fw?.filter?.forward;
         const policies = { ipv4: 0, ipv6: 0 };
 
-        // A policy-based tunnel's policies come first: a forward rule before one would let its traffic out unencrypted (decision 219).
         for (const [name, tunnel] of FortiOsIpsec.policyTunnels(device))
             for (const selector of tunnel.traffic_selectors)
                 FortiOsFirewall.ipsecPolicy(root.block("firewall policy").entry(++policies.ipv4), objects, device, name, tunnel, selector);
@@ -255,7 +229,6 @@ export class FortiOsFirewall {
             }
         }
 
-        // A packet no rule matched is accepted unless the chain drops it; the platform's own last word is deny.
         if (forward?.default_action !== "drop") {
             for (const family of ["ipv4", "ipv6"] as const) {
                 const table = root.block(family === "ipv4" ? "firewall policy" : "firewall policy6");
@@ -285,7 +258,6 @@ export class FortiOsFirewall {
             }
         }
 
-        // NAT64 rules are NAT64 policies (FortiOsNat64).
         (fw?.nat?.source ?? [])
             .filter((rule) => rule.then !== "nat64")
             .forEach((rule, index) =>
@@ -298,9 +270,6 @@ export class FortiOsFirewall {
         FortiOsFirewall.acls(root, objects, device);
     }
 
-    /**
-     * Who reaches the device's own services: each service with sources to allow accepts them and refuses everyone else, ahead of the input chain. Services sharing their sources share the policies, named after `management.allow` or the service.
-     */
     private static management(entry: (family: Family) => FortiOsNode, objects: Objects, device: Device): void {
         type Services = typeof FortiOsFirewall.SERVICES;
 
@@ -348,7 +317,6 @@ export class FortiOsFirewall {
         return FortiOsTree.quote(name ? FortiOsNames.of(device, name) : "any");
     }
 
-    /** A rejection answers the sender, and the platform's deny is silent otherwise. */
     private static policy(entry: FortiOsNode, objects: Objects, device: Device, rule: FilterRule, family: Family): void {
         const match = rule.if;
 
@@ -360,16 +328,12 @@ export class FortiOsFirewall {
         entry.set("schedule", FortiOsTree.quote("always"));
         entry.set("service", FortiOsTree.quote(objects.service(match, family)));
 
-        // The device gives a deny policy `logtraffic disable` of its own accord.
         if (rule.then !== "accept") entry.set("logtraffic", "disable");
         if (rule.then === "accept" && !device.system?.hardware_offload && !rule.fast_path) entry.set("auto-asic-offload", "disable");
         if (rule.description) entry.set("comments", FortiOsTree.quote(rule.description));
         if (rule.then === "reject") entry.set("send-deny-packet", "enable");
     }
 
-    /**
-     * A policy-based tunnel's policy for one selector. Traffic from the local prefix to the remote prefix, arriving on the interfaces toward the local prefix, goes into the tunnel, and `inbound` lets the far end's traffic in. 6.2 takes `action ipsec` only with named interfaces, the tunnel's own as `dstintf`.
-     */
     private static ipsecPolicy(
         entry: FortiOsNode,
         objects: Objects,
@@ -378,7 +342,6 @@ export class FortiOsFirewall {
         tunnel: PolicyIpsec,
         selector: TrafficSelector
     ): void {
-        // `unsupported()` refuses a selector with no interface toward it, and IPv6.
         const inward = FortiOsIpsec.inward(device, selector.local_prefix).map((each) => FortiOsNames.of(device, each));
         entry.set("srcintf", FortiOsTree.quoteAll(inward));
         entry.set("dstintf", FortiOsIpsec.outgoing(device, tunnel.local_address));
@@ -405,7 +368,6 @@ export class FortiOsFirewall {
         if (rule.description) entry.set("comments", FortiOsTree.quote(rule.description));
     }
 
-    /** Source NAT: to the outgoing interface's address, to a pool of one address, or to a pool that hands out blocks of ports. */
     private static sourceNat(entry: FortiOsNode, objects: Objects, device: Device, rule: NatRule): void {
         const match = rule.if;
 
@@ -418,12 +380,10 @@ export class FortiOsFirewall {
         const ports = FortiOsFirewall.portList(match?.src_port);
 
         if ("to_pool" in rule) {
-            // `unsupported()` refuses a deterministic pool.
             if (rule.port_allocation === "dynamic") entry.set("nat-ippool", FortiOsTree.quote(objects.blockPool(rule)));
         } else if (rule.then === "snat") {
             objects.pool(rule.to_address);
             entry.set("nat-ippool", FortiOsTree.quote(rule.to_address));
-            // A pool keeps the source port only when told which.
             if (ports.length) entry.set("orig-port", ports[0]!).set("nat-port", rule.to_port ?? ports[0]!);
         } else if (ports.length) {
             entry.set("orig-port", ports[0]!);
@@ -432,7 +392,6 @@ export class FortiOsFirewall {
         if (rule.description) entry.set("comments", FortiOsTree.quote(rule.description));
     }
 
-    /** Destination NAT, as a virtual IP: the address it answers on, and the port it forwards when the rule names one. */
     private static destinationNat(entry: FortiOsNode, device: Device, rule: NatRule): void {
         if (rule.then !== "dnat") return;
 
@@ -457,9 +416,6 @@ export class FortiOsFirewall {
         }
     }
 
-    /**
-     * A port's ACL as the platform's stateless ACLs, which only drop: each rule that drops becomes one, of each family it applies to. What no rule drops passes, so the rules that accept after the last drop are already there; `unsupported()` refuses one before a drop.
-     */
     private static acls(root: FortiOsNode, objects: Objects, device: Device): void {
         const counters = { ipv4: 0, ipv6: 0 };
 
@@ -483,7 +439,6 @@ export class FortiOsFirewall {
         }
     }
 
-    /** Whether a port's ACL drops before it accepts: an accept before a drop is an exception the platform's ACLs cannot hold. */
     static acceptsBeforeDrop(rules: readonly AclRule[]): boolean {
         const lastDrop = rules.map((rule) => rule.then).lastIndexOf("drop");
         return rules.slice(0, Math.max(0, lastDrop)).some((rule) => rule.then === "accept");

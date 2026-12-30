@@ -1,5 +1,3 @@
-// Builds Studio's page with Vite, then writes every file of it into src/studio/assets.generated.ts, so the `circuit` binary serves the page from inside itself.
-
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join, relative } from "node:path";
 import { build } from "vite";
@@ -29,6 +27,6 @@ for (const file of (readdirSync(out, { recursive: true }) as string[]).sort()) {
 
 writeFileSync(
     join(root, "src", "studio", "assets.generated.ts"),
-    `// Written by scripts/studio.ts from Studio's page, built by Vite: do not edit.\n\nexport const STUDIO_ASSETS: Record<string, { type: string; body: string }> = ${JSON.stringify(assets)};\n`
+    `// scripts/studio.ts wrote this file. Do not edit it.\n\nexport const STUDIO_ASSETS: Record<string, { type: string; body: string }> = ${JSON.stringify(assets)};\n`
 );
-console.log(`Studio: ${Object.keys(assets).length} files`);
+console.log(`The page of Studio has ${Object.keys(assets).length} files.`);

@@ -7,7 +7,6 @@ import type { NamedInterface } from "../../core/derive";
 type Addressed = { addresses?: readonly (string | { address: string; peer_address?: string })[]; vrf?: string; in_lag?: string };
 
 export class FortiOsNames {
-    /** In the config's order, since each bridge is a forward domain numbered by its place. */
     static bridgesOf(device: Device): { name: string; members: readonly string[] }[] {
         return Object.entries(device.interfaces?.bridge ?? {}).flatMap(([name, bridge]) =>
             bridge ? [{ name, members: bridge.member_interfaces }] : []
@@ -19,12 +18,10 @@ export class FortiOsNames {
         return Boolean(gre?.[name] ?? vxlan?.[name] ?? ipsec?.[name] ?? pppoe_client?.[name]);
     }
 
-    /** A bridge needs transparent mode. */
     static isTransparent(device: Device): boolean {
         return FortiOsNames.bridgesOf(device).length > 0;
     }
 
-    /** The one IPv4 address on a port or interface outside every bridge, the platform's `manageip`. The device answers on it through that interface alone. Without one, only the console reaches the device. */
     static transparentManagement(device: Device): { name: string; address: string } | undefined {
         if (!FortiOsNames.isTransparent(device)) return undefined;
 
@@ -43,7 +40,6 @@ export class FortiOsNames {
         return index === -1 ? undefined : index + 1;
     }
 
-    /** The name the platform gives a port or an interface: a port by its spelling, any other interface by its key. */
     static of(device: Device, name: string): string {
         if (FortiOsNames.interfacesOf(device).some((entry) => entry.name === name)) return name;
 
@@ -54,7 +50,6 @@ export class FortiOsNames {
         return Derive.settings(device, name);
     }
 
-    /** Every interface that is not a port, in the config's order. Where an order shows on the device, such as the interfaces NTP answers on, it is this one. */
     static interfacesOf(device: Device): NamedInterface[] {
         return Object.entries(device.interfaces ?? {}).flatMap(([kind, group]) =>
             kind === "ethernet"
@@ -72,7 +67,6 @@ export class FortiOsNames {
         ];
     }
 
-    /** The sources `management.allow` names: its prefixes, or the members of the address set it uses. */
     static allowed(device: Device): readonly string[] {
         const allow = device.management?.allow;
         if (typeof allow !== "string") return allow ?? [];
@@ -80,7 +74,6 @@ export class FortiOsNames {
         return Derive.addressSet(device, allow);
     }
 
-    /** Circuit writes a list out as one rule per value before the platform reads it, and `unsupported()` refuses a list left with several. */
     static single<T>(value: T | readonly T[] | undefined): T | undefined {
         return Array.isArray(value) ? (value as readonly T[])[0] : (value as T | undefined);
     }
@@ -89,7 +82,6 @@ export class FortiOsNames {
         return (settings?.addresses ?? []).map((entry) => (typeof entry === "string" ? entry : entry.address));
     }
 
-    /** An address or prefix with its length, a bare address taken as a host. */
     static withLength(value: string): string {
         return value.includes("/") ? value : `${value}/${Address.family(value) === "ipv4" ? 32 : 128}`;
     }
@@ -98,27 +90,22 @@ export class FortiOsNames {
         return Address.family(Address.split(FortiOsNames.withLength(value)).addr);
     }
 
-    /** `192.0.2.0 255.255.255.0`, how the platform writes an IPv4 prefix. */
     static subnet(prefix: string): string {
         return `${Address.host(prefix)} ${Address.netmask(Address.split(prefix).len)}`;
     }
 
-    /** A prefix's network address and length, a bare address taken as a host. */
     static network(prefix: string): string {
         return Address.prefixOf(FortiOsNames.withLength(prefix));
     }
 
-    /** The number of a VRF on the platform: its place among the device's VRFs, the default table being 0. */
     static vrfNumber(device: Device, vrf: string | undefined): number {
         return vrf ? Object.keys(device.routing?.vrfs ?? {}).indexOf(vrf) + 1 : 0;
     }
 
-    /** A LAG member routes through its LAG, so it is left out. */
     private static routedHolders(device: Device): [string, Addressed][] {
         return FortiOsNames.holders(device).filter(([, settings]) => !settings.in_lag);
     }
 
-    /** The interface whose own network holds an address, the most specific when several do, in one routing table. */
     static interfaceFor(device: Device, address: string, vrf?: string): string | undefined {
         let best: { name: string; length: number } | undefined;
 
@@ -136,14 +123,12 @@ export class FortiOsNames {
         return best?.name;
     }
 
-    /** The interface that holds an address as its own. */
     static holderOf(device: Device, address: string): string | undefined {
         return FortiOsNames.routedHolders(device).find(([, settings]) =>
             FortiOsNames.addressesOf(settings).some((own) => Address.host(own) === address)
         )?.[0];
     }
 
-    /** Every port and interface with an address, by key, where the device's services answer. */
     static addressed(device: Device): string[] {
         return FortiOsNames.routedHolders(device)
             .filter(([, settings]) => FortiOsNames.addressesOf(settings).length > 0)

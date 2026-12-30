@@ -1,5 +1,3 @@
-// Circuit's functions and types for a project's editor, so a project's files complete and check with nothing installed.
-
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { EDITOR_FILES } from "./editor-types.generated";
@@ -9,7 +7,6 @@ export class EditorTypes {
 
     private static readonly JSON_INDENT = 4;
 
-    /** The `tsconfig.json` Circuit writes in a new project. It reads Circuit's globals, and `circuit` for `import type` in `lib/`. */
     static readonly TSCONFIG = `${JSON.stringify(
         {
             compilerOptions: {
@@ -28,7 +25,6 @@ export class EditorTypes {
         EditorTypes.JSON_INDENT
     )}\n`;
 
-    /** A full install's `tsconfig.json`: the types come from the Circuit package in `node_modules`, so the project has no `.circuit/types`. */
     static readonly TSCONFIG_FULL = `${JSON.stringify(
         {
             compilerOptions: {
@@ -48,7 +44,6 @@ export class EditorTypes {
         EditorTypes.JSON_INDENT
     )}\n`;
 
-    /** Writes every file again, removing the old ones first. */
     static write(root: string): void {
         const folder = join(root, EditorTypes.FOLDER);
         rmSync(folder, { recursive: true, force: true });
@@ -59,7 +54,6 @@ export class EditorTypes {
         }
     }
 
-    /** Whether every file is as this Circuit writes it. No version is kept beside them, as the files themselves say whether they are current. */
     static current(root: string): boolean {
         const folder = join(root, EditorTypes.FOLDER);
         return Object.entries(EDITOR_FILES).every(([path, text]) => {

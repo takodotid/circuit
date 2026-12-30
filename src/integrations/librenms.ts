@@ -1,11 +1,6 @@
-// LibreNMS monitors each device under its name, at its location, and in a static group for its site. It polls with the credentials of `monitoring.snmp`. A device or group the project doesn't have is listed, never deleted.
-//
-// Written against API v0 as LibreNMS 26.10 serves it. A device's name is its `display_template`, which LibreNMS 26.5 and later take.
-
 import type { Device } from "../model";
 import type { SyncChange, SyncNetwork, SyncPlan, SyncTarget } from "./sync";
 
-/** A device as LibreNMS lists it, with the fields Circuit compares. */
 type Monitored = {
     device_id: number | string;
     hostname: string;
@@ -14,31 +9,25 @@ type Monitored = {
     [field: string]: unknown;
 };
 
-/** A device of the project, with the network it is in, for its secrets. */
 type Member = { device: Device; network: SyncNetwork; host: string };
 
 type Addition = { member: Member; fields: Record<string, string> };
 
-/** A device LibreNMS monitors whose settings differ from the project. */
 type Change = { member: Member; id: number; fields: Record<string, string> };
 
-/** A device group for one site, to make or whose devices change. */
 type Group = { name: string; create: boolean; add: Member[]; remove: Member[] };
 
 export type LibreNmsPlan = SyncPlan & {
     additions: Addition[];
     updates: Change[];
     groups: Group[];
-    /** LibreNMS's id for each device it monitors, by hostname. */
     ids: ReadonlyMap<string, number>;
 };
 
 export class LibreNms implements SyncTarget<LibreNmsPlan> {
-    /** LibreNMS's names for the algorithms. */
     private static readonly AUTH = { sha1: "SHA", sha256: "SHA-256" } as const;
     private static readonly PRIVACY = { aes128: "AES", des: "DES" } as const;
 
-    /** Fields that hold a secret: compared, never printed. */
     private static readonly SECRET_FIELDS = new Set(["authpass", "cryptopass", "community"]);
 
     private static readonly TIMEOUT_MS = 60_000;
@@ -53,28 +42,25 @@ export class LibreNms implements SyncTarget<LibreNmsPlan> {
     private readonly members: Member[];
     private readonly notes: string[] = [];
 
-    /** `networks` all name the same LibreNMS; the first one's token is used. */
     constructor(networks: readonly SyncNetwork[]) {
         const [first] = networks;
         const settings = first?.integrations.librenms;
-        if (!first || !settings) throw new Error("No network sets integrations.librenms.");
+        if (!first || !settings) throw new Error("No network has `integrations.librenms`.");
 
         const url = settings.url.replace(/\/+$/, "");
         this.where = `LibreNMS at ${url}`;
         this.base = `${url}/api/v0`;
-        // The header every version of API v0 takes.
         this.headers = { "X-Auth-Token": first.reveal(settings.api_token), "Content-Type": "application/json" };
 
         this.members = [];
         for (const network of networks) {
             for (const device of network.devices) {
                 if (device.connection.host) this.members.push({ device, network, host: device.connection.host });
-                else this.notes.push(`${device.name} has no connection.host, so LibreNMS has nothing to poll.`);
+                else this.notes.push(`${device.name}: LibreNMS cannot poll this device, because it has no \`connection.host\`.`);
             }
         }
     }
 
-    /** A device is known to LibreNMS by its management address. */
     async plan(): Promise<LibreNmsPlan> {
         const listed = await this.call<{ devices?: Monitored[] }>("GET", "devices?type=all");
         const devices = listed.devices ?? [];
@@ -92,7 +78,7 @@ export class LibreNms implements SyncTarget<LibreNmsPlan> {
 
             if (!current) {
                 if (!snmp) {
-                    leftAlone.push(`${member.device.name} has no monitoring.snmp, so LibreNMS can't poll it.`);
+                    leftAlone.push(`${member.device.name}: LibreNMS cannot poll this device, because it has no \`monitoring.snmp\`.`);
                     continue;
                 }
 
@@ -116,7 +102,7 @@ export class LibreNms implements SyncTarget<LibreNmsPlan> {
                     what: member.device.name,
                     details: Object.entries(change.fields).map(([field, value]) =>
                         LibreNms.SECRET_FIELDS.has(field)
-                            ? `${field}: differs (not shown)`
+                            ? `${field}: different (Circuit does not show the value)`
                             : `${field}: ${JSON.stringify(current[field] ?? null)} to ${JSON.stringify(value)}`
                     ),
                 });
@@ -125,7 +111,9 @@ export class LibreNms implements SyncTarget<LibreNmsPlan> {
 
         const ours = new Set(this.members.map((member) => member.host));
         for (const hostname of [...monitored.keys()].filter((host) => !ours.has(host)).sort())
-            leftAlone.push(`LibreNMS monitors ${hostname}, which no device in the project has. Remove it there by hand if it is gone.`);
+            leftAlone.push(
+                `LibreNMS monitors ${hostname}, but no device in the project has this address. If the device is removed, delete it in LibreNMS manually.`
+            );
 
         const polled = this.members.filter(
             (member) => monitored.has(member.host) || additions.some((addition) => addition.member === member)
@@ -135,7 +123,7 @@ export class LibreNms implements SyncTarget<LibreNmsPlan> {
         for (const group of groups) {
             const names = (members: Member[]) => members.map((member) => member.device.name).join(", ");
             if (group.create)
-                changes.push({ sign: "+", what: `group ${group.name} with ${names(group.add) || "no device yet"}`, details: [] });
+                changes.push({ sign: "+", what: `group ${group.name} with ${names(group.add) || "no devices"}`, details: [] });
             else
                 changes.push({
                     sign: "~",
@@ -150,7 +138,6 @@ export class LibreNms implements SyncTarget<LibreNmsPlan> {
         return { changes, summary: [], leftAlone: [...leftAlone, ...this.notes], additions, updates, groups, ids };
     }
 
-    /** Add each device, change each that differs, then make and fill the site groups. */
     async send(plan: LibreNmsPlan): Promise<void> {
         const ids = new Map(plan.ids);
 
@@ -165,7 +152,6 @@ export class LibreNms implements SyncTarget<LibreNmsPlan> {
             await this.call("PATCH", `devices/${change.id}`, { field: fields, data: fields.map((field) => change.fields[field]) });
         }
 
-        // A device LibreNMS gave no id for is left for the next run.
         const idsOf = (members: readonly Member[]) => members.flatMap((member) => ids.get(member.host) ?? []);
 
         for (const group of plan.groups) {
@@ -186,7 +172,6 @@ export class LibreNms implements SyncTarget<LibreNmsPlan> {
         }
     }
 
-    /** What differs between a device's file and LibreNMS's record of it: its name, SNMP credentials, and location. */
     private static changeOf(member: Member, current: Monitored): Change | undefined {
         let fields: Record<string, string> = {};
 
@@ -197,14 +182,12 @@ export class LibreNms implements SyncTarget<LibreNmsPlan> {
         if (credentials && Object.entries(credentials).some(([field, value]) => text(current[field]) !== value))
             fields = { ...fields, ...credentials };
 
-        // LibreNMS reads the location from the device too; setting it now shows it before the next poll.
         const location = member.device.monitoring?.snmp?.location;
         if (location && current.location !== location) fields.location = location;
 
         return Object.keys(fields).length ? { member, id: Number(current.device_id), fields } : undefined;
     }
 
-    /** A static group for each site, with the devices at it. Only groups named after a site are read or changed. */
     private async groupsOf(members: readonly Member[], ids: ReadonlyMap<string, number>, leftAlone: string[]): Promise<Group[]> {
         if (!members.length) return [];
 
@@ -224,7 +207,7 @@ export class LibreNms implements SyncTarget<LibreNmsPlan> {
             }
 
             if (found.type !== "static") {
-                leftAlone.push(`group ${site} is a ${found.type} group in LibreNMS, so Circuit can't fill it and leaves it as it is.`);
+                leftAlone.push(`group ${site}: Circuit does not change this group, because it is a ${found.type} group in LibreNMS.`);
                 continue;
             }
 
@@ -238,7 +221,8 @@ export class LibreNms implements SyncTarget<LibreNmsPlan> {
             const isMember = (member: Member) => memberIds.has(ids.get(member.host) ?? -1);
 
             const others = [...memberIds].filter((id) => !ours.has(id)).length;
-            if (others) leftAlone.push(`group ${site} also holds ${others} device(s) not in the project; they stay.`);
+            if (others)
+                leftAlone.push(`group ${site}: Circuit does not remove ${others} device(s) of this group that are not in the project.`);
 
             const add = atSite.filter((member) => !isMember(member));
             const remove = members.filter((member) => member.device.site !== site && isMember(member));
@@ -248,7 +232,6 @@ export class LibreNms implements SyncTarget<LibreNmsPlan> {
         return groups;
     }
 
-    /** One request. LibreNMS answers a list with nothing in it with 404, so `emptyOn404` reads that as an empty answer. */
     private async call<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown, emptyOn404 = false): Promise<T> {
         const response = await fetch(`${this.base}/${path}`, {
             method,
@@ -261,12 +244,11 @@ export class LibreNms implements SyncTarget<LibreNmsPlan> {
 
         const answer = (await response.json().catch(() => ({}))) as T & { status?: string; message?: string };
         if (!response.ok || answer.status === "error")
-            throw new Error(`LibreNMS refused ${method} ${path}: ${answer.message ?? response.status}`);
+            throw new Error(`LibreNMS rejected ${method} ${path}: ${answer.message ?? response.status}`);
 
         return answer;
     }
 
-    /** How LibreNMS polls a device: its first SNMP version 3 user, or else its version 2c community. */
     private static credentials(member: Member): Record<string, string> | undefined {
         const snmp = member.device.monitoring?.snmp;
         const [name, user] = Object.entries(snmp?.users ?? {})[0] ?? [];
@@ -287,7 +269,6 @@ export class LibreNms implements SyncTarget<LibreNmsPlan> {
         return undefined;
     }
 
-    /** How a device is polled, without a secret: `SNMP v3 user monitor` or `SNMP v2c`. */
     private static describe(credentials: Record<string, string>): string {
         if (credentials.snmpver === "v3") return `SNMP v3 user ${credentials.authname}`;
         return credentials.snmpver === "v2c" ? "SNMP v2c" : "no SNMP credentials";

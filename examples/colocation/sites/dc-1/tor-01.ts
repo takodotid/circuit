@@ -1,5 +1,3 @@
-// The top-of-rack switch: the tenants' servers, from each tenant's own file, and one uplink to the router.
-
 import { as64500 } from "../../circuit";
 import { tenants } from "../../tenants";
 import { dc_1 } from "./site";

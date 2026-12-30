@@ -1,5 +1,3 @@
-// The `circuit` binary is one file with Bun inside, so a user installs nothing else. `bun run build` builds it for this system. `--release` builds every release file into dist/release/, named as `circuit update` downloads them, with SHA256SUMS.
-
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,8 +6,7 @@ import { generated } from "./editor-types";
 
 const root = join(import.meta.dir, "..");
 
-/** Each release file and the Bun target it is built with. x64 takes Bun's baseline build, which runs on older processors too, such as a jump host's. */
-const RELEASE: Record<string, string> = {
+const TARGET_OF_RELEASE_FILE: Record<string, string> = {
     "circuit-linux-x64": "bun-linux-x64-baseline",
     "circuit-linux-arm64": "bun-linux-arm64",
     "circuit-darwin-x64": "bun-darwin-x64-baseline",
@@ -17,14 +14,11 @@ const RELEASE: Record<string, string> = {
     "circuit-windows-x64.exe": "bun-windows-x64-baseline",
 };
 
-// The editor types, from the sources as they are now.
 writeFileSync(join(root, "src", "cli", "editor-types.generated.ts"), generated());
 
-// Studio's page, built and carried into the binary.
 const studio = spawnSync("bun", ["scripts/studio.ts"], { cwd: root, stdio: "inherit" });
 if (studio.status !== 0) process.exit(studio.status ?? 1);
 
-/** The binary doesn't load a `.env` or `bunfig.toml` from where it runs, as a project's secrets come only from its secrets file. */
 function compile(outfile: string, target?: string): void {
     const build = spawnSync(
         "bun",
@@ -50,7 +44,7 @@ if (process.argv.includes("--release")) {
     mkdirSync(folder, { recursive: true });
 
     const sums: string[] = [];
-    for (const [file, target] of Object.entries(RELEASE)) {
+    for (const [file, target] of Object.entries(TARGET_OF_RELEASE_FILE)) {
         compile(join(folder, file), target);
         sums.push(
             `${createHash("sha256")

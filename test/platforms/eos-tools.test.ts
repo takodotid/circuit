@@ -1,6 +1,4 @@
-// What Circuit reads from an EOS switch. The answers come from a DCS-7060CX-32S on EOS 4.29.7M, multi-agent routing, with two iBGP neighbors that never came up and no LLDP neighbor. A neighbor, an established session, and a session closed on its limit are in the form of Arista's documentation.
-
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
 import type { ReadSession } from "../../src/platforms/platform";
@@ -27,7 +25,6 @@ const device = {
     },
 } as Device;
 
-/** `show ip bgp summary vrf all | json`, with the switch on the multi-agent routing model. The ribd model printed the same fields. */
 const SUMMARY_V4 = `{
     "vrfs": {
         "default": {
@@ -53,7 +50,6 @@ const SUMMARY_V4 = `{
     }
 }`;
 
-/** `show ipv6 bgp summary vrf all | json`: the sessions over IPv6 are in this one only. */
 const SUMMARY_V6 = `{
     "vrfs": {
         "default": {
@@ -79,7 +75,6 @@ const SUMMARY_V6 = `{
     }
 }`;
 
-/** `show version | json`: the switch's time is `bootupTimestamp` plus `uptime`, 1797708074 s. */
 const VERSION = `{
     "mfgName": "Arista",
     "modelName": "DCS-7060CX-32S-R",
@@ -103,7 +98,6 @@ Dec 20 01:54:31 lab-7060 Rib: %BGP-5-CONVERGED: BGP in VRF default has converged
 Dec 20 01:54:38 lab-7060 ConfigAgent: %SYS-5-CONFIG_SESSION_COMMIT_SUCCESS: User admin committed configuration session circuit-1797706488295 successfully on con0 (0.0.0.0)
 `;
 
-/** What Arista's community article on `maximum-routes` shows in the log of a session that closed on its limit, with the peer of this lab. */
 const LIMIT_LOG = `Dec 19 15:01:32 lab-7060 Rib: %BGP-5-IF-MAXROUTESLIMIT: Peer 203.0.113.5 (AS 64500) has exceeded its configured maximum total number of routes (1000); Put into idle state forever
 Dec 19 15:01:32 lab-7060 Rib: %BGP-3-NOTIFICATION: sent to neighbor 203.0.113.5 (AS 64500) 6/1 (Cease/maximum number of prefixes reached) 0 bytes
 Dec 19 15:01:32 lab-7060 Rib: %BGP-5-ADJCHANGE: peer 203.0.113.5 (AS 64500) old state Established event Stop new state Idle
@@ -111,20 +105,17 @@ Dec 19 15:01:32 lab-7060 Rib: %BGP-5-ADJCHANGE: peer 203.0.113.5 (AS 64500) old 
 
 type Peers = Record<string, object>;
 
-/** A summary as `show ip bgp summary vrf all | json` prints it, with the peers of each VRF. */
 function summary(vrfs: Record<string, Peers>): string {
     return JSON.stringify({
         vrfs: Object.fromEntries(Object.entries(vrfs).map(([vrf, peers]) => [vrf, { asn: "64500", vrf, peers }])),
     });
 }
 
-/** The state of a peer, with the fields Circuit reads. `peerStateIdleReason` is the reason in the brackets of `Idle(MaxPath)`. */
 const peer = (state: string, extra: object = {}) => ({ peerState: state, prefixReceived: 0, upDownTime: NOW - 60, ...extra });
 
 const IPV4 = "show ip bgp summary vrf all | json";
 const IPV6 = "show ipv6 bgp summary vrf all | json";
 
-/** A login that answers each command from `answers`, and keeps what it was asked. */
 function login(answers: Record<string, string>): { session: ReadSession; commands: string[] } {
     const commands: string[] = [];
     const session: ReadSession = {
@@ -140,8 +131,7 @@ function login(answers: Record<string, string>): { session: ReadSession; command
     return { session, commands };
 }
 
-test("a switch that can't print JSON for a command says so, quoting its answer", async () => {
-    // The answer of `show bgp neighbors X | json` under the routing model that doesn't have it.
+test("a switch that cannot print JSON for a command gives an error, which contains its answer", async () => {
     const { session } = login({
         [IPV4]: `{
     "errors": [
@@ -154,7 +144,7 @@ test("a switch that can't print JSON for a command says so, quoting its answer",
     await expect(EosTools.bgpSessions(device, session)).rejects.toThrow(`${IPV4} did not answer with JSON`);
 });
 
-test("neighbors that never came up are down in the state the switch prints, and a neighbor of a VRF with no peer has no session", async () => {
+test("neighbors that did not start a session are down, and a neighbor of a VRF without a peer has no session", async () => {
     const { session, commands } = login({ [IPV4]: SUMMARY_V4, [IPV6]: SUMMARY_V6 });
 
     expect(await EosTools.bgpSessions(device, session)).toEqual([
@@ -162,11 +152,10 @@ test("neighbors that never came up are down in the state the switch prints, and 
         { neighbor: "terramix-v6", remote: "2001:db8:ffff::5", established: false, prefixes: "-", uptime: "-", reason: "Active" },
         { neighbor: "novaram-guests", remote: "-", established: false, prefixes: "-", uptime: "no session" },
     ]);
-    // Nothing is established and nothing closed on a limit, so neither the clock nor the log is read.
     expect(commands).toEqual([IPV4, IPV6]);
 });
 
-test("a family with no neighbor in the config is not read", async () => {
+test("Circuit does not read a family that has no neighbor in the config", async () => {
     const onlyV4 = {
         ...device,
         routing: { bgp: { asn: 64500, neighbors: { terramix: { address: "203.0.113.5", remote_as: 64500 } } } },
@@ -178,7 +167,7 @@ test("a family with no neighbor in the config is not read", async () => {
     expect(commands).toEqual([IPV4]);
 });
 
-test("an established session has its prefixes and how long it has been up, on the switch's own clock", async () => {
+test("an established session has its prefixes and its uptime, by the clock of the switch", async () => {
     const { session } = login({
         [IPV4]: summary({
             default: { "203.0.113.5": peer("Established", { prefixReceived: 812_345, upDownTime: NOW - 1595.4 }) },
@@ -200,7 +189,7 @@ test("an established session has its prefixes and how long it has been up, on th
     });
 });
 
-test("an idle session says why, as the switch does in brackets", async () => {
+test("an idle session shows its cause, as the switch does", async () => {
     const { session } = login({
         [IPV4]: summary({
             default: { "203.0.113.5": peer("Idle", { peerStateIdleReason: "NoIf" }) },
@@ -218,7 +207,7 @@ test("an idle session says why, as the switch does in brackets", async () => {
     ]);
 });
 
-test("a session idle on its route limit is closed on it, with the limit and the time from the log", async () => {
+test("a session that is idle at its route limit is closed, with the limit and the time from the log", async () => {
     const { session, commands } = login({
         [IPV4]: summary({ default: { "203.0.113.5": peer("Idle", { peerStateIdleReason: "MaxPath" }) } }),
         [IPV6]: SUMMARY_V6,
@@ -240,7 +229,7 @@ test("a session idle on its route limit is closed on it, with the limit and the 
     expect(commands).toContain("show logging | include BGP-");
 });
 
-test("a limit the log no longer holds is a limit with nothing else known, and a limit line of another peer is not this one's", async () => {
+test("a limit that is not in the log has no more data, and a limit line of a different peer is not for this peer", async () => {
     const other = LIMIT_LOG.replaceAll("203.0.113.5", "203.0.113.9");
     const { session } = login({
         [IPV4]: summary({ default: { "203.0.113.5": peer("Idle", { peerStateIdleReason: "MaxPath" }) } }),
@@ -254,7 +243,7 @@ test("a limit the log no longer holds is a limit with nothing else known, and a 
     expect(terramix?.limit).toEqual({});
 });
 
-test("a limit line from late December, read in January, is from the year before", async () => {
+test("a limit line from December, when the month is January, is from the previous year", async () => {
     const { session } = login({
         [IPV4]: summary({ default: { "203.0.113.5": peer("Idle", { peerStateIdleReason: "MaxPath" }) } }),
         [IPV6]: SUMMARY_V6,
@@ -267,7 +256,7 @@ test("a limit line from late December, read in January, is from the year before"
     expect(terramix?.limit?.stopped).toBe("2025-12-31 23:59:58");
 });
 
-test("the BGP log is the BGP lines of the window, with the time as the switch printed it and a year from its clock", async () => {
+test("the BGP log has the BGP lines of that time, with the time that the switch printed and a year from its clock", async () => {
     const { session, commands } = login({ "show clock": CLOCK, "show logging last 30 minutes": LOG_30_MINUTES });
 
     expect(await EosTools.bgpLog(session, 30)).toEqual([
@@ -276,13 +265,13 @@ test("the BGP log is the BGP lines of the window, with the time as the switch pr
     expect(commands).toEqual(["show clock", "show logging last 30 minutes"]);
 });
 
-test("a clock that is not the one `show clock` prints stops the log with the answer quoted", async () => {
+test("an incorrect answer to `show clock` stops the log, and the error contains the answer", async () => {
     const { session } = login({ "show clock": "% Invalid input\n" });
 
-    await expect(EosTools.bgpLog(session, 30)).rejects.toThrow("could not read the device's clock: % Invalid input");
+    await expect(EosTools.bgpLog(session, 30)).rejects.toThrow("Circuit cannot read the clock of the device: % Invalid input");
 });
 
-test("clearing opens each session still closed on its limit, in its VRF, and leaves the others alone", async () => {
+test("a clear opens each session that is closed at its limit, in its VRF, and does not change the other sessions", async () => {
     const limited = { peerStateIdleReason: "MaxPath" };
     const { session, commands } = login({
         [IPV4]: summary({
@@ -307,7 +296,7 @@ test("clearing opens each session still closed on its limit, in its VRF, and lea
     ]);
 });
 
-test("a clear the CLI refuses fails, naming the neighbor and quoting the answer", async () => {
+test("a clear that the CLI rejects gives an error with the neighbor and the answer", async () => {
     const { session } = login({
         [IPV4]: summary({ default: { "203.0.113.5": peer("Idle", { peerStateIdleReason: "MaxPath" }) } }),
         "clear ip bgp 203.0.113.5": "% Invalid input\n",
@@ -315,10 +304,52 @@ test("a clear the CLI refuses fails, naming the neighbor and quoting the answer"
 
     await expect(
         EosTools.bgpClearLimit(session, [{ neighbor: "terramix", remote: "203.0.113.5", established: false, prefixes: "-", uptime: "-" }])
-    ).rejects.toThrow("could not clear terramix: % Invalid input");
+    ).rejects.toThrow("Circuit cannot clear terramix: % Invalid input");
 });
 
-test("every command the reads send is one `circuit exec` may send, and only `clear` is not", async () => {
+test("the adapter gives the BGP log, and clears a session at its limit, with the commands of EOS", async () => {
+    const { session, commands } = login({
+        "show clock": CLOCK,
+        "show logging last 30 minutes": LOG_30_MINUTES,
+        [IPV4]: summary({ default: { "203.0.113.5": peer("Idle", { peerStateIdleReason: "MaxPath" }) } }),
+        "clear ip bgp 203.0.113.5": "",
+    });
+
+    expect((await platform.bgpLog!(session, 30)).map((line) => line.at)).toEqual(["2026-12-20 01:54:31"]);
+    await platform.bgpClearLimit!(session, [
+        { neighbor: "terramix", remote: "203.0.113.5", established: false, prefixes: "-", uptime: "-" },
+    ]);
+    expect(commands.at(-1)).toBe("clear ip bgp 203.0.113.5");
+});
+
+test("after an apply, Circuit waits for the sessions that were established before it", async () => {
+    const answers = [peer("Established"), peer("Active"), peer("Established")];
+    const commands: string[] = [];
+    const reads = spyOn(platform, "session").mockImplementation(async () => ({
+        run: async (command) => {
+            commands.push(command);
+            if (command === IPV4) return summary({ default: { "203.0.113.5": answers.shift()! } });
+            return command === IPV6 ? summary({}) : VERSION;
+        },
+        close: () => {},
+    }));
+
+    try {
+        const health = await platform.health!(device, { steps: [], problems: [] }, { bgp: { seconds: 0.2, every: 0.01 } });
+        expect(await health.run()).toEqual([]);
+        expect(commands.filter((command) => command === IPV4)).toHaveLength(3);
+    } finally {
+        reads.mockRestore();
+    }
+});
+
+test("an answer without JSON gives an error, which contains the command and the answer", async () => {
+    const { session } = login({ [IPV4]: "% Invalid input\n" });
+
+    await expect(EosTools.bgpSessions(device, session)).rejects.toThrow(`${IPV4} did not answer with JSON: % Invalid input`);
+});
+
+test("`circuit exec` can send each command of the reads, but not `clear`", async () => {
     const limited = { peerStateIdleReason: "MaxPath" };
     const { session, commands } = login({
         [IPV4]: summary({ default: { "203.0.113.5": peer("Idle", limited), "203.0.113.6": peer("Established") } }),
@@ -337,7 +368,7 @@ test("every command the reads send is one `circuit exec` may send, and only `cle
     expect(commands.filter((command) => !platform.readOnly(command))).toEqual(["clear ip bgp 203.0.113.5"]);
 });
 
-test("the adapter reads BGP sessions over a real shell, with the echo and the prompt around the JSON", async () => {
+test("the adapter reads BGP sessions through a real shell, with the echo and the prompt around the JSON", async () => {
     const fake = new FakeSshDevice(
         "admin",
         (command) => {

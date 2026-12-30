@@ -1,5 +1,3 @@
-// A RouterOS CHR, which the devices workflow boots, with a user of each role (#467). Its users first stand in RouterOS's own groups, as Circuit 1.4 wrote them, and a plan moves them to Circuit's. Each user then logs in and tries what its role allows and what it doesn't. Skipped without a CHR.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -7,36 +5,28 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Ssh } from "../../src/transport/ssh";
 
-/** The CHR's SSH, as `host:port`. Its user `operator` has the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const chr = process.env.CIRCUIT_TEST_CHR;
 const password = process.env.CIRCUIT_TEST_CHR_PASSWORD ?? "";
 
 const repo = join(import.meta.dir, "..", "..");
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "circuit-chr-user-roles-")));
 
-/** A test applies, and waits for the router to boot again. */
 const TEST_MS = 600_000;
 
-/** How long the router has to boot again. */
 const BOOT_MS = 300_000;
 
 const POLL_MS = 5000;
 
-/** A global variable set before the reboot. */
 const MARK = "circuitUserRoles";
 
-/** The lab's passwords and RADIUS key, only ever in this lab. */
 const LOOKING_GLASS_PASSWORD = "lab-looking-glass";
 const NOC_PASSWORD = "lab-noc";
 const RADIUS_KEY = "circuit-lab-radius-key";
 
-/** RouterOS's answer to a command the user's group doesn't allow. */
 const REFUSED = "not enough permissions";
 
-/** The router's management address, which it pings and traces to itself. */
 const OWN = "10.0.0.1";
 
-/** Runs Circuit from the sources in the lab project, and prints what it printed, so the job's log shows each plan. */
 function circuit(...args: string[]): { status: number | null; output: string } {
     const run = spawnSync("bun", [join(repo, "src", "cli", "index.ts"), ...args], {
         cwd: folder,
@@ -48,7 +38,6 @@ function circuit(...args: string[]): { status: number | null; output: string } {
     return { status: run.status, output };
 }
 
-/** Runs one command on the CHR over SSH as `user`, and prints what it answered. */
 async function as(user: string, userPassword: string, command: string): Promise<string> {
     const [host, port] = chr!.split(":");
     const client = await Ssh.connect({ host: host!, port: Number(port), user, password: () => userPassword });
@@ -61,7 +50,6 @@ async function as(user: string, userPassword: string, command: string): Promise<
     }
 }
 
-/** Whether the router answers and has booted since `MARK` was set: a global variable lasts until the router reboots. */
 async function rebooted(): Promise<boolean> {
     try {
         return (await as("operator", password, `:put [:len [/system script environment find name=${MARK}]]`)) === "0";
@@ -71,13 +59,12 @@ async function rebooted(): Promise<boolean> {
     }
 }
 
-/** A file of the lab project. */
 function write(path: string, text: string): void {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), text);
 }
 
-describe.skipIf(!chr)("a CHR's users, by role", () => {
+describe.skipIf(!chr)("The users of a CHR, by role", () => {
     beforeAll(() => {
         const [host, port] = chr!.split(":");
         write("circuit.ts", `export const lab = circuit({ sites: { lab: { description: "One CHR." } } });\n`);
@@ -109,7 +96,7 @@ export default lab.device({
     afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
     test(
-        "users in RouterOS's own groups, as Circuit 1.4 wrote them, move to Circuit's groups, and diff then finds nothing to change",
+        "Circuit 1.4 wrote the users in the default groups of RouterOS. The apply moves them to the groups of Circuit, and then the diff has no changes",
         async () => {
             await as(
                 "operator",
@@ -134,7 +121,7 @@ export default lab.device({
     );
 
     test(
-        "read-only reads the configuration and runs ping and traceroute, and can't reboot, see the RADIUS key, change its password, or write",
+        "The read-only role can read the configuration and run ping and traceroute. It cannot restart the router, read the RADIUS key, change its password, or write",
         async () => {
             const user = (command: string) => as("looking-glass", LOOKING_GLASS_PASSWORD, command);
 
@@ -157,7 +144,7 @@ export default lab.device({
     );
 
     test(
-        "an operator writes and reboots, and can't see the RADIUS key, change users, or change its password",
+        "The operator role can write and restart the router. It cannot read the RADIUS key, change users, or change its password",
         async () => {
             const user = (command: string) => as("noc", NOC_PASSWORD, command);
 
@@ -175,7 +162,6 @@ export default lab.device({
             expect(sensitive).toContain("/radius");
             expect(sensitive).not.toContain(RADIUS_KEY);
 
-            // Over SSH with no terminal, RouterOS reboots without asking (CHR, 7.24.6).
             const marks = `:put [:len [/system script environment find name=${MARK}]]`;
             await as("operator", password, `:global ${MARK} true`);
             expect(await as("operator", password, marks)).toBe("1");
@@ -195,7 +181,7 @@ export default lab.device({
     );
 
     test(
-        "a change to RouterOS's own group read is reset, as it can't be removed",
+        "The apply resets a changed default group of RouterOS, because it cannot remove that group",
         async () => {
             await as("operator", password, "/user group set read policy=!sniff");
             expect(circuit("diff", "edge-01").output).toContain(

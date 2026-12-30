@@ -3,76 +3,69 @@ import type { CommunityRequest, CommunityScheme, SchemeCheck } from "./communiti
 import type { AnyDevice } from "./device";
 import type { RouteRule } from "./routing";
 
-/**
- * The network's own prefixes, in groups you choose, such as by region. Each group is a map of named prefixes: `{ region_a: { v4_1: "192.0.2.0/24", v6_1: "2001:db8::/48" } }`.
- */
+/** The prefixes of the network, in groups that you select, for example by region. Each group is a map of prefixes by name: `{ region_a: { v4_1: "192.0.2.0/24", v6_1: "2001:db8::/48" } }`. */
 export type Prefixes = Readonly<Record<string, Readonly<Record<string, Prefix>>>>;
 
-/**
- * One BGP community the network defines, in the format the NLNOG Ring looking glass uses to describe communities. bgp.tools reads it too.
- */
+/** One BGP community of the network, with its description. The NLNOG Ring looking glass and bgp.tools read this format. */
 export type Community = {
-    /** The community. `nnn` stands for any number, `x` for one digit, and `a-b` for a range, such as `65535:0:nnn`. */
+    /** The community. `nnn` is a number, `x` is one digit, and `a-b` is a range. An example is `65535:0:nnn`. */
     community: string;
-    /** What it means. `$0`, `$1` and so on stand for what each wildcard matched, such as `do not announce to AS$0`. */
+    /** The effect of the community. `$0`, `$1`, and the next numbers are the values that the wildcards match, for example `do not announce to AS$0`. */
     description: string;
 };
 
 /** A site, such as a data center or an office. */
 export type Site = {
-    /** What and where the site is. */
+    /** The function and the location of the site. */
     description?: string;
-    /**
-     * The site's number, for `communities.learned_at_site`. It is the last part of the community that tags routes learned at this site, such as `64500:2:0`.
-     */
+    /** The number of the site, for `communities.learned_at_site`. It is the last part of the community that tags the routes from this site, for example `64500:2:0`. */
     number?: number;
 };
 
-/** Circuit's built-in checks, by name. A check is on when you write it here. `D` is the network's device names, and `circuit validate` checks that each is a device of the network. */
+/** The built-in checks of Circuit, by name. To enable a check, write it here. `D` is the device names of the network. `circuit validate` checks that each name is a device of the network. */
 export type Checks<D extends string> = {
     /**
-     * Checks where traffic from outside may go before anything filters it. The untrusted VLANs are the ones with `untrusted: true` in `switching.vlans`. Every other VLAN is trusted, so a VLAN you add later is protected without being listed. `untrusted: true` is allowed only while this check is on.
+     * Finds the untrusted traffic that can go to a device before a filter checks it.
+     *
+     * The untrusted VLANs have `untrusted: true` in `switching.vlans`. All other VLANs are trusted. Thus the check also applies to a new VLAN, and you do not need a list of trusted VLANs. You can write `untrusted: true` only while this check is on.
      */
     untrusted_vlans?: {
-        /** The devices that filter. Only they may give an untrusted VLAN an address, and only they may be at the other end of a port that carries both trusted and untrusted VLANs. */
+        /** The devices that filter the traffic. Only these devices can have an address on an untrusted VLAN. If trusted and untrusted VLANs are on one port, one of these devices must be at the other end. */
         filtering_devices: readonly D[];
-        /** Links between two switches that may carry both trusted and untrusted VLANs, each given by its two devices. For example, a site's switch extended to another building, with an exchange's VLAN and the site's management on one cable. Neither end may give an untrusted VLAN an address. */
+        /** The links between two switches on which trusted and untrusted VLANs can be together. For each link, write its two devices. For example, one cable between two buildings can have the VLAN of an exchange and the management VLAN of the site. The two devices cannot have an address on an untrusted VLAN. */
         mixed_links?: readonly (readonly [D, D])[];
     };
-    /** Every BGP export policy ends in a rule that rejects everything, so nothing leaves by accident. Exports to neighbors whose `role` is `customer` are not checked. */
+    /** Checks that each BGP export policy ends with a rule that rejects all routes. Thus the network does not announce a route by accident. The check ignores the exports to neighbors with the `role` of `customer`. */
     exports_end_in_reject?: true;
-    /** Every BGP import policy ends in a rule that decides for every route: an accept or a reject with no `if`. */
+    /** Checks that each BGP import policy ends with a rule that applies to all routes. That rule is an accept or a reject without `if`. */
     imports_end_in_accept_or_reject?: true;
-    /** A native VLAN is a dead end. It is native on at most one trunk (a port or a LAG) of a device, and is never an access VLAN or a tagged VLAN anywhere on that device. */
+    /** Checks that a native VLAN has no other function. On one device, it is native on a maximum of one trunk, which is a port or a LAG. It cannot be an access VLAN or a tagged VLAN on that device. */
     native_vlans_are_dead_ends?: true;
-    /** A GRE, VXLAN, or IPsec tunnel's local address is outside the routes announced to the neighbors over that tunnel. Otherwise their replies would route back into the tunnel. */
+    /** Checks the local address of each GRE, VXLAN, and IPsec tunnel. The address must not be in the routes that the device announces to the neighbors through that tunnel. If it is, the replies of the neighbors go back into the tunnel. */
     tunnels_outside_offered?: true;
-    /**
-     * One VLAN name has the same ID on every device of the network. Circuit runs this check when it reads the project. A VLAN name with two IDs stops it, and the error shows each device and where each ID is written.
-     */
+    /** Checks that a VLAN name has the same ID on all devices of the network. Circuit runs this check when it reads the project. If a VLAN name has two IDs, Circuit stops. The error shows each device, and the file and line of each ID. */
     same_vlan_ids?: true;
 };
 
-/**
- * What one of your own checks found: a sentence, plus the device and path it is about, if the check knows them. Circuit prints it with the file and line that write that path, as it does for its own errors: `sites/site-a/switch-01.ts:21: tenants_dont_clash: switch-01: interfaces.ethernet.10g-2: ...`.
- */
+/** A problem that one of your checks found. If the check knows the device and the path, Circuit also shows the file and line of that path. An example is `sites/site-a/switch-01.ts:21: tenants_dont_clash: switch-01: interfaces.ethernet.10g-2: ...`. */
 export type Finding = {
-    /** What is wrong, in a sentence. */
+    /** The problem, as a sentence. */
     message: string;
-    /** The device it is about, by name. */
+    /** The name of the device that has the problem. */
     device?: string;
-    /** Where in that device, as a path of field names, such as `interfaces.ethernet.10g-2` or `routing.policies.cogent-export[2]`. */
+    /** The path in that device, as field names. Examples are `interfaces.ethernet.10g-2` and `routing.policies.cogent-export[2]`. */
     path?: string;
 };
 
 /**
- * A device as your own checks read it, as it will run:
+ * A device as your checks read it, with the data that the device will use:
  *
- * - Each BGP neighbor holds the settings it takes from its group.
- * - Each policy holds route rules only. A `call` becomes the called policy's rules, and a `{ communities }` rule becomes the rules it stands for.
- * - `management.allow` written as an address set's name becomes that set's addresses, and a rule's interface set becomes its interfaces.
+ * - Each BGP neighbor has the settings of its group.
+ * - Each policy has only route rules. If a rule has a `call`, the rules of that policy replace it. The equivalent rules replace a `{ communities }` rule.
+ * - If `management.allow` is the name of an address set, the addresses of the set replace it.
+ * - The interfaces of an interface set replace the set in a rule. If PPPoE sessions join the set (`services.pppoe_server`), the rule keeps the set.
  *
- * It is a copy, so a check can't change the device.
+ * It is a copy. Thus a check cannot change the device.
  */
 export type ResolvedDevice = Omit<AnyDevice, "routing" | "management"> & {
     readonly routing?: Omit<NonNullable<AnyDevice["routing"]>, "policies"> & {
@@ -81,59 +74,61 @@ export type ResolvedDevice = Omit<AnyDevice, "routing" | "management"> & {
     readonly management?: Omit<NonNullable<AnyDevice["management"]>, "allow"> & { readonly allow?: readonly Prefix[] };
 };
 
-/** The network as your own checks read it: its AS, its prefixes, and each device as it will run, with its parts merged in. */
+/** The network as your checks read it: its AS, its prefixes, and each device after Circuit merges its parts. */
 export type ResolvedNetwork = { readonly asn?: number; readonly prefixes: Prefixes; readonly devices: readonly ResolvedDevice[] };
 
-/**
- * A check of your own, beside Circuit's. It reads the network as its devices will run it, and returns what is wrong, or an empty list. `circuit validate` runs it.
- */
+/** One of your checks. It reads the network with the data that its devices will use, and gives a list of problems. If there are no problems, the list is empty. `circuit validate` runs the check. */
 export type Check = (network: ResolvedNetwork) => readonly Finding[];
 
-/** Where a network's secrets are: a file of `NAME="value"` lines, each value encrypted. Change it with `circuit secrets`. */
+/** The secrets file of a network. Each line is `NAME="value"`, and Circuit encrypts each value. To change the file, use `circuit secrets`. */
 export type NetworkSecrets = {
-    /** The file, relative to the project, such as `.circuit/lab-secrets` for a lab network with its own password. Commit it. */
+    /** The path of the file. The path starts at the project root, for example `.circuit/lab-secrets` for a lab network with a different password. Commit this file. */
     file: string;
 };
 
-/** Systems Circuit keeps in sync with the config, each with `circuit sync <target>`. */
+/** The systems that Circuit keeps synchronized with the config. Each system has the command `circuit sync <target>`. */
 export type Integrations = {
-    /** `circuit sync peeringdb` keeps the network's exchange connections at PeeringDB in sync with the config. Needs `asn`. */
+    /** `circuit sync peeringdb` updates the exchange connections of the network at PeeringDB. The network must have `asn`. */
     peeringdb?: {
-        /** An API key with write access to the network's record. */
+        /** An API key with permission to change the record of the network. */
         api_key: Secret;
     };
-    /** `circuit sync librenms` makes LibreNMS monitor every device, under its name, with its SNMP credentials and location, in a group for its site. */
+    /** `circuit sync librenms` adds all devices to LibreNMS for monitoring. LibreNMS gets the name, the SNMP credentials, and the location of each device. It puts the device in a group for its site. */
     librenms?: {
-        /** Where LibreNMS is, such as `https://librenms.example.com`. */
+        /** The URL of LibreNMS, for example `https://librenms.example.com`. */
         url: `http://${string}` | `https://${string}`;
-        /** An API token that can add and change devices and device groups. */
+        /** An API token with permission to add and change devices and device groups. */
         api_token: Secret;
     };
-    /** `circuit sync netbox` keeps NetBox in sync with the config. NetBox places each device by its `site` and `role`, so every device needs a `role`. */
+    /** `circuit sync netbox` updates NetBox from the config. NetBox uses the `site` and the `role` of a device, thus each device must have a `role`. */
     netbox?: {
-        /** Where NetBox is, such as `https://netbox.example.com`. */
+        /** The URL of NetBox, for example `https://netbox.example.com`. */
         url: `http://${string}` | `https://${string}`;
-        /** An API token that can write. */
+        /** An API token with write permission. */
         api_token: Secret;
     };
-    /** `circuit sync prometheus` writes the files that Prometheus and snmp_exporter read, into the project. Commit them, and deploy them as you deploy anything else. */
+    /** `circuit sync prometheus` writes files in the project for Prometheus and snmp_exporter. Commit these files, and then deploy them with your usual tools. */
     prometheus?: {
-        /** The targets file for Prometheus's `file_sd_configs`, relative to the project, such as `monitoring/targets.json`. One entry per device with SNMP. */
+        /** The targets file for the `file_sd_configs` of Prometheus. The path starts at the project root, for example `monitoring/targets.json`. The file has one entry for each device with SNMP. */
         targets: string;
-        /** The `auths` file for snmp_exporter, relative to the project, such as `monitoring/snmp-auths.yml`. Each password is written as `${NAME}`, the name of its secret, never its value. Not written when absent. */
+        /** The `auths` file for snmp_exporter. The path starts at the project root, for example `monitoring/snmp-auths.yml`. For each password, Circuit writes the name of its secret as `${NAME}`, not its value. If you do not write this field, Circuit does not write the file. */
         auths?: string;
     };
 };
 
 /**
- * What a device takes from its network, for the editor: whether `untrusted_vlans` is on, whether the network writes `communities`, and the scheme's groups and requests.
+ * The data that a device gets from its network, for the editor:
+ *
+ * - `untrusted`: the `untrusted_vlans` check is on.
+ * - `communities`: the network has `communities`.
+ * - `groups` and `requests`: the groups and the requests of the community scheme.
  */
 export type NetworkFacts = { untrusted: boolean; communities: boolean; groups: string; requests: string };
 
-/** Any network's facts: what a part, or a device seen from the network, takes. */
+/** The data for a part, or for a device in the network, when the network is not known. */
 export type AnyFacts = { untrusted: true; communities: true; groups: string; requests: CommunityRequest };
 
-/** Whether a site has a number, which `learned_at_site` needs. */
+/** True if a site has a number, which `learned_at_site` needs. */
 export type Numbered<Sites> = true extends (
     Sites[keyof Sites] extends infer X ? (X extends { readonly number: number } ? true : false) : never
 )
@@ -141,7 +136,12 @@ export type Numbered<Sites> = true extends (
     : false;
 
 /**
- * What `circuit()` takes: the whole network except its devices, which register with it from their own files. `Sites` is its sites as written. `Own` is the `checks` as written: a key that is not one of Circuit's is a check of your own. `C` is the `communities` as written. `P` is the `prefixes` as written.
+ * The input of `circuit()`: the full network without its devices. Each device is in a different file, and joins the network there.
+ *
+ * - `Sites` is the sites.
+ * - `Own` is the `checks`. A key that is not a check of Circuit is one of your checks.
+ * - `C` is the `communities`.
+ * - `P` is the `prefixes`.
  */
 export type NetworkSettings<
     Sites extends Readonly<Record<string, Site>>,
@@ -150,24 +150,18 @@ export type NetworkSettings<
     C = undefined,
     P extends Prefixes = {},
 > = {
-    /** The network's AS number. A device's BGP uses it, unless the device writes `routing.bgp.asn`. */
+    /** The AS number of the network. BGP on a device uses it, unless the device has `routing.bgp.asn`. */
     asn?: Asn;
-    /**
-     * The network's own prefixes, in groups you choose. Each group is a map of named prefixes: `{ region_a: { v4_1: "192.0.2.0/24" } }`. Devices use them by name, such as `as64500.prefixes.region_a.v4_1`, and your own checks can read them.
-     */
+    /** The prefixes of the network, in groups that you select. Each group is a map of prefixes by name: `{ region_a: { v4_1: "192.0.2.0/24" } }`. Devices use these names, for example `as64500.prefixes.region_a.v4_1`. Your checks can also read them. */
     prefixes?: P;
-    /**
-     * The network's BGP large communities, `asn:code:value` (RFC 8092), used as RFC 8195 describes. Write them once, here. A neighbor group says which `groups` it is in, and a policy uses them with a `{ communities: "import" }` or `{ communities: "export" }` rule. `circuit communities` prints what each one means, for a looking glass or bgp.tools.
-     */
+    /** The BGP large communities of the network, `asn:code:value` (RFC 8092), with the functions of RFC 8195. Write them only here. A neighbor group has its `groups`. A policy uses the communities with a `{ communities: "import" }` or `{ communities: "export" }` rule. For a looking glass or bgp.tools, `circuit communities` prints the description of each community. */
     communities?: C & CommunityScheme & SchemeCheck<C, Numbered<Sites>>;
-    /** Each site, by name, such as a data center or an office. Each is also a site in NetBox and a group in LibreNMS. A device's `site` is one of these, and each site needs at least one device. */
+    /** The sites by name, such as a data center or an office. Each site is also a site in NetBox and a group in LibreNMS. The `site` of a device is one of these. Each site must have one device or more. */
     sites: Sites;
-    /**
-     * Circuit's built-in checks, turned on by name with their settings, and your own checks. Any other name takes a function that reads the network and returns what it found (`Check`). `circuit validate` runs them all. `untrusted: true` on a VLAN is allowed only while `untrusted_vlans` is here.
-     */
+    /** The checks of Circuit and your checks. To enable a check of Circuit, write its name with its settings. All other names are your checks: functions that read the network and give a list of problems (`Check`). `circuit validate` runs all the checks. You can write `untrusted: true` on a VLAN only while `untrusted_vlans` is here. */
     checks?: Own & Checks<string> & { [K in Exclude<keyof Own, keyof Checks<string>>]: Check };
-    /** Systems Circuit keeps in sync with the config. */
+    /** The systems that Circuit keeps synchronized with the config. */
     integrations?: Integrations;
-    /** Where the network's secrets are. `.circuit/secrets` when absent. */
+    /** The secrets file of the network. The default is `.circuit/secrets`. */
     secrets?: NetworkSecrets;
 };

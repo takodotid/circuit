@@ -1,17 +1,12 @@
-// Classes, schedulers, and rate limits on Arista EOS. A DCS-7060CX-32S has a Tomahawk chip, which Arista's chipset table maps to its Trident and Tomahawk QoS pages. Forms are from the manual of EOS 4.37, the newest online.
-
 import { Derive } from "../../core/derive";
 import type { Device, Lag, Limit, Port, Rate, TwoRateLimit } from "../../model";
 import { EosNames } from "./names";
 
-/** A port or a LAG that carries QoS settings: a port in a LAG leaves them to its LAG, and the management port has none. */
 type Holder = { where: string; kind: "ethernet" | "lag"; name: string; settings: Port | Lag };
 
-/** An input policer shared by every interface with the same limit. */
 type Policer = { name: string; police: string; holders: string[] };
 
 export class EosQos {
-    /** Key patterns this file renders, in the form `EosUnsupported.RENDERED` takes. Rule `description` and `in_interface` are left out: the allowlist refuses them. */
     static readonly RENDERED: readonly string[] = [
         "qos.default_class",
         ...["dscp", "pcp"].map((key) => `qos.classes.*.${key}`),
@@ -28,10 +23,8 @@ export class EosQos {
         ]),
     ];
 
-    /** The traffic classes of the chip, 0 to 7. */
     private static readonly TRAFFIC_CLASSES = 8;
 
-    /** The traffic class EOS gives each step of its factory maps: a step is 8 DSCPs, or one CoS. */
     private static readonly FACTORY_CLASS = [1, 0, 2, 3, 4, 5, 6, 7];
 
     private static readonly DSCPS = 64;
@@ -40,17 +33,14 @@ export class EosQos {
 
     private static readonly DSCPS_PER_STEP = 8;
 
-    /** The rates a shaper takes, in kbit/s. */
     private static readonly SHAPE_KBPS = { min: 8, max: 40_000_000 };
 
     private static readonly KBIT = 1000;
 
-    /** The burst a refusal suggests for a policer, in seconds at its rate. */
     private static readonly SUGGESTED_BURST_SECONDS = 0.01;
 
     private static readonly INPUT = "circuit-input";
 
-    /** The traffic class of each class: the default class first, then the others as `qos.classes` lists them. Empty without a default class. */
     private static traffic(device: Device): Map<string, number> {
         const fallback = device.qos?.default_class;
         if (!fallback) return new Map();
@@ -59,7 +49,6 @@ export class EosQos {
         return new Map([fallback, ...others].map((name, index) => [name, index]));
     }
 
-    /** The traffic class of each DSCP or PCP: the class that lists it, else the default class. */
     private static codes(device: Device, field: "dscp" | "pcp"): number[] {
         const classes = EosQos.traffic(device);
         const fallback = classes.get(device.qos?.default_class ?? "") ?? 0;
@@ -74,14 +63,12 @@ export class EosQos {
         return Array.from({ length: size }, (_, value) => owned.get(value) ?? fallback);
     }
 
-    /** The lowest DSCP or PCP that is in the default class: the port's own default, which sorts what carries none. */
     private static fallbackCode(device: Device, field: "dscp" | "pcp"): number | undefined {
         const fallback = EosQos.traffic(device).get(device.qos?.default_class ?? "");
         const found = EosQos.codes(device, field).indexOf(fallback ?? -1);
         return found === -1 ? undefined : found;
     }
 
-    /** Ports and LAGs that carry QoS: not the management port, and not a port in a LAG. */
     private static holders(device: Device): Holder[] {
         const ports = Derive.ports(device)
             .filter(([name, port]) => !port.in_lag && !EosNames.isManagement(name))
@@ -92,7 +79,6 @@ export class EosQos {
         return [...ports, ...lags];
     }
 
-    /** What a holder trusts, as EOS says it: CoS for the PCP. Both is refused. */
     private static trusted(settings: Port | Lag): "dscp" | "cos" | "none" | "both" {
         const trust = settings.qos_trust ?? [];
         if (trust.includes("dscp") && trust.includes("pcp")) return "both";
@@ -100,19 +86,16 @@ export class EosQos {
         return trust.includes("pcp") ? "cos" : "none";
     }
 
-    /** A rate in whole kbit/s, or undefined when it isn't. */
     private static kbps(rate: Rate): number | undefined {
         const value = Derive.bitsPerSecond(rate) / EosQos.KBIT;
         return Number.isInteger(value) ? value : undefined;
     }
 
-    /** A rate in whole bit/s, or undefined when it isn't. */
     private static bps(rate: Rate): number | undefined {
         const value = Derive.bitsPerSecond(rate);
         return Number.isInteger(value) ? value : undefined;
     }
 
-    /** EOS's own maps send each DSCP and CoS to a traffic class. Only a code point that goes elsewhere prints, grouped by its class. */
     private static maps(device: Device): string[] {
         if (!EosQos.traffic(device).size) return [];
 
@@ -129,13 +112,11 @@ export class EosQos {
         });
     }
 
-    /** A DSCP-trusted or untrusted port gets a new CoS from its traffic class, unless told not to. Circuit's packet leaves with the PCP it came with. */
     private static rewrite(device: Device): string[] {
         if (!EosQos.traffic(device).size) return [];
         return EosQos.holders(device).some(({ settings }) => EosQos.trusted(settings) !== "cos") ? ["no qos rewrite cos"] : [];
     }
 
-    /** The top-level lines: the maps from DSCP and CoS to a traffic class, then the policers of input limits. */
     static lines(device: Device): string[] {
         return [
             ...EosQos.maps(device),
@@ -148,7 +129,6 @@ export class EosQos {
         ];
     }
 
-    /** A port's or LAG's own lines: its trust, its shaping and queues, and the policy it takes. */
     static interfaceLines(device: Device, name: string): string[] {
         const holder = EosQos.holders(device).find((found) => found.name === name);
         if (!holder) return [];
@@ -161,9 +141,6 @@ export class EosQos {
         ];
     }
 
-    /**
-     * A port sorts a packet by its CoS, its DSCP, or nothing. A port that trusts the DSCP sorts a packet without one by the port's default DSCP, and an untrusted port every packet by its default CoS. So those defaults must name the default class.
-     */
     private static trust(device: Device, settings: Port | Lag): string[] {
         if (!EosQos.traffic(device).size) return [];
 
@@ -177,23 +154,18 @@ export class EosQos {
         return own ? [...lines, `${dscp ? "qos dscp" : "qos cos"} ${own}`] : lines;
     }
 
-    /** The rate of everything a port or LAG sends: its scheduler's rate, else its output limit. */
     private static rate(device: Device, settings: Port | Lag): Rate | undefined {
         const scheduler = settings.scheduler ? device.qos?.schedulers?.[settings.scheduler] : undefined;
         const output = settings.rate_limit?.output;
         return scheduler?.rate ?? (typeof output === "string" ? output : undefined);
     }
 
-    /** The port's shape rate, which EOS prints in kbit/s without the unit. */
     private static shaper(device: Device, settings: Port | Lag): string[] {
         const rate = EosQos.rate(device, settings);
         const kbps = rate === undefined ? undefined : EosQos.kbps(rate);
         return kbps === undefined ? [] : [`shape rate ${kbps}`];
     }
 
-    /**
-     * A queue of a scheduler: its traffic class is its transmit queue, `tx-queue` 0 to 7 on this switch. A strict queue is the default, and a round robin queue takes every queue below it, so `no priority` goes on the highest weighted queue.
-     */
     private static queues(device: Device, settings: Port | Lag): string[] {
         const scheduler = settings.scheduler ? device.qos?.schedulers?.[settings.scheduler] : undefined;
         const classes = EosQos.traffic(device);
@@ -217,13 +189,11 @@ export class EosQos {
             .flatMap(({ tc, body }) => [`tx-queue ${tc}`, ...body.map((line) => `${EosNames.INDENT}${line}`)]);
     }
 
-    /** The input policy of a port's or LAG's own limit. */
     private static policy(device: Device, holder: Holder): string[] {
         const limit = EosQos.policers(device).find(({ holders }) => holders.includes(holder.name));
         return limit ? [`service-policy type qos input ${limit.name}`] : [];
     }
 
-    /** What EOS needs for an input limit: a policer in the one class of a policy, which each interface with the same limit shares. */
     private static policers(device: Device): Policer[] {
         const found: Policer[] = [];
 
@@ -240,7 +210,6 @@ export class EosQos {
         return found;
     }
 
-    /** A policer in the form EOS prints. One rate is `police rate`, two is the second rate after the DSCP of what passes between them. */
     private static police(limit: Limit | TwoRateLimit): string | undefined {
         if (typeof limit === "string") return undefined;
 
@@ -255,7 +224,6 @@ export class EosQos {
             : `${first} action set dscp ${Derive.DSCP[limit.exceed.dscp]} rate ${peak} bps burst-size ${limit.be} bytes`;
     }
 
-    /** What EOS can't take, or that Circuit doesn't build on it yet, each with what to write instead. */
     static refused(device: Device): string[] {
         return [
             ...EosQos.classRefusals(device),
@@ -270,11 +238,10 @@ export class EosQos {
         const count = Object.keys(device.qos?.classes ?? {}).length;
         if (count <= EosQos.TRAFFIC_CLASSES) return [];
         return [
-            `qos.classes, ${count} of them: the switch has ${EosQos.TRAFFIC_CLASSES} traffic classes, one for each class: write ${EosQos.TRAFFIC_CLASSES} or fewer`,
+            `qos.classes: The config has ${count} classes. The switch has ${EosQos.TRAFFIC_CLASSES} traffic classes, one for each class. Write a maximum of ${EosQos.TRAFFIC_CLASSES}.`,
         ];
     }
 
-    /** A strict queue goes first only above every round robin queue (Arista's QoS guide, priority). */
     private static schedulerRefusals(device: Device): string[] {
         const found: string[] = [];
         const classes = EosQos.traffic(device);
@@ -286,15 +253,19 @@ export class EosQos {
             const strict = scheduler.queues.filter((queue) => queue.priority === "strict");
             if (strict.length > 1)
                 found.push(
-                    `${where}.queues, ${strict.length} strict queues: EOS sends the strict queue of the higher rank first, where Circuit's take turns: write one strict queue`
+                    `${where}.queues: The scheduler has ${strict.length} strict queues. EOS sends the strict queue of the higher rank first, but the strict queues of Circuit are equal. Write one strict queue.`
                 );
 
             scheduler.queues.forEach((queue, index) => {
                 const at = `${where}.queues[${index}]`;
                 if (queue.depth_packets !== undefined)
-                    found.push(`${at}.depth_packets, which EOS can't set: its queue limits are in segments of the buffer, not packets`);
+                    found.push(
+                        `${at}.depth_packets: EOS cannot set this. Its queue limits are in segments of the buffer, not in packets. Remove it.`
+                    );
                 if (queue.red)
-                    found.push(`${at}.red, which EOS can't set: random-detect marks ECN on a transmit queue, and drops nothing early`);
+                    found.push(
+                        `${at}.red: EOS cannot set this. Its random-detect marks ECN on a transmit queue, and does not drop packets before the queue is full. Remove it.`
+                    );
                 if (queue.max !== undefined) found.push(...EosQos.shapeRefusal(`${at}.max`, queue.max));
             });
 
@@ -304,7 +275,7 @@ export class EosQos {
             for (const queue of strict)
                 if ((classes.get(queue.class) ?? Infinity) < top)
                     found.push(
-                        `${where}.queues, strict class ${queue.class} is below a weighted queue: EOS makes every queue below a round robin queue round robin too. Write ${queue.class} last in qos.classes`
+                        `${where}.queues: The strict class ${queue.class} is below a weighted queue. EOS makes each queue below a round robin queue round robin too. Write ${queue.class} last in qos.classes.`
                     );
 
             if (scheduler.rate !== undefined) found.push(...EosQos.shapeRefusal(`${where}.rate`, scheduler.rate));
@@ -313,17 +284,15 @@ export class EosQos {
         return found;
     }
 
-    /** A shape rate is whole kbit/s in the range EOS takes. */
     private static shapeRefusal(where: string, rate: Rate): string[] {
         const kbps = EosQos.kbps(rate);
         const { min, max } = EosQos.SHAPE_KBPS;
-        if (kbps === undefined) return [`${where} ${rate}, EOS shapes to whole kbit/s: write a rate in whole kbit/s`];
+        if (kbps === undefined) return [`${where} ${rate}: EOS shapes in steps of 1 kbit/s. Write a rate in those steps.`];
         if (kbps < min || kbps > max)
-            return [`${where} ${rate}, EOS shapes from ${min}k to ${max / EosQos.KBIT / EosQos.KBIT}G: write a rate in that range`];
+            return [`${where} ${rate}: EOS shapes from ${min}k to ${max / EosQos.KBIT / EosQos.KBIT}G. Write a rate in that range.`];
         return [];
     }
 
-    /** Trust, schedulers, and shaping where EOS has none, and the defaults a port can't be given. */
     private static holderRefusals(device: Device): string[] {
         const found: string[] = [];
         const classes = EosQos.traffic(device);
@@ -333,54 +302,46 @@ export class EosQos {
             const trusted = EosQos.trusted(settings);
             if (trusted === "both")
                 found.push(
-                    `${where}.qos_trust dscp and pcp, EOS trusts the DSCP or the CoS of a port, and a port that trusts the DSCP sorts a packet without one by its default DSCP: write one`
+                    `${where}.qos_trust dscp and pcp: EOS trusts the DSCP or the CoS of a port. If a port trusts the DSCP, a packet without one gets the default DSCP of the port. Write one of them.`
                 );
 
-            if (
-                classes.size &&
-                (trusted === "dscp" || trusted === "none") &&
-                EosQos.fallbackCode(device, trusted === "dscp" ? "dscp" : "pcp") === undefined
-            ) {
-                const what =
-                    trusted === "dscp"
-                        ? "a DSCP-trusted port puts a packet without a DSCP in the class of its default DSCP"
-                        : "an untrusted port puts every packet in the class of its default CoS";
-                const field = trusted === "dscp" ? "DSCP" : "PCP";
+            if (classes.size && trusted === "none" && EosQos.fallbackCode(device, "pcp") === undefined)
                 found.push(
-                    `${where}, ${what}, and every ${field} is in a class other than ${device.qos?.default_class}: leave one ${field} out of the classes`
+                    `${where}: If a port has no trust, each packet gets the class of the default CoS. But each PCP is in a class other than ${device.qos?.default_class}. Remove one PCP from the classes.`
                 );
-            }
 
             const scheduler = settings.scheduler ? device.qos?.schedulers?.[settings.scheduler] : undefined;
             const output = settings.rate_limit?.output;
             if (scheduler?.rate !== undefined && typeof output === "string")
-                found.push(`${where}.rate_limit.output beside the scheduler's rate: both are the port's shape rate. Write one of them`);
+                found.push(
+                    `${where}.rate_limit.output with the rate of the scheduler: EOS has one shape rate for a port. Write one of the two.`
+                );
         }
 
         for (const [name, port] of Derive.ports(device)) {
             const where = `interfaces.ethernet.${name}`;
             const reason = EosNames.isManagement(name)
-                ? "the management port only routes"
+                ? "The management port only routes packets. Remove it."
                 : port.in_lag
-                  ? "the LAG carries it: write it on the LAG"
+                  ? "The LAG has this setting. Write it on the LAG."
                   : undefined;
             if (!reason) continue;
             for (const key of ["scheduler", "qos_trust", "rate_limit"] as const)
-                if (port[key] !== undefined) found.push(`${where}.${key}, ${reason}`);
+                if (port[key] !== undefined) found.push(`${where}.${key}: ${reason}`);
         }
 
         for (const [name, iface] of Object.entries(device.interfaces?.vlan_interface ?? {})) {
             const where = `interfaces.vlan_interface.${name}`;
             if (iface?.scheduler !== undefined)
-                found.push(`${where}.scheduler, EOS queues what leaves a port or a LAG: write it on the ports the VLAN leaves through`);
+                found.push(`${where}.scheduler: EOS has queues on a port or a LAG. Write it on the ports of the VLAN.`);
             if (iface?.qos_trust !== undefined)
-                found.push(`${where}.qos_trust, EOS trusts the CoS or the DSCP on a port or a LAG: write it on the VLAN's ports`);
+                found.push(`${where}.qos_trust: EOS trusts the CoS or the DSCP on a port or a LAG. Write it on the ports of the VLAN.`);
         }
 
-        const cake = "EOS has no CAKE: shape the rate with rate_limit.output, which waits in the queues";
+        const cake = "EOS has no CAKE. Shape the rate with rate_limit.output, which uses the queues.";
         for (const kind of ["ethernet", "lag", "vlan_interface"] as const)
             for (const [name, settings] of Object.entries<{ shaping?: { algorithm: string } } | undefined>(device.interfaces?.[kind] ?? {}))
-                if (settings?.shaping) found.push(`interfaces.${kind}.${name}.shaping.algorithm ${settings.shaping.algorithm}, ${cake}`);
+                if (settings?.shaping) found.push(`interfaces.${kind}.${name}.shaping.algorithm ${settings.shaping.algorithm}: ${cake}`);
 
         return found;
     }
@@ -395,17 +356,17 @@ export class EosQos {
 
             if (rateLimit.per_prefix)
                 found.push(
-                    `${where}.rate_limit.per_prefix, EOS has no rate for each prefix: a policer is a class of an ACL, so each customer would need one. Write rate_limit on each customer's own interface`
+                    `${where}.rate_limit.per_prefix: EOS has no rate for each prefix. A policer is a class of an ACL, thus each customer needs one. Write rate_limit on the interface of each customer.`
                 );
 
             if (kind === "vlan_interface") {
                 if (rateLimit.input)
                     found.push(
-                        `${direction("input")}, on a VLAN interface: Arista lists QoS policies on an SVI for the DCS-7500E, 7280E, 7010, 7050X, 7250X, 7300X, and 7020TR, not the 7060X. Write it on the VLAN's ports`
+                        `${direction("input")} on a VLAN interface: Arista gives QoS policies on an SVI to the DCS-7500E, 7280E, 7010, 7050X, 7250X, 7300X, and 7020TR. The 7060X does not have them. Write it on the ports of the VLAN.`
                     );
                 if (rateLimit.output)
                     found.push(
-                        `${direction("output")}, on a VLAN interface: EOS shapes a port or a LAG. Write it on the ports the VLAN leaves through`
+                        `${direction("output")} on a VLAN interface: EOS shapes a port or a LAG. Write it on the ports of the VLAN.`
                     );
                 continue;
             }
@@ -415,33 +376,37 @@ export class EosQos {
             else if (input) {
                 for (const rate of Derive.isTwoRate(input) ? [input.cir, input.pir] : [input.cir])
                     if (EosQos.bps(rate) === undefined)
-                        found.push(`${direction("input")} ${rate}, EOS polices whole bit/s: write a whole number`);
+                        found.push(`${direction("input")} ${rate}: EOS polices in steps of 1 bit/s. Write a rate in those steps.`);
                 if (rateLimit.input && Derive.isTwoRate(input) && Derive.bitsPerSecond(input.pir) < Derive.bitsPerSecond(input.cir))
-                    found.push(`${direction("input")}, pir ${input.pir} is below cir ${input.cir}: write a pir of at least the cir`);
+                    found.push(
+                        `${direction("input")}: The pir ${input.pir} is below the cir ${input.cir}. Write a pir that is equal to the cir or more.`
+                    );
             }
 
             const output = rateLimit.output;
             if (output !== undefined && Derive.isTwoRate(output))
-                found.push(`${direction("output")}, two rates: EOS shapes to one rate, with no second rate or burst. Write one rate`);
+                found.push(
+                    `${direction("output")}: The limit has two rates. EOS shapes to one rate, without a second rate or a burst. Write one rate.`
+                );
             else if (typeof output === "object")
-                found.push(`${direction("output")}, a burst: shape rate takes none. Write the rate alone, "${output.cir}"`);
+                found.push(
+                    `${direction("output")}: The limit has a burst, and shape rate accepts none. Write only the rate, "${output.cir}".`
+                );
             else if (output !== undefined) found.push(...EosQos.shapeRefusal(direction("output"), output));
         }
 
         return found;
     }
 
-    /** A plain rate has no burst, and EOS's police command takes the rate and the burst together. */
     private static noBurst(where: string, rate: Rate): string {
         const burst = Math.ceil((Derive.bitsPerSecond(rate) * EosQos.SUGGESTED_BURST_SECONDS) / Derive.BITS_PER_BYTE);
-        return `${where} ${rate}, EOS's police command takes a burst with the rate: write { cir: "${rate}", bc: ${burst} }, 10 ms at the rate, or a burst of your own`;
+        return `${where} ${rate}: The police command of EOS needs a burst with the rate. Write { cir: "${rate}", bc: ${burst} }, which is 10 ms at the rate, or use a different burst.`;
     }
 
-    /** A DCS-7060CX-32S took the marking policy, then logged `%QOS-3-POLICY_HW_RESOURCE_FULL`: its TCAM profile has no room for a policy that matches lists. */
     private static markingRefusals(device: Device): string[] {
         if (!device.qos?.marking?.length) return [];
         return [
-            "qos.marking, the switch has no room in its TCAM for an input policy that matches packets, and changing the TCAM profile is not built on EOS: remove it",
+            "qos.marking: The TCAM of the switch has no space for an input policy that matches packets. Circuit does not change the TCAM profile on EOS. Remove it.",
         ];
     }
 }

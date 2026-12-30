@@ -1,11 +1,10 @@
-// The session `circuit exec` runs commands in, over real SSH against fake devices.
-
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
 import { Fixtures } from "../fixtures";
 import { FakeSshDevice } from "./fake-ssh";
 
+const SSH_TIMEOUT_MS = 30_000;
 const router = Fixtures.device("single-site--router");
 const switchDevice = Fixtures.device("platforms--example-switch");
 const firewall = Fixtures.device("platforms--example-firewall");
@@ -36,7 +35,6 @@ const fortiOs = new FakeSshDevice(
     }
 );
 
-/** The device at the fake's port on this computer. */
 async function at(device: Device, fake: FakeSshDevice, user: string): Promise<Device> {
     return { ...device, connection: { host: "127.0.0.1", port: await fake.listen(), user } };
 }
@@ -60,7 +58,7 @@ afterAll(() => {
     for (const fake of [routerOs, vrp, fortiOs]) fake.close();
 });
 
-test("RouterOS logs in for plain wide output and runs each command on its own", async () => {
+test("RouterOS logs in for wide output without colors, and runs each command in a different session", async () => {
     const session = await Platforms.get("routeros").session(devices.router);
 
     try {
@@ -71,28 +69,42 @@ test("RouterOS logs in for plain wide output and runs each command on its own", 
     }
 });
 
-test("VRP answers no to a new password, turns paging off, and returns each answer without its echo or the prompt", async () => {
-    const session = await Platforms.get("vrp").session(devices.switch);
+test(
+    "VRP rejects the prompt for a new password, disables the page breaks, and gives each answer without its echo and without the prompt",
+    async () => {
+        const session = await Platforms.get("vrp").session(devices.switch);
 
-    try {
-        expect(await session.run("display version")).toBe("Huawei Versatile Routing Platform Software\nVRP (R) software, Version 8.150");
-        expect(vrp.commands).toEqual(["N", "screen-length 0 temporary", "display version"]);
-    } finally {
-        session.close();
-    }
-}, 30_000);
+        try {
+            expect(await session.run("display version")).toBe(
+                "Huawei Versatile Routing Platform Software\nVRP (R) software, Version 8.150"
+            );
+            expect(vrp.commands).toEqual(["N", "screen-length 0 temporary", "display version"]);
+        } finally {
+            session.close();
+        }
+    },
+    SSH_TIMEOUT_MS
+);
 
-test("FortiOS runs a command on its own until a session filter is set, then the filter and the rest in one shell", async () => {
-    const session = await Platforms.get("fortios").session(devices.firewall);
+test(
+    "FortiOS sends each command in a different session until a session filter is set, then sends the filter and the next commands in one shell",
+    async () => {
+        const session = await Platforms.get("fortios").session(devices.firewall);
 
-    try {
-        expect(await session.run("get system status")).toContain("v6.2.2");
-        expect(await session.run("diagnose sys session filter dst 192.0.2.1")).toBe("");
-        expect(await session.run("diagnose sys session list")).toBe("session info: proto=6 proto_state=01\ntotal session 1");
+        try {
+            expect(await session.run("get system status")).toContain("v6.2.2");
+            expect(await session.run("diagnose sys session filter dst 192.0.2.1")).toBe("");
+            expect(await session.run("diagnose sys session list")).toBe("session info: proto=6 proto_state=01\ntotal session 1");
 
-        expect(fortiOs.commands).toEqual(["get system status", "diagnose sys session filter dst 192.0.2.1", "diagnose sys session list"]);
-        expect(fortiOs.shellLines).toEqual(["diagnose sys session filter dst 192.0.2.1", "diagnose sys session list"]);
-    } finally {
-        session.close();
-    }
-}, 30_000);
+            expect(fortiOs.commands).toEqual([
+                "get system status",
+                "diagnose sys session filter dst 192.0.2.1",
+                "diagnose sys session list",
+            ]);
+            expect(fortiOs.shellLines).toEqual(["diagnose sys session filter dst 192.0.2.1", "diagnose sys session list"]);
+        } finally {
+            session.close();
+        }
+    },
+    SSH_TIMEOUT_MS
+);

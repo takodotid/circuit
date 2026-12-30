@@ -1,5 +1,3 @@
-// Features tested on a CE6855 on V200R005C00SPC800, against the lines it printed. Addresses are from documentation ranges.
-
 import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Vrp } from "../../src/platforms/vrp/index";
@@ -13,7 +11,6 @@ const sent = (desired: string, current: string) => vrp.plan(desired, current, op
 
 const shown = (desired: string, current: string) => vrp.plan(desired, current, options).steps.flatMap((step) => step.show);
 
-// SNMP with its own sources, and logs to collectors and the log files.
 const logged: Device = {
     ...switchDevice,
     system: { ...switchDevice.system, logging: { local: { level: "warning", files: 5 } } },
@@ -42,7 +39,7 @@ test("SNMP sources and logging render as the switch prints them", () => {
     expect(vrp.unsupported(logged)).toEqual([]);
 });
 
-test("the defaults the switch does not print are not rendered", () => {
+test("VRP does not write the defaults that the switch does not print", () => {
     const quiet: Device = {
         ...switchDevice,
         system: { users: switchDevice.system!.users, logging: { local: { level: "debug", files: 200 } } },
@@ -55,19 +52,19 @@ test("the defaults the switch does not print are not rendered", () => {
     expect(rendered).not.toContain("max-logfile-number");
 });
 
-test("a log file length in lines, or a file count the switch refuses, is refused", () => {
+test("VRP rejects the length of a log file in lines, or a number of files that the switch rejects", () => {
     const refused: Device = {
         ...switchDevice,
         system: { users: switchDevice.system!.users, logging: { local: { level: "info", files: 2, lines_per_file: 1000 } } },
     };
 
     expect(vrp.unsupported(refused)).toEqual([
-        "system.logging.local.lines_per_file, the platform sizes a log file in megabytes",
-        "system.logging.local.files, between 3 and 500 on the platform",
+        "system.logging.local.lines_per_file: The switch sets the maximum size of a log file in megabytes. Remove lines_per_file.",
+        "system.logging.local.files: The switch accepts 3 to 500 files. Write a number in that range.",
     ]);
 });
 
-test("an ACL still bound to SNMP is removed after the binding moves", () => {
+test("VRP removes an ACL that SNMP uses after SNMP uses the new ACL", () => {
     const current = [
         "acl number 2001",
         " description SNMP access",
@@ -83,14 +80,14 @@ test("an ACL still bound to SNMP is removed after the binding moves", () => {
     ]);
 });
 
-test("an ACL rule that changes is undone first, as the switch merges a rule into the one it replaces", () => {
+test("VRP removes a changed ACL rule first, because the switch merges the new rule into the previous one", () => {
     const current = "acl number 2001\n rule 5 permit source 192.0.2.82 0\n rule 10 permit source 192.0.2.83 0\n rule 15 deny\n#\n";
     const desired = "acl number 2001\n rule 5 permit source 192.0.2.82 0\n rule 10 deny\n#\n";
 
     expect(sent(desired, current)).toEqual(["acl number 2001", "undo rule 15", "undo rule 10", "rule 10 deny", "quit"]);
 });
 
-test("a log host is undone by its address, and one at the default level is removed when another takes its place", () => {
+test("VRP removes a log host by its address, and removes a host at the default level when a different host replaces it", () => {
     const current = "info-center loghost 192.0.2.81\ninfo-center loghost 192.0.2.84 port 5514\ninfo-center max-logfile-number 5\n";
     const desired = "info-center loghost 192.0.2.84 level error\ninfo-center loghost 192.0.2.85\n";
 
@@ -111,7 +108,7 @@ test("a log host is undone by its address, and one at the default level is remov
     ]);
 });
 
-test("an alarm's severity renders as the switch prints it, with a capital", () => {
+test("the severity of an alarm renders as the switch prints it, with an uppercase first letter", () => {
     const alarmed: Device = {
         ...switchDevice,
         system: { ...switchDevice.system, alarms: { hwOpticalUnAuthorized: { severity: "warning" } } },
@@ -121,7 +118,7 @@ test("an alarm's severity renders as the switch prints it, with a capital", () =
     expect(vrp.unsupported(alarmed)).toEqual([]);
 });
 
-test("an alarm's severity changes in place, and the alarm view goes by undoing its lines", () => {
+test("VRP changes the severity of an alarm with one command, and removes the alarm view line by line", () => {
     const printed = "alarm\n alarm hwOpticalUnAuthorized severity Warning\n#\n";
 
     expect(sent("alarm\n alarm hwOpticalUnAuthorized severity Minor\n#\n", printed)).toEqual([
@@ -132,7 +129,6 @@ test("an alarm's severity changes in place, and the alarm view goes by undoing i
     expect(sent("", printed)).toEqual(["alarm", "undo alarm hwOpticalUnAuthorized severity", "quit"]);
 });
 
-// A watched route, and OSPF with BFD on a VLAN interface.
 const watched: Device = {
     ...switchDevice,
     routing: {
@@ -142,7 +138,7 @@ const watched: Device = {
     },
 };
 
-test("BFD timers and a watched static route render as the switch prints them", () => {
+test("BFD timers and a static route with BFD render as the switch prints them", () => {
     const rendered = vrp.render(watched);
 
     expect(rendered).toContain("ip route-static bfd 192.0.2.1 local-address 192.0.2.2 min-tx-interval 300 min-rx-interval 300\n");
@@ -155,7 +151,7 @@ test("BFD timers and a watched static route render as the switch prints them", (
     expect(vrp.render(five)).toContain(" ospf bfd min-tx-interval 500 min-rx-interval 500 detect-multiplier 5\n");
 });
 
-test("BFD timers the switch refuses, and a watched route it cannot build, are refused", () => {
+test("VRP rejects BFD timers that the switch rejects, and a BFD route that it cannot write", () => {
     const refused: Device = {
         ...switchDevice,
         routing: {
@@ -165,13 +161,13 @@ test("BFD timers the switch refuses, and a watched route it cannot build, are re
     };
 
     expect(vrp.unsupported(refused)).toEqual([
-        "routing.bfd.interval, between 50 and 1000 ms on the platform",
-        "routing.bfd.multiplier, between 3 and 50 on the platform",
-        "routing.static_routes 198.51.100.0/24 bfd, the device has no address on the network of 203.0.113.1",
+        "routing.bfd.interval: The switch accepts 50 to 1000 ms. Write a number in that range.",
+        "routing.bfd.multiplier: The switch accepts 3 to 50. Write a number in that range.",
+        "routing.static_routes 198.51.100.0/24 bfd: The device has no address on the network of 203.0.113.1. Write a next hop on a network of the device, or remove bfd.",
     ]);
 });
 
-test("OSPF BFD timers are undone before they change, a route's BFD template is replaced in place, and a route is undone by its next hop", () => {
+test("VRP removes OSPF BFD timers before they change, replaces the BFD template of a route directly, and removes a route by its next hop", () => {
     const current = [
         "interface Vlanif10",
         " ospf bfd enable",
@@ -199,7 +195,6 @@ test("OSPF BFD timers are undone before they change, a route's BFD template is r
     expect(sent("", "ip route-static bfd 192.0.2.1 local-address 192.0.2.2\n")).toEqual(["undo ip route-static bfd 192.0.2.1"]);
 });
 
-// An exchange member port: one MAC address, and only IPv4, IPv6 and ARP.
 const member: Device = {
     ...switchDevice,
     interfaces: {
@@ -226,7 +221,7 @@ test("a MAC limit and an ethertype filter render as the switch prints them", () 
     expect(vrp.unsupported(member)).toEqual([]);
 });
 
-test("a MAC limit is undone without its value, and a filter on a LAG or a LAG member is refused", () => {
+test("VRP removes a MAC limit without its value, and rejects a filter on a LAG or a LAG member", () => {
     expect(sent("interface 10GE1/0/4\n#\n", "interface 10GE1/0/4\n mac-address limit maximum 1\n#\n")).toEqual([
         "interface 10GE1/0/4",
         "undo mac-address limit",
@@ -244,13 +239,12 @@ test("a MAC limit is undone without its value, and a filter on a LAG or a LAG me
     };
 
     expect(vrp.unsupported(onLag)).toEqual([
-        "interfaces.ethernet.40g-1.mac_limit on a LAG member, set it on the LAG",
-        "interfaces.lag.uplink.ethertypes, on a LAG is not tested",
+        "interfaces.ethernet.40g-1.mac_limit on a LAG member: A port joins an Eth-Trunk only while it has no other setting. Remove mac_limit.",
+        "interfaces.lag.uplink.ethertypes on a LAG: This is not tested on a switch. Remove ethertypes.",
     ]);
 });
 
-// `display lldp neighbor` as the switch printed it, with the far switch's name, address and description changed.
-test("LLDP neighbors are read by Circuit's port names", () => {
+test("Circuit reads LLDP neighbors by the port names of the project", () => {
     const output = [
         "10GE1/0/2 has 1 neighbor(s):",
         "",
@@ -275,4 +269,67 @@ test("LLDP neighbors are read by Circuit's port names", () => {
     ].join("\r\n");
 
     expect(Vrp.neighborsOf(switchDevice, output)).toEqual([{ port: "10g-2", system: "far-switch", remote_port: "XGigabitEthernet0/0/36" }]);
+});
+
+test("VRP rejects IPFIX, and sFlow with a sample rate that the switch does not accept", () => {
+    const collectors = [{ address: "192.0.2.81" }] as const;
+    const gaps = (flow_export: NonNullable<Device["monitoring"]>["flow_export"]) =>
+        vrp
+            .unsupported({ ...switchDevice, monitoring: { ...switchDevice.monitoring, flow_export } })
+            .filter((gap) => gap.startsWith("monitoring.flow_export"));
+
+    expect(gaps({ protocol: "ipfix", collectors })).toContain(
+        "monitoring.flow_export.protocol ipfix: IPFIX is not tested on a switch. Write sflow or netflow-v9."
+    );
+    expect(gaps({ protocol: "sflow", collectors, sampling: 1000 })).toEqual([
+        "monitoring.flow_export.sampling: The switch samples a maximum of one packet in 4096. Write a number from 4096 to 4294967295.",
+    ]);
+    expect(gaps({ protocol: "sflow", collectors, sampling: 4096 })).toEqual([]);
+});
+
+test("VRP rejects the port settings that Circuit cannot write, and a setting on a LAG member", () => {
+    const [name] = Object.keys(switchDevice.interfaces?.ethernet ?? {});
+    const ethernet = {
+        ...switchDevice.interfaces?.ethernet,
+        [name!]: { ...switchDevice.interfaces?.ethernet?.[name!], mtu: 9000, in_lag: "uplink", mac_limit: 4 },
+    };
+    const found = vrp.unsupported({
+        ...switchDevice,
+        interfaces: { ...switchDevice.interfaces, ethernet, bridge: { lan: {} } },
+    } as unknown as Device);
+
+    expect(found).toEqual(
+        expect.arrayContaining([
+            "interfaces.bridge.lan, a bridge: A bridge domain on a CloudEngine binds one VLAN without a VLAN interface. Remove the bridge.",
+            `interfaces.ethernet.${name}.mtu: Circuit cannot set this on a VRP port at this time. Remove mtu.`,
+            `interfaces.ethernet.${name}.mac_limit on a LAG member: A port joins an Eth-Trunk only while it has no other setting. Remove mac_limit.`,
+        ])
+    );
+});
+
+test("VRP rejects a receiver and a source with an IPv6 address, which we did not test", () => {
+    const refused: Device = {
+        ...switchDevice,
+        system: { users: switchDevice.system!.users },
+        monitoring: {
+            syslog: [{ address: "2001:db8::81", level: "info" }],
+            snmp: { ...switchDevice.monitoring?.snmp, allow: ["2001:db8::/48"], traps: [{ address: "2001:db8::82", user: "monitoring" }] },
+        },
+    };
+
+    expect(vrp.unsupported(refused).filter((gap) => gap.includes("IPv6"))).toEqual([
+        "monitoring.syslog 2001:db8::81: IPv6 is not tested on a switch. Write an IPv4 address.",
+        "monitoring.snmp.allow 2001:db8::/48: IPv6 is not tested on a switch. Write an IPv4 prefix.",
+        "monitoring.snmp.traps[0].address: IPv6 is not tested on a switch. Write an IPv4 address.",
+    ]);
+});
+
+test("VRP gives the console a password only when the config has one", () => {
+    const consoleOf = (device: Device) => /user-interface con 0\n[^#]*/.exec(vrp.render(device))?.[0];
+    const management = { ...switchDevice.management, console: { password: { secret: "EXAMPLE_CONSOLE_PASSWORD" } } };
+
+    expect(consoleOf({ ...switchDevice, management })).toContain(
+        " authentication-mode password\n set authentication password cipher <secret:EXAMPLE_CONSOLE_PASSWORD>\n"
+    );
+    expect(consoleOf({ ...switchDevice, management: { ...management, console: undefined } })).toContain(" authentication-mode aaa\n");
 });

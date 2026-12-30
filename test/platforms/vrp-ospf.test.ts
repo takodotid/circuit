@@ -1,5 +1,3 @@
-// OSPF on VRP, tried on a CE6855 on V200R005C00SPC800 with VLAN interfaces of VLANs no port carries. Circuit's plan was committed with `commit trial`, and the plan after it was empty. A change and the removal went into a candidate during the trial. `PRINTED` is what the switch printed.
-
 import { expect, test } from "bun:test";
 import type { Device, Ospf } from "../../src/model";
 import { Vrp } from "../../src/platforms/vrp/index";
@@ -10,7 +8,6 @@ const options = { secrets: false, rollback: 10 };
 const base = Fixtures.device("single-site--switch");
 const sent = (desired: string, current: string) => vrp.plan(desired, current, options).steps.flatMap((step) => step.send);
 
-/** The single-site switch with four VLAN interfaces, on VLANs no port carries, and this OSPF. */
 function routed(ospf: Ospf): Device {
     return {
         ...base,
@@ -59,7 +56,6 @@ const committed: Ospf = {
     },
 };
 
-/** The process and the VLAN interfaces as the switch printed them. Priority 1, the default, is not printed. */
 const PRINTED = `interface Vlanif3991
  ip address 192.0.2.1 255.255.255.240
  ospf network-type nbma
@@ -93,7 +89,6 @@ ospf 1 router-id 192.0.2.1
 #
 `;
 
-/** The render with the four VLAN interfaces and the process as the switch printed them. */
 const printed = (render: string) =>
     `${render.replace(/^interface Vlanif399\d\n[\s\S]*?^#\n/gm, "").replace(/^ospf 1 [\s\S]*?^#\n/m, "")}${PRINTED}`;
 
@@ -108,7 +103,7 @@ test("VRP writes ranges, priorities, NBMA and point-to-multipoint links, and vir
     expect(vrp.experimental(routed(committed))).toEqual([]);
 });
 
-test("VRP undoes a range by its address and mask, a priority and a network type by their keyword, and the process by its number", () => {
+test("VRP removes a range by its address and mask, a priority and a network type by keyword, and the process by number", () => {
     const current = printed(vrp.render(routed(committed)));
     const changed: Ospf = {
         areas: {
@@ -151,7 +146,6 @@ test("VRP undoes a range by its address and mask, a priority and a network type 
         "quit",
     ]);
 
-    // The switch asks before it deletes the VLANs and the process, and the apply answers yes.
     expect(sent(vrp.render(base), current)).toEqual([
         "undo interface Vlanif3991",
         "undo interface Vlanif3992",
@@ -162,8 +156,7 @@ test("VRP undoes a range by its address and mask, a priority and a network type 
     ]);
 });
 
-// The CE6855 committed `before` with `commit trial`, and the plan after it was empty. The move went into a candidate, and the plan against `display configuration candidate merge` was empty.
-test("VRP keys each passive interface and each redistributed source by itself, so a move undoes the old one", () => {
+test("VRP identifies each passive interface and each redistributed source by its name, and thus a move removes the previous one", () => {
     const before: Ospf = {
         redistribute: ["connected"],
         areas: { "0.0.0.0": { interfaces: { "nbma-a": { passive: true }, p2mp: {} } } },
@@ -183,12 +176,32 @@ test("VRP keys each passive interface and each redistributed source by itself, s
     ]);
 });
 
-test("VRP refuses the neighbors of a point-to-multipoint link", () => {
+test("VRP rejects the neighbors of a point-to-multipoint link", () => {
     const multicast: Ospf = {
         areas: { "0.0.0.0": { interfaces: { p2mp: { network: "point-to-multipoint", neighbors: ["198.51.100.2"] } } } },
     };
 
     expect(vrp.unsupported(routed(multicast))).toEqual([
-        "routing.ospf.areas.0.0.0.0.interfaces.p2mp.neighbors on a point-to-multipoint link: the platform sends its hellos there by multicast, as `peer` is for NBMA links, and V200R005 has no `p2mp-peer`",
+        "routing.ospf.areas.0.0.0.0.interfaces.p2mp.neighbors on a point-to-multipoint link: The switch sends its hellos there by multicast. `peer` is for NBMA links only, and V200R005 has no `p2mp-peer`. Remove neighbors.",
+    ]);
+});
+
+test("VRP rejects an OSPF key with the number 0, and an algorithm that the platform does not have", () => {
+    const key = { secret: "OSPF_KEY" } as const;
+    const device = routed({
+        areas: {
+            "0.0.0.0": {
+                interfaces: {
+                    lan: { authentication: { algorithm: "md5", key_id: 0, key } },
+                    "nbma-a": { authentication: { algorithm: "hmac-sha-512", key_id: 1, key } },
+                },
+            },
+        },
+    });
+    const at = "routing.ospf.areas.0.0.0.0.interfaces";
+
+    expect(vrp.unsupported(device)).toEqual([
+        `${at}.lan.authentication.key_id 0: The switch numbers keys from 1. Write a different number.`,
+        `${at}.nbma-a.authentication.algorithm hmac-sha-512: The switch signs OSPF only with md5 or hmac-sha-256. Write one of these.`,
     ]);
 });

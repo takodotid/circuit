@@ -1,5 +1,3 @@
-// Routing on a RAX721 on ROS 6.5.2, as tako-mmr-01 printed it after each was applied to objects no service used (#418).
-
 import { expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
@@ -10,7 +8,6 @@ const coreSwitch = Fixtures.device("platforms--example-core-switch");
 const options = { secrets: false, rollback: 0 };
 const sent = (desired: string, current: string) => platform.plan(desired, current, options).steps.flatMap((step) => step.send);
 
-/** The blocks of `config` whose header starts with one of `headers`, and the top-level lines that start with `ip route`. */
 const blocks = (config: string, headers: readonly string[]) =>
     config
         .split("!\n")
@@ -38,7 +35,6 @@ const routed: Device = {
     },
 } as Device;
 
-// Tested on tako-mmr-01, 2026-11-26: a spare port routed, a loopback, and a route through each kind of interface.
 const PRINTED = `interface loopback 1
 ip address 203.0.113.1 255.255.255.255
 !
@@ -51,7 +47,7 @@ ip address 192.0.2.129 255.255.255.128
 !
 `;
 
-test("a routed port, a loopback, and a route through an interface render as the switch printed them", () => {
+test("the configuration of a routed port, a loopback, and a route through an interface agrees with the output of the switch", () => {
     const rendered = platform.render(routed);
     expect(platform.unsupported(routed)).toEqual([]);
 
@@ -59,11 +55,10 @@ test("a routed port, a loopback, and a route through an interface render as the 
     expect(sent(blocks(rendered, headers), PRINTED)).toEqual([]);
     expect(rendered).toContain("ip route 203.0.113.128 255.255.255.128 198.51.100.2 tengigabitethernet 1/3/24\n");
     expect(rendered).toContain("ip route 203.0.113.64 255.255.255.192 192.0.2.130 vlan 3999\n");
-    // The switch prints a route with a space at its end.
     expect(sent(rendered, rendered.replace(/^(ip route .*)$/gm, "$1 "))).toEqual([]);
 });
 
-test("a port the switch has switched lets go of it before it takes an address, and routes come after the interfaces", () => {
+test("a switched port becomes routed before it gets an address, and the routes are after the interfaces", () => {
     const current = platform
         .render(coreSwitch)
         .replace("interface tengigabitethernet 1/3/24\nshutdown\n", "interface tengigabitethernet 1/3/24\nportswitch\nshutdown\n");
@@ -79,13 +74,12 @@ test("a port the switch has switched lets go of it before it takes an address, a
         "ip address 198.51.100.1 255.255.255.252",
         "exit",
     ]);
-    // A route through a VLAN interface is refused until the interface exists.
     expect(steps.indexOf("ip route 203.0.113.64 255.255.255.192 192.0.2.130 vlan 3999")).toBeGreaterThan(
         steps.indexOf("interface vlan 3999")
     );
 });
 
-test("taken away, an address goes by itself and a route by its interface too, as the switch keeps a route without it", () => {
+test("the command that removes an address contains no mask, and the command that removes a route contains its interface", () => {
     const printed = platform.render(routed).replace(/^(ip route .*)$/gm, "$1 ");
     const steps = sent(platform.render(coreSwitch), printed);
 
@@ -122,7 +116,6 @@ const inVrf: Device = {
     },
 } as Device;
 
-// Tested on tako-mmr-01, 2026-11-26: a VRF with a spare port, a loopback, a VLAN interface, and routes in it.
 const PRINTED_IN_VRF = `ip vrf test
 !
 interface loopback 1
@@ -140,7 +133,7 @@ ip address 192.0.2.129 255.255.255.128
 !
 `;
 
-test("a VRF is a block of its own, and its interfaces and routes name it, as the switch printed them", () => {
+test("a VRF has its block, and its interfaces and routes contain its name", () => {
     const rendered = platform.render(inVrf);
     expect(platform.unsupported(inVrf)).toEqual([]);
 
@@ -150,7 +143,7 @@ test("a VRF is a block of its own, and its interfaces and routes name it, as the
     expect(rendered).toContain("ip route vrf test 203.0.113.128 255.255.255.128 198.51.100.2\n");
 });
 
-test("an interface that changes VRF gets its IP settings again, as the change removes them, and a VRF goes once no interface is in it", () => {
+test("an interface with a new VRF gets its IP settings again, and Circuit removes a VRF after its interfaces", () => {
     const out = { ...inVrf, interfaces: { ...inVrf.interfaces, loopback: { main: { addresses: ["203.0.113.1/32"] } } } } as Device;
     expect(sent(platform.render(out), platform.render(inVrf))).toEqual([
         "interface loopback 1",
@@ -164,9 +157,11 @@ test("an interface that changes VRF gets its IP settings again, as the change re
     expect(steps).toContain("no ip route vrf test 203.0.113.64 255.255.255.192 192.0.2.130 vlan 3999");
 });
 
-test("a VRF has no description here", () => {
+test("Circuit rejects a description of a VRF", () => {
     const described = { ...inVrf, routing: { ...inVrf.routing, vrfs: { test: { description: "lab" } } } } as Device;
-    expect(platform.unsupported(described)).toEqual(["routing.vrfs.test.description, the switch has no description for a VRF"]);
+    expect(platform.unsupported(described)).toEqual([
+        "routing.vrfs.test.description: The switch has no description for a VRF. Remove description.",
+    ]);
 });
 
 const checked: Device = {
@@ -184,7 +179,6 @@ const checked: Device = {
     },
 } as Device;
 
-// Tested on tako-mmr-01, 2026-11-26: uRPF on a spare port and on a VLAN with no ports.
 const PRINTED_URPF = `interface tengigabitethernet 1/3/24
 description circuit test
 ip address 198.51.100.1 255.255.255.252
@@ -196,7 +190,7 @@ ip urpf strict
 !
 `;
 
-test("uRPF checks IPv4 on a routed port and a VLAN interface, as the switch printed it, and goes by its keyword", () => {
+test("uRPF is for IPv4 on a routed port and a VLAN interface, and Circuit removes it with its keyword", () => {
     expect(platform.unsupported(checked)).toEqual([]);
     expect(platform.experimental!(checked)).toEqual(["interfaces.ethernet.10g-24.urpf.ipv4", "interfaces.vlan_interface.test.urpf.ipv4"]);
     const headers = ["interface tengigabitethernet 1/3/24", "interface vlan 3999"];
@@ -214,8 +208,8 @@ test("uRPF checks IPv4 on a routed port and a VLAN interface, as the switch prin
     ipv6.interfaces!.vlan_interface!.test!.urpf = { ipv6: "strict" };
     ipv6.interfaces!.lag = { uplink: { trunk_vlans: ["test"], urpf: { ipv4: "loose" } } };
     expect(platform.unsupported(ipv6)).toEqual([
-        "interfaces.lag.uplink.urpf, a LAG here only switches",
-        "interfaces.vlan_interface.test.urpf.ipv6, only IPv4 here",
+        "interfaces.lag.uplink.urpf: A LAG on this platform only switches. Remove urpf.",
+        "interfaces.vlan_interface.test.urpf.ipv6: This platform checks only IPv4. Remove ipv6.",
     ]);
 });
 
@@ -271,7 +265,6 @@ const withOspf: Device = {
     },
 } as Device;
 
-// Tested on tako-mmr-01, 2026-11-26: OSPF on a spare port, a loopback, and two VLANs with no ports, with uRPF on two of them. The key printed in clear.
 const PRINTED_OSPF = `interface tengigabitethernet 1/3/24
 description circuit test
 ip address 198.51.100.1 255.255.255.252
@@ -307,21 +300,18 @@ router ospf 1 router-id 203.0.113.1
 !
 `;
 
-test("OSPF's areas, ranges, timers, NBMA neighbors, and MD5 key, and uRPF, render as the switch printed them", () => {
+test("the configuration of OSPF and uRPF agrees with the output of the switch", () => {
     const rendered = platform.render(withOspf);
     expect(platform.unsupported(withOspf)).toEqual([]);
 
-    // The read hides the key, which the switch prints in clear.
     const read = platform.scrubOutput!(PRINTED_OSPF);
     expect(read).toContain("ip ospf authentication-key md5 7 0 <redacted>\n");
     expect(read).not.toContain("ctestospfkey");
 
     const headers = ["interface tengigabitethernet 1/3/24", "interface vlan 3998", "interface vlan 3999", "router ospf"];
     expect(sent(blocks(rendered, headers), read)).toEqual([]);
-    // A dead interval of four hellos, and a hello interval or priority the link has unless set, print nothing.
     expect(blocks(rendered, ["interface vlan 3998"])).not.toContain("interval");
 
-    // The switch restarted before they were removed one by one.
     expect(platform.experimental!(withOspf)).toEqual([
         "interfaces.ethernet.10g-24.urpf.ipv4",
         "interfaces.vlan_interface.test.urpf.ipv4",
@@ -345,16 +335,16 @@ test("OSPF's areas, ranges, timers, NBMA neighbors, and MD5 key, and uRPF, rende
     ]);
 });
 
-test("OSPF in a VRF is refused, as the switch restarted minutes after one was removed", () => {
+test("Circuit rejects OSPF in a VRF, because the switch started again after the removal of one", () => {
     const inVrfOspf = structuredClone(withOspf);
     inVrfOspf.routing!.ospf!.vrf = "test";
 
     expect(platform.unsupported(inVrfOspf)).toContain(
-        "routing.ospf.vrf, not built: a RAX721 restarted minutes after one was removed, and the cause is not known"
+        "routing.ospf.vrf: Circuit does not build OSPF in a VRF on Raisecom ROS. A RAX721 restarted some minutes after the removal of one, and the cause is not known. Remove vrf."
     );
 });
 
-test("a new OSPF network type sends the link's timers again, as it sets them back to its own", () => {
+test("Circuit sends the timers of the link again after a new OSPF network type", () => {
     const changed = structuredClone(withOspf);
     changed.routing!.ospf!.areas["0.0.0.1"]!.interfaces.test = { hello_interval: 15, dead_interval: 60 };
 
@@ -363,7 +353,7 @@ test("a new OSPF network type sends the link's timers again, as it sets them bac
     ).toEqual(["interface vlan 3999", "no ip ospf priority", "no ip ospf network", "ip ospf hello-interval 15", "exit"]);
 });
 
-test("OSPF and uRPF keep to what the switch takes", () => {
+test("Circuit rejects the OSPF and uRPF values that the switch does not accept", () => {
     const astray = structuredClone(withOspf);
     const areas = astray.routing!.ospf!.areas;
     areas["0.0.0.0"]!.interfaces.main = { passive: true };
@@ -372,15 +362,15 @@ test("OSPF and uRPF keep to what the switch takes", () => {
     astray.interfaces!.vlan_interface!.test = { vlan: "test", addresses: ["192.0.2.129/25"], urpf: { ipv6: "strict" } };
 
     expect(platform.unsupported(astray)).toEqual([
-        "interfaces.vlan_interface.test.urpf.ipv6, only IPv4 here",
-        "routing.ospf.areas.0.0.0.0.interfaces.10g-24.network point-to-multipoint, the switch has none",
-        "routing.ospf.areas.0.0.0.0.interfaces.main, a loopback forms no adjacency and takes no OSPF setting here: write {}",
-        "routing.ospf.areas.0.0.0.2.interfaces.test2.authentication.algorithm hmac-sha-256, the switch signs with MD5 alone",
-        "routing.ospf.areas.0.0.0.2.interfaces.test2.authentication.key_id 0, the switch takes 1 to 255",
+        "interfaces.vlan_interface.test.urpf.ipv6: This platform checks only IPv4. Remove ipv6.",
+        "routing.ospf.areas.0.0.0.0.interfaces.10g-24.network point-to-multipoint: The switch does not have this network type. Write a different type.",
+        "routing.ospf.areas.0.0.0.0.interfaces.main: A loopback makes no adjacency and accepts no OSPF setting on this platform. Write {}.",
+        "routing.ospf.areas.0.0.0.2.interfaces.test2.authentication.algorithm hmac-sha-256: The switch signs OSPF only with MD5. Write algorithm md5.",
+        "routing.ospf.areas.0.0.0.2.interfaces.test2.authentication.key_id 0: The switch accepts 1 to 255. Write a value in this range.",
     ]);
 });
 
-test("a routed port, a loopback, and a route keep to what the switch takes", () => {
+test("Circuit rejects the routed port, loopback, and route values that the switch does not accept", () => {
     const astray = {
         ...routed,
         interfaces: {
@@ -396,9 +386,47 @@ test("a routed port, a loopback, and a route keep to what the switch takes", () 
     } as Device;
 
     expect(platform.unsupported(astray)).toEqual([
-        "interfaces.ethernet.10g-24.addresses 2001:db8::1/64, only IPv4 here",
-        "interfaces.ethernet.10g-24.stp on a routed port, tested on switched ports alone",
-        "interfaces.loopback.main.description, not on a loopback here",
-        "routing.static_routes 203.0.113.0/24 interface uplink, a route here names a routed port or a VLAN interface",
+        "interfaces.ethernet.10g-24.addresses 2001:db8::1/64: Circuit writes only IPv4 addresses on Raisecom ROS. Remove this address.",
+        "interfaces.ethernet.10g-24.stp on a routed port: Circuit tested this only on switched ports. Remove stp.",
+        "interfaces.loopback.main.description: A loopback on this platform does not have this. Remove description.",
+        "routing.static_routes 203.0.113.0/24 interface uplink: A route on this platform goes through a routed port or a VLAN interface. Write one of them.",
     ]);
+});
+
+test("Circuit sends exit after an empty VRF block, and removes an OSPF key with its ID", () => {
+    expect(sent("ip vrf test\n!\n", "")).toEqual(["ip vrf test", "exit"]);
+
+    const key = "interface vlan 3998\nip ospf authentication-key md5 7 0 <secret:OSPF_KEY>\n!\n";
+    expect(sent("interface vlan 3998\n!\n", key)).toContain("no ip ospf authentication-key md5 7");
+});
+
+test("Circuit rejects an IPv6 route, a blackhole route with a next hop, and more than 1024 loopbacks", () => {
+    const loopback = Object.fromEntries(Array.from({ length: 1025 }, (_, index) => [`lo-${index + 1}`, {}]));
+    const astray = {
+        ...routed,
+        interfaces: { ...routed.interfaces, loopback },
+        routing: {
+            static_routes: [
+                { prefix: "2001:db8::/32", next_hop: "2001:db8::1" },
+                { prefix: "203.0.113.0/24", blackhole: true, next_hop: "192.0.2.130" },
+            ],
+        },
+    } as Device;
+
+    expect(platform.unsupported(astray)).toEqual([
+        "interfaces.loopback.lo-1025: The switch accepts a maximum of 1024 loopbacks. Remove this loopback.",
+        "routing.static_routes 2001:db8::/32: A static route on this platform has only an IPv4 next_hop or blackhole. Write one of them, or remove this route.",
+        "routing.static_routes 203.0.113.0/24 blackhole with next_hop, interface, or bfd: A blackhole route drops all its packets. Remove blackhole or the other fields.",
+    ]);
+});
+
+test("Circuit writes the dead interval of OSPF only if it is not four hello intervals", () => {
+    const withDead = (dead_interval: number) => {
+        const device = structuredClone(withOspf);
+        device.routing!.ospf!.areas["0.0.0.2"]!.interfaces.test2 = { hello_interval: 15, dead_interval };
+        return platform.render(device);
+    };
+
+    expect(withDead(45)).toContain("ip ospf hello-interval 15\nip ospf dead-interval 45\n");
+    expect(withDead(60)).not.toContain("ip ospf dead-interval 60");
 });

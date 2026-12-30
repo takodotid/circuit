@@ -1,41 +1,29 @@
-// For platforms whose config is lines in nested blocks, such as `interface X` holding its settings. A line the render doesn't hold is undone, so the device ends up holding exactly the render.
-
 import type { Plan, Step } from "./platform";
 
 export type Dialect = {
-    /** A line at the margin that opens a block, for platforms that do not indent a block's lines. */
     block: RegExp;
-    /** When a block's lines are indented, any line followed by deeper lines opens a block. */
     indented: boolean;
-    /** A line at the margin that closes every open block. */
     terminator: string;
-    /** Lines that describe the device rather than configure it, or that the device prints whatever is set. */
     ignore: (line: string) => boolean;
-    /** The command that takes a line away, given the blocks it sits in. */
     undo: (line: string, path: readonly string[]) => string;
-    /** The command that leaves one block level. */
     leave: string;
-    /** Lines sent before their block's undos, because the platform refuses an undo until they are in place. */
+    /** The plan sends these lines before the undo lines of their block. */
     first?: RegExp;
-    /** A line in the form both sides compare in, for example a secret the device prints as a cipher. */
-    canon?: (line: string) => string;
-    /** Where a block is sent among the others, lowest first, so nothing is referenced before it exists. Absent, blocks go in the order they differ. */
+    /** The comparison uses this result, for example a line without its secret. */
+    canon: (line: string) => string;
+    /** The plan sends the block with the smallest number first. */
     order?: (path: string[]) => number;
-    /** The part of a line that says which setting it is, when `LineDiff.head` would take too little or too much of it. */
+    /** Two lines with the same head are one setting with two values. */
     head?: (line: string) => string;
 };
 
-/** A line with the blocks it sits in, outermost first. */
 export type Entry = { path: string[]; line: string };
 
-/** What changes inside one block. */
 export type Group = { path: string[]; remove: string[]; add: string[] };
 
-/** Commands a platform needs around one group, such as releasing a binding before a change and restoring it after. */
 export type Around = (group: Group) => { before: string[]; after: string[] };
 
 export class LineDiff {
-    /** What a switch prints in place of a secret: the cipher of a password, a community, or a key, and a Raisecom community in clear. Never an algorithm list such as `ssh server cipher`. */
     private static readonly STORED_CREDENTIAL =
         /((?:password|community read|-mode \S+(?: key-id)?(?: \d+)?) (?:irreversible-)?cipher|^snmp-server community|shared-key(?:-| )cipher)( +)\S+/gm;
 
@@ -84,7 +72,6 @@ export class LineDiff {
         return result;
     }
 
-    /** The part of a line that uses what it sets: `rule 5`, a free-text keyword, or the line up to its value. Two lines with one head are one setting with two values. */
     static head(line: string): string {
         const rule = /^rule \d+/.exec(line);
         if (rule) return rule[0];
@@ -95,9 +82,8 @@ export class LineDiff {
         return words.slice(0, Math.max(1, words.length - 1)).join(" ");
     }
 
-    /** What differs, by block. A device line replaced by a desired line with the same head isn't undone: sending the new one is enough. A block the render doesn't hold goes with its header, and its lines with it. */
     static compare(desired: string, current: string, dialect: Dialect): Group[] {
-        const canon = dialect.canon ?? ((line: string) => line);
+        const { canon } = dialect;
         const head = dialect.head ?? LineDiff.head;
         const keyOf = (entry: Entry) => [...entry.path, canon(entry.line)].join("\u0000");
         const pathKey = (path: string[]) => path.join("\u0000");
@@ -118,7 +104,6 @@ export class LineDiff {
         for (const entry of wanted) {
             if (existingKeys.has(keyOf(entry))) continue;
 
-            // A header goes with its block's own step, never on its own.
             const ownBlock = pathKey([...entry.path, entry.line]);
             const opensBlock = wanted.some((other) => {
                 const deeper = other.path.length > entry.path.length;
@@ -129,11 +114,9 @@ export class LineDiff {
             groupFor(entry.path).add.push(entry.line);
         }
 
-        // Undone in reverse order, so a line is undone before the line it depends on.
         for (const entry of [...existing].reverse()) {
             if (wantedKeys.has(keyOf(entry))) continue;
 
-            // Inside a block the render does not hold: undoing the header removes it.
             const insideRemovedBlock = entry.path.some((_, depth) => {
                 const enclosing = pathKey(entry.path.slice(0, depth + 1));
                 return !wantedBlocks.has(enclosing);
@@ -151,7 +134,6 @@ export class LineDiff {
         return [...groups.values()].filter((group) => group.add.length || group.remove.length);
     }
 
-    /** Every line that holds a secret is sent again, for `apply --secrets`. A device prints a secret as a cipher, so a line whose secret changed compares equal and is otherwise never sent. */
     static withSecrets(groups: Group[], desired: string, dialect: Dialect): Group[] {
         const pathKey = (path: string[]) => path.join("\u0000");
         const result = groups.map((group) => ({ ...group, add: [...group.add] }));
@@ -171,7 +153,6 @@ export class LineDiff {
         return result;
     }
 
-    /** A platform keeps its VLANs as one line, such as `vlan batch 10 20 to 30`. Undoing the old line would delete VLANs still in use, so the plan adds the new IDs and removes the gone ones instead. */
     static vlanListChange(
         groups: Group[],
         prefix: string,
@@ -195,7 +176,6 @@ export class LineDiff {
         const added = after.filter((id) => !before.includes(id));
         const removed = before.filter((id) => !after.includes(id));
 
-        // New VLANs exist before anything uses them; gone ones go after.
         if (added.length) top.add.unshift(...format(added));
         if (removed.length) top.remove.push(...removal(removed));
     }
@@ -204,7 +184,6 @@ export class LineDiff {
         return { before: [], after: [] };
     }
 
-    /** Each step enters each block of its path, undoes, adds, then leaves each level. */
     static steps(groups: Group[], dialect: Dialect, around: Around = LineDiff.nothingAround): Plan["steps"] {
         const rank = dialect.order ?? (() => 0);
         const ordered = [...groups].sort((a, b) => rank(a.path) - rank(b.path));
@@ -215,7 +194,6 @@ export class LineDiff {
             const early = group.add.filter((line) => dialect.first?.test(line));
             const late = group.add.filter((line) => !early.includes(line));
 
-            // A block header sent on its own, such as an empty `bfd`, enters its view; it is left at once so the next line is not sent into it.
             const added = late.flatMap((line) => (dialect.block.test(line) ? [line, dialect.leave] : [line]));
 
             const inner = [...early, ...group.remove.map((line) => dialect.undo(line, group.path)), ...added];
@@ -229,7 +207,6 @@ export class LineDiff {
         });
     }
 
-    /** A device prints stored credentials as ciphers. They never leave the read. */
     static scrub(text: string): string {
         return text.replace(LineDiff.STORED_CREDENTIAL, "$1$2<redacted>");
     }

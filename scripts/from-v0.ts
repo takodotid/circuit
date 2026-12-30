@@ -1,9 +1,8 @@
-// Moves Circuit 0.x's example devices into the v1 model for the golden tests, as `circuit migrate` does. `bun scripts/from-v0.ts <folder>` converts each `<name>.v0.json` there into `<name>.v1.json`, and each certificate into a `.pem` beside it.
-
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Migrate } from "../src/cli/migrate";
 
+// Changes each `<name>.v0.json` of the folder into `<name>.v1.json` for the tests.
 if (import.meta.main) {
     const folder = process.argv[2]!;
     for (const file of readdirSync(folder).filter((f) => f.endsWith(".v0.json"))) {

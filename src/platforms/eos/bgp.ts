@@ -1,5 +1,3 @@
-// BGP on Arista EOS, in one `router bgp` block. A neighbor group that a neighbor in the main table uses is a peer group, and a VRF's neighbors are in its `vrf` block. EVPN needs the multi-agent routing model.
-
 import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
 import { Secrets } from "../../core/secrets";
@@ -7,21 +5,16 @@ import type { Device, InterfaceKind, Neighbor, NeighborSettings } from "../../mo
 import { EosNames } from "./names";
 import { EosTunnels } from "./tunnels";
 
-/** A BGP session with the settings its neighbor group gives it beneath its own. */
 type Session = {
-    /** Where the neighbor is written: `routing.bgp.neighbors.hurricane-electric`. */
     where: string;
-    /** The neighbor's address, in one spelling. */
     address: string;
     own: Neighbor;
-    /** The neighbor group, when the config has it. */
     group?: { name: string; where: string; settings: NeighborSettings };
     settings: NeighborSettings;
     vrf: string | undefined;
 };
 
 export class EosBgp {
-    /** The settings of a neighbor or of a group that are flags. */
     private static readonly FLAGS = [
         "multihop",
         "ttl_security",
@@ -32,24 +25,18 @@ export class EosBgp {
         "graceful_restart",
     ] as const;
 
-    /** The route map of a session that states no policy: it denies every route, so the session learns or announces nothing. EOS permits every route when a session has no route map. */
     private static readonly REJECT_ALL = "circuit-reject-all";
 
-    /** GTSM (RFC 5082) with no hop between: EOS drops a packet whose TTL is below 255 minus this, so only TTL 255 arrives. */
     private static readonly GTSM_HOPS = 0;
 
-    /** A route limit of 0 turns the limit off. Without it, EOS closes a session at 256000 routes, which a full table passes. */
     private static readonly NO_LIMIT = 0;
 
-    /** The router-wide restart time at its default, which EOS prints once a neighbor restarts gracefully. */
     private static readonly GRACEFUL_RESTART_TIME = 300;
 
-    /** The most routes a limit takes, and the most seconds between keepalives and of hold time. */
     private static readonly LIMIT_MAX = 4294967294;
     private static readonly KEEPALIVE_MAX = 3600;
     private static readonly HOLD_MAX = 7200;
 
-    /** The ports and interfaces EOS can take as the source of a session, and that the adapter renders. */
     private static readonly SOURCES: readonly ("ethernet" | InterfaceKind)[] = ["ethernet", "lag", "loopback", "vlan_interface"];
 
     private static readonly SETTINGS = [
@@ -75,7 +62,6 @@ export class EosBgp {
         "vrf",
     ] as const;
 
-    /** Key patterns this file renders, as `EosUnsupported.RENDERED` takes them. `communities` of a neighbor is for whoever renders the policies' `communities` rules. */
     static readonly RENDERED: readonly string[] = [
         "routing.router_id",
         "routing.bgp.asn",
@@ -90,10 +76,9 @@ export class EosBgp {
         ...["neighbor_groups", "neighbors"].flatMap((kind) => EosBgp.SETTINGS.map((key) => `routing.bgp.${kind}.*.${key}`)),
     ];
 
-    /** The block, with the route map of the sessions that have no policy before it. Nothing without `routing.bgp.asn`, which `refused` names. */
     static lines(device: Device): string[] {
         const bgp = device.routing?.bgp;
-        if (!bgp || bgp.asn === undefined) return [];
+        if (bgp?.asn === undefined) return [];
 
         const sessions = EosBgp.sessions(device);
         const mainTable = sessions.filter((session) => session.vrf === undefined);
@@ -105,13 +90,11 @@ export class EosBgp {
         const evpn = mainTable
             .filter((session) => Derive.carriesEvpn(session.settings))
             .map((session) => `neighbor ${session.address} activate`);
-        // EOS activates every IPv4 neighbor for IPv4 routes, so a session that carries no IPv4 routes is told not to.
         const deactivated = mainTable
             .filter((session) => Address.family(session.address) === "ipv4" && !EosBgp.carries(session, "ipv4"))
             .map((session) => `no neighbor ${session.address} activate`);
         const v4 = EosBgp.networks(bgp.originated_prefixes, "ipv4");
         const v6 = EosBgp.networks(bgp.originated_prefixes, "ipv6");
-        // EOS prints a network inside its family's block once there is an IPv4 or IPv6 block, and at the top otherwise (TRAPS.md). A session that carries no IPv4 routes opens the IPv4 block.
         const families = activated.length > 0 || deactivated.length > 0;
 
         const body = [
@@ -136,13 +119,12 @@ export class EosBgp {
         return [...(rejects ? [`route-map ${EosBgp.REJECT_ALL} deny 10`] : []), ...EosBgp.block(`router bgp ${bgp.asn}`, body)];
     }
 
-    /** Values of keys in `RENDERED` that EOS can't take, or that are not built. */
     static refused(device: Device): string[] {
         const found: string[] = [];
         const bgp = device.routing?.bgp;
         if (!bgp) return found;
 
-        if (bgp.asn === undefined) found.push("routing.bgp.asn, absent: write it here or in circuit.ts");
+        if (bgp.asn === undefined) found.push("routing.bgp.asn: The AS number is missing. Write it here or in circuit.ts.");
 
         for (const [name, group] of Object.entries(bgp.neighbor_groups ?? {}))
             if (group) found.push(...EosBgp.settingGaps(device, `routing.bgp.neighbor_groups.${name}`, group));
@@ -152,18 +134,16 @@ export class EosBgp {
             found.push(...EosBgp.settingGaps(device, session.where, session.own), ...EosBgp.sessionGaps(session));
         }
 
-        // `network` and `aggregate-address` are in the default table's BGP only.
         const vrf = sessions.find((session) => session.vrf !== undefined)?.vrf;
         if (vrf !== undefined) {
-            const reason = `with a neighbor in VRF ${vrf}: EOS takes them in the default table's BGP only, and Circuit doesn't build them for a VRF yet`;
-            if (bgp.originated_prefixes?.length) found.push(`routing.bgp.originated_prefixes, ${reason}`);
-            if (bgp.aggregates?.length) found.push(`routing.bgp.aggregates, ${reason}`);
+            const reason = `A neighbor is in VRF ${vrf}. EOS accepts this key only for BGP in the default table, and Circuit does not build it for a VRF at this time.`;
+            if (bgp.originated_prefixes?.length) found.push(`routing.bgp.originated_prefixes: ${reason}`);
+            if (bgp.aggregates?.length) found.push(`routing.bgp.aggregates: ${reason}`);
         }
 
         return [...new Set(found)];
     }
 
-    /** Each neighbor, with the settings of its group beneath its own. */
     private static sessions(device: Device): Session[] {
         const bgp = device.routing?.bgp;
 
@@ -191,7 +171,6 @@ export class EosBgp {
         });
     }
 
-    /** `router-id`, the confederation, and the cluster ID. */
     private static process(device: Device): string[] {
         const bgp = device.routing!.bgp!;
         const lines: string[] = [];
@@ -209,12 +188,10 @@ export class EosBgp {
         return lines;
     }
 
-    /** A peer group: its own settings, each session of it takes unless it states its own. Without a policy, a group denies every route. */
     private static groupLines(device: Device, name: string, group: NeighborSettings): string[] {
         return [`neighbor ${name} peer group`, ...EosBgp.settingLines(device, name, group, group, true)];
     }
 
-    /** A session's lines. A member of a group names it, and writes only what differs from the group; any other session is written whole. */
     private static sessionLines(device: Device, session: Session): string[] {
         const { address, own, group, settings } = session;
         if (!group) return EosBgp.settingLines(device, address, settings, settings, true);
@@ -224,16 +201,12 @@ export class EosBgp {
         return [`neighbor ${address} peer group ${group.name}`, ...written];
     }
 
-    /**
-     * The lines of the settings in `own`, for a neighbor address or a group name. `effective` is what the session ends up with, which the timers need: they are one line for two settings. `whole` also writes what the session holds when it states nothing: no limit on routes, a route map that rejects every route, and communities sent.
-     */
     private static settingLines(device: Device, id: string, own: NeighborSettings, effective: NeighborSettings, whole: boolean): string[] {
         const neighbor = `neighbor ${id}`;
         const lines: string[] = [];
 
         if (own.remote_as !== undefined) lines.push(`${neighbor} remote-as ${own.remote_as}`);
         if (own.description !== undefined) lines.push(`${neighbor} description ${own.description}`);
-        // The password goes in clear and prints as a type 7 cipher.
         if (own.password) lines.push(`${neighbor} password 0 ${Secrets.marker(own.password)}`);
 
         const source = own.local_address === undefined ? undefined : EosBgp.sourceInterface(device, own.local_address);
@@ -256,7 +229,6 @@ export class EosBgp {
         if (limit) lines.push(`${neighbor} maximum-routes ${limit.limit}${limit.warn_only ? " warning-only" : ""}`);
         else if (whole) lines.push(`${neighbor} maximum-routes ${EosBgp.NO_LIMIT}`);
 
-        // A session of EVPN alone takes routes by their route targets, and a route map that denies all would deny those too.
         const unicast = effective.address_families?.some((family) => family === "ipv4" || family === "ipv6") ?? true;
         const reject = whole && unicast ? EosBgp.REJECT_ALL : undefined;
         const importPolicy = own.import_policy ?? reject;
@@ -264,38 +236,32 @@ export class EosBgp {
         const exportPolicy = own.export_policy ?? reject;
         if (exportPolicy !== undefined) lines.push(`${neighbor} route-map ${exportPolicy} out`);
 
-        // Policies set communities, and EOS sends none unless told to.
         if (whole) lines.push(`${neighbor} send-community`);
         return lines;
     }
 
-    /** The `network` lines of the prefixes in one family: a prefix with host bits is stored without them. */
     private static networks(prefixes: readonly string[] | undefined, family: "ipv4" | "ipv6"): string[] {
         return (prefixes ?? [])
             .filter((prefix) => Address.family(prefix) === family)
             .map((prefix) => `network ${Address.prefixOf(prefix)}`);
     }
 
-    /** Whether the session carries a family's routes: the family of its address when it says none. */
     private static carries(session: Session, family: "ipv4" | "ipv6"): boolean {
         return (session.settings.address_families ?? [Address.family(session.address)]).includes(family);
     }
 
-    /** EOS activates IPv4 sessions by default, and IPv6 ones one by one. */
     private static activated(sessions: readonly Session[]): string[] {
         return sessions
             .filter((session) => Address.family(session.address) === "ipv6" && EosBgp.carries(session, "ipv6"))
             .map((session) => `neighbor ${session.address} activate`);
     }
 
-    /** A `vrf` block for each VRF that has neighbors. A VRF's neighbors are written whole: a peer group of the default table isn't theirs. */
     private static vrfs(device: Device, sessions: readonly Session[]): string[] {
         const routerId = device.routing?.router_id;
         const names = [...new Set(sessions.flatMap(({ vrf }) => (vrf === undefined ? [] : [vrf])))];
 
         return names.flatMap((name) => {
             const own = sessions.filter(({ vrf }) => vrf === name);
-            // A VRF takes the address of one of its own interfaces as router ID otherwise, and none when it has no IPv4 address.
             const id = routerId !== undefined && Address.family(routerId) === "ipv4" ? [`router-id ${Address.canonical(routerId)}`] : [];
             const lines = own.flatMap((session) => EosBgp.settingLines(device, session.address, session.settings, session.settings, true));
             const activated = EosBgp.activated(own);
@@ -307,12 +273,10 @@ export class EosBgp {
         });
     }
 
-    /** The lines under a header, one level deeper. */
     private static block(header: string, body: readonly string[]): string[] {
         return [header, ...body.map((line) => `${EosNames.INDENT}${line}`)];
     }
 
-    /** The interface that holds the address, as EOS names it: `update-source` takes an interface, not an address. */
     private static sourceInterface(device: Device, local: string): string | undefined {
         const wanted = Address.canonical(Address.host(local));
         const holder = Derive.holders(device).find(
@@ -324,83 +288,84 @@ export class EosBgp {
         return holder && EosNames.of(device, holder.name);
     }
 
-    /** What EOS can't take in the settings written at `where`, a neighbor or a group. */
     private static settingGaps(device: Device, where: string, settings: NeighborSettings): string[] {
         const found: string[] = [];
 
         if (settings.role !== undefined)
             found.push(
-                `${where}.role ${settings.role}, EOS has no BGP roles (RFC 9234): remove role, and keep a route leak out in the import_policy and export_policy`
+                `${where}.role ${settings.role}: EOS has no BGP roles (RFC 9234). Remove role, and prevent route leaks with import_policy and export_policy.`
             );
 
         if (settings.routing_table !== undefined && settings.routing_table !== "main")
             found.push(
-                `${where}.routing_table ${settings.routing_table}, EOS routes in VRFs, not in tables: write vrf with a VRF of routing.vrfs`
+                `${where}.routing_table ${settings.routing_table}: EOS routes in VRFs, not in tables. Write vrf with a VRF of routing.vrfs.`
             );
 
         for (const family of settings.address_families ?? [])
             if (family !== "ipv4" && family !== "ipv6" && family !== "l2vpn-evpn")
-                found.push(`${where}.address_families ${family}, VPN routes are not built on EOS yet: remove ${family}`);
+                found.push(`${where}.address_families ${family}: Circuit does not build VPN routes on EOS at this time. Remove ${family}.`);
 
         const limit = Derive.prefixLimit(settings);
         if (limit?.restart_after !== undefined)
             found.push(
-                `${where}.max_prefixes, EOS keeps a session closed on its route limit until \`clear ip bgp\`, and Arista doesn't say that a restart timer opens it again: write a number, or warn_only: true`
+                `${where}.max_prefixes: At its route limit, EOS keeps a session closed until \`clear ip bgp\`. Arista does not tell if a restart timer opens it again. Write a number, or \`warn_only: true\`.`
             );
         if (limit && (limit.limit < 1 || limit.limit > EosBgp.LIMIT_MAX))
             found.push(
-                `${where}.max_prefixes ${limit.limit}, EOS takes 1 to ${EosBgp.LIMIT_MAX} routes, and 0 turns the limit off: write a number in that range, or remove max_prefixes`
+                `${where}.max_prefixes ${limit.limit}: EOS accepts 1 to ${EosBgp.LIMIT_MAX} routes, and 0 removes the limit. Write a number in that range, or remove max_prefixes.`
             );
 
         if (settings.keepalive !== undefined && settings.keepalive > EosBgp.KEEPALIVE_MAX)
-            found.push(`${where}.keepalive ${settings.keepalive}, EOS takes 0 to ${EosBgp.KEEPALIVE_MAX} seconds`);
+            found.push(`${where}.keepalive ${settings.keepalive}: EOS accepts 0 to ${EosBgp.KEEPALIVE_MAX} seconds.`);
         if (settings.hold_time !== undefined && settings.hold_time > EosBgp.HOLD_MAX)
-            found.push(`${where}.hold_time ${settings.hold_time}, EOS takes 0 or 3 to ${EosBgp.HOLD_MAX} seconds`);
+            found.push(`${where}.hold_time ${settings.hold_time}: EOS accepts 0, or 3 to ${EosBgp.HOLD_MAX} seconds.`);
 
         if (settings.local_address !== undefined && EosBgp.sourceInterface(device, settings.local_address) === undefined)
             found.push(
-                `${where}.local_address ${settings.local_address}, no port or interface of this device holds it: EOS takes an interface as the source of a session, so write an address of one`
+                `${where}.local_address ${settings.local_address}: No port or interface of this device has this address. EOS uses an interface as the source of a session. Write the address of an interface.`
             );
 
         return found;
     }
 
-    /** What EOS can't take in a neighbor with its group's settings together. */
     private static sessionGaps(session: Session): string[] {
         const { where, group, own, settings } = session;
         const found: string[] = [];
 
-        // Where a setting is written, a neighbor's or its group's, so a refusal names the line to change.
         const at = (key: keyof NeighborSettings) => (own[key] !== undefined || !group ? `${where}.${key}` : `${group.where}.${key}`);
 
         if (session.address.includes("%"))
-            found.push(`${where}.address ${own.address}, with a scope: EOS names the interface in another way, not built yet`);
+            found.push(
+                `${where}.address ${own.address}: The address has a scope. EOS writes the interface differently, and Circuit does not build that at this time.`
+            );
 
         if (session.vrf !== undefined && Derive.carriesEvpn(settings))
             found.push(
-                `${at("address_families")} l2vpn-evpn, in VRF ${session.vrf}: EOS carries EVPN routes in the default table's BGP only`
+                `${at("address_families")} l2vpn-evpn: The session is in VRF ${session.vrf}. EOS sends EVPN routes only in the default table. Remove l2vpn-evpn, or remove vrf.`
             );
 
         const family = Address.family(session.address);
         for (const other of settings.address_families ?? [])
             if ((other === "ipv4" || other === "ipv6") && other !== family)
                 found.push(
-                    `${at("address_families")} ${other}, a session to an ${family} address carries ${other} routes only with a next hop of ${other}, which Circuit has no key for: write a session for each family`
+                    `${at("address_families")} ${other}: A session to an ${family} address needs an ${other} next hop for ${other} routes. Circuit has no key for this. Write a session for each family.`
                 );
 
         const { keepalive, hold_time: hold } = settings;
         if ((keepalive === undefined) !== (hold === undefined))
             found.push(
-                `${at(keepalive === undefined ? "hold_time" : "keepalive")}, EOS sets both timers in one line: write keepalive and hold_time`
+                `${at(keepalive === undefined ? "hold_time" : "keepalive")}: EOS sets the two timers in one line. Write keepalive and hold_time.`
             );
 
         if (settings.bfd && settings.multihop)
-            found.push(`${at("bfd")}, BFD on a multihop session is not built on EOS yet: remove bfd, or remove multihop`);
+            found.push(
+                `${at("bfd")}: Circuit does not build BFD on a multihop session on EOS at this time. Remove bfd, or remove multihop.`
+            );
 
         for (const key of EosBgp.FLAGS) {
             if (own[key] === false && group?.settings[key] === true)
                 found.push(
-                    `${where}.${key} false, its group ${group.name} writes true: EOS keeps what a group sets, and an override is not built yet. Remove ${key} from the group, and write it on the neighbors that need it`
+                    `${where}.${key} false: The group ${group.name} has true. EOS keeps the setting of a group, and Circuit does not build an override at this time. Remove ${key} from the group, and write it on the neighbors that need it.`
                 );
         }
 
