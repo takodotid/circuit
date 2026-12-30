@@ -2,7 +2,7 @@
 
 Circuit reads one TypeScript file for each network device. It makes the config of that device, shows the changes, and then makes the device agree with the file. Each network has its repo, which is a Circuit project. The branch `0.x` has the previous version, Circuit 0.x. Do not use it as a reference.
 
-`bun run check` checks each rule that a program can examine. It uses Oxlint, `scripts/text/`, Vale, knip, Prettier, `commitlint`, and the tests. Obey these tools. This file has only the rules that no program can examine.
+`bun run check` checks each rule that a program can examine. It uses Oxlint, `scripts/text/`, Vale, knip, Prettier, and the tests, and `commitlint` checks each commit message. An error gives the correction, thus this file has only the rules that no program can examine.
 
 ## A rule is a check
 
@@ -36,7 +36,7 @@ Circuit reads one TypeScript file for each network device. It makes the config o
 - The data that Circuit includes comes from a standard: an RFC, IANA, or a different published source. The selections of one network stay in its project.
 - A secret is `secret("NAME")` or `secretFile("path")`. Rendered config and plans do not contain the value of a secret.
 - An error tells the user how to correct the problem: the file, the line, the key, and the correct text.
-- A project does not use a type cast. If a cast is necessary, the language has a bug.
+- If a project must have a type cast, the language has a bug.
 - Before you add to the language, answer this question: do its name and its arguments tell a network engineer its function? If not, make it easier.
 
 ## Layout
@@ -44,7 +44,7 @@ Circuit reads one TypeScript file for each network device. It makes the config o
 - `src/config/`: the language of a project. The doc comment of a field is its documentation.
 - `src/model.ts`: the model that the platforms read. `src/project.ts` reads a project into it.
 - `src/checks/`, `src/core/`, `src/integrations/` (`circuit sync`), `src/transport/` (SSH and consoles), `src/cli/`.
-- `src/platforms/<os>/`: one adapter for each device OS. The syntax of a vendor is only there. Refer to `src/platforms/AGENTS.md`.
+- `src/platforms/<os>/`: one adapter for each device OS. Refer to `src/platforms/AGENTS.md`.
 - `src/studio/`: `circuit studio`, with a Vue 3 app in `src/studio/app/`.
 - `scripts/text/`: the checks of text and comments. `scripts/text/words/` has the technical nouns and the technical verbs of the repo.
 - `docs/`: the website. Refer to `docs/AGENTS.md`. `examples/`: full example projects with tests.
@@ -56,16 +56,16 @@ Circuit reads one TypeScript file for each network device. It makes the config o
 - Give each value the smallest type that is possible. Use `string` only for text and names.
 - Before you write a function, find a small and well-known library that has it.
 - When you change the language, change `docs/` in the same commit.
-- All text is in Simplified Technical English: documents, comments, messages, and test titles. The rules come from ASD-STE100 Issue 9, and decision 319 shows the differences. Only the lessons of the Academy are different. `bun run lint:text` shows each error, and each file must have a minimum of 90%.
+- All text is in Simplified Technical English (ASD-STE100 Issue 9), and decision 319 shows the differences. To see each error of a file, run `bun run lint:text <file>`.
 - The tool cannot find all errors. Obey these rules too:
     - Accuracy comes before short text. Do not remove a detail, a limit, or a warning. Write two sentences.
-    - Use each word with its correct meaning, and do not use idioms. Do not write "If a word is new to you, see the glossary". Write "If you do not know a word, refer to the glossary".
+    - Use each word with its correct meaning, and do not use idioms.
     - Use one term for one item.
     - Write a maximum of three nouns in sequence. An established term, such as "BGP routing table", is one noun.
     - If "it" or "this" can point to two nouns, write the noun again.
     - Write one topic in each paragraph, with the primary fact first.
     - Give all items of a list the same grammatical form.
-    - Put a caution immediately before its step. Its first sentence is the command, and its second sentence is the result of an error.
+    - Put a caution immediately before its step.
     - If you do not know a fact, write that it is not known.
 - If a word is a technical noun or a technical verb, you can add it to `scripts/text/words/`. Do not copy the text or the dictionary of the standard into the repo: ASD has the copyright.
 - Write only the data that the reader must have. Do not write data that the code, git, a tool, or a different page gives.
@@ -74,7 +74,7 @@ Circuit reads one TypeScript file for each network device. It makes the config o
 
 ## Checks and git
 
-- Before each commit, `bun run check` must pass. Do not skip the pre-commit hook.
+- Do not skip the pre-commit hook. If no file is different after `bun run check`, the hook does not run the checks again.
 - Run Circuit from the sources on a copy of a project: `cd <copy> && bun <repo>/src/cli/index.ts <command>`.
 - Do the work on a branch. Each commit has one purpose, and contains its tests and its documents.
 - Make a release only when the owner tells you (skill `release`).

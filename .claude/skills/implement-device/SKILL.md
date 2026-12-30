@@ -46,7 +46,7 @@ Then do these steps. After each step, `bun run check` must pass.
 7. Write `apply()`. The change must not lock a person out: use a commit with a confirmation, a timer, or a backup. The change becomes permanent only after a new login is successful.
 8. Write the tests: plans in `test/platforms/<platform>-plan.test.ts`, and a session test with `test/platforms/fake-ssh.ts`.
 9. Test the adapter on the device: read, plan, apply, and a second plan that is empty. Write unusual behavior in `TRAPS.md`.
-10. Write the documentation: the platforms page and the feature table in `docs/`, `README.md`, and a keyword in `package.json`.
+10. Write the documentation: the platforms page and the feature table in `docs/`, and `README.md`.
 
 ## Commit
 
