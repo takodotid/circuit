@@ -117,6 +117,7 @@ export class FortiOs extends Platform {
             ...FortiOsMonitoring.blockLogs(device),
             ...FortiOsNat64.warnings(device),
             ...FortiOsDos.warnings(device),
+            ...FortiOsNp6.warnings(device),
         ];
     }
 
