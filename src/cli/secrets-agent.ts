@@ -73,7 +73,7 @@ export class SecretsAgent {
 
         return new Promise((done) => {
             let answer = "";
-            const socket = connect(info.endpoint);
+            const socket = connect(info.endpoint).setEncoding("utf8");
             const finish = (value?: Answer) => {
                 clearTimeout(timer);
                 socket.destroy();
@@ -83,7 +83,7 @@ export class SecretsAgent {
 
             socket.on("connect", () => socket.write(`${JSON.stringify({ ...request, token: info.token })}\n`));
             socket.on("data", (chunk) => {
-                answer += chunk.toString("utf8");
+                answer += chunk;
                 const end = answer.indexOf("\n");
                 if (end === -1) return;
                 try {
@@ -177,9 +177,10 @@ export class SecretsAgent {
 
         const server = createServer((socket) => {
             let request = "";
+            socket.setEncoding("utf8");
             socket.on("error", () => socket.destroy());
             socket.on("data", (chunk) => {
-                request += chunk.toString("utf8");
+                request += chunk;
                 if (request.length > SecretsAgent.LARGEST_BYTES) return socket.destroy();
 
                 const end = request.indexOf("\n");
