@@ -121,6 +121,10 @@ Each rule is a DoS policy of each family. The anomalies a rule leaves out stay o
 
 Experimental: a FG-3700D took the protection engine with every limit at its largest, and one anomaly check at `drop`. It gave both back, but no flood came to show what they drop.
 
+::: warning CPU protection can cut the firewall off
+On a FG-3700D, limits of 10000 to 150000 packets per second made one of the four NP6 chips pass about one packet a second to the CPU, with no flood. New connections through its ports stalled, and the firewall's management lost up to 95% of its packets. The cause is unknown. Taking `cpu_protection` out of the config cleared it at once.
+:::
+
 - `firewall.malformed` and `system.cpu_protection` hold for every VDOM, as Circuit writes them on each NP6 chip.
 - A `cpu_protection` limit takes 10000 to 4000000000 packets per second.
 - A kind left out keeps the factory's limit: 5M packets per second for `tcp_syn`, `tcp`, and `udp`, and 1M for the rest.

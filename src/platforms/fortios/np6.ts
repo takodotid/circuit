@@ -1,6 +1,6 @@
 // The NP6 chips' own protection, under `config system np6`: the anomaly checks they run before any policy, `config fp-anomaly`, and the host protection engine, which limits what reaches the CPU, `config hpe`. Each chip is an entry the device holds whatever the config says, so the plan never creates or deletes one. Each chip gets the same settings.
 
-import type { CpuProtection, Device } from "../../model";
+import type { CpuProtection, Device, Finding } from "../../model";
 import type { FortiOsNode } from "./tree";
 
 type Kind = keyof CpuProtection;
@@ -150,6 +150,20 @@ export class FortiOsNp6 {
         }
 
         return found;
+    }
+
+    /** On a FG-3700D, one chip of four passed almost nothing to the CPU with the engine on. Why is unknown (TRAPS.md). */
+    static warnings(device: Device): Finding[] {
+        if (!device.system?.cpu_protection) return [];
+
+        return [
+            {
+                level: "warning",
+                device: device.name,
+                message:
+                    "system.cpu_protection: on a FG-3700D it made one NP6 chip pass about one packet a second to the CPU, with no flood, which stalled new connections and the firewall's management. The cause is unknown. Have the console at hand, and take the key out if the firewall stops answering.",
+            },
+        ];
     }
 
     /** A FG-3700D took the engine with every limit at its largest, and one anomaly check at `drop`, and gave both back. No flood came to show what either drops (TRAPS.md). */

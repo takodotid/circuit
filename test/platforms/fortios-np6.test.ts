@@ -158,6 +158,17 @@ test("in multi-VDOM mode the chips are global", () => {
     expect(step.send.slice(0, 4)).toEqual(["config global", "config system np6", 'edit "np6_0"', "config hpe"]);
 });
 
+// Seen on tako-fwl-01: np6_3 alone starved the CPU, for a cause nobody knows.
+test("cpu_protection warns that a chip may cut the CPU off, and stays experimental", () => {
+    const device = { ...firewall, system: { ...firewall.system, cpu_protection: { arp: { pps: 100_000 } } } };
+
+    expect(platform.checks(device).map(({ level, message }) => `${level} ${message}`)).toEqual([
+        expect.stringMatching(/^warning system\.cpu_protection: .* The cause is unknown\./),
+    ]);
+    expect(platform.experimental(device)).toEqual(["system.cpu_protection"]);
+    expect(platform.checks(firewall)).toEqual([]);
+});
+
 test("a limit the engine doesn't take is refused", () => {
     const device = { ...firewall, system: { ...firewall.system, cpu_protection: { icmp: { pps: 5000 }, udp: { pps: 1.5 } } } };
 
