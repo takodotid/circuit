@@ -76,7 +76,7 @@ We saw these on a DCS-7060CX-32S with EOS 4.29.7M, through its serial console at
 - The `name` of a static route is one word: `name to lab` is `% Invalid input`.
 - An interface that joins OSPFv3 with `ipv6 ospf 1 area` gets its other OSPFv3 settings with the same type of command, such as `ipv6 ospf cost`. On that interface, `ospfv3 cost` is `% OSPFv3 interface ..., configured with 'ipv6 ospf ...' style config`.
 - `router ospf` prints `max-lsa 12000`, its default. `router bfd` prints no line at its default of 300 ms and a multiplier of 3.
-- In `router bgp`, a `network` prints in the `address-family` block of its family when there is one, and at the top if not. `graceful-restart restart-time 300` prints when a neighbor has `graceful-restart`.
+- In `router bgp`, a `network` prints in the `address-family` block of its family if the config has an `address-family` block, and at the top if not. The block of a different family, such as `address-family evpn`, also moves it. An `aggregate-address` stays at the top. `graceful-restart restart-time 300` prints when a neighbor has `graceful-restart`.
 - `bgp confederation peers 65002 65003` prints as `65002-65003`.
 - `match as-path length` accepts 0 to 4000. `>= 101` prints as `>= 101 and <= 4000`, and `>= 6 and <= 6` as `= 6`.
 - An IS-IS key on each level prints one `authentication mode md5` without a level, together with a key for each level.

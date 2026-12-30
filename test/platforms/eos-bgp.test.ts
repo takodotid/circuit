@@ -158,6 +158,26 @@ test("a session with only EVPN opens the IPv4 block, thus the IPv4 networks prin
     expect(lines).not.toContain("   network 198.51.100.0/24");
 });
 
+test("a session with IPv4 and EVPN also moves the networks into the block of their family", () => {
+    const lines = EosBgp.lines(
+        switchWith({
+            asn: 64500,
+            originated_prefixes: ["198.51.100.0/24", "2001:db8:77::/48"],
+            neighbors: { "novaram-rr": { address: "192.0.2.2", remote_as: 64500, address_families: ["ipv4", "l2vpn-evpn"] } },
+        })
+    );
+
+    expect(lines.slice(lines.indexOf("   address-family evpn"))).toEqual([
+        "   address-family evpn",
+        "      neighbor 192.0.2.2 activate",
+        "   address-family ipv4",
+        "      network 198.51.100.0/24",
+        "   address-family ipv6",
+        "      network 2001:db8:77::/48",
+    ]);
+    expect(lines.filter((line) => line.startsWith("   network "))).toEqual([]);
+});
+
 test("a session in a VRF has all its lines in the block of the VRF, and its group is not a peer group", () => {
     const device = switchWith(
         {

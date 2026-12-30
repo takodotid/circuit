@@ -95,7 +95,7 @@ export class EosBgp {
             .map((session) => `no neighbor ${session.address} activate`);
         const v4 = EosBgp.networks(bgp.originated_prefixes, "ipv4");
         const v6 = EosBgp.networks(bgp.originated_prefixes, "ipv6");
-        const families = activated.length > 0 || deactivated.length > 0;
+        const families = [activated, deactivated, evpn].some((lines) => lines.length > 0);
 
         const body = [
             ...EosBgp.process(device),
