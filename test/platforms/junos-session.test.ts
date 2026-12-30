@@ -170,7 +170,7 @@ test("a first login the switch refuses is not tried again, since a device may lo
     logins = 0;
 
     try {
-        await expect(platform.read(device, [device])).rejects.toThrow("All configured authentication methods failed");
+        await expect(platform.read(device, [device])).rejects.toThrow("The device offers password:");
     } finally {
         process.env.EXAMPLE_NETOPS_PASSWORD = FakeSshDevice.PASSWORD;
     }

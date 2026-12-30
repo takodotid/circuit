@@ -5,7 +5,16 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { AgentProtocol, BaseAgent, Client, createAgent, utils } from "ssh2";
-import type { AnyAuthMethod, ClientChannel, ConnectConfig, IdentityCallback, ParsedKey, SignCallback, SigningRequestOptions } from "ssh2";
+import type {
+    AnyAuthMethod,
+    ClientChannel,
+    ConnectConfig,
+    IdentityCallback,
+    KeyboardInteractiveAuthMethod,
+    ParsedKey,
+    SignCallback,
+    SigningRequestOptions,
+} from "ssh2";
 import type { Device } from "../model";
 import { KnownHosts } from "./known-hosts";
 
@@ -21,8 +30,8 @@ export type Login = {
     hostKeys?: string[];
 };
 
-/** One way to log in, how to say it, and whether it is the agent's. */
-type Way = { how: string; method: () => AnyAuthMethod; agent?: true };
+/** One way to log in, how to say it, and whether it is the agent's. `fail` ends the login with an error that says why. */
+type Way = { how: string; method: (fail: (error: Error) => void) => AnyAuthMethod; agent?: true };
 
 /** The device closed the connection while the agent was still to sign, or had refused. */
 class AgentTimeout extends Error {}
@@ -107,8 +116,17 @@ export class Ssh {
     /** The devices Circuit logged in to in this run, by host and port. The first login to each is `retrying`, since it can come seconds after another command's commit. */
     static readonly loggedIn = new Set<string>();
 
-    /** What ssh2 calls a login the device refused, and one it never answered, and a host key Circuit refused. None is tried again. */
-    private static readonly FINAL_LEVELS = new Set(["client-authentication", "client-timeout", KnownHosts.LEVEL]);
+    /** What ssh2 calls a login the device refused. */
+    private static readonly REFUSED_LEVEL = "client-authentication";
+
+    /** How the password is called in what Circuit says, whichever method carries it. */
+    private static readonly PASSWORD = "the password";
+
+    /** The question a device asks for the user's password, such as `Password: ` or `Password for netops@core-01:`. Not `New password:` or `One-time password:`. */
+    private static readonly PASSWORD_PROMPT = /^\s*password(?: for \S+)?\s*:?\s*$/i;
+
+    /** A login the device refused, one it never answered, and a host key Circuit refused. None is tried again. */
+    private static readonly FINAL_LEVELS = new Set([Ssh.REFUSED_LEVEL, "client-timeout", KnownHosts.LEVEL]);
 
     /** Where Circuit says how it logged in to a device, once per device and way, and a first login's host key. Set by the command line; silent when absent. */
     static report: ((message: string, warning: boolean) => void) | undefined;
@@ -182,8 +200,55 @@ export class Ssh {
             ways.push({ how: `~/.ssh/${name}`, method: () => ({ type: "publickey", username, key }) });
         }
 
-        ways.push({ how: "the password", method: () => ({ type: "password", username, password: login.password() }) });
+        ways.push({ how: Ssh.PASSWORD, method: () => ({ type: "password", username, password: login.password() }) });
         return ways;
+    }
+
+    /** The password over `keyboard-interactive` (RFC 4256), where the device asks and Circuit answers. The device writes the question, so only one hidden question for a password gets the secret, and only once. */
+    private static prompted(login: Login): Way {
+        let answered = false;
+
+        const prompt =
+            (fail: (error: Error) => void): KeyboardInteractiveAuthMethod["prompt"] =>
+            (_name, _instructions, _language, prompts, finish) => {
+                const asked = prompts.map((each) => JSON.stringify(each.prompt.trim())).join(" and ");
+                if (answered)
+                    return fail(
+                        Ssh.refused(
+                            `${login.host} took the password of ${login.user} and then asked ${asked}. Either the password is wrong, or the device wants a second factor, which Circuit can't answer`
+                        )
+                    );
+
+                const [only] = prompts;
+                if (prompts.length !== 1 || !only || only.echo !== false || !Ssh.PASSWORD_PROMPT.test(only.prompt))
+                    return fail(
+                        Ssh.refused(
+                            `${login.host} asked ${asked} at the login of ${login.user}. Circuit answers only one hidden question for the password, so this got no answer: let the device ask for the password alone, or give the user ssh_keys`
+                        )
+                    );
+
+                answered = true;
+                finish([login.password()]);
+            };
+
+        return {
+            how: Ssh.PASSWORD,
+            method: (fail) => ({ type: "keyboard-interactive", username: login.user, prompt: prompt(fail) }),
+        };
+    }
+
+    /** What Circuit tried and what the device offers, when no way logged in. */
+    private static noWayLeft(login: Login, tried: ReadonlySet<string>, offered: ReadonlySet<string>): Error {
+        const list = (names: ReadonlySet<string>) => [...names].join(" and ");
+        const takes = offered.size ? `The device offers ${list(offered)}` : "The device named no method it offers";
+        return Ssh.refused(
+            `${login.host} refused the login of ${login.user} with ${list(tried)}. ${takes}: check the user's password and ssh_keys, and the methods the device's SSH server allows`
+        );
+    }
+
+    /** An error for a login the device refused, which is not tried again. */
+    private static refused(message: string): Error {
+        return Object.assign(new Error(message), { level: Ssh.REFUSED_LEVEL });
     }
 
     /** Say how Circuit logged in, when the user takes keys: by which key, or by the password after the keys were refused. */
@@ -194,8 +259,8 @@ export class Ssh {
         if (Ssh.reported.has(key)) return;
         Ssh.reported.add(key);
 
-        const offered = ways.filter((way) => way !== used && way.how !== "the password").map((way) => way.how);
-        if (used.how !== "the password") Ssh.report(`Logged in to ${login.host} with ${used.how}.`, false);
+        const offered = ways.filter((way) => way !== used && way.how !== Ssh.PASSWORD).map((way) => way.how);
+        if (used.how !== Ssh.PASSWORD) Ssh.report(`Logged in to ${login.host} with ${used.how}.`, false);
         else if (agentRefused)
             Ssh.report(
                 `Logged in to ${login.host} with the password: the SSH agent would not sign with ${offered.join(" and ")} (${agentRefused}). In 1Password, approve the key when it asks.`,
@@ -279,9 +344,30 @@ export class Ssh {
             const port = login.port ?? Ssh.PORT;
             const hostKey = Ssh.hostKey(login.host, port, login.hostKeys);
             const client = new Client();
+            const left = [...ways];
+            const tried = new Set<string>();
+            /** The methods the device named in this login, which it does each time it refuses one. */
+            const offered = new Set<string>();
             let used: Way | undefined;
-            let next = 0;
+            let prompted = false;
             let ready = false;
+
+            const fail = (error: Error) => {
+                reject(error);
+                client.end();
+            };
+
+            // A device that takes both methods checks the same password in each, and may lock the account after a few refusals. So `keyboard-interactive` only stands in for a `password` the device doesn't take.
+            const next = (partial: boolean): Way | undefined => {
+                const promptsOnly = offered.has("keyboard-interactive") && !offered.has("password");
+                const way = left.shift();
+                if (way && (way.how !== Ssh.PASSWORD || !promptsOnly)) return way;
+
+                const second = partial && used?.how === Ssh.PASSWORD;
+                if (!promptsOnly || second || prompted) return undefined;
+                prompted = true;
+                return Ssh.prompted(login);
+            };
 
             client
                 .on("ready", () => {
@@ -306,10 +392,14 @@ export class Ssh {
                     username: login.user,
                     readyTimeout: Ssh.READY_TIMEOUT_MS,
                     ...hostKey.options,
-                    authHandler: (_left, _partial, done) => {
-                        used = ways[next++];
-                        // `false` ends the tries, which ssh2 takes though its types leave it out.
-                        done(used ? used.method() : (false as never));
+                    // ssh2 passes null for both before the first try, though its types leave it out.
+                    authHandler: (methods: string[] | null, partial: boolean | null, done) => {
+                        for (const method of methods ?? []) offered.add(method);
+
+                        used = next(partial ?? false);
+                        if (!used) return fail(Ssh.noWayLeft(login, tried, offered));
+                        tried.add(used.how);
+                        done(used.method(fail));
                     },
                 });
         });

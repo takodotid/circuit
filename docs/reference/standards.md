@@ -284,7 +284,7 @@ A packet on a port without trust takes `default_class`, unless a marking rule gi
 | sFlow                              | Not a standard: sFlow version 5 (sflow.org)                                        | `flow_export` `sflow`                          |
 | NetFlow v9                         | Practice: RFC 3954 (Informational)                                                 | `flow_export` `netflow-v9`                     |
 | IPFIX                              | STD 77 (RFC 7011)                                                                  | `flow_export` `ipfix`                          |
-| SSH, user keys                     | RFC 4251 to RFC 4254 (keys: RFC 4252)                                              | `management.ssh`, user `ssh_keys`              |
+| SSH, user keys                     | RFC 4251 to RFC 4254 (keys: RFC 4252), RFC 4256 (`keyboard-interactive`)           | `management.ssh`, user `ssh_keys`              |
 | A device's SSH host key, checked   | RFC 4251 §4.1. Practice: OpenSSH `known_hosts`, `StrictHostKeyChecking accept-new` | [How Circuit logs in](/guide/apply#host-keys)  |
 | Logins through servers, accounting | TACACS+: RFC 8907 (Informational). RADIUS: RFC 2865, RFC 2866 (Informational)      | `system.aaa`                                   |
 | The device's own services in a VRF | Practice: OpenConfig `network-instance` of an NTP or syslog server                 | `vrf` on a service or a server                 |

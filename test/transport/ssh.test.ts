@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Server, utils } from "ssh2";
+import type { AuthenticationType, Prompt } from "ssh2";
 import { DeviceChecks } from "../../src/checks/device";
 import type { SshPublicKey } from "../../src/config/system";
 import { Secrets } from "../../src/core/secrets";
@@ -40,6 +41,12 @@ const fingerprint = (line: string) => KnownHosts.fingerprint(Buffer.from(Ssh.blo
 
 /** What the device accepts, and every way it was offered. */
 let accepted = "";
+/** The methods the device names each time it refuses one. */
+let methods: AuthenticationType[] = [];
+/** What the device asks over keyboard-interactive, a list of questions for each round. */
+let rounds: Prompt[][] = [];
+/** Each answer it got there. */
+let answers: string[][] = [];
 let tries: string[] = [];
 let reports: string[] = [];
 let server: Server;
@@ -64,13 +71,26 @@ beforeAll(async () => {
                     if (!(key instanceof Error) && context.blob && key.verify(context.blob, context.signature, context.hashAlgo))
                         return context.accept();
                 }
-                return context.reject(["publickey", "password"]);
+                return context.reject(methods);
             }
             if (context.method === "password") {
                 tries.push("password");
-                return context.password === "lab-pass" ? context.accept() : context.reject();
+                const taken = methods.includes("password") && context.password === "lab-pass";
+                return taken ? context.accept() : context.reject(methods);
             }
-            context.reject(["publickey", "password"]);
+            if (context.method === "keyboard-interactive") {
+                tries.push("keyboard-interactive");
+                const ask = (round: number) => {
+                    const questions = rounds[round];
+                    if (!questions) return answers[0]?.[0] === "lab-pass" ? context.accept() : context.reject(methods);
+                    context.prompt(questions, (given) => {
+                        answers.push(given);
+                        ask(round + 1);
+                    });
+                };
+                return ask(0);
+            }
+            context.reject(methods);
         });
         client.on("ready", () => client.end());
         // A client that refuses the host key ends the connection, which the server takes as an error.
@@ -87,6 +107,9 @@ beforeAll(async () => {
 beforeEach(() => {
     tries = [];
     reports = [];
+    methods = ["publickey", "password"];
+    rounds = [[{ prompt: "Password: ", echo: false }]];
+    answers = [];
     // The device's host key is known, under each name the tests reach it by.
     const key = `ssh-ed25519 ${Ssh.blob(device.public)}`;
     writeFileSync(knownHosts, `[127.0.0.1]:${port} ${key}\n[localhost]:${port} ${key}\n`);
@@ -152,8 +175,95 @@ test("a proof login the device refuses is not tried again, since a device may lo
     accepted = "";
     const proof = Ssh.retrying(() => Ssh.connect({ host: "127.0.0.1", port, user: "netops", password: () => "wrong" }));
 
-    await expect(proof).rejects.toThrow("All configured authentication methods failed");
+    await expect(proof).rejects.toThrow(
+        "127.0.0.1 refused the login of netops with the password. The device offers publickey and password:"
+    );
     expect(tries).toEqual(["password"]);
+});
+
+// As EOS 4.29.7M does: its SSH server offers publickey and keyboard-interactive.
+test("a device that offers keyboard-interactive and not password gets the password at its question", async () => {
+    methods = ["publickey", "keyboard-interactive"];
+
+    expect(await login([])).toBeGreaterThan(0);
+    expect(answers).toEqual([["lab-pass"]]);
+    expect(tries).toEqual(["password", "keyboard-interactive"]);
+});
+
+test("once a refused key showed that the device doesn't offer password, only its question gets the password", async () => {
+    accepted = "";
+    methods = ["publickey", "keyboard-interactive"];
+
+    expect(await login([mine.public])).toBe(1);
+    expect(tries).toEqual(["key mine", "keyboard-interactive"]);
+});
+
+test("OpenSSH's empty last round, which asks nothing, does not stop the login", async () => {
+    methods = ["publickey", "keyboard-interactive"];
+    rounds = [[{ prompt: "Password: ", echo: false }], []];
+
+    await login([]);
+    expect(answers).toEqual([["lab-pass"], []]);
+});
+
+/** A login the device must refuse, with the error it gives. */
+const refusal = (password: () => string) =>
+    Ssh.retrying(() => Ssh.connect({ host: "127.0.0.1", port, user: "netops", password })).then(
+        () => "logged in",
+        (error: unknown) => (error as Error).message
+    );
+
+test("a device that offers both methods gets a wrong password once, never again at its question", async () => {
+    methods = ["publickey", "password", "keyboard-interactive"];
+
+    expect(await refusal(() => "wrong")).toContain("The device offers publickey and password and keyboard-interactive:");
+    expect(tries).toEqual(["password"]);
+    expect(answers).toEqual([]);
+});
+
+test("a password refused at the device's question is not tried again", async () => {
+    methods = ["publickey", "keyboard-interactive"];
+
+    expect(await refusal(() => "wrong")).toBe(
+        "127.0.0.1 refused the login of netops with the password. The device offers publickey and keyboard-interactive: check the user's password and ssh_keys, and the methods the device's SSH server allows"
+    );
+    expect(tries).toEqual(["password", "keyboard-interactive"]);
+    expect(answers).toEqual([["wrong"]]);
+});
+
+test("a question other than one hidden one for the password never gets it", async () => {
+    methods = ["publickey", "keyboard-interactive"];
+    const unknown: Prompt[][] = [
+        [{ prompt: "Password: ", echo: true }],
+        [{ prompt: "Verification code: ", echo: false }],
+        [{ prompt: "New password: ", echo: false }],
+        [
+            { prompt: "Password: ", echo: false },
+            { prompt: "Token: ", echo: false },
+        ],
+    ];
+
+    for (const questions of unknown) {
+        tries = [];
+        rounds = [questions];
+        const asked = questions.map((question) => JSON.stringify(question.prompt.trim())).join(" and ");
+
+        expect(await refusal(() => "lab-pass")).toBe(
+            `127.0.0.1 asked ${asked} at the login of netops. Circuit answers only one hidden question for the password, so this got no answer: let the device ask for the password alone, or give the user ssh_keys`
+        );
+        expect(tries).toEqual(["password", "keyboard-interactive"]);
+    }
+    expect(answers).toEqual([]);
+});
+
+test("a second question after the password gets no answer", async () => {
+    methods = ["publickey", "keyboard-interactive"];
+    rounds = [[{ prompt: "Password: ", echo: false }], [{ prompt: "Password: ", echo: false }]];
+
+    expect(await refusal(() => "lab-pass")).toBe(
+        '127.0.0.1 took the password of netops and then asked "Password:". Either the password is wrong, or the device wants a second factor, which Circuit can\'t answer'
+    );
+    expect(answers).toEqual([["lab-pass"]]);
 });
 
 test("a first login adds the device's host key to known_hosts, private, says so once, and the next login checks it", async () => {
