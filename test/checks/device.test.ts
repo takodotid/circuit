@@ -320,6 +320,18 @@ test("OSPF areas, timers, and keys are checked, and a border router without a de
     ]);
 });
 
+test("an incorrect hello interval gives only its own error, and no advice made from it", () => {
+    const interfaces = { uplink: { hello_interval: 0 }, management: { hello_interval: 0, dead_interval: 40 } };
+    const device: Device = { ...router, routing: { ...router.routing, ospf: { areas: { "0.0.0.0": { interfaces } } } } };
+
+    const found = Checks.run([device], undefined).filter(({ message }) => message.startsWith("routing.ospf"));
+    expect(found.map(({ message }) => message)).toEqual(
+        ["uplink", "management"].map(
+            (name) => `routing.ospf.areas.0.0.0.0.interfaces.${name}.hello_interval is 0: write a whole number of seconds from 1 to 65535`
+        )
+    );
+});
+
 // RFC 2328: a range is on a border router (section 3.5), and a priority where a DR is elected (section 9.4). An NBMA or a point-to-multipoint link has neighbors (Appendix C.5 and C.6).
 test("OSPF ranges, priorities, and neighbors are checked", () => {
     const device: Device = {
