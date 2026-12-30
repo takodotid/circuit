@@ -1,6 +1,7 @@
 import type { Device } from "../../model";
 import { Derive } from "../../core/derive";
 import type { Plan, Step } from "../platform";
+import { FortiOsLags } from "./lags";
 import { FortiOsNames } from "./names";
 import { FortiOsQos } from "./qos";
 import { FortiOsNode, FortiOsTree } from "./tree";
@@ -157,7 +158,8 @@ export class FortiOsVdoms {
 
         const admins = (step: Step) => step.title.startsWith(FortiOsVdoms.ADMINS);
         const inGlobal = (steps: Step[]) => steps.map((step) => inScope({ kind: "global" }, step));
-        const added = globalPlan.steps.filter((step) => !removal(step));
+        const portsOfDeletedLag = (step: Step) => step.title === FortiOsLags.FREED_PORTS;
+        const added = globalPlan.steps.filter((step) => !removal(step) && !portsOfDeletedLag(step));
         const removed = globalPlan.steps.filter(removal);
 
         return {
@@ -171,6 +173,7 @@ export class FortiOsVdoms {
                 ...vdomRemoved,
                 ...inGlobal(added.filter(admins)),
                 ...inGlobal(removed.filter((step) => !admins(step))),
+                ...inGlobal(globalPlan.steps.filter(portsOfDeletedLag)),
             ],
         };
     }
