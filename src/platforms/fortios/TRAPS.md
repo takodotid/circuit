@@ -34,7 +34,7 @@ We saw this behavior on a FortiGate 3700D with FortiOS 6.2.2, without a license.
     - If the speed of a port changes, the port goes out of its aggregate and joins it again.
     - If an aggregate keeps some of its ports, the other ports go out first.
     - If you remove an aggregate and its ports join a different one, Circuit deletes it first, together with the objects that refer to it. Circuit does the same for an aggregate that stays but keeps none of its ports. The next entry gives the exception.
-    - If you remove an aggregate and its ports join no other one, Circuit deletes it after the objects that contain its name. Circuit changes its ports after that, also on a device with VDOMs. Circuit 1.7.0 and earlier versions sent the changes of the ports first when the device had VDOMs, and the device rejected `set icmp-send-redirect`.
+    - If you remove an aggregate and its ports join no other one, Circuit deletes it after the objects that contain its name. Circuit changes its ports after that, also on a device with VDOMs. Circuit 1.7.0 and earlier versions sent the changes of the ports first when the device had VDOMs, and the device rejected `set icmp-send-redirect`. On 2026-12-31, the device accepted the corrected sequence.
 - The device accepted a change of all the members of an aggregate in two applies. The first `set member` had the new members and one previous member. The second `set member` did not have the previous member.
     - The VLAN interfaces of the aggregate, and the objects that use them, stayed.
     - We tried to delete the aggregate and create it again. The device rejected this, because a route or a policy used its VLAN interfaces. We did not keep the error.
