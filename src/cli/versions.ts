@@ -79,14 +79,6 @@ export class Versions {
         const path = Versions.path(version);
         if (existsSync(path)) return path;
 
-        if (
-            Ui.interactive &&
-            !(await Ui.confirm(`This project uses Circuit ${version}, but this computer does not have that version. Download it?`, true))
-        )
-            Ui.fail(
-                `The command did not run, because this project uses Circuit ${version}. To use a different version, run \`circuit update\`.`
-            );
-
         const bytes = await Ui.step(`Download Circuit ${version}`, () => Releases.fetchBinary(version));
         mkdirSync(join(path, ".."), { recursive: true });
         writeFileSync(`${path}.part`, bytes);
@@ -116,7 +108,23 @@ export class Versions {
         const binary = await Versions.ensure(pinned);
         const result = spawnSync(binary, argv, { stdio: "inherit", env: { ...process.env, [Versions.RUNNING]: "1" } });
         if (result.error) Ui.fail(`Circuit ${pinned} did not start: ${result.error.message}`);
+        await Versions.notify(pinned);
         process.exit(result.status ?? 1);
+    }
+
+    /** The message comes after the output of the command, and it is not a question. */
+    static async notify(current: string): Promise<void> {
+        if (!process.stderr.isTTY || process.env.CI) return;
+
+        const [{ latest }, { advisories }] = await Promise.all([Releases.latest(), Releases.advisories()]);
+        const target = latest && Releases.target(latest, current);
+        if (!target || Releases.compare(target, current) <= 0 || Releases.affecting(advisories, target).length) return;
+
+        Ui.box([
+            `An update is available for this project: ${Ui.dim(current)} → ${Ui.green(target)}`,
+            `The changes are at ${Releases.NOTES}/v${target}`,
+            `To update the project, run: ${Ui.bold("circuit update")}`,
+        ]);
     }
 
     static started(): boolean {

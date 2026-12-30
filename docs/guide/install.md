@@ -91,7 +91,7 @@ After you clone a project of your team, run the install command one time in that
 
 Each project keeps the version of Circuit that it uses, such as `1.0.0`, in `.circuit/version`. Commit this file. All commands in the project then run that version.
 
-If a version is not on your computer, Circuit shows a question before it downloads the version. Circuit keeps one copy of each version in `~/.circuit/versions/`. `circuit update` removes the versions that no project uses.
+If a version is not on your computer, Circuit downloads it without a question. Circuit keeps one copy of each version in `~/.circuit/versions/`. `circuit update` removes the versions that no project uses.
 
 ## Full install
 
@@ -130,6 +130,18 @@ In a project, Circuit shows a maximum of five newer versions, with the newest ve
 The commit gives the new version to your team. `circuit update` does not move a project to a new major version. For example, a project on 1.x stays on 1.x.
 
 The app also updates automatically before each command, thus you do not usually need `circuit update --app`. This update does not change the version of your projects.
+
+If a project uses an older version, Circuit shows a message after the output of the command. The message is not a question, and the project keeps its version until you run `circuit update`:
+
+```
+╭─────────────────────────────────────────────────────────────────────────────╮
+│ An update is available for this project: 1.6.2 → 1.6.3                      │
+│ The changes are at https://github.com/takodotid/circuit/releases/tag/v1.6.3 │
+│ To update the project, run: circuit update                                  │
+╰─────────────────────────────────────────────────────────────────────────────╯
+```
+
+Circuit does not show the message in CI, or when its error output goes to a file. If the version of the project has a security problem, the command does not run until you update the project.
 
 If a package manager installed Circuit, Circuit does not update the app. When there is a newer version, Circuit shows the command that installs it.
 

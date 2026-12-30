@@ -273,6 +273,14 @@ export class Ui {
         ].join("\n");
     }
 
+    /** The output of a command can go to a file, thus this message goes to the error stream. */
+    static box(lines: readonly string[]): void {
+        const width = Math.max(...lines.map(Ui.width));
+        const edge = "─".repeat(width + 2);
+        const rows = lines.map((line) => `│ ${line}${" ".repeat(width - Ui.width(line))} │`);
+        console.error(["", `╭${edge}╮`, ...rows, `╰${edge}╯`].join("\n"));
+    }
+
     static readonly LOGO = [
         " ▄██████▄   ██  ███████▄    ▄██████▄   ██     ██  ██  ████████",
         "███    ███  ██  ██    ███  ███    ███  ██     ██  ██     ██",

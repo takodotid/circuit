@@ -20,6 +20,7 @@ export class Releases {
     static readonly REGISTRY = "https://registry.npmjs.org";
     static readonly PACKAGE = "@takodotid/circuit";
     static readonly DOWNLOADS = "https://github.com/takodotid/circuit/releases/download";
+    static readonly NOTES = "https://github.com/takodotid/circuit/releases/tag";
 
     private static readonly FRESH_SECONDS = 30;
     private static readonly TIMEOUT_MS = 3000;
