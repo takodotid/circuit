@@ -205,3 +205,39 @@ test("a switch on another release is refused before its configuration is read", 
 
     release = "4.29.7M";
 }, 30_000);
+
+test("a space in the community of an SNMP trap stops the apply before it logs in", async () => {
+    process.env.LAB_TRAP_COMMUNITY = "two words";
+    const traps = [{ address: "192.0.2.97", community: { secret: "LAB_TRAP_COMMUNITY" } }];
+    const target = { ...device, monitoring: { snmp: { traps } } } as Device;
+    const before = accepting.shellLines.length;
+
+    try {
+        const plan = platform.plan(platform.render(target), "", options);
+        await expect(platform.apply(target, [target], plan, options)).rejects.toThrow("the secret LAB_TRAP_COMMUNITY holds a character");
+        expect(accepting.shellLines.length).toBe(before);
+    } finally {
+        delete process.env.LAB_TRAP_COMMUNITY;
+    }
+});
+
+test("the error of a refused line holds no word of its secret", async () => {
+    process.env.LAB_BGP_PASSWORD = "first second";
+    const fake = eos("neighbor 198.51.100.0 password 0 first second");
+    const neighbors = { peer: { address: "198.51.100.0", remote_as: 64511, password: { secret: "LAB_BGP_PASSWORD" } } };
+    const target = {
+        ...device,
+        connection: { ...device.connection, port: await fake.listen() },
+        routing: { bgp: { asn: 64500, router_id: "192.0.2.1", neighbors } },
+    } as Device;
+
+    try {
+        const plan = platform.plan(platform.render(target), "", options);
+        await expect(platform.apply(target, [target], plan, options)).rejects.toThrow(
+            /^neighbor 198\.51\.100\.0 password 0 <redacted>\n {4}device said: % Invalid input$/
+        );
+    } finally {
+        delete process.env.LAB_BGP_PASSWORD;
+        fake.close();
+    }
+}, 60_000);

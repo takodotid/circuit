@@ -80,7 +80,7 @@ export class Eos extends Platform {
     ];
 
     /** A secret sent as one word, an SNMP community or a server's key, may hold no space. */
-    private static readonly ONE_WORD = /^(snmp-server community |(tacacs|radius)-server host )/;
+    private static readonly ONE_WORD = /^(snmp-server (community|host) |(tacacs|radius)-server host )/;
 
     /** What `show ip route summary` says of the routing model that runs, which changes only at a reload. */
     private static readonly OPERATING_MODEL = /Operating routing protocol model: (\S+)/;
@@ -252,7 +252,7 @@ export class Eos extends Platform {
     private static async expectAccepted(shell: ConsoleShell, line: string, timeout = Eos.COMMAND_TIMEOUT_MS): Promise<void> {
         const answer = await shell.run(line, timeout);
         const refusal = Eos.REFUSED.exec(answer);
-        if (refusal) throw new Error(`${Secrets.scrub(Eos.hideKeys(line))}\n    device said: ${refusal[0].slice(0, Eos.ANSWER_CHARS)}`);
+        if (refusal) throw new Error(`${Eos.hideKeys(Secrets.scrub(line))}\n    device said: ${refusal[0].slice(0, Eos.ANSWER_CHARS)}`);
     }
 
     /** A line with its secrets: a user's password as its SHA-512 crypt hash, any other secret as text it can hold. */
@@ -268,7 +268,7 @@ export class Eos extends Platform {
             const value = Secrets.valueOf(reference);
             if (Eos.UNSENDABLE.test(value) || (Eos.ONE_WORD.test(line.trim()) && /\s/.test(value)))
                 throw new Error(
-                    `the secret ${reference} holds a character the EOS CLI can't take there: a ? or a line break, or a space in an SNMP community`
+                    `the secret ${reference} holds a character the EOS CLI can't take there: a ? or a line break, or a space in an SNMP community or a server's key`
                 );
             return value;
         });
