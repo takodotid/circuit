@@ -107,7 +107,7 @@ Circuit refuses any command that could change the device, and any command of mor
 | RouterOS     | `print`, `monitor`, `ping`, `traceroute`, `torch`, `export`, and the like        |
 | VRP          | `display ...`                                                                    |
 | Raisecom ROS | `show ...`                                                                       |
-| Junos        | `show ...`                                                                       |
+| Junos        | `show ...`, and [`show` on the PFE](/reference/junos#reading-the-pfe)            |
 | FortiOS      | `show ...`, `get ...`, and read-only `diagnose` / `execute`, like `execute ping` |
 | EOS          | `show ...`, with filters that only print, like `\| include` and `\| json`        |
 

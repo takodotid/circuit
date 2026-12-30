@@ -87,6 +87,14 @@ export class Junos extends Platform {
 
     private static readonly READS = /^show\s/;
 
+    /**
+     * One `show` command of the packet forwarding engine (PFE), and pipes that only print. The PFE's own shell also takes commands that change the hardware, so this is an allow list.
+     *
+     * Its words can hold no quote, `;`, `|`, `&`, `$`, backslash, or line break, so nothing ends the quotes early or starts a second command.
+     */
+    private static readonly PFE_SHOW =
+        /^request pfe execute target fpc\d{1,2} command "show(?: [\w.:/-]+)+"(?: \| (?:no-more|count|(?:match|except|find) [\w.:/-]+))*$/;
+
     private static readonly TESTED: readonly TestedFeature[] = [
         "bfd-timers",
         "static-route-bfd",
@@ -604,7 +612,7 @@ export class Junos extends Platform {
     }
 
     override readOnly(command: string): boolean {
-        return Junos.READS.test(command);
+        return Junos.READS.test(command) || Junos.PFE_SHOW.test(command);
     }
 
     /** Over SSH, each command runs on its own, as the read does. */
