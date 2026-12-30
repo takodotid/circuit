@@ -76,6 +76,11 @@ test("the description of a page is the start of its first paragraph", () => {
     expect(cut).toEndWith("word...");
 });
 
+test("a page of fields has no edit link, because its text comes from src/config/", () => {
+    const template = read("docs/reference/fields/[group].md");
+    expect(template).toStartWith("---\neditLink: false\n---\n");
+});
+
 test("each group of fields has a page, and no table has the same row two times", () => {
     const pages: { params: { group: string }; content: string }[] = Fields.pages();
     expect(Fields.SIDEBAR.map(({ link }: { link: string }) => link)).toEqual(
