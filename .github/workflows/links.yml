@@ -10,6 +10,10 @@ on:
 permissions:
     contents: read
 
+concurrency:
+    group: links-${{ github.event_name }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
     links:
         runs-on: ubuntu-latest
@@ -35,6 +39,7 @@ jobs:
                       --fallback-extensions html
                       --exclude-private --exclude-loopback --exclude-link-local
                       --exclude '^https://circuit\.tako\.id/'
+                      --exclude '^https://github\.com/takodotid/circuit/edit/'
                       --exclude '^https://www\.npmjs\.com/'
                       --exclude '^https://www\.cisco\.com/'
                       --exclude '^https?://(192\.0\.2|198\.51\.100|203\.0\.113)\.'

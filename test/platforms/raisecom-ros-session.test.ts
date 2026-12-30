@@ -2,14 +2,28 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
 import { RaisecomRos } from "../../src/platforms/raisecom-ros/index";
-import { SerialConsole } from "../../src/transport/console";
+import { ConsoleShell, SerialConsole } from "../../src/transport/console";
 import { Ssh } from "../../src/transport/ssh";
 import { Fixtures } from "../fixtures";
 import { FakeSshDevice } from "./fake-ssh";
+import { shortWaits } from "./short-waits";
 
 const coreSwitch = Fixtures.device("platforms--example-core-switch");
 const platform = Platforms.get("raisecom-ros");
 let device: Device;
+let restoreWaits: (() => void)[] = [];
+
+const PAUSE_IN_CONFIGURATION_MS = 150;
+const SHORT_WAITS = {
+    DRAIN_SETTLE_MS: 50,
+    SETTLE_MS: 50,
+    VERSION_SETTLE_MS: 50,
+    LINE_SETTLE_MS: 50,
+    WRITE_SETTLE_MS: 50,
+    DUMP_QUIET_MS: 400,
+    COMMAND_TIMEOUT_MS: 1000,
+    LOGIN_TIMEOUT_MS: 300,
+};
 
 const fake = new FakeSshDevice(
     "operator",
@@ -26,7 +40,7 @@ const fake = new FakeSshDevice(
         return {
             parts: [
                 { text: config.slice(0, half), after: 0 },
-                { text: config.slice(half), after: 8000 },
+                { text: config.slice(half), after: PAUSE_IN_CONFIGURATION_MS },
             ],
         };
     },
@@ -50,12 +64,19 @@ const tooFast = new FakeSshDevice(
 let tooFastPort = 0;
 
 beforeAll(async () => {
+    restoreWaits = [
+        shortWaits(RaisecomRos, SHORT_WAITS),
+        shortWaits(Ssh, { SETTLE_MS: 50, BANNER_SETTLE_MS: 50 }),
+        shortWaits(ConsoleShell, { SETTLE: 50 }),
+        shortWaits(SerialConsole, { SILENCE_MS: 20, LOGIN_SILENCE_MS: 20 }),
+    ];
     process.env.EXAMPLE_OPERATOR_PASSWORD = FakeSshDevice.PASSWORD;
     device = { ...coreSwitch, connection: { host: "127.0.0.1", port: await fake.listen(), user: "operator" } };
     tooFastPort = await tooFast.listen();
 });
 
 afterAll(() => {
+    for (const restore of restoreWaits) restore();
     delete process.env.EXAMPLE_OPERATOR_PASSWORD;
     fake.close();
     tooFast.close();
@@ -79,36 +100,22 @@ test("a rate above the port speed stops the apply, also when the answer of the s
     );
 }, 60_000);
 
-const SHORT_WAITS = {
-    DRAIN_SETTLE_MS: 50,
-    SETTLE_MS: 50,
-    VERSION_SETTLE_MS: 50,
-    LINE_SETTLE_MS: 50,
-    WRITE_SETTLE_MS: 50,
-    DUMP_QUIET_MS: 300,
-    COMMAND_TIMEOUT_MS: 1000,
-    LOGIN_TIMEOUT_MS: 300,
-};
-
 async function onSwitch<T>(
     answer: (command: string) => string,
     use: (target: Device, fake: FakeSshDevice) => Promise<T>,
     prompt = () => "\r\nexample-core-switch#",
     banner = "\r\nexample-core-switch#"
 ): Promise<T> {
-    const waits = Object.fromEntries(Object.keys(SHORT_WAITS).map((name) => [name, Reflect.get(RaisecomRos, name)]));
     const version = "Raisecom Operating System Software\r\nROS Version 6.5.2\r\n";
     const switchOf = new FakeSshDevice("operator", (command) => answer(command) || (command === "show version" ? version : ""), {
         banner,
         prompt,
     });
     const port = await switchOf.listen();
-    Object.assign(RaisecomRos, SHORT_WAITS);
 
     try {
         return await use({ ...coreSwitch, connection: { host: "127.0.0.1", port, user: "operator" } }, switchOf);
     } finally {
-        Object.assign(RaisecomRos, waits);
         switchOf.close();
     }
 }
@@ -325,10 +332,6 @@ test("Circuit applies a plan through the console, and logs out and in again befo
             closed++;
         },
     });
-    const waits = Object.fromEntries(["SILENCE_MS", "LOGIN_SILENCE_MS"].map((name) => [name, Reflect.get(SerialConsole, name)]));
-    const switchWaits = Object.fromEntries(Object.keys(SHORT_WAITS).map((name) => [name, Reflect.get(RaisecomRos, name)]));
-    Object.assign(SerialConsole, { SILENCE_MS: 20, LOGIN_SILENCE_MS: 20 });
-    Object.assign(RaisecomRos, SHORT_WAITS);
 
     try {
         const port = { port: "/dev/ttyUSB0", baud: 9600 };
@@ -358,7 +361,5 @@ test("Circuit applies a plan through the console, and logs out and in again befo
         expect(closed).toBe(2);
     } finally {
         opening.mockRestore();
-        Object.assign(SerialConsole, waits);
-        Object.assign(RaisecomRos, switchWaits);
     }
 }, 60_000);

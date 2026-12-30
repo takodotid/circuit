@@ -9,9 +9,7 @@ const changed = spawnSync("git", ["status", "--porcelain"], { cwd: root, encodin
 if (!changed) process.exit(0);
 
 const checks: [name: string, command: string[]][] = [
-    ["type", ["bun", "run", "typecheck"]],
-    ["lint", ["bun", "run", "lint"]],
-    ["format", ["bun", "run", "format:check"]],
+    ["static", ["bun", "scripts/check.ts", "typecheck", "lint", "format"]],
     ["repo", ["bun", "test", "test/repo.test.ts"]],
 ];
 

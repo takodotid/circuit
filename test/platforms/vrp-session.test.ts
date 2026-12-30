@@ -2,13 +2,14 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Vrp } from "../../src/platforms/vrp/index";
 import { Fixtures } from "../fixtures";
+import { Ssh } from "../../src/transport/ssh";
 import { FakeSshDevice } from "./fake-ssh";
 import { shortWaits } from "./short-waits";
 
 const platform = new Vrp();
 const switchDevice = Fixtures.device("platforms--example-switch");
 let device: Device;
-let restoreWaits = () => {};
+let restoreWaits: (() => void)[] = [];
 
 const SHORT_WAITS = {
     PROMPT_SETTLE_MS: 50,
@@ -50,14 +51,14 @@ function applied(...send: string[]): Promise<void> {
 }
 
 beforeAll(async () => {
-    restoreWaits = shortWaits(Vrp, SHORT_WAITS);
+    restoreWaits = [shortWaits(Vrp, SHORT_WAITS), shortWaits(Ssh, { SETTLE_MS: 50, BANNER_SETTLE_MS: 50 })];
     process.env.VRP_TEST_SNMP_KEY = "snmp-test-key";
     process.env.EXAMPLE_OPERATOR_PASSWORD = FakeSshDevice.PASSWORD;
     device = { ...switchDevice, connection: { host: "127.0.0.1", port: await fake.listen(), user: "operator" } };
 });
 
 afterAll(() => {
-    restoreWaits();
+    for (const restore of restoreWaits) restore();
     delete process.env.VRP_TEST_SNMP_KEY;
     delete process.env.EXAMPLE_OPERATOR_PASSWORD;
     fake.close();

@@ -1690,7 +1690,7 @@ If a decision states that a function is not available "at this time", a newer de
 
 - **91.** Prettier formats the repo of Circuit (`prettier.config.mjs`). `circuit fmt` formats a project, with the style from its `.editorconfig`.
 - **107.** The instructions for agents are in `AGENTS.md`, the `agents.md` standard. There is no `CLAUDE.md`. A folder with special rules, such as `src/platforms/` or `docs/`, has a separate `AGENTS.md`.
-- **108.** Tools check the rules of the repo, because a text alone does not stop an error. The pre-commit hook, CI, and a Claude Code Stop hook run these tools:
+- **108.** Tools check the rules of the repo, because a text alone does not stop an error. The pre-commit hook, CI, and a Claude Code Stop hook run these tools with `scripts/check.ts`:
     - Oxlint with type-aware rules (code, and deprecated APIs)
     - `scripts/text/` (Simplified Technical English and comments)
     - Vale (the vocabulary and the style of the docs)
@@ -1707,3 +1707,6 @@ If a decision states that a function is not available "at this time", a newer de
 - **320.** A rule of this repo is a lint rule, a type, or a test. A document contains a rule only if no program can check it. No comment disables a check. If a check and the code do not agree, correct one of them.
 - **321.** A comment is one short sentence above a declaration, and it tells the purpose of the code. A function has no comment in its body. A file has a maximum of one comment for each 50 lines. The documentation of the fields in `src/config/` is not a comment, because users read it. A fact about a device or a different system goes in `TRAPS.md`.
 - **323.** The tests run a minimum of 95% of the lines and 90% of the functions of each TypeScript file in `src/`. `bun run test` measures each file and shows the lines that no test runs. The limit is not 100%, because some lines run only on Windows, or only after an error of the file system. Bun does not measure a Vue component.
+- **325.** `scripts/check.ts` runs the checks of the repo at the same time, and then the tests. The memory of the computer sets the number of checks, because each check uses approximately 0.5 GB. It keeps the state of the files for each check that passed. If the files, the packages, and Bun are the same, it does not run that check again. In CI, it always runs all checks.
+
+    When a pull request passed with the same files, the push to `main` does not run the checks again. A new commit on a pull request stops the previous run.

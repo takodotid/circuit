@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EditorTypes } from "../../src/cli/editor-types";
 import { Project } from "../../src/project";
 import type { ProjectRead } from "../../src/project";
+import { COMPILER_TIMEOUT_MS, COMPILERS, compilerErrors } from "../compiler";
 import { Fixtures } from "../fixtures";
 
-const COMPILER_TIMEOUT_MS = 30_000;
 const folder = mkdtempSync(join(tmpdir(), "circuit-examples-"));
 let read: ProjectRead;
 
@@ -42,16 +41,10 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
-for (const [version, tsc] of [
-    ["7", join(import.meta.dir, "..", "..", "node_modules", "typescript", "bin", "tsc")],
-    ["6", join(import.meta.dir, "..", "..", "node_modules", "typescript-6", "bin", "tsc")],
-] as const) {
+for (const compiler of Object.keys(COMPILERS) as (keyof typeof COMPILERS)[]) {
     test(
-        `all devices agree with the types of the editor, in TypeScript ${version}`,
-        () => {
-            const run = spawnSync("bun", [tsc, "--noEmit", "-p", folder], { encoding: "utf8" });
-            expect(run.stdout + run.stderr).toBe("");
-        },
+        `all devices agree with the types of the editor, in ${compiler}`,
+        () => expect(compilerErrors(compiler, [folder])).toBe(""),
         COMPILER_TIMEOUT_MS
     );
 }

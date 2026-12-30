@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { generated } from "./editor-types";
+import { generated, writeIfChanged } from "./editor-types";
 
 const root = join(import.meta.dir, "..");
 
@@ -14,10 +14,7 @@ const TARGET_OF_RELEASE_FILE: Record<string, string> = {
     "circuit-windows-x64.exe": "bun-windows-x64-baseline",
 };
 
-writeFileSync(join(root, "src", "cli", "editor-types.generated.ts"), generated());
-
-const studio = spawnSync("bun", ["scripts/studio.ts"], { cwd: root, stdio: "inherit" });
-if (studio.status !== 0) process.exit(studio.status ?? 1);
+writeIfChanged(join(root, "src", "cli", "editor-types.generated.ts"), generated());
 
 function compile(outfile: string, target?: string): void {
     const build = spawnSync(

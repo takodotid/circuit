@@ -1,10 +1,5 @@
-bun run lint
-bun run format:check
 if git diff --cached --name-only | grep -qvE '\.md$'; then
-    bun run typecheck
-fi
-if git diff --cached --name-only | grep -qvE '^docs/|\.md$'; then
-    bun run test
+    bun run check
 else
-    bun run editor-types && bun test test/docs.test.ts test/repo.test.ts
+    bun scripts/check.ts lint format && bun test test/docs.test.ts test/repo.test.ts test/website.test.ts
 fi

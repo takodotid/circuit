@@ -1,5 +1,4 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,13 +6,12 @@ import { Migrate } from "../../src/cli/migrate";
 import { OnePassword } from "../../src/core/one-password";
 import { SecretsFile } from "../../src/core/secrets-file";
 import { Project } from "../../src/project";
+import { COMPILER_TIMEOUT_MS, COMPILERS, compilerErrors } from "../compiler";
 import { Fixtures } from "../fixtures";
 import type { Answer } from "./terminal";
 import { circuit, newFolder, removeFolders } from "./terminal";
 
 const parent = mkdtempSync(join(tmpdir(), "circuit-migrate-"));
-const root = join(import.meta.dir, "..", "..");
-const SLOW_COMPILER_MS = 30_000;
 
 const examples = new Map<string, string[]>();
 for (const name of Fixtures.names()) {
@@ -51,22 +49,19 @@ test("each example has a project after `circuit migrate`", () => {
     expect(readdirSync(parent).sort()).toEqual([...examples.keys()].sort());
 });
 
+for (const compiler of Object.keys(COMPILERS) as (keyof typeof COMPILERS)[]) {
+    test(
+        `${compiler} accepts all projects with the editor types`,
+        () => {
+            const projects = [...examples.keys()].map((example) => join(parent, example));
+            expect(compilerErrors(compiler, projects)).toBe("");
+        },
+        COMPILER_TIMEOUT_MS
+    );
+}
+
 describe.each([...examples.keys()])("%s", (example) => {
     const folder = join(parent, example);
-
-    for (const [version, tsc] of [
-        ["7", join(root, "node_modules", "typescript", "bin", "tsc")],
-        ["6", join(root, "node_modules", "typescript-6", "bin", "tsc")],
-    ] as const) {
-        test(
-            `TypeScript ${version} accepts the project with the editor types`,
-            () => {
-                const run = spawnSync("bun", [tsc, "--noEmit", "-p", folder], { encoding: "utf8" });
-                expect(run.stdout + run.stderr).toBe("");
-            },
-            SLOW_COMPILER_MS
-        );
-    }
 
     test("Circuit reads the same devices as in the fixtures", async () => {
         const read = await Project.read(folder);

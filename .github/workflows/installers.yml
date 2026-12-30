@@ -100,7 +100,7 @@ jobs:
                   circuit update --app --confirm
                   test "$(circuit --version)" = "$NEWEST"
 
-            - name: The app updates before a command, and gives a warning when it is offline
+            - name: The app updates before a command, and gives a warning without a connection
               run: |
                   rm -f "$HOME/.local/bin/circuit"
                   CIRCUIT_VERSION=$OLDER CIRCUIT_NO_SETUP=1 sh "$GITHUB_WORKSPACE/docs/public/install"

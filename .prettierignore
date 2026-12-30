@@ -3,3 +3,4 @@ dist/
 test/fixtures/
 src/cli/editor-types.generated.ts
 src/studio/assets.generated.ts
+test/timings.json
