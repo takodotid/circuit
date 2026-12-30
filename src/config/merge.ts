@@ -245,7 +245,7 @@ export function resolve(value: unknown, path: string): unknown {
         if (isOrdered(path)) value = [...values];
         else if (MAP_LISTS.test(path) || values.some((v) => !isMap(v)))
             value = values.filter((v, i, all) => all.findIndex((o) => same(o, v)) === i);
-        else if (Array.isArray(value))
+        else if (Array.isArray(value) || path)
             try {
                 value = mergeAll(values, file, path);
             } catch (error) {
