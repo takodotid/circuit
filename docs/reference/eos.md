@@ -13,7 +13,7 @@ Arista EOS 4.29, tested on a DCS-7060CX-32S with EOS 4.29.7M. Write `platform: "
 - **The routing model must be multi-agent.** An apply stops on a switch that runs another one, until you reload the switch.
 - **A secret with a `?` or a line break stops the apply**, as the CLI would change it. A user's password may hold one.
 - **Version check.** `diff` and `apply` stop when the switch doesn't run EOS 4.29.
-- **SSH is not tested on a device yet.** Circuit was tested on EOS through the serial console.
+- **An apply over SSH is not tested on a device yet.** `diff` and `exec` are. Applies were tested through the serial console.
 - **A ✅ means the switch took the config and printed it back unchanged.** No LACP, VRRP, BGP, OSPF, IS-IS, or BFD session has run against a neighbor yet.
 
 ::: details How Circuit applies a config

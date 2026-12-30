@@ -102,7 +102,7 @@ Circuit logs in over SSH as `connection.user`. If that user has `ssh_keys`, Circ
 
 1. A key in your SSH agent, such as 1Password's or the system's (`SSH_AUTH_SOCK`).
 2. `~/.ssh/id_ed25519`, `id_ecdsa`, or `id_rsa`, if its `.pub` file is in `ssh_keys` and it has no passphrase.
-3. The user's password.
+3. The user's password. If the device doesn't take it directly but asks for it (`keyboard-interactive`), as EOS does, Circuit answers one hidden question for the password, and no other.
 
 Circuit offers only the keys in `ssh_keys`, because some devices lock an account after a few failed tries. If the device refuses the key, Circuit warns you and uses the password.
 
