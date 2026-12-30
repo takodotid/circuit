@@ -202,24 +202,11 @@ export class EosBgp {
         if (bgp.confederation) {
             lines.push(`bgp confederation identifier ${bgp.confederation.identifier}`);
             if (bgp.confederation.member_as.length)
-                lines.push(`bgp confederation peers ${EosBgp.runs(bgp.confederation.member_as).join(" ")}`);
+                lines.push(`bgp confederation peers ${EosNames.runs(bgp.confederation.member_as).join(" ")}`);
         }
 
         if (bgp.cluster_id !== undefined) lines.push(`bgp cluster-id ${bgp.cluster_id}`);
         return lines;
-    }
-
-    /** AS numbers in order, each run of consecutive ones as a range, as EOS prints them: 65002, 65003, and 65005 are `65002-65003 65005`. */
-    private static runs(numbers: readonly number[]): string[] {
-        const sorted = [...new Set(numbers)].sort((a, b) => a - b);
-        const runs: string[] = [];
-        for (let first = 0; first < sorted.length;) {
-            let last = first;
-            while (last + 1 < sorted.length && sorted[last + 1] === sorted[last]! + 1) last++;
-            runs.push(first === last ? `${sorted[first]}` : `${sorted[first]}-${sorted[last]}`);
-            first = last + 1;
-        }
-        return runs;
     }
 
     /** A peer group: its own settings, each session of it takes unless it states its own. Without a policy, a group denies every route. */

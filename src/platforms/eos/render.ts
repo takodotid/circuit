@@ -79,24 +79,6 @@ export class EosRender {
         return `${render.lines.join("\n")}\n`;
     }
 
-    /** VLAN IDs as EOS prints a list of them: in order, a run of three or more as a range. */
-    static vlanList(ids: readonly number[]): string {
-        const sorted = [...new Set(ids)].sort((a, b) => a - b);
-        const parts: string[] = [];
-
-        for (let i = 0; i < sorted.length;) {
-            let end = i;
-            while (end + 1 < sorted.length && sorted[end + 1] === sorted[end]! + 1) end++;
-            const first = sorted[i]!;
-            const last = sorted[end]!;
-            if (last - first >= 2) parts.push(`${first}-${last}`);
-            else parts.push(...sorted.slice(i, end + 1).map(String));
-            i = end + 1;
-        }
-
-        return parts.join(",");
-    }
-
     private line(text: string): void {
         this.lines.push(text);
     }
@@ -305,7 +287,7 @@ export class EosRender {
         // Untagged frames are in the native VLAN, VLAN 1 when none is set. When VLAN 1 is carried tagged, its frames stay tagged.
         if (native !== undefined && native !== EosRender.DEFAULT_VLAN) lines.push(`switchport trunk native vlan ${native}`);
         if (native === undefined && trunk.includes(EosRender.DEFAULT_VLAN)) lines.push("switchport trunk native vlan tag");
-        lines.push(`switchport trunk allowed vlan ${trunk.length ? EosRender.vlanList(trunk) : "none"}`, "switchport mode trunk");
+        lines.push(`switchport trunk allowed vlan ${trunk.length ? EosNames.runs(trunk).join(",") : "none"}`, "switchport mode trunk");
         return lines;
     }
 

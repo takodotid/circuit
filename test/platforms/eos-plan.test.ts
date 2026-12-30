@@ -100,6 +100,38 @@ test("a trunk that carries VLAN 1 keeps its frames tagged", () => {
     );
 });
 
+const trunks = {
+    ...lab,
+    switching: {
+        ...lab.switching,
+        vlans: { mgmt: { id: 99 }, prov: { id: 100 }, transit: { id: 1000 }, sync: { id: 1001 }, a: { id: 2000 }, b: { id: 2001 } },
+    },
+    interfaces: {
+        ethernet: {
+            "100g-1": { in_lag: "core" },
+            "100g-2": { trunk_vlans: ["b", "a", "sync", "transit", "prov", "mgmt"] },
+        },
+        lag: { core: { id: 7, trunk_vlans: ["mgmt", "transit", "sync"] } },
+    },
+} as Device;
+
+test("a trunk's consecutive VLANs render as EOS prints them, a run of two as a range already", () => {
+    expect(adapter.render(trunks)).toContain("   switchport trunk allowed vlan 99-100,1000-1001,2000-2001\n");
+    expect(adapter.render(trunks)).toContain("   switchport trunk allowed vlan 99,1000-1001\n");
+    expect(adapter.plan(adapter.render(trunks), printed(trunks), { secrets: false, rollback: 10 }).steps).toEqual([]);
+});
+
+test("a trunk's VLANs compare as a set, so the same VLANs written another way plan nothing, and one VLAN too many does", () => {
+    const shown = (list: string) => {
+        const current = printed(trunks).replace("99-100,1000-1001,2000-2001", list);
+        const { steps } = adapter.plan(adapter.render(trunks), current, { secrets: false, rollback: 10 });
+        return steps.flatMap((step) => step.show).filter((line) => !line.startsWith("="));
+    };
+
+    expect(shown("99,100,1000,1001,2000,2001")).toEqual([]);
+    expect(shown("99-101,1000-1001,2000-2001")).toEqual(["+ switchport trunk allowed vlan 99-100,1000-1001,2000-2001"]);
+});
+
 const withLag = {
     ...lab,
     switching: { ...lab.switching, lldp: { interfaces: ["core"] } },
