@@ -309,14 +309,15 @@ describe("the version of a project", () => {
         expect(ran()).toBe("project app validate 1\nproject app diff 1\n");
     });
 
-    test("is not downloaded if you do not agree", async () => {
+    test.skipIf(WINDOWS)("is downloaded without a question in a terminal, and the project keeps it", async () => {
         install();
         online({ program: program("project app") });
         const folder = project(MIDDLE);
-        const { output, exitCode } = await run(() => Versions.run(folder, ["validate"]), [false]);
-        expect(output).toContain(`? This project uses Circuit ${MIDDLE}, but this computer does not have that version. Download it?`);
-        expect(output).toContain(`The command did not run, because this project uses Circuit ${MIDDLE}.`);
-        expect(exitCode).toBe(1);
+        const { output, exitCode } = await run(() => Versions.run(folder, ["validate"]), []);
+        expect(output).toBe(`◇  Download Circuit ${MIDDLE}\n`);
+        expect(ran()).toBe("project app validate 1\n");
+        expect(Versions.pinned(folder)).toBe(MIDDLE);
+        expect(exitCode).toBe(0);
     });
 
     test("is this app if the versions are the same", async () => {
@@ -343,7 +344,7 @@ describe("the version of a project", () => {
         const versions = { [MIDDLE]: {}, [NEWER]: {} };
         online({ versions, advisories: [advisory(`<= ${MIDDLE}`)], program: program("new app") });
         const folder = project(MIDDLE);
-        const { output } = await run(() => Versions.run(folder, ["validate"]), [NEWER, true]);
+        const { output } = await run(() => Versions.run(folder, ["validate"]), [NEWER]);
         expect(output).toContain(`✔ This project uses Circuit ${NEWER}. Commit .circuit/version.`);
         expect(Versions.pinned(folder)).toBe(NEWER);
         expect(ran()).toBe(`new app setup ${folder} 1\nnew app validate 1\n`);
@@ -365,6 +366,61 @@ describe("the version of a project", () => {
         await run(async () => expect(await Versions.updateProject(folder, true)).toBe(VERSION));
         expect(ran()).toBe(`previous app setup ${folder} 1\n`);
         expect(Versions.pinned(folder)).toBe(VERSION);
+    });
+});
+
+describe("the message about a newer version", () => {
+    const { isTTY } = process.stderr;
+    const onTerminal = (work: () => unknown, environment: Record<string, string | undefined> = {}) =>
+        screen(work, [], { CIRCUIT_HOME: home, CIRCUIT_UPDATED: undefined, CIRCUIT_PINNED: undefined, CI: undefined, ...environment });
+    const older = () => {
+        const folder = newFolder({ "circuit.ts": "" });
+        Versions.pin(folder, MIDDLE);
+        return folder;
+    };
+
+    beforeEach(() => void Object.assign(process.stderr, { isTTY: true }));
+    afterEach(() => void Object.assign(process.stderr, { isTTY }));
+
+    test.skipIf(WINDOWS)("comes after the command, asks no question, and does not change the project", async () => {
+        install();
+        online({ tags: { latest: NEWER }, program: program("project app", 4) });
+        const folder = older();
+        const { output, exitCode } = await onTerminal(() => Versions.run(folder, ["validate"]));
+
+        expect(output.trim().split("\n")).toEqual([
+            `◇  Download Circuit ${MIDDLE}`,
+            "",
+            `╭${"─".repeat(79)}╮`,
+            `│ ${`An update is available for this project: ${MIDDLE} → ${NEWER}`.padEnd(77)} │`,
+            `│ The changes are at https://github.com/takodotid/circuit/releases/tag/v${NEWER} │`,
+            `│ ${"To update the project, run: circuit update".padEnd(77)} │`,
+            `╰${"─".repeat(79)}╯`,
+        ]);
+        expect(ran()).toBe("project app validate 1\n");
+        expect(Versions.pinned(folder)).toBe(MIDDLE);
+        expect(exitCode).toBe(4);
+    });
+
+    test("does not come for the newest version, or for a version with a security problem", async () => {
+        online({ tags: { latest: NEWER } });
+        expect((await onTerminal(() => Versions.notify(NEWER))).output).toBe("");
+
+        online({ tags: { latest: NEWER }, advisories: [advisory(`>= ${NEWER}`)] });
+        const later = () => Versions.notify(MIDDLE);
+        expect((await onTerminal(later, { CIRCUIT_HOME: newFolder() })).output).toBe("");
+    });
+
+    test("does not come in CI, in a file, or without a connection", async () => {
+        online({ tags: { latest: NEWER } });
+        expect((await onTerminal(() => Versions.notify(MIDDLE), { CI: "true" })).output).toBe("");
+
+        Object.assign(process.stderr, { isTTY: false });
+        expect((await onTerminal(() => Versions.notify(MIDDLE))).output).toBe("");
+
+        Object.assign(process.stderr, { isTTY: true });
+        offline();
+        expect((await onTerminal(() => Versions.notify(MIDDLE))).output).toBe("");
     });
 });
 

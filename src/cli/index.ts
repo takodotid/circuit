@@ -53,7 +53,7 @@ class Cli {
         if (command !== "uninstall" && !Versions.started() && !process.env.CIRCUIT_LOCAL) await Releases.check(argv);
 
         if (!Cli.MANAGER_COMMANDS.has(command ?? "")) {
-            Cli.runFullInstall(argv);
+            await Cli.runFullInstall(argv);
             const root = ProjectCommands.find();
             if (root) {
                 if (Installation.binary()) Versions.remember(root);
@@ -73,7 +73,7 @@ class Cli {
         await Remember.offer();
     }
 
-    private static runFullInstall(argv: string[]): void {
+    private static async runFullInstall(argv: string[]): Promise<void> {
         if (process.env.CIRCUIT_LOCAL || !Installation.binary()) return;
 
         const root = ProjectCommands.find();
@@ -85,6 +85,8 @@ class Cli {
             Ui.fail(
                 `This project runs Circuit ${Setup.pinned(root) ?? ""} with Bun, but Bun is not installed. Install Bun from https://bun.sh.`
             );
+        const packaged = Setup.pinned(root);
+        if (packaged) await Versions.notify(packaged.replace(/^[\^~]/, ""));
         process.exit(result.status ?? 1);
     }
 
