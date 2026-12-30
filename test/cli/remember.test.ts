@@ -55,6 +55,15 @@ describe("SecretsAgent", () => {
         expect(await SecretsAgent.ask({ op: "get" })).toBeUndefined();
     }, 15_000);
 
+    test("keeps every character of a long value, also one split over two chunks", async () => {
+        const value = `a${"é€".repeat(60_000)}`;
+        expect(await SecretsAgent.start(Date.now() + 60_000)).toBe(true);
+
+        await SecretsAgent.ask({ op: "put", values: { "op://Vault/Item/password": value } });
+        const answer = await SecretsAgent.ask({ op: "get" });
+        expect(answer?.values?.["op://Vault/Item/password"] === value).toBe(true);
+    }, 15_000);
+
     test("answers nothing to a program without its token", async () => {
         expect(await SecretsAgent.start(Date.now() + 60_000)).toBe(true);
         await SecretsAgent.ask({ op: "put", values: { "op://Vault/Item/password": "s3cret" } });
