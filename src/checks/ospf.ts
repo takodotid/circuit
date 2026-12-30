@@ -74,7 +74,7 @@ export class OspfChecks {
 
             for (const [name, settings] of Object.entries(area.interfaces)) {
                 const hello = settings?.hello_interval;
-                if (hello !== undefined && settings?.dead_interval === undefined)
+                if (hello !== undefined && OspfChecks.isInterval(hello) && settings?.dead_interval === undefined)
                     found.push(
                         warn(
                             `${where}.interfaces.${name} has hello_interval without dead_interval. Platforms differ in the dead interval they then use, and neighbors whose dead intervals differ never come up. Write dead_interval, such as ${hello * OspfChecks.DEAD_HELLOS}`
@@ -88,6 +88,10 @@ export class OspfChecks {
 
     private static within(value: number, min: number, max: number): boolean {
         return Number.isInteger(value) && value >= min && value <= max;
+    }
+
+    private static isInterval(seconds: number): boolean {
+        return OspfChecks.within(seconds, 1, OspfChecks.MAX_INTERVAL);
     }
 
     /** Each range is a prefix of a family OSPF runs, written once in its area, on a border router: a device in two areas or more. */
@@ -194,13 +198,13 @@ export class OspfChecks {
 
         for (const key of ["hello_interval", "dead_interval"] as const) {
             const seconds = settings[key];
-            if (seconds !== undefined && !OspfChecks.within(seconds, 1, OspfChecks.MAX_INTERVAL))
+            if (seconds !== undefined && !OspfChecks.isInterval(seconds))
                 report(`${at}.${key} is ${seconds}: write a whole number of seconds from 1 to ${OspfChecks.MAX_INTERVAL}`);
         }
 
         const hello = settings.hello_interval ?? OspfChecks.HELLO_INTERVAL;
         const dead = settings.dead_interval;
-        if (dead !== undefined && dead <= hello)
+        if (dead !== undefined && OspfChecks.isInterval(hello) && dead <= hello)
             report(
                 `${at}.dead_interval ${dead} is not more than hello_interval ${hello}, so a neighbor would go down between two hellos. Write ${hello * OspfChecks.DEAD_HELLOS}, four times hello_interval`
             );
