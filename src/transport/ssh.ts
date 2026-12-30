@@ -95,6 +95,8 @@ export class Ssh {
     static readonly LOGIN_TRIES = 4;
 
     private static readonly LOGIN_PAUSE_MS = 10_000;
+    private static readonly SETTLE_MS = 1500;
+    private static readonly BANNER_SETTLE_MS = 400;
 
     static loginPauseMs = Ssh.LOGIN_PAUSE_MS;
 
@@ -386,7 +388,12 @@ export class Ssh {
         });
     }
 
-    static readUntil(channel: ClientChannel, done: (output: string) => boolean, timeout: number, settle = 400): Promise<string> {
+    static readUntil(
+        channel: ClientChannel,
+        done: (output: string) => boolean,
+        timeout: number,
+        settle = Ssh.BANNER_SETTLE_MS
+    ): Promise<string> {
         return new Promise((resolve) => {
             let output = "";
             let finished = false;
@@ -410,7 +417,7 @@ export class Ssh {
         });
     }
 
-    static send(channel: ClientChannel, line: string, timeout = 20_000, settle = 1500): Promise<string> {
+    static send(channel: ClientChannel, line: string, timeout = 20_000, settle = Ssh.SETTLE_MS): Promise<string> {
         channel.write(`${line}\n`);
 
         return new Promise((resolve) => {

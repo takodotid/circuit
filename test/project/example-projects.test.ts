@@ -1,13 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Checks } from "../../src/checks";
 import { EditorTypes } from "../../src/cli/editor-types";
 import { Project } from "../../src/project";
+import { COMPILER_TIMEOUT_MS, COMPILERS, compilerErrors } from "../compiler";
 
-const COMPILER_TIMEOUT_MS = 30_000;
 const root = join(import.meta.dir, "..", "..");
 const examples = join(root, "examples");
 const scratch = mkdtempSync(join(tmpdir(), "circuit-example-projects-"));
@@ -20,20 +19,6 @@ for (const name of readdirSync(examples)) {
         cpSync(join(examples, name), folder, { recursive: true });
         EditorTypes.write(folder);
         writeFileSync(join(folder, "tsconfig.json"), EditorTypes.TSCONFIG);
-
-        for (const [version, tsc] of [
-            ["7", join(root, "node_modules", "typescript", "bin", "tsc")],
-            ["6", join(root, "node_modules", "typescript-6", "bin", "tsc")],
-        ] as const) {
-            test(
-                `the project agrees with the types of the editor, in TypeScript ${version}`,
-                () => {
-                    const run = spawnSync("bun", [tsc, "--noEmit", "-p", folder], { encoding: "utf8" });
-                    expect(run.stdout + run.stderr).toBe("");
-                },
-                COMPILER_TIMEOUT_MS
-            );
-        }
 
         test("circuit validate finds no problems", async () => {
             const read = await Project.read(folder);
@@ -57,18 +42,7 @@ describe("colocation with no tenant", () => {
     EditorTypes.write(folder);
     writeFileSync(join(folder, "tsconfig.json"), EditorTypes.TSCONFIG);
 
-    test(
-        "the project agrees with the types of the editor",
-        () => {
-            expect(withoutTerramix).not.toContain("terramix");
-
-            const run = spawnSync("bun", [join(root, "node_modules", "typescript", "bin", "tsc"), "--noEmit", "-p", folder], {
-                encoding: "utf8",
-            });
-            expect(run.stdout + run.stderr).toBe("");
-        },
-        COMPILER_TIMEOUT_MS
-    );
+    test("no file has the name of the tenant", () => expect(withoutTerramix).not.toContain("terramix"));
 
     test("circuit validate finds no problems", async () => {
         const read = await Project.read(folder);
@@ -91,19 +65,10 @@ describe("internet exchange with no member", () => {
     EditorTypes.write(folder);
     writeFileSync(join(folder, "tsconfig.json"), EditorTypes.TSCONFIG);
 
-    test(
-        "the project agrees with the types of the editor",
-        () => {
-            expect(withoutMembers).not.toContain("cloudflare");
-            expect(withoutMembers).not.toContain("google");
-
-            const run = spawnSync("bun", [join(root, "node_modules", "typescript", "bin", "tsc"), "--noEmit", "-p", folder], {
-                encoding: "utf8",
-            });
-            expect(run.stdout + run.stderr).toBe("");
-        },
-        COMPILER_TIMEOUT_MS
-    );
+    test("no file has the names of the members", () => {
+        expect(withoutMembers).not.toContain("cloudflare");
+        expect(withoutMembers).not.toContain("google");
+    });
 
     test("circuit validate finds no problems", async () => {
         const read = await Project.read(folder);
@@ -114,3 +79,15 @@ describe("internet exchange with no member", () => {
         expect(JSON.stringify(read.networks[0]!.devices)).not.toContain("Google, AS15169");
     });
 });
+
+for (const compiler of Object.keys(COMPILERS) as (keyof typeof COMPILERS)[]) {
+    test(
+        `all projects agree with the types of the editor, in ${compiler}`,
+        () => {
+            const projects = readdirSync(scratch).map((name) => join(scratch, name));
+            expect(projects).toHaveLength(readdirSync(examples).length + 2);
+            expect(compilerErrors(compiler, projects)).toBe("");
+        },
+        COMPILER_TIMEOUT_MS
+    );
+}

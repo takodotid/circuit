@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { FortiOs } from "../../src/platforms/fortios/index";
 import { Vrp } from "../../src/platforms/vrp/index";
 import { RouterOs } from "../../src/platforms/routeros/index";
@@ -8,6 +8,14 @@ import { Platforms } from "../../src/platforms";
 import { Checks } from "../../src/checks";
 import type { Device } from "../../src/model";
 import { Fixtures } from "../fixtures";
+import { shortWaits } from "./short-waits";
+
+let restoreWaits = () => {};
+
+beforeAll(() => {
+    restoreWaits = shortWaits(SerialConsole, { SILENCE_MS: 50, LOGIN_SILENCE_MS: 50 });
+});
+afterAll(() => restoreWaits());
 
 function fakeConsole(answers: Record<string, string | string[] | (() => string | string[])>) {
     const emitter = new EventEmitter();

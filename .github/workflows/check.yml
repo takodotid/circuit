@@ -8,9 +8,41 @@ on:
 permissions:
     contents: read
 
+concurrency:
+    group: check-${{ github.event_name }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-    check:
+    pull-request:
+        if: github.event_name == 'push'
         runs-on: ubuntu-latest
+        permissions:
+            checks: read
+            contents: read
+            pull-requests: read
+        outputs:
+            passed: ${{ steps.find.outputs.passed }}
+        steps:
+            - name: Find if the pull request of this commit passed with the same files
+              id: find
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  repo="repos/$GITHUB_REPOSITORY"
+                  head="$(gh api "$repo/commits/$GITHUB_SHA/pulls" --jq '.[0].head.sha // empty')"
+                  if [ -z "$head" ]; then echo "This commit has no pull request."; exit 0; fi
+                  files() { gh api "$repo/git/commits/$1" --jq .tree.sha; }
+                  result="$(gh api "$repo/commits/$head/check-runs?check_name=check&filter=latest" --jq '.check_runs[0].conclusion // empty')"
+                  if [ "$(files "$GITHUB_SHA")" = "$(files "$head")" ] && [ "$result" = success ]; then
+                      echo "The checks passed on $head, which has the same files."
+                      echo "passed=true" >> "$GITHUB_OUTPUT"
+                  fi
+
+    check:
+        needs: pull-request
+        if: ${{ !cancelled() && needs.pull-request.outputs.passed != 'true' }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
         steps:
             - name: Get the repository with all commits, for commitlint
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,6 +69,6 @@ jobs:
               run: for _ in 1 2 3; do bun run vale:install && exit 0; sleep 30; done; exit 1
             - name: Check the commit messages
               if: github.event_name == 'pull_request'
-              run: bunx commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.event.pull_request.head.sha }}
+              run: bunx --bun commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.event.pull_request.head.sha }}
             - name: Run all checks
               run: bun run check

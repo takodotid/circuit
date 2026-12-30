@@ -67,6 +67,7 @@ const SHORT_WAIT_MS = 50;
 const WAITS = [
     [ConsoleShell, "SETTLE"],
     [Eos, "BANNER_QUIET_MS"],
+    [Ssh, "BANNER_SETTLE_MS"],
 ] as const;
 const usualWaits = WAITS.map(([owner, name]) => [owner, name, Reflect.get(owner, name)] as const);
 

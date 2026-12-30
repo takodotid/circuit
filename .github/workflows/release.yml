@@ -58,7 +58,7 @@ jobs:
                   echo "The dist-tag of $version is $dist_tag."
 
             - name: Build the binary of each system and SHA256SUMS
-              run: bun scripts/build.ts --release
+              run: bun run studio && bun scripts/build.ts --release
             - name: Sign SHA256SUMS
               env:
                   RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}

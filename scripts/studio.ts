@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { extname, join, relative } from "node:path";
 import { build } from "vite";
+import { writeIfChanged } from "./editor-types";
 
 const root = join(import.meta.dir, "..");
 const out = join(root, "dist", "studio");
@@ -25,7 +26,7 @@ for (const file of (readdirSync(out, { recursive: true }) as string[]).sort()) {
     assets[relative(out, path).replaceAll("\\", "/")] = { type, body: readFileSync(path).toString("base64") };
 }
 
-writeFileSync(
+writeIfChanged(
     join(root, "src", "studio", "assets.generated.ts"),
     `// scripts/studio.ts wrote this file. Do not edit it.\n\nexport const STUDIO_ASSETS: Record<string, { type: string; body: string }> = ${JSON.stringify(assets)};\n`
 );

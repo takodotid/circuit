@@ -4,8 +4,17 @@ on:
     workflow_dispatch:
     workflow_call:
     pull_request:
+        paths: &website
+            - docs/**
+            - examples/**
+            - src/**
+            - scripts/**
+            - package.json
+            - bun.lock
+            - .github/workflows/pages.yml
     push:
         branches: [main]
+        paths: *website
 
 permissions:
     contents: read

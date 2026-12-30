@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const src = join(import.meta.dir, "..", "src");
@@ -24,4 +24,9 @@ export function generated(): string {
     return `// scripts/editor-types.ts wrote this file. Do not edit it.\n\nexport const EDITOR_FILES: Record<string, string> = ${JSON.stringify(editorFiles(), null, JSON_INDENT)};\n`;
 }
 
-if (import.meta.main) writeFileSync(join(src, "cli", "editor-types.generated.ts"), generated());
+/** A different check can read the file at the same time. */
+export function writeIfChanged(path: string, text: string): void {
+    if (!existsSync(path) || readFileSync(path, "utf8") !== text) writeFileSync(path, text);
+}
+
+if (import.meta.main) writeIfChanged(join(src, "cli", "editor-types.generated.ts"), generated());

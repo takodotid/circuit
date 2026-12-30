@@ -2,7 +2,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
 import { Fixtures } from "../fixtures";
+import { Vrp } from "../../src/platforms/vrp";
+import { Ssh } from "../../src/transport/ssh";
 import { FakeSshDevice } from "./fake-ssh";
+import { shortWaits } from "./short-waits";
 
 const SSH_TIMEOUT_MS = 30_000;
 const router = Fixtures.device("single-site--router");
@@ -41,7 +44,10 @@ async function at(device: Device, fake: FakeSshDevice, user: string): Promise<De
 
 let devices: { router: Device; switch: Device; firewall: Device };
 
+let restoreWaits: (() => void)[] = [];
+
 beforeAll(async () => {
+    restoreWaits = [shortWaits(Vrp, { PROMPT_SETTLE_MS: 50 }), shortWaits(Ssh, { SETTLE_MS: 50, BANNER_SETTLE_MS: 50 })];
     process.env.ROUTER_PASSWORD = FakeSshDevice.PASSWORD;
     process.env.EXAMPLE_OPERATOR_PASSWORD = FakeSshDevice.PASSWORD;
     process.env.EXAMPLE_NETOPS_PASSWORD = FakeSshDevice.PASSWORD;
@@ -54,6 +60,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
+    for (const restore of restoreWaits) restore();
     for (const name of ["ROUTER_PASSWORD", "EXAMPLE_OPERATOR_PASSWORD", "EXAMPLE_NETOPS_PASSWORD"]) delete process.env[name];
     for (const fake of [routerOs, vrp, fortiOs]) fake.close();
 });
