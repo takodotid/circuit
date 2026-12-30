@@ -377,7 +377,8 @@ export class Derive {
 
     /** A rate in bits per second: `200M` is 200000000. */
     static bitsPerSecond(rate: Rate): number {
-        return Number(rate.slice(0, -1)) * Derive.RATE_UNITS[rate.slice(-1) as keyof typeof Derive.RATE_UNITS];
+        const zeros = Math.log10(Derive.RATE_UNITS[rate.slice(-1) as keyof typeof Derive.RATE_UNITS]);
+        return Number(`${rate.slice(0, -1)}e${zeros}`);
     }
 
     /** Ports, then interfaces group by group, that can hold an address. */

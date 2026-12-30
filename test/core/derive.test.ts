@@ -162,3 +162,12 @@ test("a pool gives each address the same number of subscribers, in address order
     expect(addresses[31]).toMatchObject({ address: "198.51.100.31", subscribers: "100.64.3.224/27" });
     expect(addresses[31]!.blocks.at(-1)).toEqual({ subscriber: "100.64.3.255", ports: { min: 63520, max: 65535 } });
 });
+
+test("a rate in bits per second is exact", () => {
+    expect(Derive.bitsPerSecond("1.001M")).toBe(1_001_000);
+    expect(Derive.bitsPerSecond("0.067G")).toBe(67_000_000);
+    expect(Derive.bitsPerSecond("1.0005k")).toBe(1000.5);
+
+    const steps = Array.from({ length: 9999 }, (_, index) => index + 1);
+    expect(steps.filter((step) => Derive.bitsPerSecond(`${step / 1000}M`) !== step * 1000)).toEqual([]);
+});
