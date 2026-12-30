@@ -35,6 +35,7 @@ import { RouterOsExport } from "./export";
 import { RouterOsPlan } from "./plan";
 import { Catalog } from "../../core/catalog";
 import { Derive } from "../../core/derive";
+import { RouterOsFec } from "./fec";
 import { RouterOsFirewall } from "./firewall";
 import { RouterOsGuard } from "./guard";
 import { RouterOsMonitoring } from "./monitoring";
@@ -309,6 +310,7 @@ export class RouterOs extends Platform {
         found.push(...RouterOsVlanTags.unsupported(device));
         found.push(...RouterOsBridgeFilters.unsupported(device));
         found.push(...RouterOsVlanTranslation.unsupported(device));
+        found.push(...RouterOsFec.unsupported(device));
         for (const [name, vlan] of RouterOsSyntax.entries(device.switching?.vlans))
             if (vlan.private_vlan?.type === "community")
                 found.push(

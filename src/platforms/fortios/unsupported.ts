@@ -307,6 +307,7 @@ export class FortiOsUnsupported {
             const speedClass = name.split("-")[0]!;
             if (port.speed && !FortiOsRender.SPEEDS[speedClass]?.[port.speed])
                 found.push(`${where}.speed ${port.speed}, not in a ${speedClass} cage`);
+            if (port.fec) found.push(`${where}.fec, not built yet`);
 
             for (const field of [
                 "access_vlan",

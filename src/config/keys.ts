@@ -375,6 +375,7 @@ export const DEVICE = {
                 description: 0,
                 mtu: 0,
                 speed: 0,
+                fec: 0,
                 lldp: 0,
                 ingress_acl: 0,
                 in_lag: 0,

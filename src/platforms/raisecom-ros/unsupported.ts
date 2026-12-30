@@ -50,7 +50,7 @@ export class RaisecomRosUnsupported {
         for (const [name, port] of Derive.ports(device)) {
             const where = `interfaces.ethernet.${name}`;
 
-            for (const field of ["speed", "mtu", "vrrp", "hardware_offload"] as const) {
+            for (const field of ["speed", "fec", "mtu", "vrrp", "hardware_offload"] as const) {
                 if (port[field] !== undefined) found.push(`${where}.${field}`);
             }
             found.push(...RaisecomRosUnsupported.routedPort(where, port));

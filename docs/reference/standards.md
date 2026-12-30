@@ -138,6 +138,7 @@ IPv4 VRRP groups run the platform's default version, which is VRRPv2 on Junos, V
 | Link aggregation, LACP               | IEEE 802.1AX-2020                                            | `interfaces.lag`, `mode`                                       |
 | STP, RSTP, MSTP                      | IEEE 802.1Q-2022, which now holds 802.1D, 802.1w, and 802.1s | `switching.stp`, port `stp`                                    |
 | LLDP                                 | IEEE 802.1AB-2016                                            | `switching.lldp`, port `lldp`                                  |
+| Forward error correction (FEC)       | IEEE 802.3, Clause 91 (RS-FEC) and Clause 74 (BASE-R FEC)    | port `fec`                                                     |
 | Ethertypes (IPv4, IPv6, ARP)         | IEEE EtherType registry                                      | port `ethertypes`                                              |
 | BPDU guard, root guard               | Not a standard: each vendor's own                            | port `stp.bpdu_guard`, `stp.guard`                             |
 | DHCP snooping                        | Not a standard: each vendor's own                            | `switching.dhcp_snooping`, port `dhcp_trusted`                 |

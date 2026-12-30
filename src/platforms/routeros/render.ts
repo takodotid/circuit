@@ -11,6 +11,7 @@ import type { NamedInterface } from "../../core/derive";
 import { RouterOsBridgeFilters } from "./bridge-filters";
 import { RouterOsDhcp } from "./dhcp";
 import { RouterOsEvpn } from "./evpn";
+import { RouterOsFec } from "./fec";
 import { RouterOsFirewall } from "./firewall";
 import { RouterOsIpsec } from "./ipsec";
 import { RouterOsRemoteAccess } from "./remote-access";
@@ -292,6 +293,7 @@ export class RouterOsRender {
             this.add("/interface ethernet", selector, {
                 "auto-negotiation": fixedSpeed ? "no" : undefined,
                 comment: settings.description,
+                "fec-mode": RouterOsFec.mode(settings.fec),
                 mtu: settings.mtu,
                 speed: fixedSpeed,
             });

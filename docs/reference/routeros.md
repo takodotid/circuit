@@ -37,6 +37,12 @@ MikroTik RouterOS 7, `platform: "routeros"`. Tested on a CCR2216-1G-12XS-2XQ wit
 
 A VLAN interface with `inner_vlan_id` sits on the outer VLAN's plain VLAN interface. When the config has none, Circuit adds one, named after the VLAN.
 
+### Forward error correction
+
+- Without `fec`, a CCR2216 uses none, and the link stays down if the other end uses it.
+- An Arista DCS-7060CX uses RS-FEC on a 100G DAC by itself. That link needed both `speed: "100g"` and `fec: "rs"`.
+- `rs` works at 25G, 50G, and 100G, and `base_r` at 25G, 40G, and 50G. `circuit validate` refuses another pair.
+
 ## Routing
 
 ### OSPF traffic engineering

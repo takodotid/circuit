@@ -81,7 +81,8 @@ export default as64500.device({
                 access_vlan: "shared",
                 bound_to: [{ mac: "02:00:00:00:00:44", addresses: ["198.51.100.68", "2001:db8:100:2::68"] }],
             },
-            "25g-5": { description: "Monitoring servers", addresses: ["10.0.5.1/24"], vrf: "services" },
+            // A DAC to the servers' switch, which corrects errors with RS-FEC, so this end does too.
+            "25g-5": { description: "Monitoring servers", fec: "rs", addresses: ["10.0.5.1/24"], vrf: "services" },
         },
         vlan_interface: {
             mgmt: { vlan: "mgmt", addresses: [dc_1.addresses.router_on_switches], vrf: "management" },

@@ -224,7 +224,7 @@ export class Vrp extends Platform {
         }
 
         for (const [name, port] of Derive.ports(device)) {
-            for (const field of ["speed", "mtu", "hardware_offload"] as const) {
+            for (const field of ["speed", "fec", "mtu", "hardware_offload"] as const) {
                 if (port[field] !== undefined) found.push(`interfaces.ethernet.${name}.${field}, not built for a port`);
             }
 

@@ -327,6 +327,8 @@ export class Junos extends Platform {
             if (port.speed && !(port.speed === "1g" && physical.startsWith("ge-")))
                 found.push(`${where}.speed ${port.speed}, only a 1G optic in a 10G cage`);
 
+            if (port.fec) found.push(`${where}.fec, not built yet`);
+
             if (port.hardware_offload !== undefined) found.push(`${where}.hardware_offload`);
 
             // A port filter cannot match the VLAN a frame is switched in: `learn-vlan-id` is refused on an ingress port.
