@@ -406,6 +406,14 @@ export class RaisecomRosUnsupported {
         if (snmp?.contact || snmp?.location) found.push("monitoring.snmp.contact and location");
         if (management.ssh?.weak_crypto) found.push("management.ssh.weak_crypto");
 
+        // The access-lists take an IPv4 address and mask.
+        const allowed = { "management.allow": management.allow, "monitoring.snmp.allow": device.monitoring?.snmp?.allow };
+        for (const [where, sources] of Object.entries(allowed)) {
+            for (const source of Array.isArray(sources) ? sources : [])
+                if (Address.family(source) === "ipv6")
+                    found.push(`${where} ${source}: Circuit writes only IPv4 rules in this list on Raisecom ROS. Remove this prefix`);
+        }
+
         for (const [name, user] of Object.entries(device.system?.users ?? {})) {
             if (user && user.role !== "admin") found.push(`system.users.${name}.role other than admin`);
             // Raisecom's guide gives a client key a name of its own and no user, and one setting picks password or key logins for every user.
