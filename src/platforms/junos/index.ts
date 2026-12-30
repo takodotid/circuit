@@ -97,7 +97,12 @@ export class Junos extends Platform {
     /** The detail form as XML: the brief form leaves out the far port, and its table pads columns that a description can fill. */
     private static readonly LLDP_NEIGHBORS = "show lldp neighbors detail | display xml | no-more";
 
-    private static readonly READS = /^show\s/;
+    /**
+     * `show`, with pipes that only print, never `| save`, `| append`, or `| tee`, which write files. The CLI runs a second command after a `;`, so a line with one is refused, in quotes too. So is one with `\"`, as where its quotes end isn't certain.
+     */
+    private static readonly READS =
+        /^show\s(?:[^;|"]|"[^";]*")*(?:\|\s*(?:compare|count|display|except|find|last|match|no-more|refresh|resolve|trim)\b(?:[^;|"]|"[^";]*")*)*$/;
+    private static readonly ESCAPED_QUOTE = '\\"';
 
     /**
      * One `show` command of the packet forwarding engine (PFE), and pipes that only print. The PFE's own shell also takes commands that change the hardware, so this is an allow list.
@@ -622,7 +627,7 @@ export class Junos extends Platform {
     }
 
     override readOnly(command: string): boolean {
-        return Junos.READS.test(command) || Junos.PFE_SHOW.test(command);
+        return (Junos.READS.test(command) && !command.includes(Junos.ESCAPED_QUOTE)) || Junos.PFE_SHOW.test(command);
     }
 
     /** Over SSH, each command runs on its own, as the read does. */

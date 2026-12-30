@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Ssh } from "../../src/transport/ssh";
 
 /** Each CHR's SSH, as `host:port`. Each has the user `operator`, with the password in CIRCUIT_TEST_CHR_PASSWORD. */
 const edgeChr = process.env.CIRCUIT_TEST_CHR;
@@ -172,6 +173,19 @@ function requests(): string[] {
 
 const ready = Boolean(edgeChr && cpeChr && hostChr && radiusSecret && circuitId);
 
+/** Runs a command on a CHR over SSH, for what `circuit exec` refuses: a change made by hand. */
+async function onChr(chr: string, command: string): Promise<string> {
+    const [host, port] = chr.split(":");
+    const client = await Ssh.connect({ host: host!, port: Number(port), user: "operator+ct", password: () => password });
+    try {
+        const output = await Ssh.exec(client, command);
+        console.log(`$ ${chr} ${command}\n${output}`);
+        return output;
+    } finally {
+        client.end();
+    }
+}
+
 describe.skipIf(!ready)("a CHR relaying DHCP with Option 82 to a server that asks RADIUS", () => {
     beforeAll(() => {
         write(
@@ -201,9 +215,9 @@ describe.skipIf(!ready)("a CHR relaying DHCP with Option 82 to a server that ask
 
     test(
         "without Option 82, the server asks RADIUS about host-01's relayed request, which RADIUS refuses",
-        () => {
+        async () => {
             // host-01 may hold a lease from an earlier test: it gives it up and asks again.
-            circuit("exec", "host-01", "/ip dhcp-client release [find]");
+            await onChr(hostChr!, "/ip dhcp-client release [find]");
 
             // The log is read by topic, so the command printed above it doesn't hold the words looked for.
             const refused = () => circuit("exec", "cpe-01", '/log print where topics~"dhcp"').output;

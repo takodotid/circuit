@@ -44,6 +44,7 @@ import { RouterOsPseudowire } from "./pseudowire";
 import { RouterOsQueues } from "./queues";
 import { RouterOsSchedulers } from "./schedulers";
 import { RouterOsShapes } from "./shapes";
+import { RouterOsReads } from "./reads";
 import { RouterOsRender } from "./render";
 import { RouterOsRouting } from "./routing";
 import { RouterOsUsers } from "./users";
@@ -177,13 +178,6 @@ export class RouterOs extends Platform {
 
     /** A rule the switch chip cannot hold is invalid, and so is every rule after it, with no log line (TRAPS.md). */
     private static readonly COUNT_INVALID_SWITCH_RULES = `${RouterOsFirewall.SWITCH_RULES} print count-only where invalid`;
-
-    private static readonly READS =
-        /\b(print|monitor|monitor-traffic|ping|traceroute|torch|profile|test-as-path-regexp|export|get|find)\b|\bsniffer quick\b|^:(put|foreach|delay)\b/;
-
-    /** Words that change something, or print secrets. A command with any of them is refused, whatever else it holds. */
-    private static readonly WRITES =
-        /\b(set|add|remove|reset|reset-counters|enable|disable|unset|move|edit|import|reboot|shutdown|clear|run|upgrade|fetch|save|show-sensitive)\b|\bfile=/;
 
     /** Flags after the user over SSH: no colors, no terminal detection, 300 columns, so output is plain and lines are not cut. */
     private static readonly PLAIN_OUTPUT = "+ct300w";
@@ -652,7 +646,7 @@ export class RouterOs extends Platform {
     }
 
     override readOnly(command: string): boolean {
-        return RouterOs.READS.test(command) && !RouterOs.WRITES.test(command);
+        return RouterOsReads.only(command);
     }
 
     /** Over SSH, each command runs on its own. */

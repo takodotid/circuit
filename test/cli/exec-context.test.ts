@@ -48,7 +48,20 @@ test("exec refuses a command of several lines before it connects, even if each l
     await expect(commands.exec("core-01", ["show version\nshow route"], undefined, 10)).rejects.toThrow("exit");
     expect(exit).toHaveBeenCalledWith(1);
     expect(session).not.toHaveBeenCalled();
-    expect(printed.join("\n")).toContain("Nothing sent: a command is one line.");
+    expect(printed.join("\n")).toContain("Nothing sent: a command is one line");
+});
+
+test("exec refuses a control character, which would edit the line in the device's shell", async () => {
+    const exit = spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("exit");
+    });
+    const session = spyOn(Platforms.get("junos"), "session");
+    printed.length = 0;
+
+    await expect(commands.exec("core-01", ["show version\u0015request system reboot"], undefined, 10)).rejects.toThrow("exit");
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(session).not.toHaveBeenCalled();
+    expect(printed.join("\n")).toContain("Nothing sent: a command is one line");
 });
 
 test("exec refuses a PFE command that doesn't start with show before it connects, even beside one that does", async () => {
