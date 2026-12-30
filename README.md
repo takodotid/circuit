@@ -28,7 +28,7 @@ The file of a device contains its ports, VLANs, addresses, routing, firewall, an
 
 Circuit reads the config of the device and shows you the differences. It sends the change only after you accept it. For more information, refer to the [Introduction](https://circuit.tako.id/guide/introduction).
 
-Circuit has adapters for MikroTik RouterOS 7, Huawei VRP, Raisecom ROS, Juniper Junos, Fortinet FortiOS, and Arista EOS. For the features of each platform, refer to [Platforms](https://circuit.tako.id/reference/platforms).
+Circuit has adapters for MikroTik RouterOS 7, Huawei VRP, Raisecom ROS, Juniper Junos, Fortinet FortiOS, and Arista EOS. An adapter for Cisco NX-OS, on the Nexus 9000 Series N9K-C9372PX-E, is coming soon. For the features of each platform, refer to [Platforms](https://circuit.tako.id/reference/platforms).
 
 ## A device
 

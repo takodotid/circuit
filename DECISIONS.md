@@ -1711,3 +1711,5 @@ If a decision states that a function is not available "at this time", a newer de
 - **325.** `scripts/check.ts` runs the checks of the repo at the same time, and then the tests. The memory of the computer sets the number of checks, because each check uses approximately 0.5 GB. It keeps the state of the files for each check that passed. If the files, the packages, and Bun are the same, it does not run that check again. In CI, it always runs all checks.
 
     When a pull request passed with the same files, the push to `main` does not run the checks again. A new commit on a pull request stops the previous run.
+
+- **326.** The website and the README show a platform that is coming soon only if it has an issue. The platform is not in the language until its adapter is there.

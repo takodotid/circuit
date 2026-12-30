@@ -2,6 +2,7 @@
 import { withBase } from "vitepress";
 import { PANELS } from "../../../../src/platforms/panels";
 import PanelFace from "../diagrams/PanelFace.vue";
+import { COMING_SOON } from "./coming-soon";
 import { HomeContent } from "./home-content";
 
 const RACK_WIDTH = 443;
@@ -25,6 +26,20 @@ const units = HomeContent.PLATFORMS.map((entry) => ({
                     <span class="fronts" aria-hidden="true">
                         <svg v-for="{ model, front } in entry.fronts" :key="model" :viewBox="`-1 -1 ${RACK_WIDTH + 2} ${front.height + 2}`">
                             <PanelFace :face="front" />
+                        </svg>
+                    </span>
+                </li>
+            </ul>
+            <p id="soon-title" class="plate">Coming soon</p>
+            <ul class="soon" aria-labelledby="soon-title">
+                <li v-for="{ name, model, panel } in COMING_SOON" :key="name">
+                    <a :href="withBase('/reference/platforms#coming-soon')">{{ name }}</a>
+                    <span class="models">
+                        <code>{{ model }}</code>
+                    </span>
+                    <span class="fronts" aria-hidden="true">
+                        <svg :viewBox="`-1 -1 ${RACK_WIDTH + 2} ${panel.front.height + 2}`">
+                            <PanelFace :face="panel.front" />
                         </svg>
                     </span>
                 </li>
@@ -129,6 +144,12 @@ const units = HomeContent.PLATFORMS.map((entry) => ({
 .rack code {
     color: var(--circuit-on-cobalt-soft);
     font-size: max(13px, calc(15 * var(--px)));
+}
+
+.rack .soon li {
+    outline: 2px dashed var(--circuit-on-cobalt-soft);
+    outline-offset: -8px;
+    background: transparent;
 }
 
 .fronts {
