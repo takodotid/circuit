@@ -5,6 +5,8 @@ import { FortiOsDos } from "./dos";
 import { FortiOsFactory } from "./factory";
 import { FortiOsNp6 } from "./np6";
 import { FortiOsFirewall } from "./firewall";
+import { FortiOsLags } from "./lags";
+import type { Swaps } from "./lags";
 import { FortiOsQos } from "./qos";
 import { FortiOsRender } from "./render";
 import { FortiOsRouting } from "./routing";
@@ -34,6 +36,8 @@ type Table = {
     removedFirst?: true;
     /** The device holds every entry itself, such as one for each NP6 chip, and none is created or deleted. An entry on one side only is compared with an empty one, which sets or unsets what it holds. */
     builtIn?: true;
+    /** The LAGs whose every port changes, each with the old port it keeps until the new ones are in. */
+    swaps?: Swaps;
 };
 
 /** What a comparison needs to know beyond the blocks: the section it is in, and whether to send every secret. */
@@ -42,8 +46,8 @@ type Context = { section: string; secrets: boolean };
 /** What one block's comparison sends and what a reviewer reads, then the entries it deletes and their lines for the reviewer. */
 type Diff = { send: string[]; show: string[]; removals: string[]; removed: string[] };
 
-/** What changes before anything else: interfaces freed, LAGs that let some ports go, and the ports of LAGs that go, changed after everything else. */
-type Release = { freed: Set<string>; gone: Set<string>; trims: { id: string; members: string[] }[]; deferred: Set<string> };
+/** What changes before anything else: interfaces freed, LAGs that let some ports go, and the ports of LAGs that go, changed after everything else. `swaps` holds the LAGs that change every port, in the order they do. */
+type Release = { freed: Set<string>; gone: Set<string>; trims: { id: string; members: string[] }[]; swaps: Swaps; deferred: Set<string> };
 
 export class FortiOsPlan {
     /** An entry known by what it holds, or else by its description. */
@@ -410,6 +414,14 @@ export class FortiOsPlan {
                 continue;
             }
 
+            const last = table?.swaps?.get(key);
+            if (last) {
+                const members = `${entry.block.settings.get("member")} ${FortiOsTree.quote(last)}`;
+                send.push(`edit ${entry.id}`, `set member ${members}`, "next");
+                show.push(`+ ${FortiOsPlan.labelOf(where)}set member ${members}`);
+                old.block.settings.set("member", members);
+            }
+
             const diff = FortiOsPlan.compare(where, entry.block, old.block, undefined, false, context);
             if (!diff.send.length) continue;
 
@@ -633,7 +645,7 @@ export class FortiOsPlan {
     private static released(want: FortiOsNode, have: FortiOsNode): Release {
         const interfaces = have.blocks.get("system interface") ?? new FortiOsNode();
         const wanted = want.blocks.get("system interface") ?? new FortiOsNode();
-        const members = (block: FortiOsNode | undefined) => FortiOsTree.words(block?.settings.get("member") ?? "").map(FortiOsTree.bare);
+        const members = FortiOsLags.membersOf;
 
         const freed = new Set<string>();
         const gone = new Set<string>();
@@ -654,13 +666,27 @@ export class FortiOsPlan {
             if (before && FortiOsPlan.changesFixed(FortiOsPlan.TABLES["system interface"], before, entry.block)) freed.add(key);
         }
 
-        for (const [key, entry] of interfaces.entries) {
-            if (entry.block.settings.get("type") !== "aggregate") continue;
+        const lags = [...interfaces.entries]
+            .filter(([, entry]) => entry.block.settings.get("type") === "aggregate")
+            .map(([key, entry]) => {
+                const before = members(entry.block);
+                const after = members(wanted.entries.get(key)?.block);
+                return { key, entry, before, after, kept: before.filter((port) => after.includes(port) && !changesSpeed(port)) };
+            });
+        const swaps = FortiOsLags.swaps(
+            lags.filter(({ kept }) => !kept.length),
+            new Set([...wanted.entries.values()].flatMap(({ block }) => members(block)))
+        );
 
-            const kept = members(entry.block).filter(
-                (member) => members(wanted.entries.get(key)?.block).includes(member) && !changesSpeed(member)
-            );
-            if (kept.length === members(entry.block).length) continue;
+        for (const { key, entry, before, kept } of lags) {
+            if (kept.length === before.length) continue;
+
+            // The device keeps a LAG, and what uses it, while one port stays. So the last old port leaves once the new ones are in.
+            const last = swaps.get(key);
+            if (last) {
+                if (before.length > 1) trims.push({ id: entry.id, members: [last] });
+                continue;
+            }
 
             // A LAG that keeps some of its ports lets the others go first. A port whose speed changes leaves, and joins again later.
             if (kept.length && wanted.entries.has(key)) {
@@ -669,8 +695,8 @@ export class FortiOsPlan {
             }
 
             // A LAG that goes, and whose ports join no other, goes with the rest, after what names it. Its ports change after that.
-            if (!wanted.entries.has(key) && !members(entry.block).some((member) => freed.has(member))) {
-                for (const member of members(entry.block)) deferred.add(member);
+            if (!wanted.entries.has(key) && !before.some((member) => freed.has(member))) {
+                for (const member of before) deferred.add(member);
                 continue;
             }
 
@@ -712,7 +738,7 @@ export class FortiOsPlan {
             }
         }
 
-        return { freed, gone, trims, deferred };
+        return { freed, gone, trims, swaps, deferred };
     }
 
     /**
@@ -869,7 +895,8 @@ export class FortiOsPlan {
         const steps: Step[] = [];
         const removals: Step[] = [];
 
-        const { freed, gone, trims, deferred } = FortiOsPlan.released(want, have);
+        const renamed = FortiOsLags.renamed(want, have);
+        const { freed, gone, trims, swaps, deferred } = FortiOsPlan.released(want, have);
         const late = FortiOsPlan.deferredPorts(want, have, deferred, options.secrets);
         const first = FortiOsPlan.releaseAll(have, freed, gone);
 
@@ -883,6 +910,8 @@ export class FortiOsPlan {
                 interfaces.entries.get(FortiOsTree.bare(id))!.block.settings.set("member", FortiOsTree.quoteAll(members));
         }
 
+        if (swaps.size) FortiOsLags.order(want.blocks.get("system interface")!, swaps);
+
         const moved = FortiOsPlan.movedAddresses(want, have);
         if (moved) first.push(moved);
 
@@ -891,7 +920,11 @@ export class FortiOsPlan {
             const part = section === FortiOsVdoms.TUNNELS || section === FortiOsVdoms.SHAPING;
             const header = part ? "system interface" : section;
             const context = { section: header, secrets: options.secrets };
-            const table = part ? undefined : FortiOsPlan.TABLES[header];
+            const table = part
+                ? undefined
+                : header === "system interface"
+                  ? { ...FortiOsPlan.TABLES[header], swaps }
+                  : FortiOsPlan.TABLES[header];
             const diff = FortiOsPlan.compare([], block, have.blocks.get(section) ?? new FortiOsNode(), table, true, context);
 
             if (diff.send.length) steps.push({ title: section, show: diff.show, send: [`config ${header}`, ...diff.send, "end"] });
@@ -903,12 +936,14 @@ export class FortiOsPlan {
 
         // Leaving transparent mode needs an address and an interface for it, which the config of a device without a bridge does not say.
         const opmode = (root: FortiOsNode) => root.blocks.get("system settings")?.settings.get("opmode");
-        const problems =
-            opmode(have) === "transparent" && opmode(want) !== "transparent"
+        const problems = [
+            ...renamed,
+            ...(opmode(have) === "transparent" && opmode(want) !== "transparent"
                 ? [
                       "the device runs in transparent mode and the config has no bridge; leave transparent mode by hand, `set opmode nat` with an address and an interface under `config system settings`, then plan again",
                   ]
-                : [];
+                : []),
+        ];
 
         const changed = (section: string, name: string) => {
             const wanted = want.blocks.get(section)?.entries.get(name)?.block;

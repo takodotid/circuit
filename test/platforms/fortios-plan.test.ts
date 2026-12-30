@@ -260,6 +260,122 @@ test("a FortiOS LAG lets its ports go before they change", () => {
     expect(sent2.indexOf("unset speed")).toBeLessThan(sent2.indexOf('set member "port1" "port2"'));
 });
 
+const lagPort = (name: string, ...settings: string[]) => [
+    `    edit "${name}"`,
+    '        set vdom "root"',
+    "        set type physical",
+    ...settings.map((setting) => `        ${setting}`),
+    "    next",
+];
+const lagOf = (name: string, ...members: string[]) => [
+    `    edit "${name}"`,
+    '        set vdom "root"',
+    "        set type aggregate",
+    `        set member ${members.map((member) => `"${member}"`).join(" ")}`,
+    "    next",
+];
+/** What uses the LAG `uplink`: a VLAN interface, which a route and a policy use. */
+const lagVlan = ['    edit "transit"', '        set vdom "root"', '        set interface "uplink"', "        set vlanid 3900", "    next"];
+const lagUsers = [
+    ...["config router static", "    edit 1", "        set gateway 203.0.113.9", '        set device "transit"', "    next", "end"],
+    ...["config firewall policy", "    edit 1", '        set srcintf "transit"', "        set action accept", "    next", "end"],
+];
+
+// Done by hand on a FG-3700D on 6.2.2: the new members beside an old one, then without it. It refuses to delete a VLAN interface that a route or a policy uses.
+test("a FortiOS LAG whose every port changes keeps an old one until the new ones are in", () => {
+    const current = [
+        "config system interface",
+        ...lagPort("port1", "set speed 40000full"),
+        ...lagPort("port2", "set speed 40000full"),
+        ...lagPort("port3", "set status down"),
+        ...lagPort("port4", "set status down"),
+        ...lagOf("uplink", "port1", "port2"),
+        ...lagVlan,
+        "end",
+        ...lagUsers,
+    ];
+    const desired = [
+        "config system interface",
+        ...lagPort("port1", "set status down"),
+        ...lagPort("port2", "set status down"),
+        ...lagPort("port3"),
+        ...lagPort("port4"),
+        ...lagOf("uplink", "port3", "port4"),
+        ...lagVlan,
+        "end",
+        ...lagUsers,
+    ];
+
+    // The last old port changes its speed only once it is out.
+    expect(fortiosPlan(desired, current).steps.map((step) => step.send)).toEqual([
+        ["config system interface", 'edit "uplink"', 'set member "port1"', "next", "end"],
+        [
+            "config system interface",
+            ...['edit "port2"', "unset speed", "set status down", "next"],
+            ...['edit "port3"', "unset status", "next"],
+            ...['edit "port4"', "unset status", "next"],
+            ...['edit "uplink"', 'set member "port3" "port4" "port1"', "next"],
+            ...['edit "uplink"', 'set member "port3" "port4"', "next"],
+            ...['edit "port1"', "unset speed", "set status down", "next"],
+            "end",
+        ],
+    ]);
+});
+
+test("a FortiOS LAG whose only port changes takes the new one beside it first", () => {
+    const interfaces = (member: string) => [
+        "config system interface",
+        ...lagPort("port1"),
+        ...lagPort("port2"),
+        ...lagOf("uplink", member),
+        "end",
+    ];
+
+    expect(fortiosPlan(interfaces("port2"), interfaces("port1")).steps.map((step) => step.send)).toEqual([
+        [
+            "config system interface",
+            ...['edit "uplink"', 'set member "port2" "port1"', "next"],
+            ...['edit "uplink"', 'set member "port2"', "next"],
+            "end",
+        ],
+    ]);
+});
+
+test("FortiOS LAGs that hand their ports on change in the order that frees each port", () => {
+    const interfaces = (...lags: string[][]) => [
+        "config system interface",
+        ...["port1", "port2", "port3", "port4", "port5", "port6"].flatMap((port) => lagPort(port)),
+        ...lags.flat(),
+        "end",
+    ];
+    const current = interfaces(lagOf("east", "port1", "port2"), lagOf("west", "port3", "port4"));
+
+    // `east` takes the ports of `west`, which takes two free ones, so `west` goes first. `south`, a new LAG, takes those of `east`.
+    const desired = interfaces(lagOf("south", "port1", "port2"), lagOf("east", "port3", "port4"), lagOf("west", "port5", "port6"));
+    const sent = fortiosPlan(desired, current).steps.flatMap((step) => step.send);
+
+    expect(sent.filter((line) => line.startsWith("delete"))).toEqual([]);
+    expect(sent.filter((line) => /^(edit|set member)/.test(line))).toEqual([
+        ...['edit "east"', 'set member "port1"', 'edit "west"', 'set member "port3"'],
+        ...['edit "west"', 'set member "port5" "port6" "port3"', 'edit "west"', 'set member "port5" "port6"'],
+        ...['edit "east"', 'set member "port3" "port4" "port1"', 'edit "east"', 'set member "port3" "port4"'],
+        ...['edit "south"', 'set member "port1" "port2"'],
+    ]);
+});
+
+test("a FortiOS LAG renamed is a problem that says what to do, and one that shares no port with a new one is not", () => {
+    const interfaces = (...lag: string[]) => ["config system interface", ...lagPort("port1"), ...lagPort("port2"), ...lag, "end"];
+    const current = interfaces(...lagOf("uplink", "port1"));
+
+    expect(fortiosPlan(interfaces(...lagOf("core", "port1", "port2")), current).problems).toEqual([
+        "the config has no LAG uplink, and its new LAG core takes port1 from it. FortiOS can't rename an interface, and deleting uplink takes what uses it along. Keep the name uplink, or to replace it, apply once without either LAG, then add core",
+    ]);
+
+    expect(fortiosPlan(interfaces(...lagOf("core", "port2")), current).problems).toEqual([]);
+    expect(fortiosPlan(interfaces(), current).problems).toEqual([]);
+    expect(fortiosPlan(interfaces(...lagOf("uplink", "port2")), current).problems).toEqual([]);
+});
+
 // Local-in policies run ahead of the input chain. Each service accepts its sources and refuses everyone else.
 test("FortiOS guards the management services with local-in policies", () => {
     const rendered = FortiOsTree.parse(Platforms.get("fortios").render(firewall));

@@ -16,6 +16,11 @@ Fortinet FortiOS 6.2, `platform: "fortios"`. Tested on a FG-3700D with FortiOS 6
 
 ## Interfaces
 
+### LAGs
+
+- **New ports.** When every port of a LAG changes, the LAG keeps one old port until the new ones are in. Its VLAN interfaces, and the routes and policies that use them, stay.
+- **New name.** FortiOS can't rename a LAG. `diff` reports a problem, and `apply` stops, when a new LAG takes a port of one the config no longer has. `validate` can't tell, as it doesn't read the device. Keep the old name, or apply once without either LAG, then add the new one.
+
 ### PPPoE client
 
 Experimental: a FortiGate took the config, its changes, and its removal, but no session came up.
