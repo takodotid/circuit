@@ -17,6 +17,22 @@ The [feature matrix](/reference/platforms#feature-matrix) lists every feature. T
 
 How a change goes live and rolls back is in [Make a change](/guide/apply#not-locking-you-out).
 
+## Reading the PFE
+
+The packet forwarding engine (PFE) reads more of a port's module than the CLI shows. `circuit exec` runs its `show` commands:
+
+```sh
+circuit exec tor-01 'request pfe execute target fpc0 command "show sfp list"'
+```
+
+| PFE command                            | Reads                                        |
+| -------------------------------------- | -------------------------------------------- |
+| `show sfp list`                        | Each SFP the switch sees, with its index     |
+| `show sfp <index>`                     | The EEPROM of one SFP                        |
+| `show ala88e1111 <index> register all` | The registers of the PHY inside a copper SFP |
+
+Write it as above: one `show` command, in full words, to one `fpc<number>`. After it, Circuit takes only the pipes `no-more`, `count`, `match`, `except`, and `find`, with one word to look for. It refuses every other PFE command, as `set`, `test`, and `clear` can change the hardware.
+
 ## Routing
 
 ### Policy routing

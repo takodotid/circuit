@@ -50,3 +50,17 @@ test("exec refuses a command of several lines before it connects, even if each l
     expect(session).not.toHaveBeenCalled();
     expect(printed.join("\n")).toContain("Nothing sent: a command is one line.");
 });
+
+test("exec refuses a PFE command that doesn't start with show before it connects, even beside one that does", async () => {
+    const exit = spyOn(process, "exit").mockImplementation(() => {
+        throw new Error("exit");
+    });
+    const session = spyOn(Platforms.get("junos"), "session");
+    const pfe = (inner: string) => `request pfe execute target fpc0 command "${inner}"`;
+    printed.length = 0;
+
+    await expect(commands.exec("core-01", [pfe("show sfp list"), pfe("set sfp list")], undefined, 10)).rejects.toThrow("exit");
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(session).not.toHaveBeenCalled();
+    expect(printed.join("\n")).toEndWith(`Make changes with circuit apply.\n  ${pfe("set sfp list")}`);
+});
