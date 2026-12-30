@@ -21,6 +21,11 @@ export type ApplyOptions = {
 
 export type ReadOptions = Pick<ApplyOptions, "console">;
 
+export type NeighborOptions = ReadOptions & {
+    /** A login already open, to read the neighbors in instead of a login of their own. The CLI opens one only for a platform with `moduleWarnings`. */
+    session?: ReadSession;
+};
+
 /** Where `circuit exec` runs its commands on a device that has more than one place: one FortiOS VDOM, or the settings the whole device shares. */
 export type ExecContext = { vdom: string } | { global: true };
 
@@ -120,7 +125,9 @@ export abstract class Platform {
     /** What the device runs now, secrets removed, in the form `render` produces where the platform allows. */
     abstract read(device: Device, network: readonly Device[], options?: ReadOptions): Promise<string>;
     /** The LLDP neighbors the device sees, by Circuit's port names, which `diff` and `apply` compare with each port's `link`. Absent on a platform whose LLDP command isn't tested on a device yet. */
-    neighbors?(device: Device, network: readonly Device[], options?: ReadOptions): Promise<Neighbor[]>;
+    neighbors?(device: Device, network: readonly Device[], options?: NeighborOptions): Promise<Neighbor[]>;
+    /** One line for each port whose config doesn't fit the module in it, such as a 1G `speed` on a 10G module, which `diff` and `apply` warn about. Only where the module's speed is certain. Absent on a platform that doesn't read them yet. */
+    moduleWarnings?(device: Device, session: ReadSession): Promise<string[]>;
     /** What it takes to go from `current` to `desired`. */
     abstract plan(desired: string, current: string, options: ApplyOptions): Plan;
     /** Send a plan, keeping the device reachable or restoring it. */

@@ -28,6 +28,7 @@ beforeAll(() => {
     spyOn(junos, "read").mockResolvedValue("");
     spyOn(junos, "apply").mockResolvedValue(undefined);
     spyOn(junos, "neighbors").mockResolvedValue([]);
+    spyOn(junos, "session").mockResolvedValue({ run: async () => "", close: () => {} });
 });
 
 afterAll(() => {
@@ -58,6 +59,7 @@ test("circuit bgp stops on Junos without --experimental, and says how to run it"
         throw new Error("exit");
     });
     const session = spyOn(junos, "session");
+    session.mockClear();
 
     printed.length = 0;
     await expect((await openCopy("bgp", false)).bgp("core-01", { max: 600 })).rejects.toThrow("exit");

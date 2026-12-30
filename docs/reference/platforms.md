@@ -215,12 +215,13 @@ A note in a cell means "works, with this limit". The platform's page says more.
 
 ### Circuit's own tools
 
-| Tool                                                           | RouterOS | VRP | Raisecom ROS | Junos | FortiOS | EOS        |
-| -------------------------------------------------------------- | -------- | --- | ------------ | ----- | ------- | ---------- |
-| `diff`, `apply`                                                | ✅       | ✅  | ✅           | ✅    | ✅      | ✅         |
-| Serial console (`access-console`)                              | ✅       | ✅  | ✅           | ✅    | ✅      | ✅         |
-| LLDP check while connected                                     | ✅       | ✅  | ✅           | ✅    | ✅      | ❌ not yet |
-| `circuit bgp`, live BGP sessions                               | ✅       | 🧪  | 🧪           | 🧪    | 🧪      | 🧪         |
-| [Health check](/guide/apply#checking-afterwards) after `apply` | ✅       | 🧪  | 🧪           | 🧪    | 🧪      | 🧪         |
+| Tool                                                           | RouterOS   | VRP        | Raisecom ROS | Junos | FortiOS    | EOS        |
+| -------------------------------------------------------------- | ---------- | ---------- | ------------ | ----- | ---------- | ---------- |
+| `diff`, `apply`                                                | ✅         | ✅         | ✅           | ✅    | ✅         | ✅         |
+| Serial console (`access-console`)                              | ✅         | ✅         | ✅           | ✅    | ✅         | ✅         |
+| LLDP check while connected                                     | ✅         | ✅         | ✅           | ✅    | ✅         | ❌ not yet |
+| [Module check](/reference/junos#modules) while connected       | ❌ not yet | ❌ not yet | ❌ not yet   | ✅    | ❌ not yet | ❌ not yet |
+| `circuit bgp`, live BGP sessions                               | ✅         | 🧪         | 🧪           | 🧪    | 🧪         | 🧪         |
+| [Health check](/guide/apply#checking-afterwards) after `apply` | ✅         | 🧪         | 🧪           | 🧪    | 🧪         | 🧪         |
 
 If your device can do something that this table doesn't show, see [Contributing](/contributing).
