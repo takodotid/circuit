@@ -250,6 +250,10 @@ export type Port<
         mtu?: number;
         /** Fixed speed, for an optic slower than the cage. Negotiated when absent. */
         speed?: "100m" | "1g" | "10g" | "25g" | "40g" | "50g" | "100g";
+        /**
+         * Forward error correction (FEC), which repairs bit errors on fast links. Both ends of the cable need the same: `rs` is RS-FEC (IEEE 802.3 Clause 91, Reed-Solomon), `base_r` is BASE-R FEC (Clause 74, FireCode), and `off` is none. The platform chooses when absent.
+         */
+        fec?: "rs" | "base_r" | "off";
         /** Overrides `switching.lldp` for this port. */
         lldp?: boolean;
         /** The hardware ACL for traffic that arrives on this port, from `switching.acls`. */
