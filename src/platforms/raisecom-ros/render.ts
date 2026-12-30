@@ -287,7 +287,8 @@ export class RaisecomRosRender {
         );
 
         // Stated, so the list reads the same without knowing the firmware's implicit end.
-        return [`access-list ${number}`, `  description ${description}`, ...rules, "  rule 100 deny any", "!"];
+        const deny = Math.max(100, (sources.length + 1) * 10);
+        return [`access-list ${number}`, `  description ${description}`, ...rules, `  rule ${deny} deny any`, "!"];
     }
 
     private static switching(settings: Switched, vlanId: (name: string) => number): string[] {

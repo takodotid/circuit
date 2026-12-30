@@ -278,3 +278,29 @@ test("a static route watched by BFD needs its next hop on a VLAN interface's net
         "routing.static_routes 198.51.100.0/24 bfd, the next hop must be on a VLAN interface's network"
     );
 });
+
+test("the deny rule of the management access-list comes after every permit rule, also with 10 sources or more", () => {
+    const denyOf = (count: number) => {
+        const allow = Array.from({ length: count }, (_, index) => `198.51.100.${index + 1}/32` as const);
+        const rendered = Platforms.get("raisecom-ros").render({ ...coreSwitch, management: { ...coreSwitch.management, allow } });
+        const list = rendered.slice(rendered.indexOf("access-list 1000\n"));
+        return list
+            .slice(0, list.indexOf("\n!"))
+            .split("\n")
+            .slice(-2)
+            .map((line) => line.trim());
+    };
+
+    expect(denyOf(9)).toEqual(["rule 90 permit 198.51.100.9 255.255.255.255", "rule 100 deny any"]);
+    expect(denyOf(12)).toEqual(["rule 120 permit 198.51.100.12 255.255.255.255", "rule 130 deny any"]);
+});
+
+test("an IPv6 prefix in the allowed sources is refused, as their rules take an IPv4 mask", () => {
+    const allow = ["198.51.100.0/24", "2001:db8::/32"];
+    const mixed = { ...coreSwitch, management: { ...coreSwitch.management, allow }, monitoring: { snmp: { users: {}, allow } } } as Device;
+
+    const found = Platforms.get("raisecom-ros")
+        .unsupported(mixed)
+        .filter((message) => message.includes("2001:db8::/32"));
+    expect(found.map((message) => message.split(" ")[0])).toEqual(["management.allow", "monitoring.snmp.allow"]);
+});
