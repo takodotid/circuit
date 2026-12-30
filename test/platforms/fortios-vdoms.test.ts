@@ -114,6 +114,28 @@ test("a plan sends each step in the global settings or in the VDOM of the step",
     expect(platform.plan(desired, desired, options).steps).toEqual([]);
 });
 
+test("the plan changes the ports of a deleted LAG only after it deletes the LAG", () => {
+    const withLag: Device = {
+        ...firewall,
+        interfaces: {
+            ethernet: { ...firewall.interfaces?.ethernet, "10g-3": { in_lag: "uplink" }, "10g-4": { in_lag: "uplink" } },
+            lag: { uplink: { mode: "lacp", trunk_vlans: ["office"] } },
+            vlan_interface: { "office-lan": { vlan: "office", addresses: ["198.51.100.129/30"] } },
+        },
+        switching: { vlans: { office: { id: 3999 } } },
+        routing: {
+            static_routes: [...firewall.routing!.static_routes!, { prefix: "192.0.2.128/25", next_hop: "198.51.100.130" }],
+        },
+    };
+    const plan = platform.plan(platform.render(firewall), platform.render(withLag), options);
+    const sent = plan.steps.flatMap((step) => step.send);
+
+    expect(plan.problems).toEqual([]);
+    expect(sent).toContain('delete "uplink"');
+    expect(sent.indexOf('edit "port7"')).toBeGreaterThan(sent.indexOf('delete "uplink"'));
+    expect(plan.steps.at(-1)!.title).toBe("system interface, ports of a deleted LAG");
+});
+
 test("Circuit does not enable multi-VDOM mode, and does not move an interface to a different VDOM", () => {
     const desired = platform.render(firewall);
     const oneVdom = platform.render({ ...firewall, system: { ...firewall.system, vdoms: undefined } });

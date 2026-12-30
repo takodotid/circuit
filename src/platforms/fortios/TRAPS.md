@@ -34,12 +34,12 @@ We saw this behavior on a FortiGate 3700D with FortiOS 6.2.2, without a license.
     - If the speed of a port changes, the port goes out of its aggregate and joins it again.
     - If an aggregate keeps some of its ports, the other ports go out first.
     - If you remove an aggregate and its ports join a different one, Circuit deletes it first, together with the objects that refer to it. Circuit does the same for an aggregate that stays but keeps none of its ports. The next entry gives the exception.
-    - If you remove an aggregate and its ports join no other one, Circuit deletes it after the objects that contain its name. Circuit changes its ports after that.
+    - If you remove an aggregate and its ports join no other one, Circuit deletes it after the objects that contain its name. Circuit changes its ports after that, also on a device with VDOMs. Circuit 1.7.0 and earlier versions sent the changes of the ports first when the device had VDOMs, and the device rejected `set icmp-send-redirect`.
 - The device accepted a change of all the members of an aggregate in two applies. The first `set member` had the new members and one previous member. The second `set member` did not have the previous member.
     - The VLAN interfaces of the aggregate, and the objects that use them, stayed.
     - We tried to delete the aggregate and create it again. The device rejected this, because a route or a policy used its VLAN interfaces. We did not keep the error.
     - The device cannot rename an interface (6.2.2).
-    - Thus the plan sends the same two steps in one apply. At this time, no device accepted the two steps in one apply.
+    - Thus the plan sends the same two steps in one apply. On 2026-12-31, the device accepted a change of the two members of a test aggregate in one apply. Its VLAN interface and the static route through it stayed.
     - For a renamed aggregate, the plan shows a problem.
 - Some settings control if a nested list is available:
     - After `unset secondary-IP`, the list of secondary addresses is not available, and the device discards it.
@@ -175,6 +175,8 @@ We saw this behavior on a FortiGate 3700D with FortiOS 6.2.2, without a license.
     - An open session stays logged in after you disconnect. If the session was in `config`, it stays there. Thus the next login must first go out of `config` and log out.
 - A data port can stay `netdev status: down`, with `rx_carrier: 0` in `diagnose hardware deviceinfo nic`, while the other end shows `link-ok`. In this condition, frames get to the switch chip of the port.
     - A fixed speed does not correct this, in an aggregate or out of one, but a reboot does.
+    - `execute cfg reload` can cause this. On 2026-12-31, the device rejected a command of an apply, and Circuit loaded the saved configuration again. The four 40G ports of the primary aggregate then had `rx_carrier: 0`, and LACP did not start again. The firewall forwarded no traffic until a reboot.
+    - Thus an apply that the device rejects can stop all the traffic of the device. Before you test an apply on this device, make sure that you can use the serial console and that a reboot is permitted.
     - In this condition, `link_status: Up` gives no information, because a port with no cable shows it too.
 - Transparent mode, `set opmode transparent` in `config system settings`, must have a `manageip`: `Attribute 'manageip' MUST be set`. The device accepts a link-local one, such as `169.254.0.1/255.255.255.255`.
     - The switch to this mode removes the addresses of all interfaces and puts all ports in one bridge. It replaces the static routes with one default gateway.

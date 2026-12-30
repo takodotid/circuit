@@ -4,6 +4,8 @@ import type { Entry, FortiOsNode } from "./tree";
 export type Swaps = ReadonlyMap<string, string>;
 
 export class FortiOsLags {
+    static readonly FREED_PORTS = "system interface, ports of a deleted LAG";
+
     static membersOf(block: FortiOsNode | undefined): string[] {
         return FortiOsTree.words(block?.settings.get("member") ?? "").map(FortiOsTree.bare);
     }

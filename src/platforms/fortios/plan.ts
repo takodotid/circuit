@@ -942,7 +942,7 @@ export class FortiOsPlan {
 
         return [
             {
-                title: "system interface, ports of a deleted LAG",
+                title: FortiOsLags.FREED_PORTS,
                 show: diff.show,
                 send: ["config system interface", ...diff.send, "end"],
             },
