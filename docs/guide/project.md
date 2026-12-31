@@ -260,7 +260,7 @@ For a description of all the fields, refer to [Every field](/reference/fields/de
 
 ## A new model
 
-Circuit has the models on which it was tested. The page of each [platform](/reference/platforms) shows them. If your device has a supported OS, but a different model, add the model in `circuit.ts`:
+Circuit has the models on which it was tested. The page of each [platform](/reference/platforms) shows them. If your device has a supported OS, but a different model, add the model in `circuit.ts`. On RouterOS, [`circuit learn`](/reference/cli#learn) reads the device and writes the model for you:
 
 <<< @/../examples/edge-router/circuit.ts#models
 

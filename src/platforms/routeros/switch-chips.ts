@@ -54,6 +54,14 @@ export class RouterOsSwitchChips {
         storm_control: "limit storms",
     };
 
+    /** RouterOS shows a chip with its vendor, such as `Marvell-98DX3255` and `Atheros-8327`. */
+    static named(type: string): string {
+        const plain = (text: string) => text.replaceAll("-", "").toLowerCase();
+        const known = Object.keys(RouterOsSwitchChips.FUNCTIONS).find((chip) => plain(type).endsWith(plain(chip)));
+
+        return known ?? type.replace(/^[A-Za-z]+-/, "");
+    }
+
     static unsupported(device: Device): string[] {
         const { model } = device;
         const chip = Catalog.switchChip(device.platform, model);

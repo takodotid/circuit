@@ -2,7 +2,8 @@ import type { Neighbor } from "../core/cabling";
 import type { Device, Finding } from "../model";
 import type { ConsoleDialect } from "../transport/console";
 import type { WaitLimits } from "./bgp-wait";
-import type { Platform as PlatformName } from "../config/models";
+import type { Platform as PlatformName, ProjectModel } from "../config/models";
+import type { Login } from "../transport/ssh";
 
 export type Step = { title: string; show: string[]; send: string[] };
 
@@ -63,6 +64,9 @@ export type OsSupport = {
 
 export type Tool = "bgp" | "health";
 
+/** A model without `spec` is a model that Circuit has. */
+export type LearnedModel = { os: string; model: string; spec?: ProjectModel };
+
 export type SwitchRules = {
     count: number;
     ranges: number;
@@ -85,6 +89,7 @@ export abstract class Platform {
     abstract plan(desired: string, current: string, options: ApplyOptions): Plan;
     abstract apply(device: Device, network: readonly Device[], plan: Plan, options: ApplyOptions): Promise<void>;
     abstract readOnly(command: string): boolean;
+    learn?(login: Login): Promise<LearnedModel>;
     contextProblem?(device: Device, context: ExecContext): string | undefined;
     abstract session(device: Device, options?: SessionOptions): Promise<ReadSession>;
     scrubOutput?(text: string, command?: string): string;

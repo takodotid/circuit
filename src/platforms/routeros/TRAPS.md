@@ -46,6 +46,9 @@
 - Two WireGuard peers on a device cannot have the same name. RouterOS rejects a new peer that has a new key and the same name: `entry with this name already exists`. The plan finds a peer by its name, thus a new key is a `set`.
 - The export prints `mtu=1420` for a WireGuard interface, although it is the default. Circuit reads it as the default (CCR2216, 7.24.6).
 - RouterOS generates a WireGuard client config with an `Endpoint` line only if the peer has `client-endpoint`. RouterOS adds the listen port: `Endpoint = 203.0.113.1:51899` (CCR2216, 7.23.5 or 7.24.6).
+- `/interface ethernet monitor <port> once as-value` gives `supported`, which lists all speeds of the port. The port can have no link and no module. Thus the maximum speed gives the class of the port (CCR2216, 7.24.8).
+    - The lanes 2 to 4 of a QSFP28 port are different interfaces, such as `qsfp28-1-2`, and they support a maximum of 25G or 50G. Thus Circuit uses only the first lane.
+    - `/interface ethernet print` shows the current name of a port, not its default name.
 - `monitor-traffic` on a VLAN interface counts only the traffic that the CPU processes, and its results are not constant. Measure on the port with `/interface ethernet print stats`, which the switch chip counts.
 - A VLAN interface on the bridge adds a dynamic bridge VLAN entry for its VLAN, "added by vlan on bridge". The static entry stays. A selector by `vlan-ids` then finds the two entries, and a `set` on them fails with `no such item`. Thus selectors on bridge VLANs ignore dynamic entries.
 - If you manually list a port in the `untagged` of a static bridge VLAN entry, the export of that entry prints the port (CCR2216, 7.24.8).
