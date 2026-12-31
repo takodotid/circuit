@@ -1,6 +1,6 @@
 {
     "name": "@takodotid/circuit",
-    "version": "1.8.0",
+    "version": "1.9.0",
     "description": "Declarative configuration for the network devices of each vendor. Write each device in TypeScript, and Circuit makes the device match. Circuit is one binary, and you install no other program.",
     "homepage": "https://circuit.tako.id",
     "bugs": {
