@@ -174,7 +174,7 @@ test("when the device does not become available again, the error tells you how t
     answers = { "set primary 192.0.2.53": "Command fail. Return code -651\r\n", "execute cfg reload": "" };
 
     expect(await messageOf(apply(...CHANGE))).toEndWith(
-        "The device was not available again in time, and it continues to remove each change. Set `cfg-save automatic` in `config system global`. On a device with VDOMs, that is in `config global`."
+        "The device was not available again in time, and it continues to remove each change. Set `cfg-save automatic` in `config system global`. On a device with VDOMs, that is in `config global`. If the ports of the device are down, restart it with `execute reboot` on its serial console."
     );
     expect(fake.commands).not.toContain("set cfg-save automatic");
 });

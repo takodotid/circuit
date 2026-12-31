@@ -12,6 +12,8 @@ We saw this behavior on a FortiGate 3700D with FortiOS 6.2.2, without a license.
 - If you set `cfg-save revert` while `cfg-save` is `automatic`, the device saves that setting.
     - After a reload, the device stays in revert mode. From then on, it undoes each manual change after the timeout, until a person saves the changes or sets `cfg-save automatic`.
     - Circuit sets `cfg-save automatic` again after it saves an apply. Circuit also does this when the device comes back from a reload after a failed apply.
+- If the device rejects a line, Circuit does not use the reload, because a reload can stop all the ports. Circuit sends `abort` and `end`, reads the device, and sends the plan from that config to the previous config. No device has done this at this time.
+    - The device shows a secret only as `ENC`, and Circuit does not keep that value. Thus, if this plan must write a secret, Circuit uses the reload.
 - `execute config-transaction start N` creates a candidate, which `commit` applies and `abort` discards. Circuit does not use it on 6.2.2. These problems occur in a transaction, and only there:
     - When you delete an entry, the device does not release the objects in the lists of the entry. If you delete a policy and then the address that it used, the device does not delete the address: `The entry is used by other 1 entries`.
     - If the session of a transaction disconnects, each object of the transaction stays locked for N minutes: `Can not config the object since it's being configured by another transaction`.

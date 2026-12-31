@@ -15,7 +15,11 @@ Circuit configures devices with Fortinet FortiOS 6.2. We tested it on an FG-3700
 - **NAT64.** A NAT64 rule also accepts its traffic, and the forward chain does not check this traffic. Refer to [NAT64 and DNS64](#nat64-and-dns64).
 - **Roles.** `read-only` and `operator` users see secrets as encrypted values, and can open SSH and Telnet to other hosts. Refer to [Roles](#roles).
 - **Version.** `diff` and `apply` stop if the device runs a version other than 6.2.
-- **Rollback.** The device uses each line of a plan immediately. If the device rejects a line, it reloads its saved configuration. The reload takes approximately two minutes.
+- **Rollback.** The device uses each line of a plan immediately. If the device rejects a line, Circuit removes its changes with commands, and the device does not reload. In these conditions, the device loads its saved configuration again:
+    - Circuit cannot log in again, or the device closes the session.
+    - The changes include a secret, and Circuit does not know the previous secret.
+    - The device also rejects a command that removes the changes.
+- **Reload.** The reload takes approximately two minutes. On a FortiGate 3700D, all the ports with a link stayed down after a reload, until a restart. Before an `apply`, make sure that you can use the serial console.
 - **BGP policies.** If a policy changes, the plan ends with a soft clear of each neighbor that uses it. The session stays up.
 
 ## VDOMs

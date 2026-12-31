@@ -209,10 +209,11 @@ export class FortiOsPlan {
     static clean(text: string): string {
         const root = FortiOsTree.parse(text);
 
-        for (const [section, block] of root.blocks) {
+        for (const [key, block] of root.blocks) {
+            const { section } = FortiOsVdoms.scopeOf(key);
             const table = FortiOsPlan.TABLES[section];
 
-            for (const [key, entry] of block.entries) if (FortiOsPlan.isFactory(table, entry)) block.entries.delete(key);
+            for (const [name, entry] of block.entries) if (FortiOsPlan.isFactory(table, entry)) block.entries.delete(name);
             for (const key of FortiOsPlan.IGNORED_IN[section] ?? []) block.settings.delete(key);
             FortiOsPlan.dropIgnored(block);
 
