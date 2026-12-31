@@ -17,7 +17,7 @@ Before the first apply, read the page of your platform. It shows how Circuit bui
 
 - **One version for each platform.** `routeros` is RouterOS 7. RouterOS 6 has different commands. Thus, Circuit cannot configure RouterOS 6.
 - **Version check.** On RouterOS, Junos, FortiOS, and EOS, `diff` and `apply` stop if the device has a different version. On VRP and Raisecom ROS, Circuit does not check the version. On these two platforms, check the version before the first apply.
-- **Models.** Circuit accepts only the models on which it was tested. To use a different model, add its port list. Refer to [Contributing](/contributing).
+- **Models.** Circuit has the models on which it was tested. To use a different model of a supported OS, add it to `models` in `circuit.ts`. Refer to [A new model](/guide/project#a-new-model).
 
 ## Coming soon
 

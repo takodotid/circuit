@@ -7,9 +7,10 @@ import type { Registered } from "./config/define";
 import type { AnyDevice } from "./config/device";
 import type { Community, Finding, ResolvedNetwork } from "./config/network";
 import * as globals from "./config/index";
+import { ProjectModelList } from "./core/project-model-list";
 import { ACTIONS, CHECKS, DEVICE, NETWORK, POLICY_RULE, closest, plainSecrets, unknownKeyHelp, unknownKeys } from "./config/keys";
 import { isOrdered, lineOf, source, userFrames, writtenAt } from "./config/merge";
-import { isPort, spell, VLANS_WITHOUT_DESCRIPTION } from "./config/models";
+import { isPort, modelsOf, specOf, spell, VLANS_WITHOUT_DESCRIPTION } from "./config/models";
 import { policyRuleProblem } from "./config/routing";
 import { Address } from "./core/address";
 import { Secrets } from "./core/secrets";
@@ -48,6 +49,7 @@ export class Project {
         Project.findings = [];
         Project.warnings = [];
         registry.networks.length = 0;
+        ProjectModelList.clear();
         registry.sources.length = 0;
         registry.rules.length = 0;
         Utils.root = Project.root;
@@ -61,6 +63,8 @@ export class Project {
             ]);
 
         const circuit = await Project.load(resolve(Project.root, "circuit.ts"));
+        for (const { at, network } of registry.networks)
+            Project.findings.push(...ProjectModelList.add((network as Json).models).map((problem) => `${at}: ${problem}`));
 
         const sites = resolve(Project.root, "sites");
         const files = existsSync(sites)
@@ -167,6 +171,7 @@ export class Project {
                     Project.secretsFile({ settings: network })
                 );
                 Project.checkNames(name, device);
+                Project.checkModel(name, device, registered.devices.find((d) => d.device === device)!.at);
                 Project.checkLinks(name, device, devices);
                 if (device.routing?.bgp && device.routing.bgp.asn === undefined && network.asn === undefined)
                     Project.findings.push(
@@ -648,10 +653,21 @@ export class Project {
             });
     }
 
+    private static checkModel(name: string, { platform, model }: AnyDevice, at: string): void {
+        const known = modelsOf(platform);
+        if (!known.length || specOf(platform, model)) return;
+
+        const hint = closest(model, known);
+        Project.findings.push(
+            `${at}: ${name}: Circuit has no ${platform} model ${model}. ${hint ? `The nearest name is ${hint}.` : `The models are ${known.join(", ")}.`} To add a model, write its ports in models.${platform} of circuit.ts.`
+        );
+    }
+
     private static checkLinks(name: string, device: AnyDevice, devices: Record<string, AnyDevice>): void {
         for (const [port, settings] of Object.entries(device.interfaces?.ethernet ?? {})) {
             const at = `${writtenAt(device.interfaces?.ethernet, port, ["ethernet", port])}${name}: interfaces.ethernet.${port}`;
-            if (!isPort(device.platform, device.model, port)) Project.findings.push(`${at}: ${device.model} has no port ${port}.`);
+            if (specOf(device.platform, device.model) && !isPort(device.platform, device.model, port))
+                Project.findings.push(`${at}: ${device.model} has no port ${port}.`);
             const link = settings.link;
             if (!link) continue;
             const far = devices[link.device]?.interfaces?.ethernet?.[link.port];

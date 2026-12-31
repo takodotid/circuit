@@ -57,6 +57,7 @@ export const as64500 = circuit({
 | `communities`  | Your BGP community scheme. Refer to [BGP communities](/guide/communities).                                                                                                 |
 | `sites`        | The `description` of each site. If your communities tag routes by site, each site also needs a `number`.                                                                   |
 | `checks`       | The built-in checks that you enable, and the checks that you write. Refer to [Checks and errors](/guide/checks).                                                           |
+| `models`       | The hardware models that Circuit does not have. This field is optional. Refer to [A new model](#a-new-model).                                                              |
 | `integrations` | The systems that `circuit sync` updates, such as NetBox. This field is optional. Refer to [Integrations](/integrations/).                                                  |
 | `secrets`      | A different secrets file for this network, such as `{ file: ".circuit/lab-secrets" }`. This field is optional. Refer to [Lab and staging](/guide/secrets#lab-and-staging). |
 
@@ -256,6 +257,27 @@ export default as64500.device({
 :::
 
 For a description of all the fields, refer to [Every field](/reference/fields/device).
+
+## A new model
+
+Circuit has the models on which it was tested. The page of each [platform](/reference/platforms) shows them. If your device has a supported OS, but a different model, add the model in `circuit.ts`:
+
+<<< @/../examples/edge-router/circuit.ts#models
+
+A device then uses the name in `model`, such as `model: "RB760iGS"`. The editor completes its ports, and `circuit validate` checks them.
+
+| Field            | Function                                                                                                                                                                           |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ports`          | The number of ports in each class. The name of a class is usually a speed. With `"1g": 5`, the ports are `1g-1` to `1g-5`.                                                         |
+| `spelling`       | The port name on the device. `{n}` is the position of the port. If the device counts from 0, write <code v-pre>{n-1}</code>.                                                       |
+| `switch_chip`    | The switch chip. On RouterOS, Circuit uses it to find the [functions of the hardware](/reference/routeros#switch-chips). If the model has no switch chip, do not write this field. |
+| `serial_console` | Write `false` if the device has no serial console.                                                                                                                                 |
+
+Before the first apply:
+
+- Write all ports of the device. Circuit cannot configure a port that is not in `ports`.
+- Compare the names in `spelling` with the names on the device.
+- Read the result of `circuit diff` fully. We did not test Circuit on your model, and Circuit does not know the limits of its hardware.
 
 ## Check the project
 

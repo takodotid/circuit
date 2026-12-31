@@ -15,6 +15,7 @@ const draw = (platform: string, model: string, ethernet: object = {}) =>
     BrowserCode.render(FACEPLATE, {
         device: { name: "tor-01", platform, model, interfaces: { ethernet } },
         ports: portsOf(platform, model),
+        portNames: Object.fromEntries(portsOf(platform, model).map((port) => [port, spell(platform, model, port)])),
     });
 
 afterEach(() => {

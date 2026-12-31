@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { spell } from "../../../../config/models";
 import type { Device, Port } from "../../../../model";
 import { Colors } from "../../../../platforms/colors";
 import { Panel } from "../../../../platforms/panel";
 import { PANELS } from "../../../../platforms/panels";
 import { PortRow } from "../lib/port-row";
 
-const props = defineProps<{ device: Device; ports: string[] }>();
+const props = defineProps<{ device: Device; ports: string[]; portNames: Record<string, string> }>();
 
 type Use = "shut" | "lag" | "access" | "trunk" | "routed" | "plain";
 
@@ -32,7 +31,7 @@ const portOf = (name: string) => {
     const port = props.device.interfaces?.ethernet?.[name];
     const use = useOf(port);
     const far = port?.link;
-    const nameOnDevice = spell(props.device.platform, props.device.model, name);
+    const nameOnDevice = props.portNames[name];
     const label = [name, nameOnDevice, USES[use], port?.description, far ? `to ${far.device} ${far.port}` : ""].filter(Boolean).join(", ");
     return { name, number: name.split("-")[1] ?? name, use, linked: Boolean(far), label };
 };

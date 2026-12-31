@@ -85,6 +85,7 @@ NLNOG('s)?
 Netwatch
 (?i)OSPF('s)?
 Oxlint
+Prestera
 Prettier('s)?
 RFC('s)?
 RIPEstat

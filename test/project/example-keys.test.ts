@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { CHECKS, DEVICE, NETWORK } from "../../src/config/keys";
 import { KeyPaths } from "../key-paths";
 
-const SETTINGS = { ...NETWORK, checks: CHECKS };
+const SETTINGS = { ...NETWORK, checks: CHECKS, models: { "*": NETWORK.models.routeros } };
 
 const examples = await KeyPaths.examples();
 const held = [

@@ -1,6 +1,7 @@
 import type { CommunityScheme, CommunitiesExport, CommunitiesImport } from "./communities";
 import type { AnyDevice } from "./device";
 import type { FilterRule, FloodLimitRule, NatRule, TcpMssRule } from "./firewall";
+import type { ProjectModel, ProjectModels } from "./models";
 import type { Checks, Integrations, NetworkSecrets, NetworkSettings, Prefixes, Site } from "./network";
 import type { MarkingRule } from "./qos";
 import type { CallRule, IsisAuthentication, PolicyRule, RouteMatch, RouteRule, RouteSet, RoutingRule, TunnelPath } from "./routing";
@@ -682,6 +683,10 @@ export const CHECKS = {
     same_vlan_ids: 0,
 } as const satisfies ShapeOf<Checks<string>>;
 
+const MODEL_SPECS = {
+    "*": { ports: { "*": 0 }, spelling: { "*": 0 }, serial_console: 0, switch_chip: 0 },
+} as const satisfies ShapeOf<Readonly<Record<string, ProjectModel>>>;
+
 /** All keys of `circuit()`. Circuit checks the keys in `checks` independently, because a project can add names there. */
 export const NETWORK = {
     asn: 0,
@@ -689,6 +694,14 @@ export const NETWORK = {
     communities: COMMUNITIES,
     sites: { "*": { description: 0, number: 0 } satisfies ShapeOf<Site> },
     checks: 0,
+    models: {
+        routeros: MODEL_SPECS,
+        vrp: MODEL_SPECS,
+        "raisecom-ros": MODEL_SPECS,
+        junos: MODEL_SPECS,
+        fortios: MODEL_SPECS,
+        eos: MODEL_SPECS,
+    } satisfies ShapeOf<ProjectModels>,
     integrations: {
         peeringdb: { api_key: SECRET },
         librenms: { url: 0, api_token: SECRET },

@@ -175,7 +175,11 @@ watch(
 
             <template v-else-if="section === 'ports'">
                 <p class="muted">The project declares {{ declaredPorts }} of {{ Format.count(ports.length, "port") }}.</p>
-                <Faceplate :device="device" :ports="data.ports[device.name] ?? []" />
+                <Faceplate
+                    :device="device"
+                    :ports="data.ports[device.name] ?? []"
+                    :port-names="data.portNamesOnDevice[device.name] ?? {}"
+                />
                 <DataTable :head="portColumns" :rows="ports" :csv="`${device.name}-ports`" />
             </template>
 

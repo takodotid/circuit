@@ -1569,6 +1569,11 @@ If a decision states that a function is not available "at this time", a newer de
 
 - **315.** On EOS, a VLAN is its number and its name, which is the key in `switching.vlans`. It has no description. Circuit does not write the `description` of a VLAN there, the same as on Raisecom ROS and FortiOS. The owner made this decision. Thus a project can write a VLAN one time in full for all platforms.
 
+- **327.** A project adds a hardware model in `models` of `circuit()`, by platform and by name, and the owner made this decision. A user with a new model of a supported OS then does not wait for a release. The model has `ports`, `spelling`, `switch_chip`, and `serial_console`, and its types reach `model` and the port names of each device.
+    - Models of one OS can be very different, such as a CRS and a CCR. Thus the model tells its switch chip, and the platform decides from the chip which functions the hardware has. On RouterOS, the data of the chips comes from the MikroTik manual. A function that the chip does not have is an error. A chip that Circuit does not know makes the function experimental.
+    - A model cannot replace a model that Circuit has. Two networks of a project can have the same model only with the same data.
+    - `limits` is not in the language, because its values come from tests on a real device.
+
 ## BGP communities
 
 - **18.** If the community scheme has no `asn`, its `asn` is that of the network. A project writes sites one time, in `circuit()`. `learned_at_site` adds a tag with the number of the site. Each option is an object with a `description`, and there is also `custom_descriptions`. There is no `requests` block.

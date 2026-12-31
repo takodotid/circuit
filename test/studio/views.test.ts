@@ -18,7 +18,17 @@ afterAll(() => {
     else delete page.matchMedia;
 });
 
-const EMPTY = { devices: [], sessions: [], cables: [], addresses: [], findings: [], rendered: {}, ports: {}, files: {} };
+const EMPTY = {
+    devices: [],
+    sessions: [],
+    cables: [],
+    addresses: [],
+    findings: [],
+    rendered: {},
+    ports: {},
+    portNamesOnDevice: {},
+    files: {},
+};
 const project = (more: object) => ({ ...EMPTY, graph: { nodes: [], edges: [] }, ...more }) as unknown as StudioData;
 const cells = (drawn: Node) =>
     drawn.all("tr").map((row) => row.children.filter(({ tag }) => ["td", "th"].includes(tag)).map((cell) => cell.content));
