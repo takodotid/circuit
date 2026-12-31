@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { FortiOs } from "../../src/platforms/fortios/index";
 import { Vrp } from "../../src/platforms/vrp/index";
-import { RouterOs } from "../../src/platforms/routeros/index";
+import { RouterOsConsole } from "../../src/platforms/routeros/console";
 import { ConsoleScript, SerialConsole, ConsoleShell } from "../../src/transport/console";
 import { Platforms } from "../../src/platforms";
 import { Checks } from "../../src/checks";
@@ -79,7 +79,7 @@ test("a RouterOS console logs in with its flags after the user", async () => {
         "secret\n": "\r\n  MikroTik RouterOS 7.23.5\r\n\r\n[supertako@tako-bdr-01] > ",
     });
 
-    await SerialConsole.login(channel, RouterOs.CONSOLE, "supertako", "secret");
+    await SerialConsole.login(channel, RouterOsConsole.DIALECT, "supertako", "secret");
     expect(written).toEqual(["\n", "supertako+cwt\n", "secret\n"]);
 });
 
@@ -93,7 +93,7 @@ test("a console command gives the text that it printed, without its wrapped echo
         ],
     });
 
-    const shell = new ConsoleShell(channel, RouterOs.CONSOLE);
+    const shell = new ConsoleShell(channel, RouterOsConsole.DIALECT);
     expect(await shell.run(command)).toBe("Flags: X - DISABLED\n 0 X ether1");
 });
 

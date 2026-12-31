@@ -1575,6 +1575,7 @@ If a decision states that a function is not available "at this time", a newer de
     - `limits` is not in the language, because its values come from tests on a real device.
 - **328.** `circuit learn` reads the hardware of a new device, and adds its model to `circuit.ts` after a question. The owner made this decision. The command runs only commands that read, does not save the password, and does not use an AI agent. It works only with RouterOS at this time.
     - The class of a port is the maximum speed that the router supports on it. If two types of port have the same speed, the second class has the name of its cage, such as `sfp`.
+    - The command connects through SSH or through a serial console, because a new router can have no IP address. If the router asks for a new password at the first login, the command does not set one: the project controls the users.
     - If the router does not show a clear answer, the command stops, and the user writes the model manually. Circuit does not guess.
 
 ## BGP communities

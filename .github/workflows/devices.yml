@@ -112,13 +112,15 @@ jobs:
               working-directory: ${{ runner.temp }}
               run: |
                   sudo ip tuntap add dev "$CHR_RA_TAP" mode tap user "$(id -un)"
-                  qemu-system-x86_64 -enable-kvm -m 512 -display none -daemonize -serial file:chr-console.log \
+                  qemu-system-x86_64 -enable-kvm -m 512 -display none -daemonize -chardev pty,id=console,logfile=chr-console.log -serial chardev:console \
                       -drive file=chr.img,format=raw \
                       -netdev "user,id=ether1,net=10.0.0.0/24,host=10.0.0.2,dhcpstart=${CHR_ADDRESS%/*},hostfwd=tcp:$CIRCUIT_TEST_CHR-:22,hostfwd=tcp:$CHR_REST-:80,hostfwd=udp:$CHR_COA-:3799" \
                       -device virtio-net-pci,netdev=ether1 \
                       -netdev "socket,id=ether2,listen=$CHR_LINK" -device virtio-net-pci,netdev=ether2,mac=52:54:00:00:0a:02 \
                       -netdev "socket,id=ether3,listen=$CHR_LINK_C" -device virtio-net-pci,netdev=ether3,mac=52:54:00:00:0a:03 \
-                      -netdev "tap,id=ether4,ifname=$CHR_RA_TAP,script=no,downscript=no" -device virtio-net-pci,netdev=ether4
+                      -netdev "tap,id=ether4,ifname=$CHR_RA_TAP,script=no,downscript=no" -device virtio-net-pci,netdev=ether4 | tee chr-pty.txt
+                  console="$(grep -o '/dev/pts/[0-9]*' chr-pty.txt)"
+                  echo "CIRCUIT_TEST_CHR_CONSOLE=$console" >> "$GITHUB_ENV"
                   qemu-system-x86_64 -enable-kvm -m 512 -display none -daemonize -serial file:chr-b-console.log \
                       -drive file=chr-b.img,format=raw \
                       -netdev "user,id=ether1,net=10.0.1.0/24,host=10.0.1.2,dhcpstart=${CHR_B_ADDRESS%/*},hostfwd=tcp:$CIRCUIT_TEST_CHR_B-:22,hostfwd=tcp:$CHR_B_REST-:80" \
@@ -186,6 +188,9 @@ jobs:
             - name: IPsec remote access for a laptop
               if: matrix.group == 'bgp'
               run: bun test test/platforms/routeros-chr-remote-access.test.ts
+            - name: The first login on the serial console, before a test that removes the user admin
+              if: matrix.group == 'edge'
+              run: bun test test/platforms/routeros-chr-console.test.ts
             - name: The edge router example
               if: matrix.group == 'edge'
               run: bun test test/platforms/routeros-chr.test.ts

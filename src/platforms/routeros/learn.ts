@@ -1,13 +1,19 @@
 import { MODELS } from "../../config/models";
 import type { ProjectModel } from "../../config/models";
+import { ConsoleShell } from "../../transport/console";
 import { Ssh } from "../../transport/ssh";
-import type { Login } from "../../transport/ssh";
-import type { LearnedModel, ReadSession } from "../platform";
+import type { LearnedModel, LearnLogin, ReadSession } from "../platform";
+import { RouterOsConsole } from "./console";
+import type { ConsoleLogin } from "./console";
 import { RouterOsSwitchChips } from "./switch-chips";
 
 type FoundPort = { name: string; family: string; position: number; pattern: string; speed: number };
 
 type PortClass = { name: string; first: FoundPort; ports: FoundPort[] };
+
+type Reader = Pick<ReadSession, "run">;
+
+type OpenSession = { session: Reader; end: () => Promise<void> };
 
 /** Reads the hardware of a router that is not in the project, and makes no changes. */
 export class RouterOsLearn {
@@ -32,16 +38,29 @@ export class RouterOsLearn {
 
     private static readonly MANUAL = "Write the model manually, as https://circuit.tako.id/guide/project#a-new-model shows.";
 
-    static async from(login: Login): Promise<LearnedModel> {
-        const client = await Ssh.connect(login);
+    static async from(login: LearnLogin, sshFlags: string): Promise<LearnedModel> {
+        const { session, end } = "console" in login ? await RouterOsLearn.console(login) : await RouterOsLearn.ssh(login, sshFlags);
         try {
-            return await RouterOsLearn.read({ run: (command, timeout) => Ssh.exec(client, command, timeout), close: () => client.end() });
+            return await RouterOsLearn.read(session);
         } finally {
-            client.end();
+            await end();
         }
     }
 
-    static async read(session: ReadSession): Promise<LearnedModel> {
+    private static async console(login: ConsoleLogin): Promise<OpenSession> {
+        const session = await RouterOsConsole.open(login, ConsoleShell.SETTLE, 1);
+        return { session, end: () => session.end() };
+    }
+
+    private static async ssh(login: Exclude<LearnLogin, ConsoleLogin>, flags: string): Promise<OpenSession> {
+        const client = await Ssh.connect({ ...login, user: `${login.user}${flags}`, password: () => login.password });
+        return {
+            session: { run: (command, timeout) => Ssh.exec(client, command, timeout) },
+            end: async () => void client.end(),
+        };
+    }
+
+    static async read(session: Reader): Promise<LearnedModel> {
         const resource = await session.run(RouterOsLearn.RESOURCE);
         const version = RouterOsLearn.value(resource, "version")?.split(" ")[0];
         const board = RouterOsLearn.value(resource, "board-name");
@@ -58,7 +77,7 @@ export class RouterOsLearn {
         return { os, model, spec: await RouterOsLearn.spec(session) };
     }
 
-    static async spec(session: ReadSession): Promise<ProjectModel> {
+    static async spec(session: Reader): Promise<ProjectModel> {
         const classes = RouterOsLearn.classes(await session.run(RouterOsLearn.PORTS));
         const chip = RouterOsLearn.chip(await session.run(RouterOsLearn.SWITCHES));
         const serial = /^\s*\d+\s.*\bserial\d+\b/m.test(await session.run(RouterOsLearn.SERIAL_PORTS));

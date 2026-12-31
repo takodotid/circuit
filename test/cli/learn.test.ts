@@ -1,8 +1,11 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { RouterOsLearn } from "../../src/platforms/routeros/learn";
+import { SerialConsole } from "../../src/transport/console";
+import { FakeRouterConsole } from "../platforms/fake-router-console";
 import { FakeSshDevice } from "../platforms/fake-ssh";
+import { shortWaits } from "../platforms/short-waits";
 import { RouterOsHardware } from "../platforms/routeros-hardware";
 import { circuit, newFolder, removeFolders } from "./terminal";
 import type { Answer } from "./terminal";
@@ -60,7 +63,7 @@ test("learn reads a router, shows its hardware, and adds the model to circuit.ts
 });
 
 test("without arguments, learn shows a prompt for the address and the user", async () => {
-    const { output, file } = await learn(["router", "127.0.0.1", "admin", PASSWORD, false], NETWORK, []);
+    const { output, file } = await learn(["SSH", "router", "127.0.0.1", "admin", PASSWORD, false], NETWORK, []);
 
     expect(output).toContain("Type an IP address, such as 192.0.2.1.");
     expect(output).toContain("Circuit made no changes.");
@@ -114,4 +117,65 @@ test("learn stops without a terminal, and for text that is not an address", asyn
 
     const name = await circuit(folder, ["learn", "edge-01"], { answers: [] });
     expect(name.output).toContain("edge-01 is not an IP address. Write an address, such as 192.0.2.1.");
+});
+
+describe.skipIf(process.platform === "win32")("through a serial console", () => {
+    let serial: FakeRouterConsole;
+    let restoreWaits = () => {};
+
+    beforeEach(async () => {
+        restoreWaits = shortWaits(SerialConsole, { SILENCE_MS: 50, LOGIN_SILENCE_MS: 50 });
+        serial = await FakeRouterConsole.start(RouterOsHardware.answers("CCR2116-12G-4S+", RouterOsHardware.ccr2116()), "");
+    });
+    afterEach(() => {
+        serial.stop();
+        restoreWaits();
+    });
+
+    const run = async (args: string[], given: Answer[]) => {
+        const folder = newFolder({ "circuit.ts": NETWORK });
+        const result = await circuit(folder, ["learn", ...args], { answers: given });
+        return { ...result, file: readFileSync(join(folder, "circuit.ts"), "utf8") };
+    };
+
+    test("learn logs in to a new router, does not set a password, and adds its model", async () => {
+        const { output, exitCode, file } = await run(["--console", serial.port, "--user", "admin"], ["", true]);
+
+        expect(output).toContain(`Read the hardware of ${serial.port}, 115200 baud`);
+        expect(output).toContain("10g: 4 (sfp-sfpplus1 to sfp-sfpplus4), 1g: 13 (ether1 to ether13)");
+        expect(exitCode).toBe(0);
+        expect(file).toContain('"CCR2116-12G-4S+": {');
+
+        const commands = Object.keys(RouterOsHardware.answers("", {}));
+        expect(serial.lines.filter((line) => line.trim() !== ">")).toEqual(
+            ["admin+cwt", "password", ...commands, "/quit"].map((line) => `> ${line}`)
+        );
+    }, 30_000);
+
+    test("without arguments, learn shows the console cables of this computer, and accepts a different port", async () => {
+        const ports = spyOn(SerialConsole, "usbPorts").mockReturnValue(["/dev/ttyUSB0"]);
+        const { output, file } = await run(
+            ["--baud", "9600"],
+            ["A different console port", "ttyUSB0", serial.port, "admin", "wrong"]
+        ).finally(() => ports.mockRestore());
+
+        expect(output).toContain("  SSH (the device has an IP address)\n  /dev/ttyUSB0 (a console cable)\n  A different console port\n");
+        expect(output).toContain("Type a console port, such as /dev/ttyUSB0.");
+        expect(output).toContain(`${serial.port}, 9600 baud: the console rejected the login of admin`);
+        expect(file).toBe(NETWORK);
+    }, 30_000);
+
+    test("learn tells you if a different program uses the port", async () => {
+        const other = await SerialConsole.open({ port: serial.port, baud: 9600 }, 1);
+        const { output, exitCode } = await run(["--console", serial.port, "--user", "admin"], [""]);
+        await other.close();
+
+        expect(output).toContain(`a different program uses ${serial.port}. Close that program, and then try again.`);
+        expect(exitCode).toBe(1);
+    });
+
+    test("an address and a console together are an error", async () => {
+        const { output } = await run(["192.0.2.1", "--console", serial.port], []);
+        expect(output).toContain("An IP address is for SSH. Remove the address, or remove `--console` and `--baud`.");
+    });
 });

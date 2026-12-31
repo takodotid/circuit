@@ -187,11 +187,14 @@ Make sure that each line is correct before you send it. Circuit does not check t
 
 ### `learn`
 
-This command reads the hardware of a device, and adds its model to `models` in `circuit.ts`. Use it if Circuit does not have the model of your device. At this time, it works only with RouterOS 7 and through SSH.
+This command reads the hardware of a device, and adds its model to `models` in `circuit.ts`. Use it if Circuit does not have the model of your device. At this time, it works only with RouterOS 7.
 
 ```sh
-circuit learn 192.0.2.1 --user admin
+circuit learn 192.0.2.1 --user admin                             # through SSH
+circuit learn --console /dev/ttyUSB0 --baud 115200 --user admin  # through a console cable
 ```
+
+Without an address and without `--console`, Circuit shows a list. Select SSH or the port of the console cable.
 
 ```
 MikroTik RouterOS 7.24.8, CCR2116-12G-4S+
@@ -201,13 +204,16 @@ MikroTik RouterOS 7.24.8, CCR2116-12G-4S+
 Add this model to circuit.ts? (Y/n)
 ```
 
-| Option          | Function                                                         |
-| --------------- | ---------------------------------------------------------------- |
-| `--user <name>` | The user name for the login. Without it, Circuit shows a prompt. |
-| `--port <port>` | The SSH port of the device. The default is 22.                   |
+| Option             | Function                                                                                                                                       |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--user <name>`    | The user name for the login. Without it, Circuit shows a prompt.                                                                               |
+| `--port <port>`    | The SSH port of the device. The default is 22.                                                                                                 |
+| `--console <port>` | The console port of your computer, such as `/dev/ttyUSB0`, `/dev/cu.usbserial-10`, or `COM3`.                                                  |
+| `--baud <speed>`   | The speed of the console. The default is 115200, which is the default of a MikroTik router. The default of a CHR and of an x86 router is 9600. |
 
 - Circuit runs only commands that read, and does not change the device.
 - Circuit shows a prompt for the password, and does not save it.
+- On the console, Circuit first closes a session that is open, and logs out at the end. If the router asks for a new password, Circuit does not set one.
 - The class of a port is its maximum speed. If a port has a different name on the device, Circuit uses its default name.
 - Circuit writes the file only after you agree. The command must run in a terminal.
 - If the command cannot read the ports, write the model manually. Refer to [A new model](/guide/project#a-new-model).

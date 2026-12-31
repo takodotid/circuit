@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { existsSync, readdirSync } from "node:fs";
 import { Duplex } from "node:stream";
 import { Client } from "ssh2";
 import type { ClientChannel } from "ssh2";
@@ -112,6 +113,7 @@ $port.Close()
 
     private static readonly PORT = /^\/dev\/[\w./:+-]+$/;
     private static readonly WINDOWS_PORT = /^COM\d+$/i;
+    private static readonly USB_PORT = /^(?:tty(?:USB|ACM)\d+|cu\..*usb.*)$/i;
 
     private static readonly ESCAPES = /\u001b(?:\[[0-9;?]*[A-Za-z]|[()][A-Z0-9]|[=>78c])/g;
 
@@ -142,11 +144,27 @@ $port.Close()
         });
     }
 
+    static portProblem(port: string, windows = process.platform === "win32"): string | undefined {
+        if ((windows ? SerialConsole.WINDOWS_PORT : SerialConsole.PORT).test(port)) return undefined;
+        return `console port ${port} is not ${windows ? "a COM port" : "a path in /dev"}`;
+    }
+
+    /** These are the names that Linux and macOS give to a USB adapter. */
+    static usbPorts(names: readonly string[] = existsSync("/dev") ? readdirSync("/dev") : []): string[] {
+        return names
+            .filter((name) => SerialConsole.USB_PORT.test(name))
+            .toSorted()
+            .map((name) => `/dev/${name}`);
+    }
+
+    static explain(error: unknown, port: string): string {
+        const { message } = error as Error;
+        return message.startsWith("busy:") ? `a different program uses ${port}. Close that program, and then try again.` : message;
+    }
+
     static async open(console: Console, attempts = 5): Promise<ConsoleSession> {
-        const windows = !console.jump && process.platform === "win32";
-        if (windows ? !SerialConsole.WINDOWS_PORT.test(console.port) : !SerialConsole.PORT.test(console.port)) {
-            throw new Error(`console port ${console.port} is not ${windows ? "a COM port" : "a path in /dev"}`);
-        }
+        const problem = SerialConsole.portProblem(console.port, !console.jump && process.platform === "win32");
+        if (problem) throw new Error(problem);
         if (!Number.isInteger(console.baud) || console.baud <= 0) throw new Error(`console baud ${console.baud} is not a line speed`);
 
         for (let attempt = 1; ; attempt++) {

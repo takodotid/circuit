@@ -172,6 +172,13 @@ test("a console needs the path of its port and a line speed", async () => {
     await expect(SerialConsole.open({ port: "/dev/ttyUSB0", baud: 0, jump })).rejects.toThrow("console baud 0 is not a line speed");
 });
 
+test("the list of console cables has only the USB adapters of Linux and macOS", () => {
+    const names = ["tty", "ttyUSB1", "ttyUSB0", "ttyACM0", "ttyS0", "cu.usbserial-10", "cu.SLAB_USBtoUART", "cu.Bluetooth-Incoming-Port"];
+    expect(SerialConsole.usbPorts(names)).toEqual(
+        ["cu.SLAB_USBtoUART", "cu.usbserial-10", "ttyACM0", "ttyUSB0", "ttyUSB1"].map((name) => `/dev/${name}`)
+    );
+});
+
 const SWITCH = `import os, pty, sys
 main, port = pty.openpty()
 print(os.ttyname(port))
