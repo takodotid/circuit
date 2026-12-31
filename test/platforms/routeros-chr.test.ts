@@ -227,7 +227,7 @@ describe.skipIf(!chr)("One CHR with the edge router example", () => {
 
     test("circuit learn reads the version and the model of a CHR", async () => {
         const [host, port] = chr!.split(":");
-        const password = () => process.env.CIRCUIT_TEST_CHR_PASSWORD ?? "";
+        const password = process.env.CIRCUIT_TEST_CHR_PASSWORD ?? "";
         const learned = await Platforms.get("routeros").learn!({ host: host!, port: Number(port), user: "operator", password });
 
         expect(learned).toEqual({ os: expect.stringContaining("MikroTik RouterOS 7."), model: "CHR" });

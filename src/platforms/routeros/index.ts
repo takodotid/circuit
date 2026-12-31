@@ -6,9 +6,7 @@ import type { Neighbor } from "../../core/cabling";
 import type { Neighbor as BgpNeighbor, Device, Finding } from "../../model";
 import { Secrets } from "../../core/secrets";
 import { SerialConsole, ConsoleShell } from "../../transport/console";
-import type { ConsoleDialect } from "../../transport/console";
 import { Ssh } from "../../transport/ssh";
-import type { Login } from "../../transport/ssh";
 import { Platform } from "../platform";
 import type {
     ApplyOptions,
@@ -17,6 +15,7 @@ import type {
     HealthCheck,
     HealthOptions,
     LearnedModel,
+    LearnLogin,
     OsSupport,
     Plan,
     ReadOptions,
@@ -28,6 +27,7 @@ import { BgpWait } from "../bgp-wait";
 import type { WaitLimits } from "../bgp-wait";
 import { RouterOsAnnouncements } from "./announcements";
 import { RouterOsBridgeFilters } from "./bridge-filters";
+import { RouterOsConsole } from "./console";
 import { RouterOsDhcp } from "./dhcp";
 import { RouterOsEvpn } from "./evpn";
 import { RouterOsIpsec } from "./ipsec";
@@ -65,18 +65,6 @@ type Session = {
 };
 
 export class RouterOs extends Platform {
-    static readonly CONSOLE: ConsoleDialect = {
-        login: /Login: $/,
-        password: /Password: $/,
-        prompt: /\] > $/,
-        logout: "/quit",
-        others: [
-            [/-- \[Q quit\|D dump\|(?:C-z pause\|)?down\]$/, "D"],
-            [/\[Y\/n\]:? ?$/, "n"],
-        ],
-        user: (user) => `${user}+cwt`,
-    };
-
     private static readonly NO_MAC_LIMIT =
         "RouterOS 7.24 has no MAC limit for a port. A bridge port accepts no limit. The max-learned-entries of the bridge counts all its ports together, and only stops new entries. Thus a host above that limit can continue to send traffic. Remove mac_limit.";
 
@@ -167,7 +155,7 @@ export class RouterOs extends Platform {
 
     override readonly extension = ".rsc";
 
-    override readonly console = RouterOs.CONSOLE;
+    override readonly console = RouterOsConsole.DIALECT;
 
     override checks(device: Device): Finding[] {
         return [...RouterOsRouting.findings(device), ...RouterOsFirewall.largePools(device), ...RouterOsAnnouncements.findings(device)];
@@ -584,14 +572,14 @@ export class RouterOs extends Platform {
 
     override async session(device: Device, options: ReadOptions = {}): Promise<ReadSession> {
         const session = options.console
-            ? await RouterOs.consoleSession(device, ConsoleShell.SETTLE)
+            ? await RouterOsConsole.open(SerialConsole.of(device), ConsoleShell.SETTLE)
             : RouterOs.sshSession(await RouterOs.login(device, RouterOs.PLAIN_OUTPUT), device);
 
-        return { run: (command, timeout) => session.run(command, timeout), close: () => session.end() };
+        return { run: (command, timeout) => session.run(command, timeout), close: () => void session.end() };
     }
 
-    override learn(login: Login): Promise<LearnedModel> {
-        return RouterOsLearn.from({ ...login, user: `${login.user}${RouterOs.PLAIN_OUTPUT}` });
+    override learn(login: LearnLogin): Promise<LearnedModel> {
+        return RouterOsLearn.from(login, RouterOs.PLAIN_OUTPUT);
     }
 
     override async bgpSessions(device: Device, session: ReadSession): Promise<BgpSession[]> {
@@ -861,36 +849,8 @@ export class RouterOs extends Platform {
         };
     }
 
-    private static async consoleSession(device: Device, settle = 0): Promise<Session> {
-        const { console, user, password } = SerialConsole.of(device);
-        const opened = await SerialConsole.open(console);
-
-        try {
-            await SerialConsole.login(opened.channel, RouterOs.CONSOLE, user, password, console.password_only);
-        } catch (error) {
-            void opened.close();
-            throw error;
-        }
-
-        const shell = new ConsoleShell(opened.channel, RouterOs.CONSOLE, settle);
-
-        const session: Session = {
-            run: (command, timeout) => shell.run(command, timeout),
-            fresh: async () => {
-                await SerialConsole.login(opened.channel, RouterOs.CONSOLE, user, password, console.password_only);
-                return session;
-            },
-            end: () => {
-                shell.logout();
-                void opened.close();
-            },
-        };
-
-        return session;
-    }
-
     private static async open(device: Device, options: ReadOptions = {}): Promise<Session> {
-        return options.console ? RouterOs.consoleSession(device) : RouterOs.sshSession(await RouterOs.login(device), device);
+        return options.console ? RouterOsConsole.open(SerialConsole.of(device)) : RouterOs.sshSession(await RouterOs.login(device), device);
     }
 
     private static async ports(session: Session): Promise<string> {

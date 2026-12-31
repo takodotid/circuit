@@ -250,6 +250,12 @@ class Cli {
             .argument("[address]", "The IP address of the device. Without it, Circuit shows a prompt.")
             .option("--user <name>", "The user name for the login. Without it, Circuit shows a prompt.")
             .option("--port <port>", "The SSH port of the device.", Cli.port, Ssh.PORT)
+            .addOption(
+                new Option("--console <port>", "Connect through this console port of your computer, such as `/dev/ttyUSB0`.").conflicts(
+                    "port"
+                )
+            )
+            .option("--baud <speed>", `The speed of the console. The default is ${Learn.BAUD}.`, Cli.whole("speed", Learn.BAUD))
             .action(async (address, flags) => Learn.run(address, flags));
 
         program

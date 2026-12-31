@@ -164,6 +164,7 @@
 - The default of `time-zone-autodetect` is enabled, and it overrides the time zone after a restart. Thus the render disables it.
 - If you send a password together with its newline, the SSH client discards the password. Send the password, wait, and then send the newline.
 - A login on a serial console writes lines again unless the user name has `+cwt`. This suffix disables colors and terminal detection on the console. Through SSH, `+ct300w` does the same and sets 300 columns, thus RouterOS does not cut a line (no recorded test).
+- If the user has no password or an expired password, an interactive login asks for a new password. Ctrl-C skips the question. Commands through SSH do not get the question ([manual](https://manual.mikrotik.com/docs/authentication-authorization-accounting/user)).
 - To make a subnet smaller, change the address, the DHCP network, and all switches on the LAN. A mismatch stops only the path back, thus a test from the router shows no problem.
 - `strong-crypto=yes` also makes the rules of the device's SSH client more strict. The client then cannot connect to devices that have only older algorithms, and it gives no error.
 - SNMPv3 authenticates only with MD5 or SHA1 on 7.23.

@@ -704,11 +704,7 @@ export class ProjectCommands {
         try {
             opened = await Ui.step(`Open the console of ${device.name}, ${serial.port}`, () => SerialConsole.open(serial, 1));
         } catch (error) {
-            const message = (error as Error).message;
-            if (message.startsWith("busy:")) {
-                Ui.fail(`${device.name}: a different program uses ${serial.port}. Close that program, and then try again.`);
-            }
-            Ui.fail(`${device.name}: ${message}`);
+            Ui.fail(`${device.name}: ${SerialConsole.explain(error, serial.port)}`);
         }
 
         let loggedIn = false;
