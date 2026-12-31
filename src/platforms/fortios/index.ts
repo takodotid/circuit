@@ -40,6 +40,9 @@ import { FortiOsVdoms } from "./vdoms";
 
 class Reloaded extends Error {}
 
+/** The config of the device before the apply, and if the plan sends all secrets. */
+type Start = { config: string | undefined; secrets: boolean };
+
 export class FortiOs extends Platform {
     static readonly CONSOLE: ConsoleDialect = {
         login: /login: $/,
@@ -58,8 +61,15 @@ export class FortiOs extends Platform {
     private static readonly REFUSED =
         /Command fail\. Return code|Unknown action|parse error|discard the setting|MUST be set|Can not config|isn't supported|(?:^|\n)Invalid /;
 
+    private static readonly HIDDEN = /<secret:|<redacted>/;
+
     private static readonly READS =
         /^(?:(?:show|get)\s|diagnose (?:sys session (?:filter|list|stat|full-stat)|sys top|hardware deviceinfo nic|npu np6 (?:dce|anomaly-drop|synproxy-stats|port-list|sse-stats)|netlink aggregate|debug crashlog read|lldprx (?:neighbor|port) (?:summary|details))\b|execute (?:ping|ping6|traceroute|sensor list)\b)/;
+
+    private static readonly SECRET_CHANGED = "The changes include a secret, and the device does not show the previous secret.";
+
+    private static readonly PORTS_AFTER_RELOAD =
+        "After this, its ports can stay down until you restart it with `execute reboot` on its serial console.";
 
     private static readonly HELD_IN_SHELL = /^(?:diagnose sys session filter\b|config vdom$)/;
 
@@ -81,6 +91,9 @@ export class FortiOs extends Platform {
     private static readonly STATUS_CHARS = 200;
 
     private static readonly SECONDS_PER_MINUTE = 60;
+
+    /** The config that the device had when Circuit made each plan. */
+    private readonly configBefore = new WeakMap<Plan, string>();
 
     override readonly name = "fortios";
 
@@ -186,13 +199,19 @@ export class FortiOs extends Platform {
     }
 
     override plan(desired: string, current: string, options: ApplyOptions): Plan {
+        const changes = FortiOs.changes(desired, current, options);
+        this.configBefore.set(changes, current);
+        return changes;
+    }
+
+    private static changes(desired: string, current: string, options: Pick<ApplyOptions, "secrets">): Plan {
         const have = FortiOsTree.parse(current);
         FortiOsPppoe.hideIpv6(FortiOsTree.parse(desired), have);
         return FortiOsVdoms.plan(desired, FortiOsTree.print(have), (want, held) => FortiOsPlan.of(want, held, options));
     }
 
     override async apply(device: Device, network: readonly Device[], changes: Plan, options: ApplyOptions): Promise<void> {
-        await FortiOs.applyOnce(device, changes, options);
+        await FortiOs.applyOnce(device, changes, options, this.configBefore.get(changes));
 
         const switched = changes.steps.some((step) => step.send.some((line) => line.startsWith("set opmode ")));
         if (!switched) return;
@@ -201,7 +220,7 @@ export class FortiOs extends Platform {
         if (!again.steps.length) return;
 
         console.log("  The operation mode changed, and the device added settings. Circuit applies the config again to correct them.");
-        await FortiOs.applyOnce(device, again, options);
+        await FortiOs.applyOnce(device, again, options, this.configBefore.get(again));
     }
 
     override readOnly(command: string): boolean {
@@ -513,11 +532,54 @@ export class FortiOs extends Platform {
         }
     }
 
-    private static async configure(cli: FortiOsCli, plan: Plan, guard: Guard, multi: boolean): Promise<void> {
+    private static async send(cli: FortiOsCli, line: string): Promise<string | undefined> {
+        const answer = await cli.run(FortiOs.withSecrets(line));
+        if (/System will reload/.test(answer)) {
+            throw new Reloaded("The rollback time was too short to send the full plan. The device loads its saved configuration again.");
+        }
+        if (FortiOs.REFUSED.test(answer)) return `The device replied: ${answer.trim().slice(0, FortiOs.ANSWER_CHARS)}`;
+        if (!FortiOsCli.QUESTION.test(cli.prompt)) return undefined;
+
+        const question = cli.prompt.trim();
+        await cli.answer("n").catch(() => undefined);
+        return `The device showed a question: ${question}`;
+    }
+
+    private static async undo(cli: FortiOsCli, device: Device, before: string, guard: Guard, multi: boolean): Promise<void> {
+        if (/\(.*\) [#$] $/.test(cli.prompt)) await cli.run("abort");
+        await FortiOs.leave(cli);
+
+        const remaining = async () => FortiOs.changes(before, await FortiOs.readConfig(cli, device), { secrets: false });
+        const { steps, problems } = await remaining();
+        if (problems.length) throw new Error(problems[0]);
+
+        const lines = steps.flatMap((step) => step.send);
+        if (lines.some((line) => FortiOs.HIDDEN.test(line))) throw new Error(FortiOs.SECRET_CHANGED);
+
+        for (const line of lines) {
+            const refused = await FortiOs.send(cli, line);
+            if (refused) throw new Error(`${line}: ${refused}`);
+        }
+
+        if ((await remaining()).steps.length) throw new Error("The device does not have its previous config.");
+
+        await guard.prove();
+        await FortiOs.save(cli, multi);
+        await FortiOs.setSaveMode(cli, "automatic", multi);
+    }
+
+    private static async save(cli: FortiOsCli, multi: boolean): Promise<void> {
+        const saved = await FortiOs.inGlobal(cli, multi, () => cli.run("execute cfg save", FortiOs.SLOW_COMMAND_TIMEOUT_MS));
+        if (!/config saved|no config to be saved/.test(saved)) throw new Error(saved.trim().slice(0, FortiOs.ANSWER_CHARS));
+    }
+
+    private static async configure(cli: FortiOsCli, device: Device, plan: Plan, guard: Guard, start: Start): Promise<void> {
+        const multi = Boolean(device.system?.vdoms);
         const minutes = guard.seconds / FortiOs.SECONDS_PER_MINUTE;
         await FortiOs.setSaveMode(cli, "revert", multi, guard.seconds);
 
         const restore = async (reason: string) => {
+            console.log(`  The device loads its saved configuration again. ${FortiOs.PORTS_AFTER_RELOAD}`);
             await FortiOs.leave(cli).catch(() => undefined);
             await FortiOs.inGlobal(cli, multi, () => cli.run("execute cfg reload")).catch(() => undefined);
             return new Reloaded(
@@ -525,24 +587,33 @@ export class FortiOs extends Platform {
             );
         };
 
+        const sent: string[] = [];
+        const remove = async (reason: string) => {
+            if (start.config === undefined) return restore(reason);
+            console.log("  The device rejected a change. Circuit removes the changes that it sent.");
+
+            try {
+                if (start.secrets && sent.some((line) => FortiOs.HIDDEN.test(line))) throw new Error(FortiOs.SECRET_CHANGED);
+                await FortiOs.undo(cli, device, start.config, guard, multi);
+            } catch (error) {
+                if (error instanceof Reloaded) return new Reloaded(`${reason}\n    ${error.message}`);
+                return restore(`${reason}\n    Circuit could not remove its changes with commands: ${(error as Error).message}`);
+            }
+
+            return new Error(
+                `${reason}\n    Circuit removed the changes that it sent. The device has its previous config, and did not reload.`
+            );
+        };
+
         for (const step of plan.steps) {
             for (const line of step.send) {
-                const answer = await cli.run(FortiOs.withSecrets(line)).catch((error: Error) => error);
-                if (answer instanceof Error) throw await restore(`${step.title}: ${line}\n    ${answer.message}`);
-                if (/System will reload/.test(answer)) {
-                    throw new Reloaded(
-                        `${step.title}: ${line}\n    The rollback time was too short to send the full plan. The device loads its saved configuration again.`
-                    );
-                }
+                const where = `${step.title}: ${line}`;
+                sent.push(line);
 
-                if (FortiOs.REFUSED.test(answer))
-                    throw await restore(`${step.title}: ${line}\n    The device replied: ${answer.trim().slice(0, FortiOs.ANSWER_CHARS)}`);
-
-                if (FortiOsCli.QUESTION.test(cli.prompt)) {
-                    const question = cli.prompt.trim();
-                    await cli.answer("n").catch(() => undefined);
-                    throw await restore(`${step.title}: ${line}\n    The device showed a question: ${question}`);
-                }
+                const refused = await FortiOs.send(cli, line).catch((error: Error) => error);
+                if (refused instanceof Reloaded) throw new Reloaded(`${where}\n    ${refused.message}`);
+                if (refused instanceof Error) throw await restore(`${where}\n    ${refused.message}`);
+                if (refused) throw await remove(`${where}\n    ${refused}`);
             }
         }
 
@@ -556,12 +627,12 @@ export class FortiOs extends Platform {
             throw await restore(`Circuit could not log in again: ${(error as Error).message}`);
         }
 
-        const saved = await FortiOs.inGlobal(cli, multi, () => cli.run("execute cfg save", FortiOs.SLOW_COMMAND_TIMEOUT_MS));
-        if (!/config saved|no config to be saved/.test(saved)) {
+        await FortiOs.save(cli, multi).catch((error: Error) => {
             throw new Error(
-                `Circuit logged in again, but the device did not save the changes. The device removes them in ${minutes} minutes:\n    ${saved.trim().slice(0, FortiOs.ANSWER_CHARS)}`
+                `Circuit logged in again, but the device did not save the changes. The device removes them in ${minutes} minutes:\n    ${error.message}`,
+                { cause: error }
             );
-        }
+        });
 
         await FortiOs.setSaveMode(cli, "automatic", multi);
         console.log("  Circuit logged in again, and the device saved the changes.");
@@ -584,17 +655,18 @@ export class FortiOs extends Platform {
             if (settled) return "The device is available again, and saves changes automatically.";
         }
 
-        return "The device was not available again in time, and it continues to remove each change. Set `cfg-save automatic` in `config system global`. On a device with VDOMs, that is in `config global`.";
+        return "The device was not available again in time, and it continues to remove each change. Set `cfg-save automatic` in `config system global`. On a device with VDOMs, that is in `config global`. If the ports of the device are down, restart it with `execute reboot` on its serial console.";
     }
 
-    private static async applyOnce(device: Device, plan: Plan, options: ApplyOptions): Promise<void> {
+    private static async applyOnce(device: Device, plan: Plan, options: ApplyOptions, config?: string): Promise<void> {
+        const start = { config, secrets: options.secrets };
         const seconds = options.rollback * FortiOs.SECONDS_PER_MINUTE;
 
         try {
             if (options.console) {
                 await FortiOs.withConsole(device, async (cli, relogin) => {
                     await FortiOs.checkVersion(cli, device);
-                    await FortiOs.configure(cli, plan, { seconds, prove: relogin }, Boolean(device.system?.vdoms));
+                    await FortiOs.configure(cli, device, plan, { seconds, prove: relogin }, start);
                 });
                 return;
             }
@@ -604,6 +676,7 @@ export class FortiOs extends Platform {
 
                 await FortiOs.configure(
                     cli,
+                    device,
                     plan,
                     {
                         seconds,
@@ -612,7 +685,7 @@ export class FortiOs extends Platform {
                             proof.end();
                         },
                     },
-                    Boolean(device.system?.vdoms)
+                    start
                 );
             });
         } catch (error) {
