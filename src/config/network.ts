@@ -1,6 +1,7 @@
 import type { Prefix, Secret } from "./common";
 import type { CommunityRequest, CommunityScheme, SchemeCheck } from "./communities";
 import type { AnyDevice } from "./device";
+import type { ProjectModels } from "./models";
 import type { RouteRule } from "./routing";
 
 /** The prefixes of the network, in groups that you select, for example by region. Each group is a map of prefixes by name: `{ region_a: { v4_1: "192.0.2.0/24", v6_1: "2001:db8::/48" } }`. */
@@ -122,11 +123,12 @@ export type Integrations = {
  * - `untrusted`: the `untrusted_vlans` check is on.
  * - `communities`: the network has `communities`.
  * - `groups` and `requests`: the groups and the requests of the community scheme.
+ * - `models`: the models that the network adds.
  */
-export type NetworkFacts = { untrusted: boolean; communities: boolean; groups: string; requests: string };
+export type NetworkFacts = { untrusted: boolean; communities: boolean; groups: string; requests: string; models: ProjectModels };
 
 /** The data for a part, or for a device in the network, when the network is not known. */
-export type AnyFacts = { untrusted: true; communities: true; groups: string; requests: CommunityRequest };
+export type AnyFacts = { untrusted: true; communities: true; groups: string; requests: CommunityRequest; models: {} };
 
 /** True if a site has a number, which `learned_at_site` needs. */
 export type Numbered<Sites> = true extends (
@@ -142,6 +144,7 @@ export type Numbered<Sites> = true extends (
  * - `Own` is the `checks`. A key that is not a check of Circuit is one of your checks.
  * - `C` is the `communities`.
  * - `P` is the `prefixes`.
+ * - `Added` is the `models`.
  */
 export type NetworkSettings<
     Sites extends Readonly<Record<string, Site>>,
@@ -149,6 +152,7 @@ export type NetworkSettings<
     Own = {},
     C = undefined,
     P extends Prefixes = {},
+    Added extends ProjectModels = {},
 > = {
     /** The AS number of the network. BGP on a device uses it, unless the device has `routing.bgp.asn`. */
     asn?: Asn;
@@ -160,6 +164,8 @@ export type NetworkSettings<
     sites: Sites;
     /** The checks of Circuit and your checks. To enable a check of Circuit, write its name with its settings. All other names are your checks: functions that read the network and give a list of problems (`Check`). `circuit validate` runs all the checks. You can write `untrusted: true` on a VLAN only while `untrusted_vlans` is here. */
     checks?: Own & Checks<string> & { [K in Exclude<keyof Own, keyof Checks<string>>]: Check };
+    /** The hardware models that Circuit does not have, by platform and by name: `{ routeros: { "CCR2116-12G-4S+": { ports: { "10g": 4, "1g": 13 }, spelling: { "10g": "sfp-sfpplus{n}", "1g": "ether{n}" }, switch_chip: "98DX3255" } } }`. A device then uses the name in `model`, and the editor completes its ports. The OS of the device must be a platform of Circuit. */
+    models?: Added & ProjectModels;
     /** The systems that Circuit keeps synchronized with the config. */
     integrations?: Integrations;
     /** The secrets file of the network. The default is `.circuit/secrets`. */

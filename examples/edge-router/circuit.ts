@@ -17,7 +17,7 @@ export const as64500 = circuit({
         },
         "pop-2": {
             description:
-                "The second point of presence. One router connects to a different internet exchange, a transit customer, and some servers.",
+                "The second point of presence. One router connects to a different internet exchange, a transit customer, and some servers. A small router gives access to them if the network fails.",
         },
         "pop-3": {
             description: "The third point of presence. One router connects the homes of an apartment block to pop-1.",
@@ -26,6 +26,18 @@ export const as64500 = circuit({
             description: "The office. Its router connects to the OLT of pop-1.",
         },
     },
+    // #region models
+    models: {
+        routeros: {
+            RB760iGS: {
+                ports: { "1g": 5, sfp: 1 },
+                spelling: { "1g": "ether{n}", sfp: "sfp{n}" },
+                switch_chip: "MT7621",
+                serial_console: false,
+            },
+        },
+    },
+    // #endregion models
     checks: {
         exports_end_in_reject: true,
         imports_end_in_accept_or_reject: true,

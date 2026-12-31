@@ -48,6 +48,26 @@ const cases: Case[] = [
         ],
     },
     {
+        problem: "with a model that Circuit does not have",
+        files: {
+            "circuit.ts": circuit(),
+            [r1]: router("r1", 'interfaces: { ethernet: { "1g-1": {} } },').replace("RB5009UG+S+", "RB5009UG+S"),
+        },
+        lines: [
+            `${r1}:3: r1: Circuit has no routeros model RB5009UG+S. The nearest name is RB5009UG+S+. To add a model, write its ports in models.routeros of circuit.ts.`,
+        ],
+    },
+    {
+        problem: "with an incorrect model in circuit.ts",
+        files: {
+            "circuit.ts": circuit('models: { routeros: { RB760iGS: { ports: { "1g": 5 }, spelling: { "1g": "ether" } } } }'),
+            [r1]: router("r1"),
+        },
+        lines: [
+            "circuit.ts:1: models.routeros.RB760iGS.spelling.1g: The name must have {n}, the position of the port. An example is ether{n}.",
+        ],
+    },
+    {
         problem: "with a network that circuit.ts does not export",
         files: {
             "circuit.ts": `${circuit()}circuit({ asn: 64501, sites: {} });\n`,

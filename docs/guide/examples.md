@@ -9,7 +9,7 @@ The folder [`examples/`](https://github.com/takodotid/circuit/tree/main/examples
 | Project                                                                         | Your network                                                      | Devices | Platforms                               |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------- | --------------------------------------- |
 | [One site](#a-single-site)                                                      | A home, an office, or an internal network, without BGP            | 2       | RouterOS, VRP                           |
-| [An edge router](#an-edge-router)                                               | An internet provider with an AS number and home customers         | 5       | RouterOS, Junos                         |
+| [An edge router](#an-edge-router)                                               | An internet provider with an AS number and home customers         | 6       | RouterOS, Junos                         |
 | [A backbone in two regions](#a-backbone-in-two-regions)                         | An AS in more than one region, with branch offices                | 2       | Junos, FortiOS                          |
 | [An MPLS core](#an-mpls-core)                                                   | A provider with private networks between cities                   | 3       | RouterOS                                |
 | [A metro ring with traffic engineering](#a-metro-ring-with-traffic-engineering) | A provider that reserves bandwidth for customers in a city        | 3       | RouterOS                                |
@@ -55,16 +55,17 @@ Two edge routers connect your AS to the internet. A broadband gateway behind the
 
 <ProjectMap example="edge-router" />
 
-| Topic                                                                                 | File                     |
-| ------------------------------------------------------------------------------------- | ------------------------ |
-| Transit, peering, BGP communities, and carrier-grade NAT (CGNAT)                      | `edge-01.ts`             |
-| A customer that gets only a default route, and unicast reverse path forwarding (uRPF) | `edge-02.ts`             |
-| PPPoE, IPoE, and RADIUS for homes                                                     | `bng-01.ts`              |
-| DHCP relay with Option 82, and a rate for each home                                   | `acc-01.ts`              |
-| A PPPoE client that gets an IPv6 prefix                                               | `cpe-01.ts`              |
-| IPsec remote access with EAP or a certificate                                         | `bng-01.ts`, `acc-01.ts` |
-| TACACS+ logins, SNMPv3, and DHCPv6                                                    | `edge-02.ts`             |
-| Marking                                                                               | `edge-01.ts`             |
+| Topic                                                                                   | File                      |
+| --------------------------------------------------------------------------------------- | ------------------------- |
+| Transit, peering, BGP communities, and carrier-grade NAT (CGNAT)                        | `edge-01.ts`              |
+| A customer that gets only a default route, and unicast reverse path forwarding (uRPF)   | `edge-02.ts`              |
+| PPPoE, IPoE, and RADIUS for homes                                                       | `bng-01.ts`               |
+| DHCP relay with Option 82, and a rate for each home                                     | `acc-01.ts`               |
+| A PPPoE client that gets an IPv6 prefix                                                 | `cpe-01.ts`               |
+| IPsec remote access with EAP or a certificate                                           | `bng-01.ts`, `acc-01.ts`  |
+| TACACS+ logins, SNMPv3, and DHCPv6                                                      | `edge-02.ts`              |
+| Marking                                                                                 | `edge-01.ts`              |
+| A model that Circuit does not have, on a router for out-of-band access (not on the map) | `circuit.ts`, `oob-01.ts` |
 
 :::: details The files
 
@@ -75,6 +76,8 @@ Two edge routers connect your AS to the internet. A broadband gateway behind the
 <<< @/../examples/edge-router/sites/pop-1/edge-01.ts
 
 <<< @/../examples/edge-router/sites/pop-2/edge-02.ts
+
+<<< @/../examples/edge-router/sites/pop-2/oob-01.ts
 
 <<< @/../examples/edge-router/sites/pop-1/bng-01.ts
 

@@ -49,6 +49,7 @@ import { RouterOsReads } from "./reads";
 import { RouterOsRender } from "./render";
 import { RouterOsRouting } from "./routing";
 import { RouterOsUsers } from "./users";
+import { RouterOsSwitchChips } from "./switch-chips";
 import { RouterOsSyntax } from "./syntax";
 import { RouterOsVlanTags } from "./vlan-tags";
 
@@ -177,7 +178,12 @@ export class RouterOs extends Platform {
                 ? urpf.setting.map(({ where }) => `${where}.urpf.ipv4 strict with VRFs or routing tables`)
                 : [];
         const lags = Derive.rateLimited(device).filter(({ kind }) => kind === "lag");
-        return [...strict, ...lags.map(({ where }) => `${where}.rate_limit`), ...RouterOsFirewall.switchProtocolNumbers(device)];
+        return [
+            ...strict,
+            ...lags.map(({ where }) => `${where}.rate_limit`),
+            ...RouterOsFirewall.switchProtocolNumbers(device),
+            ...RouterOsSwitchChips.experimental(device),
+        ];
     }
 
     override unsupported(device: Device): string[] {
@@ -209,6 +215,7 @@ export class RouterOs extends Platform {
                 "switching.reserved_vlans: RouterOS has no setting for it. It routes a port without reserved VLANs. Remove reserved_vlans."
             );
         found.push(...RouterOsPseudowire.unsupported(device));
+        found.push(...RouterOsSwitchChips.unsupported(device));
         found.push(...RouterOsFirewall.protocolGaps(device));
         for (const [name] of RouterOsSyntax.entries(device.interfaces?.ipsec))
             found.push(

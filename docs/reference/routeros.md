@@ -32,6 +32,21 @@ These are the panels of the two hardware models:
 
 If the switch chip cannot hold a hardware ACL rule, that rule and all rules after it are invalid.
 
+### Switch chips
+
+The switch chip of a model sets which functions its hardware has. The data comes from the MikroTik manual: [L3 hardware offloading](https://manual.mikrotik.com/docs/bridging-and-switching/l3-hardware-offloading/), [Prestera chips](https://manual.mikrotik.com/docs/bridging-and-switching/marvell-prestera-switch-chip-features/), and [other chips](https://manual.mikrotik.com/docs/bridging-and-switching/switch-chip-features/).
+
+| Switch chip                                                                                           | `system.hardware_offload` | `ingress_acl` and `ethertypes` | `storm_control` |
+| ----------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------------ | --------------- |
+| Marvell Prestera (98DX and 98CX), such as the CCR2116, the CCR2216, and the CRS3xx                    | ✅                        | ✅                             | ✅              |
+| 88E6393X, such as the RB5009                                                                          | ❌                        | ✅                             | ❌              |
+| QCA8337, QCA8386, Atheros8316, and Atheros8327                                                        | ❌                        | 🧪                             | ❌              |
+| 88E6190, 88E6191X, MT7531, MT7621, RTL8367, EN7523, IPQ-PPE, Atheros7240, Atheros8227, and ICPlus175D | ❌                        | ❌                             | ❌              |
+| No switch chip                                                                                        | ❌                        | ❌                             | ❌              |
+| A chip that is not in this table                                                                      | 🧪                        | 🧪                             | 🧪              |
+
+We tested Circuit on a CCR2216 (98DX8525) and an RB5009 (88E6393X). The other data comes only from the manual. To add a model with its chip, refer to [A new model](/guide/project#a-new-model). The command `/interface ethernet switch print` shows the chip as `type`, after the name of its vendor.
+
 ### Names
 
 RouterOS reserves some names. `circuit validate` rejects these names:

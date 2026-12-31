@@ -221,6 +221,8 @@ export class RouterOsRender {
     }
 
     private hardwareOffload(): void {
+        if (!Catalog.switchChip(this.device.platform, this.device.model)) return;
+
         const on = RouterOsSyntax.yesNo(this.device.system?.hardware_offload);
         this.add("/interface ethernet switch", "set switch1", { "l3-hw-offloading": on });
         this.add("/interface ethernet switch l3hw-settings", "set", { autorestart: on, "ipv6-hw": on });
