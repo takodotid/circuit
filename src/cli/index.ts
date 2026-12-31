@@ -13,6 +13,7 @@ import { App } from "./app";
 import { Communities } from "./communities";
 import { SecretCommands } from "./secret-commands";
 import { GitHooks } from "./git-hooks";
+import { Learn } from "./learn";
 import { Migrate } from "./migrate";
 import { ProjectCommands } from "./project-commands";
 import { Releases } from "./releases";
@@ -240,6 +241,16 @@ class Cli {
                     .default("nlnog")
             )
             .action(async (network, flags) => (await ProjectCommands.open()).communities(network, flags.format));
+
+        program
+            .command("learn")
+            .description(
+                "Read the model of a new device, and add it to `circuit.ts`. This is for RouterOS. Circuit does not change the device."
+            )
+            .argument("[address]", "The IP address of the device. Without it, Circuit shows a prompt.")
+            .option("--user <name>", "The user name for the login. Without it, Circuit shows a prompt.")
+            .option("--port <port>", "The SSH port of the device.", Cli.port, Ssh.PORT)
+            .action(async (address, flags) => Learn.run(address, flags));
 
         program
             .command("access-console")
@@ -523,6 +534,7 @@ class Cli {
             { value: "exec", label: "Execute", hint: "run read-only commands on a device" },
             { value: "bgp", label: "BGP", hint: "show the BGP sessions of a device" },
             { value: "access-console", label: "Access console", hint: "open the serial console of a device" },
+            { value: "learn", label: "Learn", hint: "add the model of a new device to circuit.ts" },
             { value: "communities", label: "Communities", hint: "print the description of each BGP community" },
             { value: "addresses", label: "Addresses", hint: "show used and free address space" },
             { value: "sync", label: "Sync", hint: "update NetBox, LibreNMS, PeeringDB, or Prometheus" },

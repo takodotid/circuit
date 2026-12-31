@@ -14,6 +14,7 @@ To see a menu of the commands, run `circuit` without a command. If you do not gi
 | [`exec`](#exec)                     | Run read-only commands on a device                            |
 | [`bgp`](#bgp)                       | Show the BGP session of each neighbor of a device             |
 | [`access-console`](#access-console) | Open the serial console of a device                           |
+| [`learn`](#learn)                   | Add the model of a new device to `circuit.ts`                 |
 | [`communities`](#communities)       | Print the description of each BGP community                   |
 | [`addresses`](#addresses)           | Show the address space that is in use, and that is free       |
 | [`nat lookup`](#nat-lookup)         | Find the subscriber of a NAT address and port                 |
@@ -183,6 +184,33 @@ You can write a prefix in front of a line:
 ::: warning
 Make sure that each line is correct before you send it. Circuit does not check these lines as `exec` does, thus a line can change the device.
 :::
+
+### `learn`
+
+This command reads the hardware of a device, and adds its model to `models` in `circuit.ts`. Use it if Circuit does not have the model of your device. At this time, it works only with RouterOS 7 and through SSH.
+
+```sh
+circuit learn 192.0.2.1 --user admin
+```
+
+```
+MikroTik RouterOS 7.24.8, CCR2116-12G-4S+
+  ports           10g: 4 (sfp-sfpplus1 to sfp-sfpplus4), 1g: 13 (ether1 to ether13)
+  switch chip     98DX3255
+  serial console  yes
+Add this model to circuit.ts? (Y/n)
+```
+
+| Option          | Function                                                         |
+| --------------- | ---------------------------------------------------------------- |
+| `--user <name>` | The user name for the login. Without it, Circuit shows a prompt. |
+| `--port <port>` | The SSH port of the device. The default is 22.                   |
+
+- Circuit runs only commands that read, and does not change the device.
+- Circuit shows a prompt for the password, and does not save it.
+- The class of a port is its maximum speed. If a port has a different name on the device, Circuit uses its default name.
+- Circuit writes the file only after you agree. The command must run in a terminal.
+- If the command cannot read the ports, write the model manually. Refer to [A new model](/guide/project#a-new-model).
 
 ### `communities`
 

@@ -8,6 +8,7 @@ import { Secrets } from "../../core/secrets";
 import { SerialConsole, ConsoleShell } from "../../transport/console";
 import type { ConsoleDialect } from "../../transport/console";
 import { Ssh } from "../../transport/ssh";
+import type { Login } from "../../transport/ssh";
 import { Platform } from "../platform";
 import type {
     ApplyOptions,
@@ -15,6 +16,7 @@ import type {
     BgpSession,
     HealthCheck,
     HealthOptions,
+    LearnedModel,
     OsSupport,
     Plan,
     ReadOptions,
@@ -39,6 +41,7 @@ import { Derive } from "../../core/derive";
 import { RouterOsFec } from "./fec";
 import { RouterOsFirewall } from "./firewall";
 import { RouterOsGuard } from "./guard";
+import { RouterOsLearn } from "./learn";
 import { RouterOsMonitoring } from "./monitoring";
 import { RouterOsPppoe } from "./pppoe";
 import { RouterOsPseudowire } from "./pseudowire";
@@ -585,6 +588,10 @@ export class RouterOs extends Platform {
             : RouterOs.sshSession(await RouterOs.login(device, RouterOs.PLAIN_OUTPUT), device);
 
         return { run: (command, timeout) => session.run(command, timeout), close: () => session.end() };
+    }
+
+    override learn(login: Login): Promise<LearnedModel> {
+        return RouterOsLearn.from({ ...login, user: `${login.user}${RouterOs.PLAIN_OUTPUT}` });
     }
 
     override async bgpSessions(device: Device, session: ReadSession): Promise<BgpSession[]> {

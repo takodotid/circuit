@@ -103,6 +103,10 @@ export class Format {
         return format(text, { ...style, parser, plugins: [estree, typescript, babel] });
     }
 
+    static syntaxTree(text: string): unknown {
+        return typescript.parsers.typescript.parse(text, {} as never);
+    }
+
     static async run(root: string, named: readonly string[], check: boolean): Promise<void> {
         const styles = new Map<string, Options>();
         const styleOf = (path: string) => {

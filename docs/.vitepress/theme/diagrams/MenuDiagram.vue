@@ -10,6 +10,7 @@ const entries = [
     { label: "Execute", hint: "run read-only commands on a device" },
     { label: "BGP", hint: "show the BGP sessions of a device" },
     { label: "Access console", hint: "open the serial console of a device" },
+    { label: "Learn", hint: "add the model of a new device to circuit.ts" },
     { label: "Communities", hint: "print the description of each BGP community" },
     { label: "Addresses", hint: "show used and free address space" },
     { label: "Sync", hint: "update NetBox, LibreNMS, PeeringDB, or Prometheus" },

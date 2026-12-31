@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Platforms } from "../../src/platforms";
 import { Ssh } from "../../src/transport/ssh";
 
 const chr = process.env.CIRCUIT_TEST_CHR;
@@ -223,4 +224,12 @@ describe.skipIf(!chr)("One CHR with the edge router example", () => {
         },
         APPLY_MS
     );
+
+    test("circuit learn reads the version and the model of a CHR", async () => {
+        const [host, port] = chr!.split(":");
+        const password = () => process.env.CIRCUIT_TEST_CHR_PASSWORD ?? "";
+        const learned = await Platforms.get("routeros").learn!({ host: host!, port: Number(port), user: "operator", password });
+
+        expect(learned).toEqual({ os: expect.stringContaining("MikroTik RouterOS 7."), model: "CHR" });
+    });
 });
