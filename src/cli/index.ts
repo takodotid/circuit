@@ -21,13 +21,16 @@ import { SecretsAgent } from "./secrets-agent";
 import { Remember } from "./remember";
 import { Format } from "./format";
 import { Setup } from "./setup";
+import { Updates } from "./updates";
 import { Versions } from "./versions";
 import { Ui } from "./ui";
 import type { Choice } from "./ui";
 import { VERSION } from "./version";
 
 class Cli {
-    private static readonly MANAGER_COMMANDS = new Set(["update", "uninstall", "new"]);
+    private static readonly MANAGER_COMMANDS = new Set(["update", "upgrade", "uninstall", "new"]);
+
+    private static readonly UNCHECKED_COMMANDS = new Set(["update", "upgrade", "uninstall"]);
 
     private static readonly EXEC_TIMEOUT_SECONDS = 90;
 
@@ -51,14 +54,15 @@ class Cli {
         Ssh.report = (message, warning) => (warning ? Ui.warn(message) : console.log(Ui.dim(`   ${message}`)));
         Ssh.waiting = (message) => Ui.blocked(message);
 
-        if (command !== "uninstall" && !Versions.started() && !process.env.CIRCUIT_LOCAL) await Releases.check(argv);
+        const newer = await Cli.newer(argv);
+        const offer = newer === undefined ? undefined : () => Updates.offer(newer);
 
         if (!Cli.MANAGER_COMMANDS.has(command ?? "")) {
-            await Cli.runFullInstall(argv);
+            await Cli.runFullInstall(argv, offer);
             const root = ProjectCommands.find();
             if (root) {
                 if (Installation.binary()) Versions.remember(root);
-                await Versions.run(root, argv);
+                await Versions.run(root, argv, offer);
             }
         }
 
@@ -72,9 +76,19 @@ class Cli {
         await Remember.load();
         await program.parseAsync(chosen, { from: "user" });
         await Remember.offer();
+        await offer?.();
     }
 
-    private static async runFullInstall(argv: string[]): Promise<void> {
+    /** A command that updates or removes Circuit runs also if the app has a security problem. */
+    private static async newer(argv: readonly string[]): Promise<string | undefined> {
+        const unchecked = Cli.UNCHECKED_COMMANDS.has(argv[0] ?? "");
+        if (unchecked || Versions.started() || process.env.CIRCUIT_LOCAL) return undefined;
+
+        await Updates.guard(argv);
+        return Updates.check();
+    }
+
+    private static async runFullInstall(argv: string[], offer?: () => Promise<void>): Promise<void> {
         if (process.env.CIRCUIT_LOCAL || !Installation.binary()) return;
 
         const root = ProjectCommands.find();
@@ -88,6 +102,7 @@ class Cli {
             );
         const packaged = Setup.pinned(root);
         if (packaged) await Versions.notify(packaged.replace(/^[\^~]/, ""));
+        await offer?.();
         process.exit(result.status ?? 1);
     }
 
@@ -378,10 +393,12 @@ class Cli {
 
         program
             .command("update")
+            .alias("upgrade")
             .description("Select a newer version of Circuit for the project. If the folder has no project, update the app.")
+            .argument("[version]", "The version, such as `1.10.0`. It can be older. Without it, Circuit shows a list.")
             .option("--app", "Update the installed app, not the project.")
             .option("--confirm", "Update to the newest version without a question.")
-            .action(async (flags) => Cli.update(flags.app ?? false, flags.confirm ?? false));
+            .action(async (version, flags) => Cli.update(version, flags.app ?? false, flags.confirm ?? false));
 
         program
             .command("new")
@@ -456,22 +473,24 @@ class Cli {
         if (flags.open && local) StudioServer.openBrowser(url);
     }
 
-    private static async update(app: boolean, confirmed: boolean): Promise<void> {
+    private static async update(version: string | undefined, app: boolean, confirmed: boolean): Promise<void> {
         const root = ProjectCommands.find();
         if (root && Installation.binary()) Versions.remember(root);
         if (app || !root) {
-            const target = await Releases.updateApp(confirmed);
-            Versions.prune(target ?? VERSION);
+            await Updates.select(confirmed, version);
             return;
         }
 
         const packaged = Setup.pinned(root);
         if (!packaged) {
-            await Versions.updateProject(root, confirmed);
+            await Versions.updateProject(root, confirmed, version);
             return;
         }
 
-        const target = await Releases.pick(packaged.replace(/^[\^~]/, ""), confirmed, "This project");
+        const current = packaged.replace(/^[\^~]/, "");
+        const target = version
+            ? await Releases.exact(version, current, "This project")
+            : await Releases.pick(current, confirmed, "This project");
         if (!target) return;
 
         await Ui.step(`Write Circuit ${target} in package.json`, async () => {

@@ -193,6 +193,18 @@ export class Ui {
         return Ui.answered(await prompts.select<T>({ message, options, ...(initial !== undefined ? { initialValue: initial } : {}) }));
     }
 
+    /** The message about a newer version is only for a person who reads the terminal. */
+    static showsNotices(): boolean {
+        return process.stderr.isTTY && !process.env.CI;
+    }
+
+    /** For a question after a command: Ctrl-C skips it, and does not change the exit code. */
+    static async selectOrSkip<T>(message: string, choices: readonly Choice<T>[]): Promise<T | undefined> {
+        const options = choices.map((choice) => ({ ...choice })) as prompts.Option<T>[];
+        const answer = await prompts.select<T>({ message, options });
+        return prompts.isCancel(answer) ? undefined : (answer as T);
+    }
+
     static async text(
         message: string,
         options: { initial?: string; placeholder?: string; check?: (value: string) => string | undefined } = {}

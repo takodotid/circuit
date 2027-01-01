@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Installation } from "../core/installation";
 import { Releases } from "./releases";
@@ -75,6 +75,17 @@ export class Versions {
         return join(Installation.home(), "versions", version, process.platform === "win32" ? "circuit.exe" : "circuit");
     }
 
+    /** A project that uses the version of the app does not download it again after an update of the app. */
+    static keep(binary: string, version: string = VERSION): void {
+        const path = Versions.path(version);
+        if (existsSync(path) || !Versions.known().some((root) => Versions.pinned(root) === version)) return;
+
+        mkdirSync(join(path, ".."), { recursive: true });
+        copyFileSync(binary, `${path}.part`);
+        if (process.platform !== "win32") chmodSync(`${path}.part`, Releases.EXECUTABLE_MODE);
+        renameSync(`${path}.part`, path);
+    }
+
     static async ensure(version: string): Promise<string> {
         const path = Versions.path(version);
         if (existsSync(path)) return path;
@@ -88,37 +99,66 @@ export class Versions {
         return path;
     }
 
-    static async run(root: string, argv: string[]): Promise<void> {
-        if (process.env[Versions.RUNNING] || !Installation.binary()) return;
+    /** Ctrl-C stops the command, and Circuit then waits for the end of the command. */
+    static start(binary: string, argv: readonly string[], environment: Record<string, string> = {}): number {
+        const ignore = () => {};
+        process.on("SIGINT", ignore);
+        const result = spawnSync(binary, argv, { stdio: "inherit", env: { ...process.env, ...environment } });
+        process.off("SIGINT", ignore);
 
-        let pinned = Versions.pinned(root) ?? VERSION;
+        if (result.error) throw result.error;
+        return result.status ?? (result.signal === "SIGINT" ? Ui.INTERRUPTED_EXIT_CODE : 1);
+    }
+
+    static async run(root: string, argv: string[], after?: () => Promise<void>): Promise<void> {
+        const app = Installation.binary();
+        if (process.env[Versions.RUNNING] || !app) return;
+
+        const pinned = await Versions.withoutProblem(root, Versions.pinned(root) ?? VERSION);
+        if (pinned === VERSION && !after) return;
+
+        const binary = pinned === VERSION ? app : await Versions.ensure(pinned);
+        let status = 1;
+        try {
+            status = Versions.start(binary, argv, { [Versions.RUNNING]: "1" });
+        } catch (error) {
+            Ui.fail(`Circuit ${pinned} did not start: ${(error as Error).message}`);
+        }
+        await Versions.notify(pinned);
+        await after?.();
+        process.exit(status);
+    }
+
+    private static async withoutProblem(root: string, pinned: string): Promise<string> {
         const { advisories } = await Ui.wait("Check the Circuit version of the project for security problems", () => Releases.advisories());
         const affected = Releases.affecting(advisories, pinned);
-        if (affected.length) {
-            if (!Ui.interactive)
-                Ui.fail(
-                    `This project uses Circuit ${pinned}, which has a security problem: ${affected.map((advisory) => `${advisory.summary} (${advisory.url})`).join(", ")}. The problem is fixed in ${[...new Set(affected.flatMap((advisory) => advisory.patched))].join(" or ")}. Run \`circuit update\` in a terminal.`
-                );
-            pinned =
-                (await Versions.updateProject(root, false)) ??
-                Ui.fail("The command did not run, because the project uses a version with a security problem.");
-        }
-        if (pinned === VERSION) return;
+        if (!affected.length) return pinned;
 
-        const binary = await Versions.ensure(pinned);
-        const result = spawnSync(binary, argv, { stdio: "inherit", env: { ...process.env, [Versions.RUNNING]: "1" } });
-        if (result.error) Ui.fail(`Circuit ${pinned} did not start: ${result.error.message}`);
-        await Versions.notify(pinned);
-        process.exit(result.status ?? 1);
+        const problem = `This project uses Circuit ${pinned}, which has a security problem: ${Releases.summary(affected)}.`;
+        const { registry, offline } = await Releases.registry(true);
+        const fixes = registry ? Releases.fixes(registry, pinned, advisories) : [];
+        if (registry && !offline && !fixes.length) {
+            Ui.warn(`${problem} Circuit found no version to install without this problem.`);
+            return pinned;
+        }
+
+        if (!Ui.interactive) {
+            const patched = fixes[0]?.version ?? [...new Set(affected.flatMap((advisory) => advisory.patched))].join(" or ");
+            Ui.fail(`${problem} The problem is not in ${patched}. Run \`circuit update\` in a terminal.`);
+        }
+        return (
+            (await Versions.updateProject(root, false)) ??
+            Ui.fail("The command did not run, because the project uses a version with a security problem.")
+        );
     }
 
     /** The message comes after the output of the command, and it is not a question. */
     static async notify(current: string): Promise<void> {
-        if (!process.stderr.isTTY || process.env.CI) return;
+        if (!Ui.showsNotices()) return;
 
-        const [{ latest }, { advisories }] = await Promise.all([Releases.latest(), Releases.advisories()]);
-        const target = latest && Releases.target(latest, current);
-        if (!target || Releases.compare(target, current) <= 0 || Releases.affecting(advisories, target).length) return;
+        const [{ registry }, { advisories }] = await Promise.all([Releases.registry(), Releases.advisories()]);
+        const target = registry && Releases.target(registry, current, advisories);
+        if (!target) return;
 
         Ui.box([
             `An update is available for this project: ${Ui.dim(current)} → ${Ui.green(target)}`,
@@ -131,9 +171,11 @@ export class Versions {
         return Boolean(process.env[Versions.RUNNING]);
     }
 
-    static async updateProject(root: string, confirmed: boolean): Promise<string | undefined> {
+    static async updateProject(root: string, confirmed: boolean, version?: string): Promise<string | undefined> {
         const current = Versions.pinned(root) ?? VERSION;
-        const target = await Releases.pick(current, confirmed, "This project");
+        const target = version
+            ? await Releases.exact(version, current, "This project")
+            : await Releases.pick(current, confirmed, "This project");
         if (!target) return undefined;
 
         const binary = target === VERSION ? (Installation.binary() ?? (await Versions.ensure(target))) : await Versions.ensure(target);

@@ -73,7 +73,7 @@ curl -fsSL https://circuit.tako.id/install | CIRCUIT_VERSION=1.6.0 sh
 
 In PowerShell, set the variable before you run the command, such as `$env:CIRCUIT_VERSION = "1.6.0"`.
 
-The app [updates automatically](#updating) at the next command. If you want to keep a project on one version, use [`.circuit/version`](#each-project-pins-its-version).
+This variable sets the version of the app. Each project keeps its version in [`.circuit/version`](#each-project-pins-its-version).
 
 ## Run the install command again
 
@@ -91,7 +91,9 @@ After you clone a project of your team, run the install command one time in that
 
 Each project keeps the version of Circuit that it uses, such as `1.0.0`, in `.circuit/version`. Commit this file. All commands in the project then run that version.
 
-If a version is not on your computer, Circuit downloads it without a question. Circuit keeps one copy of each version in `~/.circuit/versions/`. `circuit update` removes the versions that no project uses.
+If a version is not on your computer, Circuit downloads it without a question. Circuit keeps one copy of each version in `~/.circuit/versions/`, and all projects with that version use the same copy. `circuit update` removes the versions that no project uses.
+
+The installed app reads `.circuit/version`, and then starts that version with the same command. Thus the version of the app has no effect on your project.
 
 ## Full install
 
@@ -120,7 +122,7 @@ VS Code is the recommended editor. In a new project, VS Code recommends the Pret
 circuit update
 ```
 
-In a project, Circuit shows a maximum of five newer versions, with the newest version first.
+In a project, Circuit shows a maximum of five newer versions, with the newest version first. To use one version, write it: `circuit update 1.10.0`. That version can also be older than the version of the project.
 
 1. Select a version.
 2. Run `circuit validate`.
@@ -128,8 +130,6 @@ In a project, Circuit shows a maximum of five newer versions, with the newest ve
 4. Commit `.circuit/version`. If the project is a full install, commit `package.json` and the lock file of Bun.
 
 The commit gives the new version to your team. `circuit update` does not move a project to a new major version. For example, a project on 1.x stays on 1.x.
-
-The app also updates automatically before each command, thus you do not usually need `circuit update --app`. This update does not change the version of your projects.
 
 If a project uses an older version, Circuit shows a message after the output of the command. The message is not a question, and the project keeps its version until you run `circuit update`:
 
@@ -143,9 +143,36 @@ If a project uses an older version, Circuit shows a message after the output of 
 
 Circuit does not show the message in CI, or when its error output goes to a file. If the version of the project has a security problem, the command does not run until you update the project.
 
-If a package manager installed Circuit, Circuit does not update the app. When there is a newer version, Circuit shows the command that installs it.
+### The app
 
-If a [security advisory](https://github.com/takodotid/circuit/security/advisories) applies to the version of your project, Circuit does not run commands in the project. Move the project to a version that corrects the problem. For more data about advisories and signed releases, refer to [SECURITY.md](https://github.com/takodotid/circuit/blob/main/SECURITY.md).
+The app does not update automatically. If there is a newer version, Circuit shows a question after the output of the command:
+
+```
+◆  Circuit 1.11.0 is available. The app is 1.10.0.
+│  ● Update (the version of each project does not change)
+│  ○ Remind me tomorrow
+│  ○ Remind me in a week
+│  ○ Do not ask again
+```
+
+If you do not update, each command shows one line about the newer version. `circuit update --app` updates the app at any time. An app before version 1.10.0 updates automatically to the newest version.
+
+If a package manager installed Circuit, Circuit does not show the question. It shows the command that updates the package.
+
+### The first 24 hours of a release
+
+Circuit offers a release 24 hours after its publication. If the release has a problem, the maintainers can thus correct it before most users get it. To use the release before that time, write its version: `circuit update 1.11.0`. The install command does not wait 24 hours.
+
+### A version with a security problem
+
+The maintainers publish a [security advisory](https://github.com/takodotid/circuit/security/advisories) for a version that has a security problem. If the advisory applies to the version of the project or of the app, Circuit stops before the command, and offers a version without the problem:
+
+- The version can be newer or older. A release that is less than 24 hours old is in the list only if no other newer version is without the problem.
+- If you do not accept a version, the command does not run. `circuit update` changes the project, and `circuit update --app` changes the app.
+- If no version is without the problem, Circuit shows a warning and runs the command.
+- If a package manager installed the app, Circuit stops only if the correct version is more than 24 hours old. Before that time, it shows a warning.
+
+For more data about advisories and signed releases, refer to [SECURITY.md](https://github.com/takodotid/circuit/blob/main/SECURITY.md).
 
 ## Uninstall
 

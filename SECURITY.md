@@ -36,7 +36,7 @@ A vulnerability is a security error in Circuit. These are examples:
 - Studio reads a device when you started it with `--host`.
 - After an apply, you cannot connect to the device, and the device does not roll back. This is a vulnerability only if the safe apply of the platform must find that condition.
 - Circuit or an installer installs a binary when the release key did not sign its `SHA256SUMS`, or when the binary does not match `SHA256SUMS`.
-- A version that is in an advisory runs a command, or `circuit update` shows that version as an update.
+- A version that is in an advisory runs a command although Circuit can install a version without the problem, or `circuit update` shows a version that is in an advisory.
 - A version on npm has no provenance statement from the GitHub Actions of this repository.
 
 If the software of a device has a vulnerability, report it to the vendor. If a config is not safe, such as a firewall that accepts too much traffic, fix the config.
@@ -51,10 +51,11 @@ If a version has a security problem, this repository publishes a GitHub security
 Circuit obeys each advisory, for all levels of severity:
 
 - Circuit reads the advisories a maximum of one time in 2 minutes, without a login. `circuit update` reads them each time.
-- If a project uses a version with the problem, Circuit runs no command until the project moves to a fixed version.
-- Circuit offers only fixed versions. It always offers the version that is nearest to the version of the project.
+- If a project or the installed app uses a version with the problem, Circuit runs no command until you change that version. The version can be newer, or an older version without the problem.
+- If there is no version without the problem, Circuit shows a warning and runs the command. Thus you can always operate your network.
+- A release that is less than 24 hours old is an option only if no other newer version is without the problem.
 - In CI, the command stops and shows the fixed versions.
-- Circuit does not update automatically to a version with the problem.
+- Circuit does not offer a version with the problem.
 
 To publish a fix:
 
@@ -72,10 +73,10 @@ Do not remove a version from npm, because projects pin it. If an attacker change
 
 The release workflow signs the `SHA256SUMS` file of each release with the Ed25519 release key of Circuit. The key is in the repository secret `RELEASE_SIGNING_KEY`. The workflow makes two signatures:
 
-| File                | Format               | Used by                                                                                                               |
-| ------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `SHA256SUMS.sig`    | Ed25519, base64      | Circuit, when it updates automatically, when you run `circuit update`, and when it downloads the version of a project |
-| `SHA256SUMS.sshsig` | `ssh-keygen -Y sign` | The installers (`curl ... \| sh` and `irm ... \| iex`), and the Homebrew tap of Tako before it updates its formula    |
+| File                | Format               | Used by                                                                                                            |
+| ------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `SHA256SUMS.sig`    | Ed25519, base64      | Circuit, when it updates the app, and when it downloads the version of a project                                   |
+| `SHA256SUMS.sshsig` | `ssh-keygen -Y sign` | The installers (`curl ... \| sh` and `irm ... \| iex`), and the Homebrew tap of Tako before it updates its formula |
 
 Circuit and the installers contain the public keys. They install a binary only if one of these keys signed `SHA256SUMS`, and if the binary matches `SHA256SUMS`.
 

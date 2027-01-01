@@ -53,6 +53,6 @@ A backport is a stable version that is lower than `latest` on npm. The first num
 - **npm.** The workflow publishes through npm Trusted Publishing, without a token.
 - **Homebrew.** Each hour, the workflow of [the Homebrew tap of Tako](https://github.com/takodotid/homebrew-tap) looks for a new stable release. It verifies the signature of `SHA256SUMS`, and then it updates the formula. The workflow of Circuit has no token for the tap.
 - **Errors.** If a workflow fails, run it again. Each step skips the work that is complete.
-- **Updates.** Circuit updates automatically only to a version with the same first number. To move from version 1 to version 2, the user must install version 2 manually.
+- **Updates.** Circuit offers a stable release 24 hours after npm publishes it. If a release has a problem, move the tag `latest` of npm back to the previous version, such as `npm dist-tag add @takodotid/circuit@1.10.0 latest`. Circuit then does not offer the release. Circuit offers only a version with the same first number. To move from version 1 to version 2, the user must install version 2 manually.
 - **Release candidates.** Before you release the stable version, run `circuit diff` with the release candidate on the devices of a real network.
 - **Security.** To release a security fix, refer to [How users get a fix](SECURITY.md#how-users-get-a-fix).
