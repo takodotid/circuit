@@ -8,11 +8,13 @@ type Channel = ConsoleSession["channel"];
 export class CliSession {
     private static readonly PROMPT_TIMEOUT_MS = 30_000;
     private static readonly QUESTIONS = 5;
+    private static readonly LOGOUT_TIMEOUT_MS = 5000;
+    private static readonly LOGOUT_STEPS = 5;
 
     private constructor(
         readonly channel: Channel,
         private readonly shell: ConsoleShell,
-        private readonly end: (logout?: string) => void
+        private readonly end: (logout?: string) => Promise<void>
     ) {}
 
     static async ssh(login: Login, dialect: ConsoleDialect, settle = ConsoleShell.SETTLE): Promise<CliSession> {
@@ -20,7 +22,7 @@ export class CliSession {
         try {
             const channel = await Ssh.shell(client);
             const prompt = await CliSession.firstPrompt(channel, dialect, settle);
-            return new CliSession(channel, new ConsoleShell(channel, dialect, settle, prompt), () => {
+            return new CliSession(channel, new ConsoleShell(channel, dialect, settle, prompt), async () => {
                 channel.end();
                 client.end();
             });
@@ -42,13 +44,10 @@ export class CliSession {
             return new CliSession(
                 channel,
                 new ConsoleShell(channel, dialect, settle, CliSession.lastLine(text)),
-                (logout = dialect.logout) => {
-                    channel.write(`${logout}\n`);
-                    void close();
-                }
+                (logout = dialect.logout) => CliSession.logout(channel, dialect, logout).then(close)
             );
         } catch (error) {
-            void close();
+            await close();
             throw error;
         }
     }
@@ -67,6 +66,14 @@ export class CliSession {
         throw new Error("the device continued to show questions after the login");
     }
 
+    private static async logout(channel: Channel, dialect: ConsoleDialect, command: string): Promise<void> {
+        const states = [dialect.prompt, dialect.login, dialect.password];
+        for (let step = 0; step < CliSession.LOGOUT_STEPS; step++) {
+            const answer = await SerialConsole.expect(channel, `${command}\n`, states, CliSession.LOGOUT_TIMEOUT_MS).catch(() => undefined);
+            if (answer?.index !== 0) return;
+        }
+    }
+
     private static lastLine(text: string): string {
         return text.split("\n").at(-1)!;
     }
@@ -80,7 +87,7 @@ export class CliSession {
     }
 
     /** `logout` is only for a serial console, because SSH closes the session. */
-    close(logout?: string): void {
-        this.end(logout);
+    close(logout?: string): Promise<void> {
+        return this.end(logout);
     }
 }

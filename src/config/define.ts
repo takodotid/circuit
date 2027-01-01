@@ -1,4 +1,4 @@
-import type { Adapter, AdapterKeys, AdapterModels } from "./adapter";
+import type { Adapter, AdapterKeys, AdapterModels, PartKeys } from "./adapter";
 import type { IP, Secret } from "./common";
 import type { AnyDevice, AnyPort, Device, DevicePart, Names, Part } from "./device";
 import type { FilterRule, NatRule } from "./firewall";
@@ -245,7 +245,8 @@ export type DeviceOf<Sites extends string, Net extends NetworkFacts> = <
                             Net
                         >,
                         Net
-                    >;
+                    > &
+                    (P extends keyof Net["keys"] ? PartKeys<Pick<Net["keys"], P>> : unknown);
             };
         };
     } & Device<
@@ -517,8 +518,8 @@ type Kinds = {
     "policy-routing": readonly Rules["policy-routing"][];
 };
 
-type PartChecked<T, K> = K extends "device"
-    ? Checked<T, DevicePart, "a device part">
+type PartChecked<T, K, Keys = unknown> = K extends "device"
+    ? Checked<T, DevicePart & Keys, "a device part">
     : K extends "policy"
       ? T extends ItemChecked<T, Rules["policy"]>
           ? T
@@ -544,7 +545,7 @@ const mapAt = (value: unknown, path: string): unknown =>
  *
  * If no device contains the rules, `circuit validate` fails.
  */
-export function part<const K extends "device" | "filter" | "nat" | "acl" | "policy" | "policy-routing", const T>(
+export function part<const K extends keyof Kinds, const T>(
     kind: K,
     value: Kinds[K] & PartChecked<T, K>
 ): K extends "device" ? T : T extends PartChecked<T, K> ? T : readonly never[] {
@@ -600,6 +601,12 @@ export function literal<const T>(values: T): T {
     return mark(values, caller());
 }
 
+/** The function `part` with the keys that the adapters of the network add to a device. */
+type PartFor<Keys> = <const K extends keyof Kinds, const T>(
+    kind: K,
+    value: Kinds[K] & (K extends "device" ? Keys : unknown) & PartChecked<T, K, Keys>
+) => K extends "device" ? T : T extends PartChecked<T, K, Keys> ? T : readonly never[];
+
 type FactsOf<Own, C, Added extends ProjectModels, Adapters extends readonly Adapter[]> = {
     untrusted: Own extends { readonly untrusted_vlans: object } ? true : false;
     communities: C extends object ? true : false;
@@ -625,6 +632,8 @@ export type Network<
     readonly prefixes: P;
     /** Declares one device of this network, in its file in `sites/`: `export default as64500.device({ name: "edge-01", include: [tenants.parts], ... })`. */
     readonly device: DeviceOf<keyof Sites & string, FactsOf<Own, C, Added, Adapters>>;
+    /** The function `part`, which also accepts the keys of the `adapters` of this network: `as64500.part("device", { nxos: { ... } })`. */
+    readonly part: PartFor<PartKeys<AdapterKeys<Adapters>>>;
 };
 
 /**
@@ -646,7 +655,12 @@ export function circuit<
     const Adapters extends readonly Adapter[] = [],
 >(settings: NetworkSettings<Sites, Asn, Own, C, P, Added, Adapters>): Network<Sites, Asn, Own, C, P, Added, Adapters> {
     const registered: Registered = { network: {}, at: caller(), devices: [] };
-    registered.network = { ...settings, prefixes: settings.prefixes ?? {}, device: (device: AnyDevice) => addDevice(registered, device) };
+    registered.network = {
+        ...settings,
+        prefixes: settings.prefixes ?? {},
+        part,
+        device: (device: AnyDevice) => addDevice(registered, device),
+    };
     registry.networks.push(registered);
     return registered.network as never;
 }

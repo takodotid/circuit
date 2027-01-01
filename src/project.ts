@@ -413,7 +413,7 @@ export class Project {
     }
 
     private static checkSettings(network: Json, at: string): boolean {
-        const { device: _, checks, ...settings } = network;
+        const { device: _, part: _part, checks, ...settings } = network;
         const found = [
             ...unknownKeys(settings, NETWORK),
             ...Object.entries<Json>(checks ?? {}).flatMap(([check, value]) =>

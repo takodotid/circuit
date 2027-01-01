@@ -44,6 +44,13 @@ export type KeysOf<Name extends string, Keys> = string extends Name
         ? { readonly [N in Name]?: KeyValue<Keys> }
         : { readonly [N in Name]: KeyValue<Keys> };
 
+type Optional<T> = T extends readonly unknown[] | Secret ? T : T extends object ? { readonly [K in keyof T]?: Optional<T[K]> } : T;
+
+type Joint<U> = (U extends unknown ? (value: U) => void : never) extends (value: infer All) => void ? All : never;
+
+/** The keys of the adapters in a part, where each key is optional. */
+export type PartKeys<Keys> = [keyof Keys] extends [never] ? unknown : Joint<{ [K in keyof Keys]: Optional<Keys[K]> }[keyof Keys]>;
+
 /** The functions that `render` gets from Circuit. */
 export type RenderTools = {
     /** The name of a port on the device, from the `spelling` of the model. For example, `portName("10g-1")` is `Ethernet1/1`. A name that is not a port stays the same. */
@@ -52,10 +59,32 @@ export type RenderTools = {
     secretText: (secret: Secret) => string;
 };
 
-/** The CLI of the device, which Circuit uses through SSH. A pattern cannot have the flag `g` or `y`. */
+/** The questions of a device on its serial console. */
+export type AdapterConsole = {
+    /** The question for the name of the user, for example `/login: $/`. */
+    login: RegExp;
+    /** The question for the password, for example `/Password: $/`. */
+    password: RegExp;
+    /** The command that closes the session, for example `exit`. */
+    logout: string;
+};
+
+/** The command that gives all permissions to the user after the login. */
+export type AdapterEnable = {
+    /** The command, for example `enable`. */
+    command: string;
+    /** The question for the password, for example `/Password: $/`. Circuit replies with `management.privilege_password` of the device. If the device shows no question, Circuit continues. */
+    password: RegExp;
+};
+
+/** The CLI of the device, which Circuit uses through SSH or through a serial console. A pattern cannot have the flag `g` or `y`. */
 export type AdapterCli = {
     /** The prompt after which the device waits for a command. The pattern must end with `$`, and also agree with the prompt of the configuration mode. An example is `/^[\w.-]+(\([\w-]+\))?# $/m`. */
     prompt: RegExp;
+    /** The serial console. Without this field, Circuit connects to the device only through SSH. */
+    console?: AdapterConsole;
+    /** The command for all permissions, if the login does not give them. `prompt` must agree with the prompt before this command and after it. */
+    enable?: AdapterEnable;
     /** The commands that Circuit sends after each login, for example `terminal length 0`, which stops the pages of the output. */
     start?: readonly string[];
     /** The command that shows the OS, and a pattern for the answer. If the answer does not agree, Circuit stops. Include the version, because the syntax can change between versions. */

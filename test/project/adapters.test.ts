@@ -77,6 +77,18 @@ describe("circuit() shows a problem in an adapter", () => {
             "adapters.frr.cli.prompt: Write $ at the end of the pattern, such as /# $/.",
         ],
         [
+            "a console without a field",
+            "password: /Password: $/, logout",
+            "logout",
+            "adapters.frr.cli.console.password: Write a pattern, such as /^% /m, without the flags g and y.",
+        ],
+        [
+            "a question for a password in the middle of the output",
+            "cli: {",
+            'cli: { enable: { command: "enable", password: /Password: / },',
+            "adapters.frr.cli.enable.password: Write $ at the end of the pattern, such as /Password: $/.",
+        ],
+        [
             "a pattern that agrees with a part of a command",
             '+"$/',
             "+/",
@@ -158,13 +170,6 @@ describe("circuit validate shows a problem in the keys of an adapter", () => {
             'frr.log.level: The value cannot be "debug". It can be errors, warnings, notifications, informational.',
         ],
         ["a missing key", '{ level: "informational" }', "{}", "frr.log: The key level is mandatory. Write it."],
-        ["an incorrect type in a list", '"cloudflare", "google"', "1", "frr.route_server_clients[0]: Write a string, and not 1."],
-        [
-            "a value in the position of a list",
-            '["cloudflare", "google"]',
-            '"cloudflare"',
-            'frr.route_server_clients: Write a list, and not "cloudflare".',
-        ],
         ["a value in the position of a map", '{ level: "informational" }', "true", "frr.log: Write a map, and not true."],
         ["an unknown model", '"Linux server"', '"Linux servr"', "To add a model, write its ports in models of the adapter frr."],
         ["the keys on a different platform", 'platform: "frr"', 'platform: "routeros"', "frr: Circuit has no field with this name."],
@@ -173,17 +178,28 @@ describe("circuit validate shows a problem in the keys of an adapter", () => {
         expect(found.filter((each) => each.includes(line))).toEqual([expect.stringMatching(/^sites\/ix-1\/rs-01\.ts:\d+: rs-01: /)]);
     });
 
+    test("an incorrect type in a part of a different file", async () => {
+        const found = await problems({ "members/cloudflare.ts": [['clients: ["cloudflare"]', "clients: [1]"]] });
+        expect(found).toEqual([
+            expect.stringMatching(/^members\/cloudflare\.ts:\d+: .*frr\.route_server_clients\[0\]: Write a string, and not 1\./),
+        ]);
+    });
+
     test("a mandatory key, a map with names, and a secret in plain text", async () => {
         const keys = (device: string) =>
             problems({
                 [ADAPTER]: [
-                    ['"route_server_clients?"', 'area: "number", "peers?": { "*": "number" }, "key?": "secret", "route_server_clients?"'],
+                    [
+                        '"route_server_clients?"',
+                        'area: "number", "peers?": { "*": "number" }, "key?": "secret", "names?": ["string"], "route_server_clients?"',
+                    ],
                 ],
                 [DEVICE]: [["frr: {", `frr: { ${device}`]],
             });
         expect(await keys("")).toEqual([expect.stringContaining("frr: The key area is mandatory. Write it.")]);
         expect(await keys('area: 1, peers: { a: 1 }, key: secret("KEY"),')).toEqual([]);
         expect(await keys('area: 1, peers: { a: "1" },')).toEqual([expect.stringContaining('frr.peers.a: Write a number, and not "1".')]);
+        expect(await keys('area: 1, names: "a",')).toEqual([expect.stringContaining('frr.names: Write a list, and not "a".')]);
         expect(await keys('area: 1, key: "text",')).toEqual([expect.stringContaining("frr.key")]);
         expect(await keys("area: 1, key: {},")).toEqual([expect.stringContaining('frr.key: Write secret("NAME") or secretFile("path").')]);
     });

@@ -26,13 +26,13 @@ Each device gets its parts through `include`. The device file uses `merge` to ad
 
 ## The functions
 
-| Code                                        | Function                                                                                                                                                 |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `part("device", {...})`                     | Defines a part of a device. Write the part below the hostname of the device. Circuit checks a part as it checks a device.                                |
-| `part("acl", [...])`                        | Defines rules for a [rule list](/guide/rules#rule-order) in a device file. The other types of rules are `filter`, `nat`, `policy`, and `policy-routing`. |
-| `merge([terramix, elemech])`                | Joins tenants. The function joins their parts by hostname, and puts their rule lists in sequence.                                                        |
-| `include: [tenants.parts]`                  | Adds the part to the device that has the same hostname. The device can then use all the names in the part.                                               |
-| `merge([own_rule, tenants.rules.edge_acl])` | Adds the rules of the tenants to the rule list of the device.                                                                                            |
+| Code                                        | Function                                                                                                                                                                                                           |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `part("device", {...})`                     | Defines a part of a device. Write the part below the hostname of the device. Circuit checks a part as it checks a device. For [the keys of your own adapter](/guide/adapters#new-keys), write `as64500.part(...)`. |
+| `part("acl", [...])`                        | Defines rules for a [rule list](/guide/rules#rule-order) in a device file. The other types of rules are `filter`, `nat`, `policy`, and `policy-routing`.                                                           |
+| `merge([terramix, elemech])`                | Joins tenants. The function joins their parts by hostname, and puts their rule lists in sequence.                                                                                                                  |
+| `include: [tenants.parts]`                  | Adds the part to the device that has the same hostname. The device can then use all the names in the part.                                                                                                         |
+| `merge([own_rule, tenants.rules.edge_acl])` | Adds the rules of the tenants to the rule list of the device.                                                                                                                                                      |
 
 Circuit stops with an error in these conditions:
 

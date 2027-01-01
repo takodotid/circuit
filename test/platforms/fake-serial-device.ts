@@ -7,6 +7,7 @@ export type FakeCli = {
     logout: string;
     answers: Readonly<Record<string, string>>;
     prompts?: Readonly<Record<string, string>>;
+    enable?: { command: string; password: string; prompt: string };
 };
 
 const DEVICE = `import json, os, pty, sys, tty
@@ -27,7 +28,7 @@ def line():
 
 while True:
     text = line()
-    print("> " + ("password" if state == "password" else text), flush=True)
+    print("> " + ("password" if state in ("password", "enable") else text), flush=True)
     if state == "login":
         state = "password" if text else state
         show(text + "\\nPassword: " if text else "\\n" + cli["login"])
@@ -35,6 +36,14 @@ while True:
         state = "shell" if text == password else "login"
         prompt = cli["prompt"]
         show("\\n" + prompt if text == password else "\\nLogin incorrect\\n" + cli["login"])
+    elif state == "enable":
+        state = "shell"
+        correct = text == cli["enable"]["password"]
+        prompt = cli["enable"]["prompt"] if correct else prompt
+        show("\\n" + ("" if correct else "% Bad secrets\\n") + prompt)
+    elif text == cli.get("enable", {}).get("command", "\\0"):
+        state = "enable"
+        show(text + "\\nPassword: ")
     elif text == cli["logout"] and prompt == cli["prompt"]:
         state = "login"
         show(text + "\\n" + cli["login"])

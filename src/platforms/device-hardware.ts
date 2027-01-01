@@ -51,7 +51,7 @@ export class DeviceHardware {
         try {
             return await DeviceHardware.find(session);
         } finally {
-            session.close(DeviceHardware.logout(session.prompt));
+            await session.close(DeviceHardware.logout(session.prompt));
         }
     }
 

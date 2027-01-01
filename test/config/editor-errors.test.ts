@@ -49,6 +49,13 @@ const ADAPTER = [
     "    render: (device) => `vpc domain ${device.nxos?.vpc?.domain}`,",
     "});",
     'export const as64504 = circuit({ asn: 64504, sites: { "site-a": { description: "A" } }, adapters: [nxos] });',
+    'export const peers = { parts: { "sw-02": as64504.part("device", { nxos: { vpc: { peers: ["192.0.2.2"] } } }) } };',
+    "export const sw02 = as64504.device({",
+    '    name: "sw-02", include: [peers.parts], site: "site-a", platform: "nxos", model: "N9K-C9372PX-E",',
+    '    connection: { host: "192.0.2.1", user: "circuit" },',
+    '    system: { users: { circuit: { role: "admin", password: secret("PASSWORD") } } },',
+    "    nxos: { vpc: { domain: 10 } },",
+    "});",
     "",
 ].join("\n");
 const adapted = (fields: string) =>
@@ -84,6 +91,21 @@ const cases: Case[] = [
         problem: "an unknown key of an adapter",
         source: adapted("nxos: { vpc: { domain: 10 }, vpn: {} },"),
         error: "'vpn' does not exist",
+    },
+    {
+        problem: "an unknown key of an adapter in a part of the network",
+        source: 'import { as64504 } from "../adapter";\nexport const rest = as64504.part("device", { nxos: { vpn: {} } });\n',
+        error: "vpn is not a field of nxos.",
+    },
+    {
+        problem: "an incorrect value of an adapter key in a part of the network",
+        source: 'import { as64504 } from "../adapter";\nexport const rest = as64504.part("device", { nxos: { vpc: { domain: "10" } } });\n',
+        error: "Type 'string' is not assignable to type 'never'",
+    },
+    {
+        problem: "the keys of an adapter in a part without a network",
+        source: part("device", "{ nxos: { vpc: { domain: 10 } } }"),
+        error: "nxos is not a field of a device part.",
     },
     {
         problem: "the keys of an adapter on a different platform",

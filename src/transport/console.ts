@@ -115,6 +115,8 @@ $port.Close()
     private static readonly WINDOWS_PORT = /^COM\d+$/i;
     private static readonly USB_PORT = /^(?:tty(?:USB|ACM)\d+|cu\..*usb.*)$/i;
 
+    static readonly NO_REPLY = "the console did not reply";
+
     private static readonly ESCAPES = /\u001b(?:\[[0-9;?]*[A-Za-z]|[()][A-Z0-9]|[=>78c])/g;
 
     private static connectJump(jump: Jump): Promise<Client> {
@@ -322,7 +324,7 @@ $port.Close()
 
             const limit = setTimeout(() => {
                 stop();
-                fail(new Error(`the console did not reply: ${text.slice(-SerialConsole.ERROR_TAIL_CHARS)}`));
+                fail(new Error(`${SerialConsole.NO_REPLY}: ${text.slice(-SerialConsole.ERROR_TAIL_CHARS)}`));
             }, timeout);
 
             channel.on("data", onData);

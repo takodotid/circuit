@@ -2,23 +2,25 @@ import type { Adapter, RenderTools } from "../config/adapter";
 import { spell } from "../config/models";
 import { Secrets } from "../core/secrets";
 import type { Device, Finding } from "../model";
+import { CliSession } from "../transport/cli-session";
 import { ConsoleShell, SerialConsole } from "../transport/console";
 import type { ConsoleDialect } from "../transport/console";
 import { Ssh } from "../transport/ssh";
 import { AdapterPlan } from "./adapter-plan";
 import { DeviceReads } from "./device-reads";
 import { Platform } from "./platform";
-import type { ApplyOptions, OsSupport, Plan, ReadSession } from "./platform";
+import type { ApplyOptions, OsSupport, Plan, ReadOptions, ReadSession, SessionOptions } from "./platform";
 
 /** A platform from an `adapter()` of the project. */
 export class ProjectPlatform extends Platform {
-    private static readonly LOGIN_TIMEOUT_MS = 30_000;
     private static readonly COMMAND_TIMEOUT_MS = 30_000;
     private static readonly READ_TIMEOUT_MS = 180_000;
     private static readonly SAVE_TIMEOUT_MS = 120_000;
     private static readonly APPLY_SETTLE_MS = 50;
+    private static readonly APPLY_CONSOLE_SETTLE_MS = 300;
     private static readonly MINUTE_MS = 60_000;
     private static readonly ANSWER_CHARS = 300;
+    private static readonly ENABLE_PASSWORD = "management.privilege_password";
     private static readonly NEVER = /$^/;
     private static readonly UNSAFE = /[;>?\r\n]/;
     private static readonly UNSENDABLE = /[?\p{Cc}]/u;
@@ -26,6 +28,7 @@ export class ProjectPlatform extends Platform {
     override readonly name: string;
     override readonly os: OsSupport;
     override readonly extension = ".cfg";
+    override readonly console: ConsoleDialect | undefined;
 
     private readonly lines: AdapterPlan;
     private readonly dialect: ConsoleDialect;
@@ -35,7 +38,9 @@ export class ProjectPlatform extends Platform {
         this.name = adapter.name;
         this.os = { name: adapter.os, versions: "", testedOn: "", checked: false };
         this.lines = new AdapterPlan(adapter.name, adapter.plan, adapter.secrets);
-        this.dialect = { login: ProjectPlatform.NEVER, password: ProjectPlatform.NEVER, prompt: adapter.cli.prompt, logout: "exit" };
+        const { prompt, console } = adapter.cli;
+        this.console = console && { ...console, prompt };
+        this.dialect = this.console ?? { login: ProjectPlatform.NEVER, password: ProjectPlatform.NEVER, prompt, logout: "exit" };
     }
 
     private static tools(device: Device): RenderTools {
@@ -58,7 +63,7 @@ export class ProjectPlatform extends Platform {
         } catch {
             return [];
         }
-        return reads.unread();
+        return reads.unread().filter((path) => path !== ProjectPlatform.ENABLE_PASSWORD || !this.adapter.cli.enable);
     }
 
     override checks(device: Device): Finding[] {
@@ -102,17 +107,17 @@ export class ProjectPlatform extends Platform {
             .join("\n");
     }
 
-    override async read(device: Device): Promise<string> {
-        const session = await this.open(device);
+    override async read(device: Device, _network?: readonly Device[], options: ReadOptions = {}): Promise<string> {
+        const session = await this.open(device, options);
         try {
             return `${this.scrubOutput(await this.accepted(session, this.adapter.read, ProjectPlatform.READ_TIMEOUT_MS)).trim()}\n`;
         } finally {
-            session.close();
+            await session.close();
         }
     }
 
-    override session(device: Device): Promise<ReadSession> {
-        return this.open(device);
+    override session(device: Device, options: SessionOptions = {}): Promise<ReadSession> {
+        return this.open(device, options);
     }
 
     override applyProblem(options: ApplyOptions): string | undefined {
@@ -129,7 +134,11 @@ export class ProjectPlatform extends Platform {
         const { enter, leave, rollback } = this.adapter.apply!;
         const commands = plan.steps.flatMap((step) => step.send);
         const filled = commands.map((command) => ProjectPlatform.fill(command));
-        const session = await this.open(device, ProjectPlatform.APPLY_SETTLE_MS);
+        const session = await this.open(
+            device,
+            options,
+            options.console ? ProjectPlatform.APPLY_CONSOLE_SETTLE_MS : ProjectPlatform.APPLY_SETTLE_MS
+        );
         const ends = Date.now() + options.rollback * ProjectPlatform.MINUTE_MS;
 
         try {
@@ -145,7 +154,7 @@ export class ProjectPlatform extends Platform {
         } catch (error) {
             throw this.stopped(error, options);
         } finally {
-            session.close();
+            await session.close();
         }
 
         await this.confirm(device, options, ends);
@@ -153,7 +162,8 @@ export class ProjectPlatform extends Platform {
 
     private async confirm(device: Device, options: ApplyOptions, ends: number): Promise<void> {
         const { save, rollback } = this.adapter.apply!;
-        const session = await Ssh.retrying(() => this.open(device)).catch((error: unknown) => {
+        const open = () => this.open(device, options);
+        const session = await (options.console ? open() : Ssh.retrying(open)).catch((error: unknown) => {
             throw this.stopped(error, options);
         });
 
@@ -166,7 +176,7 @@ export class ProjectPlatform extends Platform {
                 throw new Error(`The device has the changes, but it did not save them: ${ProjectPlatform.textOf(error)}`);
             });
         } finally {
-            session.close();
+            await session.close();
         }
         console.log("  Circuit logged in again and saved the config");
     }
@@ -218,28 +228,57 @@ export class ProjectPlatform extends Platform {
         return answer;
     }
 
-    private async open(device: Device, settle = ConsoleShell.SETTLE): Promise<ReadSession> {
-        const { port, user, password, keys } = Secrets.loginOf(device);
-        const client = await Ssh.connect({ host: Ssh.hostOf(device), port, user, password, keys });
-        const channel = await Ssh.shell(client);
-        const shell = new ConsoleShell(channel, this.dialect, settle);
-        const session: ReadSession = {
-            run: (command, timeout) => shell.run(command, timeout),
-            close: () => {
-                channel.end();
-                client.end();
-            },
-        };
-
+    private async connect(device: Device, options: SessionOptions, settle: number): Promise<CliSession> {
         try {
-            const { prompt, start = [], identify } = this.adapter.cli;
-            const atPrompt = (text: string) => prompt.test(SerialConsole.plain(text));
-            const banner = await Ssh.readUntil(channel, atPrompt, ProjectPlatform.LOGIN_TIMEOUT_MS);
-            if (!atPrompt(banner))
-                throw new Error(
-                    `${device.name}: cli.prompt of the adapter ${this.name} does not agree with the prompt of the device: ${JSON.stringify(banner.slice(-ProjectPlatform.ANSWER_CHARS))}`
-                );
+            if (options.console) {
+                const { console, user, password } = SerialConsole.of(device);
+                const login = { user, password, passwordOnly: console.password_only };
+                return await CliSession.console(await SerialConsole.open(console), login, this.dialect, settle);
+            }
 
+            const { port, user, password, keys } = Secrets.loginOf(device);
+            return await CliSession.ssh({ host: Ssh.hostOf(device), port, user, password, keys }, this.dialect, settle);
+        } catch (error) {
+            const [, shown] = ProjectPlatform.textOf(error).split(`${SerialConsole.NO_REPLY}: `);
+            if (shown === undefined) throw error;
+            throw new Error(
+                `${device.name}: ${options.console ? "cli.prompt or cli.console" : "cli.prompt"} of the adapter ${this.name} does not agree with the text of the device: ${JSON.stringify(shown)}`,
+                { cause: error }
+            );
+        }
+    }
+
+    private async enable(session: CliSession, device: Device): Promise<void> {
+        const { enable, prompt, refused } = this.adapter.cli;
+        if (!enable) return;
+
+        const send = (text: string) =>
+            SerialConsole.expect(
+                session.channel,
+                `${text}\n`,
+                [enable.password, prompt],
+                ProjectPlatform.COMMAND_TIMEOUT_MS,
+                ConsoleShell.SETTLE
+            );
+        const first = await send(enable.command);
+        if (first.index === 1) {
+            if (refused.test(first.text)) throw new Error(`${device.name} rejected the command ${enable.command}.`);
+            return;
+        }
+
+        const password = device.management?.privilege_password;
+        if (!password)
+            throw new Error(`${device.name} needs a password for the command ${enable.command}. Write management.privilege_password.`);
+        const second = await send(ProjectPlatform.fill(Secrets.marker(password)));
+        if (second.index === 0 || refused.test(second.text))
+            throw new Error(`${device.name} rejected management.privilege_password for the command ${enable.command}.`);
+    }
+
+    private async open(device: Device, options: SessionOptions = {}, settle = ConsoleShell.SETTLE): Promise<CliSession> {
+        const session = await this.connect(device, options, settle);
+        try {
+            const { start = [], identify } = this.adapter.cli;
+            await this.enable(session, device);
             for (const command of start) await this.accepted(session, command);
             const answer = await this.accepted(session, identify.command);
             if (!identify.answer.test(answer))
@@ -247,7 +286,7 @@ export class ProjectPlatform extends Platform {
                     `${device.name} is not ${this.os.name}, or has a different version. It replied to ${identify.command}: ${answer.trim().slice(0, ProjectPlatform.ANSWER_CHARS)}`
                 );
         } catch (error) {
-            session.close();
+            await session.close();
             throw error;
         }
 

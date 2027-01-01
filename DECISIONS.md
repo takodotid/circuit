@@ -1583,6 +1583,8 @@ If a decision states that a function is not available "at this time", a newer de
     - A field that `render` does not read is an error, because a setting in the file must be on the device.
     - Circuit removes a line of the device only if the adapter knows the line. A line that the adapter does not know stops the plan. With `--experimental`, Circuit continues and keeps the line.
     - The adapter gives the commands of `circuit apply` as data: `enter`, `leave`, `save`, and a `rollback` with `arm` and `disarm`. The device starts the rollback itself, because Circuit cannot connect after an incorrect change. Without a `rollback`, `circuit apply` needs `--experimental`.
+    - The serial console (`cli.console`) and the command for all permissions (`cli.enable`) are optional patterns. Circuit sends the passwords itself, and the adapter does not get them. At the end of a session, Circuit logs out of the console, because the next person at the port must not have its permissions.
+    - A part with the keys of an adapter is `as64500.part("device", { ... })`. The function `part` does not know the adapters, because it has no network. A key that is not in the types must stay an error.
 
 ## BGP communities
 

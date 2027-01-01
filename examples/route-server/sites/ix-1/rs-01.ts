@@ -26,8 +26,5 @@ export default as64500.device({
         },
     },
 
-    frr: {
-        route_server_clients: ["cloudflare", "google"],
-        log: { level: "informational" },
-    },
+    frr: { log: { level: "informational" } },
 });
