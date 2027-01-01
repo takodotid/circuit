@@ -50,6 +50,7 @@ We saw these on a DCS-7060CX-32S with EOS 4.29.7M, through its serial console at
     - `privilege 1`
 - A forced speed prints in its long form. `speed 40g` prints as `speed forced 40gfull`, `10g` as `10000full`, and `1g` as `1000full`. The render writes the long form.
 - A QSFP100 port that has no breakout has the name of its first lane, `Ethernet1/1`. The two SFP+ ports are `Ethernet33` and `Ethernet34`, and the management port is `Management1`.
+- `show interfaces status` shows the maximum speed of a port only if the port has no transceiver. With a transceiver, it shows the speed of the transceiver (4.29.7M).
 - A LAG is `interface Port-Channel N`. A member joins with `channel-group N mode active` for LACP, or `mode on` for a static LAG. The member keeps its description and speed, and the LAG has the other settings.
 - An interface prints its `vrf` before its addresses.
 - EOS sends router advertisements on all links with an IPv6 address, unless `ipv6 nd ra disabled` is set. Its default interval is 200 seconds and its default lifetime is 1800, and these do not print. An interval prints in milliseconds: `ipv6 nd ra interval 30` is `ipv6 nd ra interval msec 30000`.

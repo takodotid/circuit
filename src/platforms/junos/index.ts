@@ -24,6 +24,7 @@ import type {
     Tool,
 } from "../platform";
 import { BgpHealth } from "../bgp-health";
+import { JunosLearn } from "./learn";
 import { JunosBgp } from "./bgp";
 import { JunosBgpSessions } from "./bgp-sessions";
 import { JunosDhcp } from "./dhcp";
@@ -113,6 +114,7 @@ export class Junos extends Platform {
     override readonly extension = ".conf";
 
     override readonly console = Junos.CONSOLE;
+    override readonly hardware = JunosLearn.READER;
 
     override readonly experimentalTools: readonly Tool[] = ["bgp", "health"];
 

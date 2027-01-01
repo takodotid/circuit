@@ -73,11 +73,11 @@ test("Circuit knows a switch chip from the name with its vendor", () => {
 test("a port that Circuit cannot put in a class stops the command", async () => {
     const refused = (ports: Record<string, string>) => learn("RB760iGS", ports).spec();
 
-    await expect(refused({})).rejects.toThrow(`The router showed no Ethernet ports. ${MANUAL}`);
+    await expect(refused({})).rejects.toThrow(`The device showed no Ethernet ports. ${MANUAL}`);
     await expect(refused({ "Port 1": GIGABIT })).rejects.toThrow(`Circuit does not know the port name Port 1. ${MANUAL}`);
     await expect(refused({ ether1: "" })).rejects.toThrow(`The router did not show the maximum speed of ether1. ${MANUAL}`);
     await expect(refused({ ether1: GIGABIT, ether2: TEN, ether3: GIGABIT })).rejects.toThrow(
-        `The 1g ports of the router are not in sequence at ether3. ${MANUAL}`
+        `The 1g ports of the device are not in sequence at ether3. ${MANUAL}`
     );
 });
 
@@ -85,7 +85,7 @@ test("a different OS, a different version, or two switch chips stop the command"
     const answer = (command: string, text: string) => learn("RB760iGS", { ether1: GIGABIT }, { [command]: text }).read();
 
     await expect(answer(RouterOsLearn.RESOURCE, "Error: Unrecognized command")).rejects.toThrow(
-        "The device did not reply as a RouterOS router. `circuit learn` works only with RouterOS."
+        "The device did not reply as a RouterOS router."
     );
     await expect(answer(RouterOsLearn.RESOURCE, "version: 6.49.18 (stable)\nboard-name: hEX S")).rejects.toThrow(
         "The router runs RouterOS 6.49.18. Circuit configures only RouterOS 7."

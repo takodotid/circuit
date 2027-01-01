@@ -22,6 +22,7 @@ import type {
     Step,
     Tool,
 } from "../platform";
+import { VrpLearn } from "./learn";
 import { VrpAaa } from "./aaa";
 import { VrpBgp } from "./bgp";
 import { VrpBgpSessions } from "./bgp-sessions";
@@ -167,6 +168,7 @@ export class Vrp extends Platform {
     override readonly extension = ".cfg";
 
     override readonly console = Vrp.CONSOLE;
+    override readonly hardware = VrpLearn.READER;
 
     override readonly experimentalTools: readonly Tool[] = ["bgp", "health"];
 

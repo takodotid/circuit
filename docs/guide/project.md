@@ -261,18 +261,18 @@ For a description of all the fields, refer to [Every field](/reference/fields/de
 
 ## A new model
 
-Circuit has the models on which it was tested. The page of each [platform](/reference/platforms) shows them. If your device has a supported OS, but a different model, add the model in `circuit.ts`. On RouterOS, [`circuit learn`](/reference/cli#learn) reads the device through SSH or a console cable, and writes the model for you:
+Circuit has the models on which it was tested. The page of each [platform](/reference/platforms) shows them. If your device has a supported OS, but a different model, add the model in `circuit.ts`. [`circuit learn`](/reference/cli#learn) reads the device through SSH or a console cable, and writes the model for you:
 
 <<< @/../examples/edge-router/circuit.ts#models
 
 A device then uses the name in `model`, such as `model: "RB760iGS"`. The editor completes its ports, and `circuit validate` checks them.
 
-| Field            | Function                                                                                                                                                                           |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ports`          | The number of ports in each class. The name of a class is usually a speed. With `"1g": 5`, the ports are `1g-1` to `1g-5`.                                                         |
-| `spelling`       | The port name on the device. `{n}` is the position of the port. If the device counts from 0, write <code v-pre>{n-1}</code>.                                                       |
-| `switch_chip`    | The switch chip. On RouterOS, Circuit uses it to find the [functions of the hardware](/reference/routeros#switch-chips). If the model has no switch chip, do not write this field. |
-| `serial_console` | Write `false` if the device has no serial console.                                                                                                                                 |
+| Field            | Function                                                                                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ports`          | The number of ports in each class. The name of a class is usually a speed. With `"1g": 5`, the ports are `1g-1` to `1g-5`.                                                                       |
+| `spelling`       | The port name on the device. `{n}` is the position of the port. If the device counts from 0, write <code v-pre>{n-1}</code>. A class with one port can have a name without `{n}`, such as `dmz`. |
+| `switch_chip`    | The switch chip. On RouterOS, Circuit uses it to find the [functions of the hardware](/reference/routeros#switch-chips). If the model has no switch chip, do not write this field.               |
+| `serial_console` | Write `false` if the device has no serial console.                                                                                                                                               |
 
 Before the first apply:
 

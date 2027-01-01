@@ -451,7 +451,8 @@ export class ConsoleShell {
     constructor(
         private readonly channel: Channel,
         private readonly dialect: ConsoleDialect,
-        private readonly settle = 0
+        private readonly settle = 0,
+        public prompt = ""
     ) {}
 
     async run(command: string, timeout = 120_000): Promise<string> {
@@ -469,6 +470,7 @@ export class ConsoleShell {
         output += text;
 
         const lines = SerialConsole.afterEcho(output, command).split("\n");
+        this.prompt = lines.at(-1)!;
         return lines.slice(0, -1).join("\n");
     }
 

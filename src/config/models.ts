@@ -17,7 +17,7 @@ export type ModelLimits = {
 
 /** One model: the number of ports in each class, the port names of the platform, and the limits of the hardware. */
 export type ModelSpec = {
-    /** The port name of the platform for each class. `{n}` is the position in the class. `{n+4}` and `{n-1}` move the number, because some platforms count all ports together, or start at 0. */
+    /** The port name of the platform for each class. `{n}` is the position in the class. `{n+4}` and `{n-1}` move the number, because some platforms count all ports together, or start at 0. A class with one port can have a name without `{n}`, such as `dmz`. */
     readonly spelling: Readonly<Record<string, string>>;
     /** The limits of the hardware, if a real device had a lower limit than its datasheet shows. */
     readonly limits?: ModelLimits;

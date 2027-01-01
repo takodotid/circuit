@@ -79,6 +79,8 @@ test("each problem in a model gives its correction", () => {
     expect(problems({ ports: { "1g": 5 }, spelling: { "1g": "ether" } })).toEqual([
         ".spelling.1g: The name must have {n}, the position of the port. An example is ether{n}.",
     ]);
+    expect(problems({ ports: { "1g": 5, dmz: 1 }, spelling: { "1g": "port{n}", dmz: "dmz" } })).toEqual([]);
+    ProjectModelList.clear();
     expect(problems({ ports: { "sfp-plus": 1 }, spelling: { "sfp-plus": "sfp{n}" } })).toEqual([
         ".spelling.sfp-plus: The name of a class cannot have a hyphen. Write a speed, such as 10g.",
     ]);

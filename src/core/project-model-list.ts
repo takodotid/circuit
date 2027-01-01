@@ -42,7 +42,7 @@ export class ProjectModelList {
 
         const patterns = Object.entries(spelling).flatMap(([kind, pattern]) => {
             if (kind.includes("-")) return [`.spelling.${kind}: The name of a class cannot have a hyphen. Write a speed, such as 10g.`];
-            if (!/\{n([+-]\d+)?\}/.test(pattern))
+            if (ports[kind] !== 1 && !/\{n([+-]\d+)?\}/.test(pattern))
                 return [`.spelling.${kind}: The name must have {n}, the position of the port. An example is ether{n}.`];
             return !(kind in ports) ? [`.spelling.${kind}: ports does not have this class. Add it to ports, or remove it here.`] : [];
         });

@@ -260,9 +260,7 @@ class Cli {
 
         program
             .command("learn")
-            .description(
-                "Read the model of a new device, and add it to `circuit.ts`. This is for RouterOS. Circuit does not change the device."
-            )
+            .description("Read the model of a new device, and add it to `circuit.ts`. Circuit does not change the device.")
             .argument("[address]", "The IP address of the device. Without it, Circuit shows a prompt.")
             .option("--user <name>", "The user name for the login. Without it, Circuit shows a prompt.")
             .option("--port <port>", "The SSH port of the device.", Cli.port, Ssh.PORT)

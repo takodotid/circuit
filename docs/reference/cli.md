@@ -187,7 +187,7 @@ Make sure that each line is correct before you send it. Circuit does not check t
 
 ### `learn`
 
-This command reads the hardware of a device, and adds its model to `models` in `circuit.ts`. Use it if Circuit does not have the model of your device. At this time, it works only with RouterOS 7.
+This command reads the hardware of a device, and adds its model to `models` in `circuit.ts`. Use it if Circuit does not have the model of your device. Circuit finds the OS of the device, which must be one of the [platforms](/reference/platforms).
 
 ```sh
 circuit learn 192.0.2.1 --user admin                             # through SSH
@@ -212,7 +212,22 @@ Add this model to circuit.ts? (Y/n)
 | `--baud <speed>`   | The speed of the console. The default is 115200, which is the default of a MikroTik router. The default of a CHR and of an x86 router is 9600. |
 
 - Circuit runs only commands that read, and does not change the device.
+- If the device does not show a clear answer, Circuit stops, and you [write the model manually](/guide/project#a-new-model).
 - Circuit shows a prompt for the password, and does not save it.
+
+Circuit reads the ports of each platform from these commands:
+
+| Platform     | Commands                                                          | Limits                                                                                                                                                 |
+| ------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| RouterOS     | `/interface ethernet monitor`, `/interface ethernet switch print` | None that we know.                                                                                                                                     |
+| VRP          | `display interface brief`                                         | Only CloudEngine switches (CE), without a stack. If a port is divided into more than one port, Circuit stops.                                          |
+| Raisecom ROS | `show interface brief`                                            | Only ports with the types `100GE`, `25GE`, and `TGE`.                                                                                                  |
+| Junos        | `show chassis hardware`, `show interfaces terse`                  | Only one FPC, with a PIC that shows its ports as `48x10G-6x40G`.                                                                                       |
+| FortiOS      | `get system interface physical`, `diagnose npu np6 port-list`     | Only firewalls with NP6 chips. The firewall does not show the speed of its management ports, thus their class has their name, such as `mgmt`.          |
+| EOS          | `show inventory`, `show interfaces status`                        | A port with a transceiver shows the speed of the transceiver. Thus Circuit must see empty ports of the same type, or you must remove the transceivers. |
+
+We tested this command on the models in [platforms](/reference/platforms).
+
 - On the console, Circuit first closes a session that is open, and logs out at the end. If the router asks for a new password, Circuit does not set one.
 - The class of a port is its maximum speed. If a port has a different name on the device, Circuit uses its default name.
 - Circuit writes the file only after you agree. The command must run in a terminal.

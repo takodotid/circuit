@@ -1,6 +1,6 @@
 import type { Neighbor } from "../core/cabling";
 import type { Console, Device, Finding } from "../model";
-import type { ConsoleDialect } from "../transport/console";
+import type { ConsoleDialect, ConsoleSession } from "../transport/console";
 import type { WaitLimits } from "./bgp-wait";
 import type { ProjectModel } from "../config/models";
 
@@ -64,10 +64,18 @@ export type OsSupport = {
 
 export type Tool = "bgp" | "health";
 
-export type LearnLogin = { user: string; password: string } & ({ host: string; port: number } | { console: Console });
+export type LearnLogin = { user: string; password: string } & (
+    { host: string; port: number } | { console: Console; opened?: ConsoleSession }
+);
 
-/** A model without `spec` is a model that Circuit has. */
-export type LearnedModel = { os: string; model: string; spec?: ProjectModel };
+/** `unsupported` gives the cause if the adapter cannot configure this device. */
+export type LearnedModel = { os: string; model: string; spec?: ProjectModel; unsupported?: string };
+
+export type HardwareReader = {
+    command: string;
+    answer: RegExp;
+    read(session: ReadSession, answer: string): Promise<LearnedModel>;
+};
 
 export type SwitchRules = {
     count: number;
@@ -93,6 +101,7 @@ export abstract class Platform {
     abstract apply(device: Device, network: readonly Device[], plan: Plan, options: ApplyOptions): Promise<void>;
     abstract readOnly(command: string): boolean;
     learn?(login: LearnLogin): Promise<LearnedModel>;
+    readonly hardware: HardwareReader | undefined = undefined;
     contextProblem?(device: Device, context: ExecContext): string | undefined;
     abstract session(device: Device, options?: SessionOptions): Promise<ReadSession>;
     scrubOutput?(text: string, command?: string): string;
