@@ -21,12 +21,14 @@ export class ProjectAdapters {
         read: 0,
         secrets: 0,
         plan: { ignore: 0, known: 0, replaces: 0, undo: 0 },
+        apply: { enter: 0, leave: 0, save: 0, rollback: { arm: 0, disarm: 0 } },
         render: 0,
     } as const satisfies Shape;
 
     private static readonly NAME = /^[a-z][a-z0-9-]*$/;
 
     private static readonly PATTERN = "a pattern, such as /^% /m, without the flags g and y";
+    private static readonly COMMANDS = "a list of commands";
     private static readonly PATTERNS = "a list of patterns without the flags g and y";
 
     private static readonly KINDS: Readonly<Record<string, (value: unknown) => boolean>> = {
@@ -35,7 +37,7 @@ export class ProjectAdapters {
         "a function": (value) => typeof value === "function",
         [ProjectAdapters.PATTERN]: (value) => ProjectAdapters.isPattern(value),
         [ProjectAdapters.PATTERNS]: (value) => Array.isArray(value) && value.every(ProjectAdapters.isPattern),
-        "a list of commands": (value) => Array.isArray(value) && value.every((each) => typeof each === "string"),
+        [ProjectAdapters.COMMANDS]: (value) => Array.isArray(value) && value.every((each) => typeof each === "string"),
     };
 
     private static readonly FIELDS: Readonly<Record<string, string>> = {
@@ -43,7 +45,7 @@ export class ProjectAdapters {
         os: "a text",
         models: "a map",
         "cli.prompt": ProjectAdapters.PATTERN,
-        "cli.start?": "a list of commands",
+        "cli.start?": ProjectAdapters.COMMANDS,
         "cli.identify.command": "a text",
         "cli.identify.answer": ProjectAdapters.PATTERN,
         "cli.refused": ProjectAdapters.PATTERN,
@@ -54,7 +56,20 @@ export class ProjectAdapters {
         "plan.known": ProjectAdapters.PATTERNS,
         "plan.replaces?": ProjectAdapters.PATTERNS,
         "plan.undo?": "a function",
+        "apply?": "a map",
         render: "a function",
+    };
+
+    private static readonly APPLY_FIELDS: Readonly<Record<string, string>> = {
+        "apply.enter": ProjectAdapters.COMMANDS,
+        "apply.leave": ProjectAdapters.COMMANDS,
+        "apply.save": ProjectAdapters.COMMANDS,
+        "apply.rollback?": "a map",
+    };
+
+    private static readonly ROLLBACK_FIELDS: Readonly<Record<string, string>> = {
+        "apply.rollback.arm": "a function",
+        "apply.rollback.disarm": ProjectAdapters.COMMANDS,
     };
 
     private static readonly added = new Map<string, { adapter: Adapter; platform: ProjectPlatform }>();
@@ -94,7 +109,12 @@ export class ProjectAdapters {
             path: found.path ? `${found.path}.${found.key}` : found.key,
             message: `An adapter has no field with this name. ${unknownKeyHelp(found)}`,
         }));
-        const wrong = Object.entries(ProjectAdapters.FIELDS).flatMap(([field, kind]) => {
+        const fields = {
+            ...ProjectAdapters.FIELDS,
+            ...(adapter.apply === undefined ? {} : ProjectAdapters.APPLY_FIELDS),
+            ...(adapter.apply?.rollback === undefined ? {} : ProjectAdapters.ROLLBACK_FIELDS),
+        };
+        const wrong = Object.entries(fields).flatMap(([field, kind]) => {
             const path = field.replace(/\?$/, "");
             const value = path.split(".").reduce<Json>((inner, key) => inner?.[key], adapter);
             if (value === undefined && path !== field) return [];

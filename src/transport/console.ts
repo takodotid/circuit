@@ -289,6 +289,10 @@ $port.Close()
         return { console, user, password: password() };
     }
 
+    static plain(text: string): string {
+        return text.replace(/\r/g, "").replace(SerialConsole.ESCAPES, "");
+    }
+
     static expect(channel: Channel, write: string, patterns: readonly RegExp[], timeout = 30_000, settle = 0) {
         return new Promise<{ index: number; text: string }>((done, fail) => {
             let text = "";
@@ -301,7 +305,7 @@ $port.Close()
             };
 
             const onData = (chunk: Buffer) => {
-                text += chunk.toString("utf8").replace(/\r/g, "").replace(SerialConsole.ESCAPES, "");
+                text += SerialConsole.plain(chunk.toString("utf8"));
                 clearTimeout(settled);
 
                 const index = patterns.findIndex((pattern) => pattern.test(text));

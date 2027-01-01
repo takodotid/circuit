@@ -1582,7 +1582,7 @@ If a decision states that a function is not available "at this time", a newer de
     - The adapter is data and the function `render`. Circuit opens the session, compares the two configs, and removes the secrets from the output. Thus an adapter cannot skip a check.
     - A field that `render` does not read is an error, because a setting in the file must be on the device.
     - Circuit removes a line of the device only if the adapter knows the line. A line that the adapter does not know stops the plan. With `--experimental`, Circuit continues and keeps the line.
-    - `circuit apply` is not available for these adapters at this time, because a rollback that the device starts is not in the contract.
+    - The adapter gives the commands of `circuit apply` as data: `enter`, `leave`, `save`, and a `rollback` with `arm` and `disarm`. The device starts the rollback itself, because Circuit cannot connect after an incorrect change. Without a `rollback`, `circuit apply` needs `--experimental`.
 
 ## BGP communities
 

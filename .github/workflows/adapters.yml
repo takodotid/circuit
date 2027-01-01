@@ -46,10 +46,11 @@ jobs:
                   sudo ip link add "$FRR_PORT" type dummy
                   sudo ip link set "$FRR_PORT" up
                   sudo systemctl restart frr
-            - name: Make a user with the CLI of FRRouting as its shell
+            - name: Make a user that can control FRRouting
               run: |
-                  sudo useradd --create-home --gid operator --shell /usr/bin/vtysh --groups frrvty,frr "$FRR_USER"
+                  sudo useradd --create-home --gid operator --shell /bin/bash --groups frrvty,frr "$FRR_USER"
                   echo "$FRR_USER:$FRR_PASSWORD" | sudo chpasswd
+                  echo "$FRR_USER ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/lab >/dev/null
             - name: Start an SSH server that accepts a password
               run: |
                   sudo mkdir -p /run/sshd

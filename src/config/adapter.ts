@@ -78,6 +78,26 @@ export type AdapterPlan = {
     undo?: (line: string, block: readonly string[]) => string | undefined;
 };
 
+/** The rollback that the device starts itself, if a change stops the connection. */
+export type AdapterRollback = {
+    /** The commands that save the config and start the timer. `minutes` is the time until the device loads the saved config. Circuit sends these commands before the first change. */
+    arm: (minutes: number) => readonly string[];
+    /** The commands that stop the timer. Circuit sends them only after a new login. */
+    disarm: readonly string[];
+};
+
+/** The commands of `circuit apply` around the changes. Circuit arms the rollback, sends the changes, and logs in again. Then it disarms the rollback and saves the config. */
+export type AdapterApply = {
+    /** The commands that go into the configuration mode, for example `configure terminal`. */
+    enter: readonly string[];
+    /** The commands that go out of the configuration mode, from each block of the config. An example is `end`. */
+    leave: readonly string[];
+    /** The commands that save the config, thus it stays after a restart. An example is `copy running-config startup-config`. */
+    save: readonly string[];
+    /** The rollback. If the adapter does not have it, `circuit apply` needs `--experimental`. */
+    rollback?: AdapterRollback;
+};
+
 /** The input of `adapter()`. */
 export type AdapterSettings<Name extends string, Models extends Readonly<Record<string, ProjectModel>>, Keys extends KeyType> = {
     /** The name of the platform, for `platform` of a device. It is also the name of the keys that the adapter adds. Use lowercase letters, numbers, and `-`. */
@@ -96,6 +116,8 @@ export type AdapterSettings<Name extends string, Models extends Readonly<Record<
     secrets: readonly RegExp[];
     /** The comparison of the two configs. */
     plan: AdapterPlan;
+    /** The commands that `circuit apply` sends around the changes. Without this field, `circuit apply` is not available. No command can ask a question. */
+    apply?: AdapterApply;
     /** Makes the full config of a device. Circuit sends the blocks in this sequence, thus write a policy before the session that uses it. Read only the fields that you write in the config. If the device has a field that this function does not read, `circuit validate` shows an error. */
     render(device: AnyDevice & KeysOf<Name, Keys>, tools: RenderTools): string;
 };

@@ -340,10 +340,8 @@ export class ProjectCommands {
         const device = await ProjectCommands.fetched(await this.withSecrets(await this.pick(name)));
         this.guard([device]);
         const adapter = this.adapterOf(device);
-        if (!adapter.canApply)
-            Ui.fail(
-                `${device.name}: \`circuit apply\` is not available for an adapter of the project. To see the changes, run \`circuit diff\`.`
-            );
+        const unavailable = adapter.applyProblem?.(this.options);
+        if (unavailable) Ui.fail(`${device.name}: ${unavailable}`);
 
         await this.checkPath(device, force);
 

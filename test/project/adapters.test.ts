@@ -14,6 +14,7 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), "circuit-adapters-")));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 type Change = readonly [from: string, to: string];
+const READ = `read: 'vtysh -c "show running-config"',`;
 let copies = 0;
 
 /** A copy of the example, because Bun keeps each file that it imports. */
@@ -56,31 +57,39 @@ describe("circuit() shows a problem in an adapter", () => {
             "adapters.system.name: A device has a field with this name. Write a different name.",
         ],
         ["an incorrect name", 'name: "frr"', 'name: "FRR"', "adapters.FRR.name: Use lowercase letters, numbers, and -, such as nxos."],
-        ["a missing field", 'read: "show running-config",', "", "adapters.frr.read: Write a text."],
+        ["a missing field", READ, "", "adapters.frr.read: Write a text."],
         [
             "an unknown field",
-            'read: "show running-config",',
-            'read: "show running-config", raed: 1,',
+            READ,
+            `${READ} raed: 1,`,
             "adapters.frr.raed: An adapter has no field with this name. The nearest name is read.",
         ],
         [
             "a pattern that keeps its position",
-            "refused: /^% /m",
-            "refused: /^% /gm",
+            "command not found)/m",
+            "command not found)/gm",
             "adapters.frr.cli.refused: Write a pattern, such as /^% /m, without the flags g and y.",
         ],
         [
             "a prompt in the middle of the output",
-            "(\\([\\w-]+\\))?# $/m",
-            "(\\([\\w-]+\\))?# /m",
+            ":\\S*\\$ )$/m",
+            ":\\S*\\$ )/m",
             "adapters.frr.cli.prompt: Write $ at the end of the pattern, such as /# $/.",
         ],
         [
             "a pattern that agrees with a part of a command",
-            "read_only: /^show [\\w .:/-]+$/",
-            "read_only: /^show /",
+            '+"$/',
+            "+/",
             "adapters.frr.cli.read_only: Write ^ at the start of the pattern and $ at its end, and do not use the flag m. Then it agrees with the full command.",
         ],
+        ["an apply without a field", 'leave: ["end", "exit"],', "", "adapters.frr.apply.leave: Write a list of commands."],
+        [
+            "an apply with an unknown field",
+            "apply: {",
+            "apply: { exit: [],",
+            "adapters.frr.apply.exit: An adapter has no field with this name. The permitted names are enter, leave, save, rollback.",
+        ],
+        ["a rollback that cannot stop", "disarm: [", "// disarm: [", "adapters.frr.apply.rollback.disarm: Write a list of commands."],
         [
             "a model without port names",
             'spelling: { "10g": "enp1s0f{n-1}" }',
