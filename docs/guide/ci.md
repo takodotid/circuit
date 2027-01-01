@@ -31,7 +31,7 @@ jobs:
 
 - **Circuit does not show questions.** If a command needs your approval, it stops and makes no changes. To give your approval, add `--confirm` to `apply`, `sync`, `rename`, `update`, `uninstall`, `secrets delete`, or `secrets password`.
 - **Circuit downloads the version that the project uses.** In a terminal, Circuit shows a question before this download.
-- **Circuit stops if its version has a security problem.** The message gives the versions that correct the problem. In a terminal, run `circuit update` to move the project to one of them, and commit `.circuit/version`.
+- **Circuit stops if its version has a security problem.** The message gives a version without the problem. In a terminal, run `circuit update` to move the project to one of them, and commit `.circuit/version`.
 
 ## Read and change devices
 

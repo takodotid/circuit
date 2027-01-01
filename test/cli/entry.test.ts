@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Releases } from "../../src/cli/releases";
 import { Remember } from "../../src/cli/remember";
 import { VERSION } from "../../src/cli/version";
+import { Updates } from "../../src/cli/updates";
 import { Versions } from "../../src/cli/versions";
 import { Installation } from "../../src/core/installation";
 import { OnePassword } from "../../src/core/one-password";
@@ -67,7 +68,8 @@ test("a full install runs the Circuit of the project, with the same arguments an
     const folder = copyOf("single-site", { [PACKAGE]: script });
     spyOn(Installation, "binary").mockReturnValue(join(folder, "bin", "circuit"));
     spyOn(Releases, "tidy").mockReturnValue(undefined);
-    spyOn(Releases, "check").mockResolvedValue(undefined);
+    spyOn(Updates, "guard").mockResolvedValue(undefined);
+    spyOn(Updates, "check").mockResolvedValue(undefined);
 
     const { exitCode } = await circuit(folder, ["validate", "--experimental"], { environment: { CIRCUIT_LOCAL: undefined } });
     expect(await Bun.file(join(folder, "ran.txt")).text()).toBe("validate --experimental 1");
@@ -81,7 +83,8 @@ test.skipIf(process.platform === "win32")("a full install without Bun tells you 
     });
     spyOn(Installation, "binary").mockReturnValue(join(folder, "bin", "circuit"));
     spyOn(Releases, "tidy").mockReturnValue(undefined);
-    spyOn(Releases, "check").mockResolvedValue(undefined);
+    spyOn(Updates, "guard").mockResolvedValue(undefined);
+    spyOn(Updates, "check").mockResolvedValue(undefined);
 
     const environment = { CIRCUIT_LOCAL: undefined, PATH: programs({}) };
     const { output, exitCode } = await circuit(folder, ["validate"], { environment });
@@ -98,7 +101,7 @@ test("the installed app keeps a list of the projects, and starts the version of 
 
     await circuit(folder, ["validate"]);
     expect(remember).toHaveBeenCalledWith(folder);
-    expect(run).toHaveBeenCalledWith(folder, ["validate"]);
+    expect(run).toHaveBeenCalledWith(folder, ["validate"], undefined);
 });
 
 test("studio starts the server with the options, and opens the browser only on this computer", async () => {
@@ -155,16 +158,39 @@ test("update in a full install adds the selected version with Bun", async () => 
 
 test("update changes the version of a project, or the app if the folder has no project", async () => {
     const project = spyOn(Versions, "updateProject").mockResolvedValue("1.9.0");
-    const app = spyOn(Releases, "updateApp").mockResolvedValue("1.9.0");
-    const prune = spyOn(Versions, "prune").mockReturnValue([]);
+    const app = spyOn(Updates, "select").mockResolvedValue(undefined);
     const folder = copyOf("single-site");
 
     await circuit(folder, ["update", "--confirm"]);
-    expect(project).toHaveBeenCalledWith(realpathSync(folder), true);
+    await circuit(folder, ["upgrade", "1.8.0"]);
+    expect(project.mock.calls).toEqual([
+        [realpathSync(folder), true, undefined],
+        [realpathSync(folder), false, "1.8.0"],
+    ]);
     expect(app).not.toHaveBeenCalled();
 
     await circuit(folder, ["update", "--app"]);
-    await circuit(newFolder(), ["update"]);
-    expect(app.mock.calls).toEqual([[false], [false]]);
-    expect(prune.mock.calls).toEqual([["1.9.0"], ["1.9.0"]]);
+    await circuit(newFolder(), ["update", "1.10.0"]);
+    expect(app.mock.calls).toEqual([
+        [false, undefined],
+        [false, "1.10.0"],
+    ]);
+});
+
+test("the offer of a newer app comes after the command, and an update of Circuit does not check the app", async () => {
+    const guard = spyOn(Updates, "guard").mockResolvedValue(undefined);
+    spyOn(Updates, "check").mockResolvedValue("1.900.0");
+    const offer = spyOn(Updates, "offer").mockImplementation(async (target) => console.log(`offer ${target}`));
+    spyOn(Updates, "select").mockResolvedValue(undefined);
+    const environment = { CIRCUIT_LOCAL: undefined };
+
+    const { output } = await circuit(copyOf("single-site"), ["validate"], { environment });
+    expect(output).toEndWith("no errors.\noffer 1.900.0\n");
+    expect(guard).toHaveBeenCalledWith(["validate"]);
+
+    guard.mockClear();
+    offer.mockClear();
+    for (const command of ["update", "upgrade"]) await circuit(newFolder(), [command], { environment });
+    expect(guard).not.toHaveBeenCalled();
+    expect(offer).not.toHaveBeenCalled();
 });

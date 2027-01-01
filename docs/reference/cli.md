@@ -424,10 +424,12 @@ circuit new my-network
 
 ### `update`
 
-This command shows the newer versions of Circuit, and changes the project to the version that you select. If the folder has no project, this command updates the app. Refer to [Update](/guide/install#updating).
+This command shows the newer versions of Circuit, and changes the project to the version that you select. If the folder has no project, this command updates the app. `circuit upgrade` is the same command. Refer to [Update](/guide/install#updating).
 
 ```sh
-circuit update
+circuit update              # show a list of the newer versions
+circuit update 1.10.0       # change the project to this version, which can also be older
+circuit update --app        # update the app
 ```
 
 | Option      | Function                                         |

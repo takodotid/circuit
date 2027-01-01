@@ -1,22 +1,30 @@
 name: installers
 
 on:
-    push:
-        branches: [main]
-        paths:
+    pull_request:
+        paths: &paths
             - docs/public/install
             - .github/workflows/installers.yml
             - src/cli/app.ts
+            - src/cli/index.ts
             - src/cli/releases.ts
+            - src/cli/updates.ts
             - src/cli/versions.ts
             - src/cli/signing.ts
             - src/cli/advisories.ts
+    push:
+        branches: [main]
+        paths: *paths
     release:
         types: [published]
     workflow_dispatch:
 
 permissions:
     contents: read
+
+concurrency:
+    group: installers-${{ github.event_name }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
     installers:
@@ -94,13 +102,13 @@ jobs:
               run: |
                   cd "$PROJECT"
                   circuit update --confirm
-                  test "$(cat .circuit/version)" = "$NEWEST"
+                  test "$(cat .circuit/version)" != "$OLDER"
                   circuit validate
                   test ! -e "$HOME/.circuit/versions/$OLDER"
                   circuit update --app --confirm
-                  test "$(circuit --version)" = "$NEWEST"
+                  test "$(circuit --version)" != "$OLDER"
 
-            - name: The app updates before a command, and gives a warning without a connection
+            - name: An app before 1.10.0 updates before a command, and a command without a connection gives a warning
               run: |
                   rm -f "$HOME/.local/bin/circuit"
                   CIRCUIT_VERSION=$OLDER CIRCUIT_NO_SETUP=1 sh "$GITHUB_WORKSPACE/docs/public/install"
@@ -108,7 +116,7 @@ jobs:
                   cd "$PROJECT"
                   circuit validate
                   test "$(circuit --version)" = "$NEWEST"
-                  rm -f "$HOME/.circuit/latest.json" "$HOME/.circuit/advisories.json"
+                  rm -f "$HOME/.circuit/latest.json" "$HOME/.circuit/releases.json" "$HOME/.circuit/advisories.json"
                   HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 circuit validate 2>&1 | tee offline.txt || true
                   grep -qE "couldn't reach the npm registry or GitHub|cannot connect to the npm registry or to GitHub" offline.txt
 
@@ -136,6 +144,21 @@ jobs:
                   cat out.txt
                   grep -q "has a security problem" out.txt
                   rm -f "$HOME/.circuit/advisories.json"
+
+            - name: The app of this commit runs projects of older versions, and does not update automatically
+              run: |
+                  (cd "$GITHUB_WORKSPACE" && bun install --frozen-lockfile && bun scripts/build.ts)
+                  app="$GITHUB_WORKSPACE/dist/circuit"
+                  before="$("$app" --version)"
+                  for version in "$OLDER" "$NEWER"; do
+                      project="$(mktemp -d)" && cd "$project"
+                      printf 'export const net = circuit({});\n' > circuit.ts
+                      mkdir -p .circuit && printf '%s\n' "$version" > .circuit/version
+                      "$app" validate 2>&1 | tee out.txt
+                      grep -q "editor types.* $version" out.txt
+                      test "$(cat .circuit/version)" = "$version"
+                  done
+                  test "$("$app" --version)" = "$before"
 
             - name: A full install does not change PATH, and bun circuit runs the package
               run: |

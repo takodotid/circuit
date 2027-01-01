@@ -80,6 +80,7 @@ test("without a terminal, Circuit does not run a version with a security problem
     const printed: string[] = [];
     const spies = [
         spyOn(Installation, "binary").mockReturnValue(join(root, "circuit")),
+        spyOn(Releases, "registry").mockResolvedValue({ offline: true }),
         spyOn(Releases, "advisories").mockResolvedValue({ advisories: [advisory], offline: false }),
         spyOn(console, "error").mockImplementation((...line: unknown[]) => void printed.push(line.join(" "))),
         spyOn(process, "exit").mockImplementation(() => {
@@ -88,6 +89,6 @@ test("without a terminal, Circuit does not run a version with a security problem
     ];
 
     await expect(Versions.run(root, ["validate"])).rejects.toThrow("exit");
-    expect(printed.join("\n")).toContain("The problem is fixed in 1.2.0. Run `circuit update` in a terminal.");
+    expect(printed.join("\n")).toContain("The problem is not in 1.2.0. Run `circuit update` in a terminal.");
     for (const spy of spies) spy.mockRestore();
 });
