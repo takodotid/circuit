@@ -8,7 +8,7 @@ import type { AnyDevice } from "./config/device";
 import type { Community, Finding, ResolvedNetwork } from "./config/network";
 import * as globals from "./config/index";
 import { ProjectModelList } from "./core/project-model-list";
-import { ACTIONS, CHECKS, DEVICE, NETWORK, POLICY_RULE, closest, plainSecrets, unknownKeyHelp, unknownKeys } from "./config/keys";
+import { ACTIONS, CHECKS, NETWORK, POLICY_RULE, closest, plainSecrets, unknownKeyHelp, unknownKeys } from "./config/keys";
 import { isOrdered, lineOf, source, userFrames, writtenAt } from "./config/merge";
 import { isPort, modelsOf, specOf, spell, VLANS_WITHOUT_DESCRIPTION } from "./config/models";
 import { policyRuleProblem } from "./config/routing";
@@ -17,6 +17,7 @@ import { Secrets } from "./core/secrets";
 import { SecretsFile } from "./core/secrets-file";
 import { Utils } from "./core/utils";
 import type { Device } from "./model";
+import { ProjectAdapters } from "./platforms/project-adapters";
 
 type Json = any;
 
@@ -50,6 +51,7 @@ export class Project {
         Project.warnings = [];
         registry.networks.length = 0;
         ProjectModelList.clear();
+        ProjectAdapters.clear();
         registry.sources.length = 0;
         registry.rules.length = 0;
         Utils.root = Project.root;
@@ -63,8 +65,12 @@ export class Project {
             ]);
 
         const circuit = await Project.load(resolve(Project.root, "circuit.ts"));
-        for (const { at, network } of registry.networks)
-            Project.findings.push(...ProjectModelList.add((network as Json).models).map((problem) => `${at}: ${problem}`));
+        for (const { at, network } of registry.networks) {
+            const { models, adapters } = network as Json;
+            const unusable = ProjectAdapters.add(adapters).map((problem) => `${at}: ${problem}`);
+            Project.findings.push(...ProjectModelList.add(models).map((problem) => `${at}: ${problem}`), ...unusable);
+            if (unusable.length) Project.stop(Project.findings);
+        }
 
         const sites = resolve(Project.root, "sites");
         const files = existsSync(sites)
@@ -363,14 +369,17 @@ export class Project {
     }
 
     private static checkKeys(name: string, device: AnyDevice, registeredAt: string, secretsFile: string): void {
-        for (const u of unknownKeys(device, DEVICE)) {
+        const shape = ProjectAdapters.shapeOf(device.platform);
+        for (const u of unknownKeys(device, shape)) {
             const path = u.path ? `${u.path}.${u.key}` : u.key;
             Project.findings.push(
                 `${Project.foundAt(device, path, registeredAt)}${name}: ${path}: Circuit has no field with this name. ${unknownKeyHelp(u)}`
             );
         }
-        for (const path of plainSecrets(device, DEVICE))
+        for (const path of plainSecrets(device, shape))
             Project.findings.push(`${Project.foundAt(device, path, registeredAt)}${name}: ${Project.plainSecret(path, secretsFile)}`);
+        for (const { path, message } of ProjectAdapters.valueProblems(device))
+            Project.findings.push(`${Project.foundAt(device, path, registeredAt)}${name}: ${path}: ${message}`);
         const d = device as Json;
         const lists: [keyof typeof ACTIONS, string, unknown][] = [
             ...Object.entries<Json>(d.firewall?.filter ?? {}).map(([chain, c]): [keyof typeof ACTIONS, string, unknown] => [
@@ -659,7 +668,7 @@ export class Project {
 
         const hint = closest(model, known);
         Project.findings.push(
-            `${at}: ${name}: Circuit has no ${platform} model ${model}. ${hint ? `The nearest name is ${hint}.` : `The models are ${known.join(", ")}.`} To add a model, write its ports in models.${platform} of circuit.ts.`
+            `${at}: ${name}: Circuit has no ${platform} model ${model}. ${hint ? `The nearest name is ${hint}.` : `The models are ${known.join(", ")}.`} To add a model, write its ports in ${ProjectAdapters.find(platform) ? `models of the adapter ${platform}` : `models.${platform} of circuit.ts`}.`
         );
     }
 

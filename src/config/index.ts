@@ -1,6 +1,8 @@
+export { adapter } from "./adapter";
 export { bgpNeighbors, circuit, literal, merge, part, secret, secretFile } from "./define";
 export { presets } from "./presets";
 export { address } from "./address";
+export type * from "./adapter";
 export type * from "./address";
 export type * from "./common";
 export type * from "./communities";

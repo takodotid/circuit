@@ -256,7 +256,8 @@ function gapsOf(platform: Platform): PlatformGaps {
         else (result === false ? silent : untried).push(path);
     }
 
-    const documented = (path: string) => Object.keys(DOCUMENTATION_ONLY[platform.name] ?? {}).some((pattern) => matches(path, pattern));
+    const documented = (path: string) =>
+        Object.keys(DOCUMENTATION_ONLY[platform.name as PlatformName] ?? {}).some((pattern) => matches(path, pattern));
     const silentAtTop = KeyPaths.topmost(silent.reverse());
     return {
         silent: silentAtTop.filter((path) => !documented(path)),

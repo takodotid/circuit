@@ -9,21 +9,28 @@ export class ProjectModelList {
     }
 
     static add(models: ProjectModels | undefined): string[] {
-        return Object.entries(models ?? {}).flatMap(([platform, specs]) =>
-            Object.entries(specs ?? {}).flatMap(([model, spec]) => {
-                const problems = ProjectModelList.problemsOf(platform, model, spec);
-                if (!problems.length) projectModels.set(projectModelKey(platform, model), spec);
-                if (!problems.length) problems.push(...ProjectModelList.sharedNames(platform, model));
+        const builtIn: Record<string, object> = MODELS;
 
-                return problems.map((problem) => `models.${platform}.${model}${problem}`);
-            })
-        );
+        return Object.entries(models ?? {})
+            .filter(([platform]) => builtIn[platform])
+            .flatMap(([platform, specs]) => ProjectModelList.addOf(platform, specs, `models.${platform}`));
+    }
+
+    static addOf(platform: string, specs: Readonly<Record<string, ProjectModel>> | undefined, label: string): string[] {
+        return Object.entries(specs ?? {}).flatMap(([model, spec]) => {
+            const problems = ProjectModelList.problemsOf(platform, model, spec);
+            if (!problems.length) {
+                projectModels.set(projectModelKey(platform, model), spec);
+                problems.push(...ProjectModelList.sharedNames(platform, model));
+            }
+
+            return problems.map((problem) => `${label}.${model}${problem}`);
+        });
     }
 
     private static problemsOf(platform: string, model: string, spec: ProjectModel): string[] {
         const builtIn: Record<string, object> = MODELS;
-        if (!builtIn[platform]) return [];
-        if (Object.hasOwn(builtIn[platform], model)) return [": Circuit has this model. Remove it from models."];
+        if (Object.hasOwn(builtIn[platform] ?? {}, model)) return [": Circuit has this model. Remove it from models."];
 
         const added = projectModels.get(projectModelKey(platform, model));
         if (added && !isDeepStrictEqual(added, spec))

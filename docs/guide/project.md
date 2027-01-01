@@ -58,6 +58,7 @@ export const as64500 = circuit({
 | `sites`        | The `description` of each site. If your communities tag routes by site, each site also needs a `number`.                                                                   |
 | `checks`       | The built-in checks that you enable, and the checks that you write. Refer to [Checks and errors](/guide/checks).                                                           |
 | `models`       | The hardware models that Circuit does not have. This field is optional. Refer to [A new model](#a-new-model).                                                              |
+| `adapters`     | The adapters of your project, for an OS that Circuit does not have. This field is optional. Refer to [Your own adapter](/guide/adapters).                                  |
 | `integrations` | The systems that `circuit sync` updates, such as NetBox. This field is optional. Refer to [Integrations](/integrations/).                                                  |
 | `secrets`      | A different secrets file for this network, such as `{ file: ".circuit/lab-secrets" }`. This field is optional. Refer to [Lab and staging](/guide/secrets#lab-and-staging). |
 
@@ -298,6 +299,7 @@ These are the built-in functions and values of Circuit. You can use them in each
 | Global                             | Function                                                                                                                                                                                                 |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `circuit({...})`                   | Defines a network. The `device({...})` function of the network defines one device, in the file of that device.                                                                                           |
+| `adapter({...})`                   | Defines an adapter for an OS that Circuit does not have. Refer to [Your own adapter](/guide/adapters).                                                                                                   |
 | `part(kind, value)`                | Defines a [part](/guide/parts), which you write in one file and use in a different file. The type is `"device"` or a type of rule list: `"filter"`, `"nat"`, `"acl"`, `"policy"`, or `"policy-routing"`. |
 | `merge([...])`                     | Joins items into one list or one map. The field that contains `merge` controls the type of the result.                                                                                                   |
 | `literal(value)`                   | Keeps the exact type of a value. The editor can then check the value in each field that uses it.                                                                                                         |

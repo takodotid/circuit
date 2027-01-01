@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { COMING_SOON } from "../../docs/.vitepress/theme/home/coming-soon";
-import { MODELS } from "../../src/config/models";
+import { modelsOf } from "../../src/config/models";
 import { Platforms } from "../../src/platforms";
 
 const root = join(import.meta.dir, "..", "..");
@@ -22,7 +22,7 @@ describe.each(Platforms.all().map((platform) => [platform.name, platform] as con
             .map((cell) => cell.trim());
 
         expect(versions).toBe(platform.os.versions);
-        expect(Object.keys(MODELS[name]).filter((model) => !devices!.includes(model))).toEqual([]);
+        expect(modelsOf(name).filter((model) => !devices!.includes(model))).toEqual([]);
     });
 
     test("has a page in the menu, a row on the home page, and its name in the README", () => {

@@ -1,3 +1,4 @@
+import type { Adapter } from "./adapter";
 import type { Prefix, Secret } from "./common";
 import type { CommunityRequest, CommunityScheme, SchemeCheck } from "./communities";
 import type { AnyDevice } from "./device";
@@ -123,12 +124,13 @@ export type Integrations = {
  * - `untrusted`: the `untrusted_vlans` check is on.
  * - `communities`: the network has `communities`.
  * - `groups` and `requests`: the groups and the requests of the community scheme.
- * - `models`: the models that the network adds.
+ * - `models`: the models that the network and its adapters add.
+ * - `keys`: the keys that its adapters add, by platform.
  */
-export type NetworkFacts = { untrusted: boolean; communities: boolean; groups: string; requests: string; models: ProjectModels };
+export type NetworkFacts = { untrusted: boolean; communities: boolean; groups: string; requests: string; models: object; keys: object };
 
 /** The data for a part, or for a device in the network, when the network is not known. */
-export type AnyFacts = { untrusted: true; communities: true; groups: string; requests: CommunityRequest; models: {} };
+export type AnyFacts = { untrusted: true; communities: true; groups: string; requests: CommunityRequest; models: {}; keys: {} };
 
 /** True if a site has a number, which `learned_at_site` needs. */
 export type Numbered<Sites> = true extends (
@@ -145,6 +147,7 @@ export type Numbered<Sites> = true extends (
  * - `C` is the `communities`.
  * - `P` is the `prefixes`.
  * - `Added` is the `models`.
+ * - `Adapters` is the `adapters`.
  */
 export type NetworkSettings<
     Sites extends Readonly<Record<string, Site>>,
@@ -153,6 +156,7 @@ export type NetworkSettings<
     C = undefined,
     P extends Prefixes = {},
     Added extends ProjectModels = {},
+    Adapters extends readonly Adapter[] = [],
 > = {
     /** The AS number of the network. BGP on a device uses it, unless the device has `routing.bgp.asn`. */
     asn?: Asn;
@@ -166,6 +170,8 @@ export type NetworkSettings<
     checks?: Own & Checks<string> & { [K in Exclude<keyof Own, keyof Checks<string>>]: Check };
     /** The hardware models that Circuit does not have, by platform and by name: `{ routeros: { "CCR2116-12G-4S+": { ports: { "10g": 4, "1g": 13 }, spelling: { "10g": "sfp-sfpplus{n}", "1g": "ether{n}" }, switch_chip: "98DX3255" } } }`. A device then uses the name in `model`, and the editor completes its ports. The OS of the device must be a platform of Circuit. */
     models?: Added & ProjectModels;
+    /** The adapters of the project, for an OS that Circuit does not have: `adapters: [nxos]`. Each one comes from `adapter()`, in a file such as `adapters/nxos/index.ts`. A device then uses the name of the adapter in `platform`. */
+    adapters?: Adapters;
     /** The systems that Circuit keeps synchronized with the config. */
     integrations?: Integrations;
     /** The secrets file of the network. The default is `.circuit/secrets`. */

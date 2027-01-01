@@ -2,6 +2,7 @@ import { Eos } from "./eos";
 import { FortiOs } from "./fortios";
 import { Junos } from "./junos";
 import type { Platform } from "./platform";
+import { ProjectAdapters } from "./project-adapters";
 import { RaisecomRos } from "./raisecom-ros";
 import { RouterOs } from "./routeros";
 import { Vrp } from "./vrp";
@@ -12,7 +13,7 @@ export class Platforms {
     );
 
     static find(name: string): Platform | undefined {
-        return Platforms.BY_NAME.get(name);
+        return Platforms.BY_NAME.get(name) ?? ProjectAdapters.find(name);
     }
 
     static get(name: string): Platform {

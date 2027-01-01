@@ -94,6 +94,7 @@ export class ProjectCommands {
         const options: ApplyOptions = {
             secrets: flags.secrets ?? false,
             rollback: flags.rollback ?? ProjectCommands.ROLLBACK_MINUTES,
+            ...(flags.experimental ? { experimental: true } : {}),
             ...(flags.console ? { console: true } : {}),
         };
 
@@ -250,7 +251,7 @@ export class ProjectCommands {
 
     private static printPlan(device: Device, plan: Plan): number {
         const commands = plan.steps.reduce((count, step) => count + step.send.length, 0);
-        if (!commands && !plan.problems.length) {
+        if (!plan.steps.length && !plan.problems.length) {
             Ui.done(`${device.name} matches its config.`);
             return 0;
         }
@@ -339,6 +340,10 @@ export class ProjectCommands {
         const device = await ProjectCommands.fetched(await this.withSecrets(await this.pick(name)));
         this.guard([device]);
         const adapter = this.adapterOf(device);
+        if (!adapter.canApply)
+            Ui.fail(
+                `${device.name}: \`circuit apply\` is not available for an adapter of the project. To see the changes, run \`circuit diff\`.`
+            );
 
         await this.checkPath(device, force);
 
