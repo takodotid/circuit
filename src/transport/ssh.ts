@@ -257,7 +257,7 @@ export class Ssh {
             ...(check.algorithms ? { algorithms: { serverHostKey: check.algorithms } } : {}),
         };
 
-        return { options, explain: check.explain };
+        return { options, signed: check.signed, explain: check.explain };
     }
 
     static hostOf(device: Device): string {
@@ -333,6 +333,7 @@ export class Ssh {
             };
 
             client
+                .on("handshake", hostKey.signed)
                 .on("ready", () => {
                     ready = true;
                     Ssh.tell(login, used, ways, agentRefused);
