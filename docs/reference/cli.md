@@ -57,11 +57,12 @@ This command reads the device, and shows the changes that `apply` will make. It 
 circuit diff edge-01
 ```
 
-| Option           | Function                                                                                                                                                                                                        |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--secrets`      | Include all secrets in the plan, as `apply --secrets` does.                                                                                                                                                     |
-| `--console`      | Connect through the serial console of the device, not through SSH. If the device has no `connection.host`, Circuit always uses the console, and this option is not necessary.                                   |
-| `--experimental` | Accept the features with 🧪, as [`validate`](#validate) does. For a platform with [your own adapter](/guide/adapters#the-plan), Circuit also continues if the device has a line that the adapter does not know. |
+| Option           | Function                                                                                                                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--secrets`      | Include all secrets in the plan, as `apply --secrets` does.                                                                                                                                                         |
+| `--console`      | Connect through the serial console of the device, not through SSH. If the device has no `connection.host`, Circuit always uses the console, and this option is not necessary.                                       |
+| `--experimental` | Accept the features with 🧪, as [`validate`](#validate) does. For a platform with [your own adapter](/guide/adapters#the-plan), Circuit also continues if the device has a line that the adapter does not know.     |
+| `--file <path>`  | Compare with a config in this file, and do not connect to the device. This option is only for a device with [your own adapter](/guide/adapters). Circuit removes the secrets of the file as it does for the device. |
 
 ### `apply`
 
@@ -187,7 +188,7 @@ Make sure that each line is correct before you send it. Circuit does not check t
 
 ### `learn`
 
-This command reads the hardware of a device, and adds its model to `models` in `circuit.ts`. Use it if Circuit does not have the model of your device. Circuit finds the OS of the device, which must be one of the [platforms](/reference/platforms).
+This command reads the hardware of a device, and adds its model to `models` in `circuit.ts`. Use it if Circuit does not have the model of your device. Circuit finds the OS of the device. If the OS or its version is not one of the [platforms](/reference/platforms), the command starts [your own adapter](/guide/agents).
 
 ```sh
 circuit learn 192.0.2.1 --user admin                             # through SSH
@@ -232,6 +233,21 @@ We tested this command on the models in [platforms](/reference/platforms).
 - The class of a port is its maximum speed. If a port has a different name on the device, Circuit uses its default name.
 - Circuit writes the file only after you agree. The command must run in a terminal.
 - If the command cannot read the ports, write the model manually. Refer to [A new model](/guide/project#a-new-model).
+
+For an OS that Circuit does not have, the command does these steps after you agree:
+
+1. It shows prompts for the name of the adapter, the name of the OS, and the password for `enable`.
+2. It logs in again, and sends commands such as `show version` and `show running-config`. They only read.
+3. It writes the adapter and the output. [Use an AI agent](/guide/agents) shows the files.
+4. It shows the AI agents of your computer, and starts the one that you select.
+
+### `share-adapter`
+
+This command writes the text of a GitHub issue with [your own adapter](/guide/adapters) in `.circuit/cache/share/`, and shows the link for a new issue. Circuit does not send the text. Read it first, because all persons can read an issue.
+
+```sh
+circuit share-adapter nxos
+```
 
 ### `communities`
 

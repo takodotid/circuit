@@ -8,6 +8,9 @@ import type { LearnedModel, LearnLogin } from "./platform";
 
 export type FoundDevice = LearnedModel & { platform: string };
 
+/** A device with an OS that no adapter of Circuit knows. */
+export type UnknownDevice = { platform: undefined; prompt: string };
+
 type ConsoleLogin = Extract<LearnLogin, { opened?: ConsoleSession }>;
 
 export class DeviceHardware {
@@ -40,7 +43,7 @@ export class DeviceHardware {
         others: [[/(?:^|\n)<[^>\n]+> ?$/, "quit\n"], ...DeviceHardware.DIALECT.others!],
     };
 
-    static async read(login: LearnLogin): Promise<FoundDevice> {
+    static async read(login: LearnLogin): Promise<FoundDevice | UnknownDevice> {
         const opened = "console" in login ? await SerialConsole.open(login.console, 1) : undefined;
         if (await DeviceHardware.isRouterOs(login, opened)) {
             const router = await Platforms.get(DeviceHardware.ROUTEROS).learn!(opened ? { ...(login as ConsoleLogin), opened } : login);
@@ -51,7 +54,7 @@ export class DeviceHardware {
         try {
             return await DeviceHardware.find(session);
         } finally {
-            await session.close(DeviceHardware.logout(session.prompt));
+            await DeviceHardware.close(session);
         }
     }
 
@@ -59,6 +62,14 @@ export class DeviceHardware {
         if (opened)
             return DeviceHardware.ROUTEROS_CONSOLE.test(await SerialConsole.listen(opened.channel, "\n", DeviceHardware.SILENCE_MS));
         return "host" in login && DeviceHardware.ROUTEROS_SSH.test(await DeviceHardware.sshName(login.host, login.port));
+    }
+
+    static async session(login: LearnLogin): Promise<CliSession> {
+        return DeviceHardware.open(login, "console" in login ? await SerialConsole.open(login.console, 1) : undefined);
+    }
+
+    static async close(session: CliSession): Promise<void> {
+        await session.close(DeviceHardware.logout(session.prompt));
     }
 
     private static open(login: LearnLogin, opened: ConsoleSession | undefined): Promise<CliSession> {
@@ -89,7 +100,7 @@ export class DeviceHardware {
         });
     }
 
-    private static async find(session: CliSession): Promise<FoundDevice> {
+    private static async find(session: CliSession): Promise<FoundDevice | UnknownDevice> {
         if (DeviceHardware.UNIX_SHELL.test(session.prompt)) await session.run(DeviceHardware.JUNOS_CLI);
 
         const answers = new Map<string, string>();
@@ -100,6 +111,6 @@ export class DeviceHardware {
             answers.set(command, output);
             if (answer.test(output)) return { ...(await hardware.read(session, output)), platform: name };
         }
-        throw new Error("Circuit does not know the OS of this device.");
+        return { platform: undefined, prompt: session.prompt };
     }
 }

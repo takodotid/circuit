@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { Checks } from "../checks";
+import type { Adapter } from "../config/adapter";
 import { Address } from "../core/address";
 import { AddressSpace } from "../core/address-space";
 import { Cabling } from "../core/cabling";
@@ -17,6 +18,7 @@ import type { ProjectRead } from "../project";
 import { ConsoleScript, SerialConsole } from "../transport/console";
 import type { ConsoleSession } from "../transport/console";
 import { PathCheck } from "../transport/path-check";
+import { AdapterIssue } from "./adapter-issue";
 import { Communities } from "./communities";
 import type { CommunityFormat } from "./communities";
 import { Remember } from "./remember";
@@ -329,7 +331,9 @@ export class ProjectCommands {
         Ui.done(`${this.devices.length} device(s), no errors.`);
     }
 
-    async diff(name: string | undefined): Promise<void> {
+    async diff(name: string | undefined, file?: string): Promise<void> {
+        if (file !== undefined) return this.diffFile(name, file);
+
         const device = await ProjectCommands.fetched(await this.withSecrets(await this.pick(name)));
         this.guard([device]);
 
@@ -338,6 +342,38 @@ export class ProjectCommands {
 
         await Remember.offer();
         process.exit(changes ? 1 : 0);
+    }
+
+    private async diffFile(name: string | undefined, file: string): Promise<void> {
+        const device = await this.pick(name);
+        this.guard([device]);
+        const adapter = Platforms.find(device.platform);
+        if (!adapter?.fromFile)
+            Ui.fail(`${device.name}: \`--file\` is only for a device with an adapter of the project, and not for ${device.platform}.`);
+
+        const path = resolve(process.cwd(), file);
+        if (!existsSync(path)) Ui.fail(`There is no file ${file}.`);
+
+        const saved = adapter.fromFile(readFileSync(path, "utf8"));
+        process.exit(ProjectCommands.printPlan(device, adapter.plan(adapter.render(device), saved, this.options)) ? 1 : 0);
+    }
+
+    shareAdapter(name: string): void {
+        const adapters = this.project.networks.flatMap(({ settings }) => (settings.adapters ?? []) as readonly Adapter[]);
+        const adapter = adapters.find((each) => each.name === name);
+        const known = [...new Set(adapters.map((each) => each.name))].join(", ");
+        if (!adapter) return Ui.fail(`The project has no adapter ${name}. ${known ? `Its adapters are: ${known}` : "It has no adapters."}`);
+        if (!existsSync(join(this.root, "adapters", name)))
+            return Ui.fail(`Circuit reads an adapter from adapters/${name}/. Move the files of the adapter to that folder.`);
+
+        const issue = new AdapterIssue(this.root, adapter);
+        const { tooLong } = issue.write();
+        Ui.done(`Circuit wrote the text of an issue in ${issue.file}. Circuit did not send it.`);
+        Ui.warn(
+            "Read the text before you send it, because all persons can read the issue. Remove the names, addresses, and secrets of your network."
+        );
+        if (tooLong) Ui.warn("The text is too long for one issue. Put the files in a comment, or in a repository.");
+        console.log(`Then put the text in a new issue: ${issue.link}`);
     }
 
     async apply(name: string | undefined, confirmed: boolean, force: boolean): Promise<void> {

@@ -215,8 +215,7 @@ describe("through SSH, Circuit finds the OS", () => {
     ])("%s, with the prompt %s", async (platform, shown, question, outputs) => {
         [answers, prompt, banner] = [outputs, shown, question];
         const found = await DeviceHardware.read(login);
-        expect(found.platform).toBe(platform);
-        expect(found.spec).toBeDefined();
+        expect(found).toMatchObject({ platform, spec: expect.anything() });
     });
 
     test("a server with an incorrect signature, on the second try", async () => {
@@ -233,9 +232,9 @@ describe("through SSH, Circuit finds the OS", () => {
         expect(hostKeys).toEqual([undefined, ["ssh-rsa"]]);
     });
 
-    test("a device with a different OS stops the command", async () => {
+    test("a device with a different OS gives only its prompt", async () => {
         [answers, prompt, banner] = [{}, "lab# ", ""];
-        await expect(DeviceHardware.read(login)).rejects.toThrow("Circuit does not know the OS of this device.");
+        expect(await DeviceHardware.read(login)).toEqual({ platform: undefined, prompt: "lab# " });
     });
 
     test.each([
@@ -278,8 +277,7 @@ describe.skipIf(process.platform === "win32")("through a serial console, Circuit
             await Bun.sleep(300);
             device.stop();
 
-            expect(found.platform).toBe(platform);
-            expect(found.spec).toBeDefined();
+            expect(found).toMatchObject({ platform, spec: expect.anything() });
             expect(device.lines.at(-1)).toBe(`> ${logout}`);
         },
         30_000

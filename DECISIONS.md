@@ -1586,6 +1586,12 @@ If a decision states that a function is not available "at this time", a newer de
     - The serial console (`cli.console`) and the command for all permissions (`cli.enable`) are optional patterns. Circuit sends the passwords itself, and the adapter does not get them. At the end of a session, Circuit logs out of the console, because the next person at the port must not have its permissions.
     - A part with the keys of an adapter is `as64500.part("device", { ... })`. The function `part` does not know the adapters, because it has no network. A key that is not in the types must stay an error.
 
+- **331.** For an OS that Circuit does not have, `circuit learn` makes the start of an adapter, and can start the AI agent of the user. The owner made this decision. The user can thus use Circuit with a new device without a release.
+    - Circuit has no API key and connects to no AI service. It does not give the password of the device to the agent. It does not ask for an approval of each command of the agent, because the agent has its own permissions.
+    - The commands for an unknown OS are a list in Circuit, and all of them only read. Circuit removes the secrets with general patterns, which can also remove other text. They cannot find all secrets, thus the user must read the output first.
+    - The output is in `.circuit/cache/`, which git ignores. The agent tests the adapter with `circuit diff --file`, without a connection to the device.
+    - `circuit share-adapter` only writes the text of an issue. The user sends it, because Circuit cannot find the private data of a network.
+
 ## BGP communities
 
 - **18.** If the community scheme has no `asn`, its `asn` is that of the network. A project writes sites one time, in `circuit()`. `learned_at_site` adds a tag with the number of the site. Each option is an object with a `description`, and there is also `custom_descriptions`. There is no `requests` block.

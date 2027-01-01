@@ -8,6 +8,8 @@ Circuit has an adapter for each OS in the table of [platforms](/reference/platfo
 
 If Circuit has the OS, but not the model, you do not need an adapter. Refer to [A new model](/guide/project#a-new-model).
 
+To start an adapter, run [`circuit learn`](/reference/cli#learn). It makes the first files from the output of your device. An [AI agent](/guide/agents) can then complete them.
+
 ## The parts of an adapter
 
 An adapter is one call of `adapter()`, in a file such as `adapters/frr/index.ts`. This one is for a route server with FRRouting, from the project [A route server](/guide/examples#a-route-server):
@@ -157,8 +159,9 @@ The adapter frr has no rollback. If a change stops the connection, the device ke
 ## Test the adapter
 
 1. Run `circuit validate`.
-2. Run `circuit diff` on a lab device. Compare each command with the documentation of the OS.
-3. Run `circuit apply` on the lab device. Then run `circuit diff` again. The plan must be empty.
-4. Test the rollback. Run `circuit apply` with `--rollback 1`, and disconnect the lab device from your network before Circuit logs in again. After the time ends, the device must have its previous config.
+2. Save the full config of the device in a file, and run `circuit diff <device> --file <path>`. Circuit compares the file of the device with the saved config, and does not connect to the device.
+3. Run `circuit diff` on a lab device. Compare each command with the documentation of the OS.
+4. Run `circuit apply` on the lab device. Then run `circuit diff` again. The plan must be empty.
+5. Test the rollback. Run `circuit apply` with `--rollback 1`, and disconnect the lab device from your network before Circuit logs in again. After the time ends, the device must have its previous config.
 
-If other networks can use your adapter, [open an issue](https://github.com/takodotid/circuit/issues) with its files.
+If other networks can use your adapter, run [`circuit share-adapter`](/reference/cli#share-adapter). It writes the text of an issue with the files of the adapter.
