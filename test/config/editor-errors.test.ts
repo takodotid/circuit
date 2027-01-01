@@ -36,7 +36,65 @@ const NETWORKS = [
     "",
 ].join("\n");
 
+const ADAPTER = [
+    "export const nxos = adapter({",
+    '    name: "nxos",',
+    '    os: "Cisco NX-OS 9.3",',
+    '    models: { "N9K-C9372PX-E": { ports: { "10g": 48 }, spelling: { "10g": "Ethernet1/{n}" } } },',
+    '    keys: { "vpc?": { domain: "number", "role?": "primary|secondary", "peers?": ["string"], "key?": "secret" } },',
+    '    cli: { prompt: /# $/, identify: { command: "show version", answer: /NXOS/ }, refused: /^% /m, read_only: /^show \\w+$/ },',
+    '    read: "show running-config",',
+    "    secrets: [],",
+    "    plan: { known: [] },",
+    "    render: (device) => `vpc domain ${device.nxos?.vpc?.domain}`,",
+    "});",
+    'export const as64504 = circuit({ asn: 64504, sites: { "site-a": { description: "A" } }, adapters: [nxos] });',
+    "",
+].join("\n");
+const adapted = (fields: string) =>
+    device(fields, "as64504").replace("../circuit", "../adapter").replace('"junos"', '"nxos"').replace("QFX5100-48S-6Q", "N9K-C9372PX-E");
+
 const cases: Case[] = [
+    {
+        problem: "a port that the model of an adapter does not have",
+        source: adapted('interfaces: { ethernet: { "10g-48": {}, "10g-49": {} } },'),
+        error: "10g-49 is not a port of N9K-C9372PX-E",
+    },
+    {
+        problem: "a model that the adapter does not have",
+        source: adapted("").replace("N9K-C9372PX-E", "N9K-C9332PQ"),
+        error: `'"N9K-C9332PQ"' is not assignable to type '"N9K-C9372PX-E"'`,
+    },
+    {
+        problem: "a value with an incorrect type in a key of an adapter",
+        source: adapted('nxos: { vpc: { domain: "10", role: "primary", peers: ["192.0.2.2"], key: secret("VPC") } },'),
+        error: "Type 'string' is not assignable to type 'number'",
+    },
+    {
+        problem: "a value that is not one of the choices of a key",
+        source: adapted('nxos: { vpc: { domain: 10, role: "first" } },'),
+        error: `'"first"' is not assignable to type '"primary" | "secondary"`,
+    },
+    {
+        problem: "a mandatory key of an adapter that the device does not have",
+        source: adapted("nxos: { vpc: {} },"),
+        error: "Property 'domain' is missing",
+    },
+    {
+        problem: "an unknown key of an adapter",
+        source: adapted("nxos: { vpc: { domain: 10 }, vpn: {} },"),
+        error: "'vpn' does not exist",
+    },
+    {
+        problem: "the keys of an adapter on a different platform",
+        source: device("nxos: { vpc: { domain: 10 } },", "as64504").replace("../circuit", "../adapter"),
+        error: "'nxos' does not exist",
+    },
+    {
+        problem: "a platform without an adapter",
+        source: device("").replace('"junos"', '"nxos"'),
+        error: `'"nxos"' is not assignable to type`,
+    },
     {
         problem: "a site that the network does not have",
         source: device("").replace('"site-a"', '"site-b"'),
@@ -211,12 +269,14 @@ const errors: string[][] = cases.map(() => []);
 beforeAll(() => {
     mkdirSync(join(folder, "cases"));
     writeFileSync(join(folder, "circuit.ts"), NETWORKS);
+    writeFileSync(join(folder, "adapter.ts"), ADAPTER);
     cases.forEach(({ source }, index) => writeFileSync(join(folder, "cases", `${index}.ts`), source));
     EditorTypes.write(folder);
     writeFileSync(join(folder, "tsconfig.json"), EditorTypes.TSCONFIG);
 
     const tsc = join(import.meta.dir, "..", "..", "node_modules", "typescript", "bin", "tsc");
     const run = spawnSync("bun", [tsc, "--noEmit", "--pretty", "false", "-p", folder], { encoding: "utf8" });
+    expect(run.stdout.split("\n").filter((line) => /(circuit|adapter)\.ts\(/.test(line))).toEqual([]);
     for (const line of run.stdout.split("\n")) {
         const [, index, error] = /cases\/(\d+)\.ts\(\d+,\d+\): error TS\d+: (.*)$/.exec(line) ?? [];
         if (index && error) errors[Number(index)]!.push(error);

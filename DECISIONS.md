@@ -1577,6 +1577,12 @@ If a decision states that a function is not available "at this time", a newer de
     - The class of a port is the maximum speed that the router supports on it. If two types of port have the same speed, the second class has the name of its cage, such as `sfp`.
     - The command connects through SSH or through a serial console, because a new router can have no IP address. If the router asks for a new password at the first login, the command does not set one: the project controls the users.
     - If the router does not show a clear answer, the command stops, and the user writes the model manually. Circuit does not guess.
+- **330.** A project can have its own adapter, `adapter({...})` in `adapters` of `circuit()`, for an OS that Circuit does not have. The owner made this decision. The user does not wait for a release, and a good adapter can later go into Circuit.
+    - An adapter can add keys to the language, always below the name of its platform. A text shows the type of each key, such as `{ domain: "number" }`. The TypeScript types and the checks of `circuit validate` come from this one source.
+    - The adapter is data and the function `render`. Circuit opens the session, compares the two configs, and removes the secrets from the output. Thus an adapter cannot skip a check.
+    - A field that `render` does not read is an error, because a setting in the file must be on the device.
+    - Circuit removes a line of the device only if the adapter knows the line. A line that the adapter does not know stops the plan. With `--experimental`, Circuit continues and keeps the line.
+    - `circuit apply` is not available for these adapters at this time, because a rollback that the device starts is not in the contract.
 
 ## BGP communities
 

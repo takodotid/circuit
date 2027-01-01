@@ -1,3 +1,4 @@
+import type { Adapter, AdapterKeys, AdapterModels } from "./adapter";
 import type { IP, Secret } from "./common";
 import type { AnyDevice, AnyPort, Device, DevicePart, Names, Part } from "./device";
 import type { FilterRule, NatRule } from "./firewall";
@@ -124,7 +125,7 @@ type NamesOf<D> = {
     >;
 };
 
-type EthernetOf<P extends Platform, M extends string, N extends Names, Net extends NetworkFacts> = CheckedPorts<
+type EthernetOf<P extends string, M extends string, N extends Names, Net extends NetworkFacts> = CheckedPorts<
     N["port"],
     PortName<P, M, Net["models"]>,
     M,
@@ -162,7 +163,7 @@ type PartsOf<Sources extends readonly object[], Name extends string> = { [I in k
  */
 export type DeviceOf<Sites extends string, Net extends NetworkFacts> = <
     const Name extends string,
-    const P extends Platform,
+    const P extends Platform | (keyof Net["keys"] & string),
     const M extends Model<P, Net["models"]>,
     const Sources extends readonly object[] = [],
     const Ports extends string = never,
@@ -304,7 +305,8 @@ export type DeviceOf<Sites extends string, Net extends NetworkFacts> = <
         >,
         Name,
         Net
-    >
+    > &
+        (P extends keyof Net["keys"] ? Net["keys"][P] : unknown)
 ) => Device<
     P,
     M,
@@ -598,12 +600,13 @@ export function literal<const T>(values: T): T {
     return mark(values, caller());
 }
 
-type FactsOf<Own, C, Added extends ProjectModels> = {
+type FactsOf<Own, C, Added extends ProjectModels, Adapters extends readonly Adapter[]> = {
     untrusted: Own extends { readonly untrusted_vlans: object } ? true : false;
     communities: C extends object ? true : false;
     groups: GroupsOf<C>;
     requests: RequestsOf<C>;
-    models: Added;
+    models: Added & AdapterModels<Adapters>;
+    keys: AdapterKeys<Adapters>;
 };
 
 /** The network that `circuit()` makes: its settings, and `device()`, which gets its types from these settings. */
@@ -614,19 +617,20 @@ export type Network<
     C,
     P extends Prefixes,
     Added extends ProjectModels = {},
-> = Readonly<NetworkSettings<Sites, Asn, Own, C, P, Added>> & {
+    Adapters extends readonly Adapter[] = [],
+> = Readonly<NetworkSettings<Sites, Asn, Own, C, P, Added, Adapters>> & {
     /** The AS number of the network. */
     readonly asn: Asn;
     /** The prefixes of the network. A device uses them by name: `as64500.prefixes.region_a.v4_1`. This map is empty if `circuit()` has no prefixes. */
     readonly prefixes: P;
     /** Declares one device of this network, in its file in `sites/`: `export default as64500.device({ name: "edge-01", include: [tenants.parts], ... })`. */
-    readonly device: DeviceOf<keyof Sites & string, FactsOf<Own, C, Added>>;
+    readonly device: DeviceOf<keyof Sites & string, FactsOf<Own, C, Added, Adapters>>;
 };
 
 /**
  * Declares a network, in `circuit.ts` at the root of the project: `export const as64500 = circuit({ asn: 64500, sites: { ... }, checks: { ... } })`. Give it the name of its AS. Each device is `as64500.device({ ... })`, in its file in `sites/`.
  *
- * The types of a device come from the settings of the network: its sites, its `models`, the check `untrusted_vlans`, and its `communities`. Circuit imports `circuit.ts` first, and then all device files. Thus do not import a device file in `circuit.ts`.
+ * The types of a device come from the settings of the network: its sites, its `models`, its `adapters`, the check `untrusted_vlans`, and its `communities`. Circuit imports `circuit.ts` first, and then all device files. Thus do not import a device file in `circuit.ts`.
  *
  * A project can have two or more networks, such as two ASes. Write one `circuit()` for each network. Export each one from `circuit.ts` with a different name.
  *
@@ -639,7 +643,8 @@ export function circuit<
     const C = undefined,
     const P extends Prefixes = {},
     const Added extends ProjectModels = {},
->(settings: NetworkSettings<Sites, Asn, Own, C, P, Added>): Network<Sites, Asn, Own, C, P, Added> {
+    const Adapters extends readonly Adapter[] = [],
+>(settings: NetworkSettings<Sites, Asn, Own, C, P, Added, Adapters>): Network<Sites, Asn, Own, C, P, Added, Adapters> {
     const registered: Registered = { network: {}, at: caller(), devices: [] };
     registered.network = { ...settings, prefixes: settings.prefixes ?? {}, device: (device: AnyDevice) => addDevice(registered, device) };
     registry.networks.push(registered);

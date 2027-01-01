@@ -1,0 +1,62 @@
+name: adapters
+
+on:
+    pull_request:
+        paths:
+            - src/platforms/*.ts
+            - src/config/adapter.ts
+            - src/transport/**
+            - examples/route-server/**
+            - test/platforms/adapter-frr.test.ts
+            - .github/workflows/adapters.yml
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: adapters-${{ github.event_name }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+    frr:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        env:
+            CIRCUIT_TEST_FRR: 127.0.0.1:2225
+            FRR_USER: operator
+            FRR_PASSWORD: lab-pass
+            FRR_PORT: enp1s0f0
+        steps:
+            - name: Get the repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - name: Install Bun
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version: 1.5.0
+            - name: Install the dependencies
+              run: bun install --frozen-lockfile
+
+            - name: Install FRRouting, and start BGP
+              run: |
+                  sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends frr openssh-server
+                  sudo sed -i 's/^bgpd=no/bgpd=yes/' /etc/frr/daemons
+                  sudo ip link add "$FRR_PORT" type dummy
+                  sudo ip link set "$FRR_PORT" up
+                  sudo systemctl restart frr
+            - name: Make a user with the CLI of FRRouting as its shell
+              run: |
+                  sudo useradd --create-home --gid operator --shell /usr/bin/vtysh --groups frrvty,frr "$FRR_USER"
+                  echo "$FRR_USER:$FRR_PASSWORD" | sudo chpasswd
+            - name: Start an SSH server that accepts a password
+              run: |
+                  sudo mkdir -p /run/sshd
+                  sudo ssh-keygen -A
+                  sudo /usr/sbin/sshd -f /dev/null -p "${CIRCUIT_TEST_FRR##*:}" -o ListenAddress=127.0.0.1 -o PasswordAuthentication=yes -o UsePAM=no
+            - name: Show the config of the empty server
+              run: sudo -u "$FRR_USER" vtysh -c 'show version' -c 'show running-config'
+
+            - name: Test the adapter of the example on FRRouting
+              run: bun test test/platforms/adapter-frr.test.ts

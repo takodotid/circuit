@@ -2,7 +2,7 @@ import type { Neighbor } from "../core/cabling";
 import type { Console, Device, Finding } from "../model";
 import type { ConsoleDialect } from "../transport/console";
 import type { WaitLimits } from "./bgp-wait";
-import type { Platform as PlatformName, ProjectModel } from "../config/models";
+import type { ProjectModel } from "../config/models";
 
 export type Step = { title: string; show: string[]; send: string[] };
 
@@ -12,6 +12,7 @@ export type ApplyOptions = {
     secrets: boolean;
     rollback: number;
     console?: boolean;
+    experimental?: boolean;
 };
 
 export type ReadOptions = Pick<ApplyOptions, "console">;
@@ -74,11 +75,12 @@ export type SwitchRules = {
 };
 
 export abstract class Platform {
-    abstract readonly name: PlatformName;
+    abstract readonly name: string;
     abstract readonly os: OsSupport;
     abstract readonly extension: string;
     readonly console: ConsoleDialect | undefined = undefined;
     readonly experimentalTools: readonly Tool[] = [];
+    readonly canApply: boolean = true;
     abstract unsupported(device: Device): string[];
     experimental?(device: Device): string[];
     checks?(device: Device): Finding[];

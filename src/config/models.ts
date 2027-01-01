@@ -60,26 +60,28 @@ export const projectModelKey = (platform: string, model: string): string => `${p
 /** The operating system of a device. It sets the adapter that renders and applies the config. */
 export type Platform = keyof Models;
 
-type AddedTo<P extends Platform, Added> = Added extends { readonly [K in P]: infer Specs } ? Specs : {};
+type AddedTo<P extends string, Added> = Added extends { readonly [K in P]: infer Specs } ? Specs : {};
 
-/** A hardware model of the platform, from Circuit or from the `models` of the network. It sets the names of the ports. */
-export type Model<P extends Platform, Added = {}> = P extends Platform ? (keyof Models[P] | keyof AddedTo<P, Added>) & string : never;
+type BuiltIn<P extends string> = P extends Platform ? Models[P] : {};
+
+/** A hardware model of the platform, from Circuit, from the `models` of the network, or from an adapter of the project. It sets the names of the ports. */
+export type Model<P extends string, Added = {}> = P extends string ? (keyof BuiltIn<P> | keyof AddedTo<P, Added>) & string : never;
 
 type Upto<N extends number, A extends unknown[] = [], R = never> = A["length"] extends N
     ? R
     : Upto<N, [...A, 0], R | `${[...A, 0]["length"]}`>;
-type SpecOf<P extends Platform, M extends string, Added> = P extends Platform
-    ? M extends keyof Models[P]
-        ? Models[P][M]
+type SpecOf<P extends string, M extends string, Added> = P extends string
+    ? M extends keyof BuiltIn<P>
+        ? BuiltIn<P>[M]
         : M extends keyof AddedTo<P, Added>
           ? AddedTo<P, Added>[M]
           : never
     : never;
-type PortsOf<P extends Platform, M extends string, Added> = SpecOf<P, M, Added> extends { ports: infer Ports } ? Ports : never;
-type SpellingOf<P extends Platform, M extends string, Added> = SpecOf<P, M, Added> extends { spelling: infer Spelling } ? Spelling : never;
+type PortsOf<P extends string, M extends string, Added> = SpecOf<P, M, Added> extends { ports: infer Ports } ? Ports : never;
+type SpellingOf<P extends string, M extends string, Added> = SpecOf<P, M, Added> extends { spelling: infer Spelling } ? Spelling : never;
 
 /** A port of the model, `<class>-<position>`. For example, a model with 48 ports of 10G has `10g-1` to `10g-48`. On a virtual model, all positions are correct. */
-export type PortName<P extends Platform, M extends string, Added = {}> =
+export type PortName<P extends string, M extends string, Added = {}> =
     SpecOf<P, M, Added> extends { virtual: true }
         ? `${keyof SpellingOf<P, M, Added> & string}-${number}`
         : {

@@ -37,7 +37,7 @@ export type ShapeOf<T> = [Exclude<T, Prim>] extends [never]
           : readonly [ShapeOf<Item<T>>]
       : ObjectShape<Exclude<T, Prim | readonly unknown[]>>;
 
-const SECRET = { secret: 0, secret_file: 0 } as const;
+export const SECRET = { secret: 0, secret_file: 0 } as const;
 const RANGE = { min: 0, max: 0 } as const;
 const RADIUS_SERVER = { address: 0, secret_key: SECRET, source_address: 0, vrf: 0, auth_port: 0, acct_port: 0 } as const;
 const ISIS_AUTHENTICATION = { algorithm: 0, key_id: 0, key: SECRET } as const satisfies ShapeOf<IsisAuthentication>;
@@ -702,6 +702,7 @@ export const NETWORK = {
         fortios: MODEL_SPECS,
         eos: MODEL_SPECS,
     } satisfies ShapeOf<ProjectModels>,
+    adapters: 0,
     integrations: {
         peeringdb: { api_key: SECRET },
         librenms: { url: 0, api_token: SECRET },

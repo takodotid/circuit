@@ -17,6 +17,7 @@ The folder [`examples/`](https://github.com/takodotid/circuit/tree/main/examples
 | [A data center on IS-IS](#a-data-center-on-is-is)                               | Racks behind spine and leaf switches                              | 2       | VRP                                     |
 | [Colocation with tenants](#colocation-with-tenants)                             | A data center where each customer has VLANs, addresses, and ports | 6       | RouterOS, VRP, Junos, EOS, Raisecom ROS |
 | [An internet exchange](#an-internet-exchange)                                   | A peering LAN with a file for each member                         | 2       | VRP                                     |
+| [A route server](#a-route-server)                                               | A peering LAN with a route server on FRRouting                    | 1       | An adapter in the project               |
 
 ## One site {#a-single-site}
 
@@ -310,6 +311,38 @@ Two switches make one peering LAN. Circuit manages the switches, but not the rou
 <<< @/../examples/internet-exchange/sites/ix-1/ix-sw-01.ts
 
 <<< @/../examples/internet-exchange/lib/checks.ts
+
+:::
+
+::::
+
+## A route server
+
+A Linux server with FRRouting sends the routes of each member to the other members. Circuit does not have an adapter for FRRouting, thus the project has its own. [Your own adapter](/guide/adapters) shows its parts.
+
+| Topic                                       | File            |
+| ------------------------------------------- | --------------- |
+| The fields, the keys, and the CLI of the OS | `index.ts`      |
+| The BGP sessions                            | `bgp.ts`        |
+| The prefix lists and the route maps         | `policies.ts`   |
+| The session and the prefixes of a member    | `cloudflare.ts` |
+| The server                                  | `rs-01.ts`      |
+
+:::: details The files
+
+::: code-group
+
+<<< @/../examples/route-server/circuit.ts
+
+<<< @/../examples/route-server/adapters/frr/index.ts
+
+<<< @/../examples/route-server/adapters/frr/bgp.ts
+
+<<< @/../examples/route-server/adapters/frr/policies.ts
+
+<<< @/../examples/route-server/members/cloudflare.ts
+
+<<< @/../examples/route-server/sites/ix-1/rs-01.ts
 
 :::
 

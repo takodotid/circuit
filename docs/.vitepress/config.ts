@@ -29,6 +29,7 @@ const sidebar: DefaultTheme.SidebarItem[] = [
             { text: "Quality of service", link: "/guide/qos" },
             { text: "Checks", link: "/guide/checks" },
             { text: "Secrets", link: "/guide/secrets" },
+            { text: "Your own adapter", link: "/guide/adapters" },
         ],
     },
     {
