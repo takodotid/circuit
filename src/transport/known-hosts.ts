@@ -9,6 +9,8 @@ type Entry = { file: string; line: number; type: string; key: Buffer; revoked: b
 export type HostKeyCheck = {
     algorithms: ServerHostKeyAlgorithm[] | undefined;
     verify: (key: Buffer) => boolean;
+    /** Saves a new key only now, because some devices show a key and then sign incorrectly with it. */
+    signed: () => void;
     explain: (error: Error) => Error;
 };
 
@@ -84,6 +86,7 @@ export class KnownHosts {
         }
 
         let refused: Error | undefined;
+        let save: (() => string) | undefined;
         const verify = (key: Buffer): boolean => {
             const type = KnownHosts.typeOf(key);
             const described = `${KnownHosts.LABELS[type] ?? type} key ${KnownHosts.fingerprint(key)}`;
@@ -98,7 +101,7 @@ export class KnownHosts {
             }
 
             if (!known.length) {
-                tell?.(this.add(name, key, `First login to ${where}: its ${described}`));
+                save = () => this.add(name, key, `First login to ${where}: its ${described}`);
                 return true;
             }
             if (known.some((entry) => entry.key.equals(key))) return true;
@@ -122,7 +125,12 @@ export class KnownHosts {
             );
         };
 
-        return { algorithms, verify, explain };
+        const signed = (): void => {
+            if (save) tell?.(save());
+            save = undefined;
+        };
+
+        return { algorithms, verify, signed, explain };
     }
 
     private entries(name: string): Entry[] {

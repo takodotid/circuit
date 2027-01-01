@@ -131,7 +131,10 @@ $port.Close()
                 ...hostKey.options,
             };
 
-            client.on("ready", () => done(client)).on("error", (error) => fail(hostKey.explain(error)));
+            client
+                .on("handshake", hostKey.signed)
+                .on("ready", () => done(client))
+                .on("error", (error) => fail(hostKey.explain(error)));
 
             if (!jump.cloudflared) {
                 client.connect({ ...login, host: jump.host, port });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { KnownHosts } from "../../src/transport/known-hosts";
@@ -123,6 +123,7 @@ describe("a known host", () => {
         const known = check([`@cert-authority * ${ED25519}`]);
 
         expect(known.verify(blob(OTHER))).toBe(true);
+        known.signed();
         expect(known.told).toHaveLength(1);
     });
 
@@ -139,11 +140,16 @@ describe("a known host", () => {
 });
 
 describe("a new host", () => {
-    test("Circuit adds the key to a private file of the user, and tells the fingerprint one time", () => {
+    test("after the device signs with the key, Circuit adds it to a private file of the user, and tells the fingerprint one time", () => {
         const known = check([]);
 
         expect(known.algorithms).toBeUndefined();
         expect(known.verify(blob(ED25519))).toBe(true);
+        expect(existsSync(file)).toBe(false);
+        expect(known.told).toEqual([]);
+
+        known.signed();
+        known.signed();
         expect(readFileSync(file, "utf8")).toBe(`${HOST} ${ED25519}\n`);
         expect(known.told).toEqual([
             `First login to ${HOST}: its ED25519 key ${ED25519_FINGERPRINT} was not in ${file}. Circuit added it.`,
@@ -163,6 +169,7 @@ describe("a new host", () => {
         const known = check([]);
 
         expect(known.verify(blob(ED25519))).toBe(true);
+        known.signed();
         expect(known.told).toEqual([
             expect.stringMatching(
                 / is not in .*known_hosts, and Circuit could not add it \(.+\)\. Thus the next login cannot check the key\.$/
@@ -175,11 +182,13 @@ describe("a new host", () => {
         writeFileSync(file, "# Kept by hand");
 
         expect(known.verify(blob(RSA))).toBe(true);
+        known.signed();
         expect(readFileSync(file, "utf8")).toBe(`# Kept by hand\n${HOST} ${RSA}\n`);
         expect(known.told).toEqual([`First login to ${HOST}: its RSA key ${RSA_FINGERPRINT} was not in ${file}. Circuit added it.`]);
 
         const port = check([], "Edge-01.example.net", 2222);
         expect(port.verify(blob(ED25519))).toBe(true);
+        port.signed();
         expect(readFileSync(file, "utf8")).toEndWith(`\n[edge-01.example.net]:2222 ${ED25519}\n`);
     });
 });
