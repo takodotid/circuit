@@ -3,6 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSy
 import { join, resolve } from "node:path";
 import { Installation } from "../core/installation";
 import { Releases } from "./releases";
+import type { UpdateRequest } from "./releases";
 import { Ui } from "./ui";
 import { VERSION } from "./version";
 
@@ -147,7 +148,7 @@ export class Versions {
             Ui.fail(`${problem} The problem is not in ${patched}. Run \`circuit update\` in a terminal.`);
         }
         return (
-            (await Versions.updateProject(root, false)) ??
+            (await Versions.updateProject(root, { confirmed: false })) ??
             Ui.fail("The command did not run, because the project uses a version with a security problem.")
         );
     }
@@ -171,11 +172,9 @@ export class Versions {
         return Boolean(process.env[Versions.RUNNING]);
     }
 
-    static async updateProject(root: string, confirmed: boolean, version?: string): Promise<string | undefined> {
+    static async updateProject(root: string, request: UpdateRequest): Promise<string | undefined> {
         const current = Versions.pinned(root) ?? VERSION;
-        const target = version
-            ? await Releases.exact(version, current, "This project")
-            : await Releases.pick(current, confirmed, "This project");
+        const target = await Releases.select(request, current, "This project");
         if (!target) return undefined;
 
         const binary = target === VERSION ? (Installation.binary() ?? (await Versions.ensure(target))) : await Versions.ensure(target);

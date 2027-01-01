@@ -17,6 +17,7 @@ import { Learn } from "./learn";
 import { Migrate } from "./migrate";
 import { ProjectCommands } from "./project-commands";
 import { Releases } from "./releases";
+import type { UpdateRequest } from "./releases";
 import { SecretsAgent } from "./secrets-agent";
 import { Remember } from "./remember";
 import { Format } from "./format";
@@ -397,8 +398,12 @@ class Cli {
             .description("Select a newer version of Circuit for the project. If the folder has no project, update the app.")
             .argument("[version]", "The version, such as `1.10.0`. It can be older. Without it, Circuit shows a list.")
             .option("--app", "Update the installed app, not the project.")
-            .option("--confirm", "Update to the newest version without a question.")
-            .action(async (version, flags) => Cli.update(version, flags.app ?? false, flags.confirm ?? false));
+            .option("--latest", "Update to the latest version without a question, also if it is less than 24 hours old.")
+            .option(
+                "--confirm",
+                "Update to the recommended version without a question. It is the newest version that is 24 hours old or more."
+            )
+            .action(async (version, { app = false, latest, confirm = false }) => Cli.update(app, { version, latest, confirmed: confirm }));
 
         program
             .command("new")
@@ -473,24 +478,22 @@ class Cli {
         if (flags.open && local) StudioServer.openBrowser(url);
     }
 
-    private static async update(version: string | undefined, app: boolean, confirmed: boolean): Promise<void> {
+    private static async update(app: boolean, request: UpdateRequest): Promise<void> {
         const root = ProjectCommands.find();
         if (root && Installation.binary()) Versions.remember(root);
         if (app || !root) {
-            await Updates.select(confirmed, version);
+            await Updates.select(request);
             return;
         }
 
         const packaged = Setup.pinned(root);
         if (!packaged) {
-            await Versions.updateProject(root, confirmed, version);
+            await Versions.updateProject(root, request);
             return;
         }
 
         const current = packaged.replace(/^[\^~]/, "");
-        const target = version
-            ? await Releases.exact(version, current, "This project")
-            : await Releases.pick(current, confirmed, "This project");
+        const target = await Releases.select(request, current, "This project");
         if (!target) return;
 
         await Ui.step(`Write Circuit ${target} in package.json`, async () => {

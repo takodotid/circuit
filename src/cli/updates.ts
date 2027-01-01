@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Installation } from "../core/installation";
 import { Releases } from "./releases";
+import type { UpdateRequest } from "./releases";
 import { Ui } from "./ui";
 import { VERSION } from "./version";
 import { Versions } from "./versions";
@@ -130,7 +131,8 @@ export class Updates {
         Ui.done(`The app is now Circuit ${target}. The version of each project does not change.`);
     }
 
-    static async select(confirmed: boolean, version?: string): Promise<void> {
+    static async select(request: UpdateRequest): Promise<void> {
+        const { version } = request;
         const binary =
             Installation.binary() ??
             Ui.fail("This Circuit runs from its source code. Update the source code, for example with `git pull`.");
@@ -141,7 +143,7 @@ export class Updates {
                 `Circuit ${version} updates automatically, thus the app does not stay on that version. To use it in a project, run \`circuit update ${version}\` in the project.`
             );
 
-        const target = version ? await Releases.exact(version, VERSION, "The app") : await Releases.pick(VERSION, confirmed, "The app");
+        const target = await Releases.select(request, VERSION, "The app");
         if (target) await Updates.install(binary, target);
         else Versions.prune();
     }

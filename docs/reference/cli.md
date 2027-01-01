@@ -429,13 +429,15 @@ This command shows the newer versions of Circuit, and changes the project to the
 ```sh
 circuit update              # show a list of the newer versions
 circuit update 1.10.0       # change the project to this version, which can also be older
+circuit update --latest     # change the project to the latest version immediately
 circuit update --app        # update the app
 ```
 
-| Option      | Function                                         |
-| ----------- | ------------------------------------------------ |
-| `--app`     | Update the installed app, not the project.       |
-| `--confirm` | Update to the newest version without a question. |
+| Option      | Function                                                                                    |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| `--app`     | Update the installed app, not the project.                                                  |
+| `--latest`  | Update to the latest version without a question, also if it is less than 24 hours old.      |
+| `--confirm` | Update to the [recommended version](/guide/install#recommended-version) without a question. |
 
 ### `uninstall`
 

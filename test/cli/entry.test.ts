@@ -136,12 +136,12 @@ test("Circuit has only one git hook", async () => {
 
 test("update in a full install adds the selected version with Bun", async () => {
     const manifest = (version: string) => JSON.stringify({ devDependencies: { "@takodotid/circuit": version } });
-    const pick = spyOn(Releases, "pick").mockResolvedValue("1.9.0");
+    const select = spyOn(Releases, "select").mockResolvedValue("1.9.0");
     const environment = { PATH: programs({ bun: 'echo "$@" > bun.txt' }) };
 
     const folder = copyOf("single-site", { "package.json": manifest("^1.2.3") });
     const updated = await circuit(folder, ["update", "--confirm"], { environment });
-    expect(pick).toHaveBeenCalledWith("1.2.3", true, "This project");
+    expect(select).toHaveBeenCalledWith({ confirmed: true }, "1.2.3", "This project");
     expect(await Bun.file(join(folder, "bun.txt")).text()).toBe("add --dev --exact @takodotid/circuit@1.9.0\n");
     expect(updated.exitCode).toBe(0);
 
@@ -150,7 +150,7 @@ test("update in a full install adds the selected version with Bun", async () => 
     expect(failed.output).toContain("`bun add` stopped with an error: no network");
     expect(failed.exitCode).toBe(1);
 
-    pick.mockResolvedValue(undefined);
+    select.mockResolvedValue(undefined);
     const stayed = copyOf("single-site", { "package.json": manifest("1.2.3") });
     await circuit(stayed, ["update"], { environment });
     expect(existsSync(join(stayed, "bun.txt"))).toBe(false);
@@ -164,17 +164,14 @@ test("update changes the version of a project, or the app if the folder has no p
     await circuit(folder, ["update", "--confirm"]);
     await circuit(folder, ["upgrade", "1.8.0"]);
     expect(project.mock.calls).toEqual([
-        [realpathSync(folder), true, undefined],
-        [realpathSync(folder), false, "1.8.0"],
+        [realpathSync(folder), { confirmed: true }],
+        [realpathSync(folder), { version: "1.8.0", confirmed: false }],
     ]);
     expect(app).not.toHaveBeenCalled();
 
-    await circuit(folder, ["update", "--app"]);
+    await circuit(folder, ["update", "--app", "--latest"]);
     await circuit(newFolder(), ["update", "1.10.0"]);
-    expect(app.mock.calls).toEqual([
-        [false, undefined],
-        [false, "1.10.0"],
-    ]);
+    expect(app.mock.calls).toEqual([[{ latest: true, confirmed: false }], [{ version: "1.10.0", confirmed: false }]]);
 });
 
 test("the offer of a newer app comes after the command, and an update of Circuit does not check the app", async () => {

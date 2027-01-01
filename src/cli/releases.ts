@@ -10,6 +10,9 @@ import { VERSION } from "./version";
 
 export type Release = { version: string; published?: number; deprecated?: string };
 
+/** The version that the user wants: a version, the latest version, or a version from the list. */
+export type UpdateRequest = { version?: string | undefined; latest?: boolean | undefined; confirmed: boolean };
+
 export type Registry = { tags: Record<string, string>; releases: Release[] };
 
 type Packument = {
@@ -228,7 +231,7 @@ export class Releases {
         const { registry, offline } = await Ui.step("Find a newer version of Circuit", () => Releases.registry(true));
         if (registry && !offline) return registry;
         return Ui.fail(
-            "Circuit cannot connect to the npm registry to find the newest version. Check the internet connection, and then try again."
+            "Circuit cannot connect to the npm registry to find the latest version. Check the internet connection, and then try again."
         );
     }
 
@@ -257,12 +260,45 @@ export class Releases {
         );
         return (
             release &&
-            `Circuit ${release.version} is a new release. Circuit offers a release ${Releases.WAIT_HOURS} hours after its publication. To use this release before that time, write its version in the command.`
+            `Circuit ${release.version} is the latest version, but it is less than ${Releases.WAIT_HOURS} hours old. Circuit does not recommend it before that time. To use it immediately, add \`--latest\`.`
         );
     }
 
+    static async select({ version, latest, confirmed }: UpdateRequest, current: string, what: string): Promise<string | undefined> {
+        if (version && latest) Ui.fail("Write a version or `--latest`, and not the two together.");
+        if (version) return Releases.exact(version, current, what);
+        return latest ? Releases.latest(current, what) : Releases.pick(current, confirmed, what);
+    }
+
+    private static async latest(current: string, what: string): Promise<string | undefined> {
+        const [registry, { advisories }] = await Promise.all([Releases.all(), Releases.advisories(true)]);
+        const newest = Releases.usable(registry, current, advisories).find((release) => !release.deprecated);
+        if (!newest || Releases.compare(newest.version, current) < 0) {
+            Releases.stay(registry, current, advisories, what);
+            return undefined;
+        }
+
+        if (!Releases.waited(newest))
+            Ui.warn(
+                `Circuit ${newest.version} is less than ${Releases.WAIT_HOURS} hours old. If it has a problem, the maintainers can have no correction at this time.`
+            );
+        return newest.version;
+    }
+
+    private static stay(registry: Registry, current: string, advisories: readonly Advisory[], what: string): void {
+        const [problem] = Releases.affecting(advisories, current);
+        const major = Releases.major(current);
+        if (problem)
+            Ui.fail(
+                `${what} uses Circuit ${current}, which has the security problem ${problem.id}. No version of ${major}.x fixes this problem at this time. Refer to ${problem.url}.`
+            );
+
+        const tooNew = Releases.tooNew(registry, current, advisories, []);
+        Ui.done(`${what} uses Circuit ${current}${tooNew ? `. ${tooNew}` : `, the latest version of ${major}.x.`}`);
+    }
+
     /** Gives the version that the user wrote, which can also be an older version. */
-    static async exact(written: string, current: string, what: string): Promise<string | undefined> {
+    private static async exact(written: string, current: string, what: string): Promise<string | undefined> {
         const version = written.replace(/^v/, "");
         const [{ releases }, { advisories }] = await Promise.all([Releases.all(), Releases.advisories(true)]);
 
@@ -279,7 +315,7 @@ export class Releases {
         return undefined;
     }
 
-    static async pick(current: string, confirmed: boolean, what: string): Promise<string | undefined> {
+    private static async pick(current: string, confirmed: boolean, what: string): Promise<string | undefined> {
         const [registry, { advisories }] = await Promise.all([Releases.all(), Releases.advisories(true)]);
         const choices = Releases.choices(registry, current, advisories);
         const affected = Releases.affecting(advisories, current);
@@ -288,16 +324,14 @@ export class Releases {
         const tooNew = Releases.tooNew(registry, current, advisories, choices);
 
         if (!choices.length) {
-            if (affected.length)
-                Ui.fail(
-                    `${what} uses Circuit ${current}, which has the security problem ${affected[0]!.id}. No version of ${Releases.major(current)}.x fixes this problem at this time. Refer to ${affected[0]!.url}.`
-                );
-            if (tooNew) Ui.done(`${what} uses Circuit ${current}. ${tooNew}`);
-            else Ui.done(`${what} uses Circuit ${current}, the newest version of ${Releases.major(current)}.x.`);
+            Releases.stay(registry, current, advisories, what);
             return undefined;
         }
         if (confirmed) return choices[0]!.version;
-        if (!Ui.interactive) Ui.fail("Circuit did not update. Without a terminal, add `--confirm` to get the newest version.");
+        if (!Ui.interactive)
+            Ui.fail(
+                "Circuit did not update. Without a terminal, add `--confirm` to get the recommended version, or `--latest` to get the latest version."
+            );
 
         const problem = affected.map((advisory) => `${advisory.summary} (${advisory.severity}): ${advisory.url}`).join("\n");
         Ui.note(
@@ -309,7 +343,7 @@ export class Releases {
                 value: release.version,
                 label: release.version,
                 hint: [
-                    release === newer[0] ? "newest" : "",
+                    release === newer[0] ? (Releases.waited(release) ? "recommended" : "latest") : "",
                     release.version === closest && newer.length > 1 ? "nearest to your version, with the smallest changes" : "",
                     newer.includes(release) ? "" : "older than your version",
                     release.version.includes("-") ? "release candidate" : "",
