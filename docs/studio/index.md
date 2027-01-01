@@ -15,7 +15,7 @@ Studio shows your network in the browser. You do not need to know TypeScript to 
 | The path of an address or a VLAN, and the rule that accepts or rejects traffic | [Tools](/studio/tools)              |
 | The effect of a change before you apply it                                     | [Compare](#review-a-change)         |
 
-Studio does not change a device, and it does not change a file that you wrote. It logs in to a device only when you press [**Read the device**](#a-device-s-page). It then only reads the device.
+Studio does not change a device, and it does not change a file that you wrote. It logs in to a device only when you press [**Read the device**](#a-devices-page). It then only reads the device.
 
 <img class="screenshot light" src="/screenshots/studio-light.png" alt="The graph in Studio shows six devices. Three cables connect edge-01 to tor-01, tor-02, and tor-03. The layer tabs are at the top, and the legend is on the right side.">
 <img class="screenshot dark" src="/screenshots/studio-dark.png" alt="The graph in Studio shows six devices. Three cables connect edge-01 to tor-01, tor-02, and tor-03. The layer tabs are at the top, and the legend is on the right side.">
