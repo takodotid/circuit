@@ -71,7 +71,7 @@ export class AdapterPlan {
             .map((group) => ({ ...group, remove: group.remove.filter((line) => !held.has(AdapterPlan.key([...group.path, line]))) }))
             .filter((group) => group.add.length || group.remove.length);
         const groups = options.secrets ? LineDiff.withSecrets(kept, desired, this.dialect) : kept;
-        const steps = LineDiff.steps(groups, this.dialect);
+        const steps = LineDiff.steps(AdapterPlan.inSequence(groups), this.dialect);
         const hidden = this.hiddenCommands(steps);
         if (!unknown.length) return { steps, problems: hidden };
 
@@ -86,6 +86,20 @@ export class AdapterPlan {
                 `The adapter ${this.platform} does not know these lines of the device:\n${lines.map((line) => `    ${line}`).join("\n")}\n  Write them in the config. If Circuit can remove them, add them to plan.known. To keep them on the device, add --experimental.`,
             ],
         };
+    }
+
+    private static inSequence(groups: readonly Group[]): Group[] {
+        const word = (line: string) => line.split(" ")[0]!;
+        const written = new Set(groups.flatMap(({ path, add }) => (path.length ? path.slice(0, 1) : add)).map(word));
+        const last = groups.filter(({ path }) => !path.length).flatMap(({ remove }) => remove.filter((line) => !written.has(word(line))));
+        if (!last.length) return [...groups];
+
+        return [
+            ...groups.map((group) =>
+                group.path.length ? group : { ...group, remove: group.remove.filter((line) => !last.includes(line)) }
+            ),
+            { path: [], remove: last, add: [] },
+        ].filter((group) => group.add.length || group.remove.length);
     }
 
     private hiddenCommands(steps: Plan["steps"]): string[] {

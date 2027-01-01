@@ -57,11 +57,11 @@ This command reads the device, and shows the changes that `apply` will make. It 
 circuit diff edge-01
 ```
 
-| Option           | Function                                                                                                                                                                      |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--secrets`      | Include all secrets in the plan, as `apply --secrets` does.                                                                                                                   |
-| `--console`      | Connect through the serial console of the device, not through SSH. If the device has no `connection.host`, Circuit always uses the console, and this option is not necessary. |
-| `--experimental` | Accept the features with 🧪, as [`validate`](#validate) does.                                                                                                                 |
+| Option           | Function                                                                                                                                                                                                        |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--secrets`      | Include all secrets in the plan, as `apply --secrets` does.                                                                                                                                                     |
+| `--console`      | Connect through the serial console of the device, not through SSH. If the device has no `connection.host`, Circuit always uses the console, and this option is not necessary.                                   |
+| `--experimental` | Accept the features with 🧪, as [`validate`](#validate) does. For a platform with [your own adapter](/guide/adapters#the-plan), Circuit also continues if the device has a line that the adapter does not know. |
 
 ### `apply`
 
@@ -72,14 +72,14 @@ circuit apply edge-01
 circuit apply edge-01 --secrets # after you change a password
 ```
 
-| Option                 | Function                                                                                                                                                                      |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--confirm`            | Send the changes without a question.                                                                                                                                          |
-| `--secrets`            | Also send all secrets. Use this option to change a password, because a device does not show its passwords.                                                                    |
-| `--rollback <minutes>` | If Circuit cannot log in again, the device removes the changes after this number of minutes. The default is 10 minutes. This option is for RouterOS, Junos, FortiOS, and EOS. |
-| `--force`              | Send the changes although the [path check](/guide/apply#the-path-check) fails.                                                                                                |
-| `--console`            | Connect through the serial console, as [`diff`](#diff) does.                                                                                                                  |
-| `--experimental`       | Accept the features with 🧪. On a platform where [the checks after a change](/guide/apply#checking-afterwards) have 🧪, Circuit also runs these checks.                       |
+| Option                 | Function                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--confirm`            | Send the changes without a question.                                                                                                                                                                                                                                                                                                                       |
+| `--secrets`            | Also send all secrets. Use this option to change a password, because a device does not show its passwords.                                                                                                                                                                                                                                                 |
+| `--rollback <minutes>` | If Circuit cannot log in again, the device removes the changes after this number of minutes. The default is 10 minutes. This option is for RouterOS, Junos, FortiOS, and EOS.                                                                                                                                                                              |
+| `--force`              | Send the changes although the [path check](/guide/apply#the-path-check) fails.                                                                                                                                                                                                                                                                             |
+| `--console`            | Connect through the serial console, as [`diff`](#diff) does.                                                                                                                                                                                                                                                                                               |
+| `--experimental`       | Accept the features with 🧪. On a platform where [the checks after a change](/guide/apply#checking-afterwards) have 🧪, Circuit also runs these checks. For a platform with [your own adapter](/guide/adapters#apply-and-its-rollback), Circuit also continues if the device has a line that the adapter does not know, or if the adapter has no rollback. |
 
 ## Utilities
 

@@ -80,7 +80,6 @@ export abstract class Platform {
     abstract readonly extension: string;
     readonly console: ConsoleDialect | undefined = undefined;
     readonly experimentalTools: readonly Tool[] = [];
-    readonly canApply: boolean = true;
     abstract unsupported(device: Device): string[];
     experimental?(device: Device): string[];
     checks?(device: Device): Finding[];
@@ -90,6 +89,7 @@ export abstract class Platform {
     neighbors?(device: Device, network: readonly Device[], options?: NeighborOptions): Promise<Neighbor[]>;
     moduleWarnings?(device: Device, session: ReadSession): Promise<string[]>;
     abstract plan(desired: string, current: string, options: ApplyOptions): Plan;
+    applyProblem?(options: ApplyOptions): string | undefined;
     abstract apply(device: Device, network: readonly Device[], plan: Plan, options: ApplyOptions): Promise<void>;
     abstract readOnly(command: string): boolean;
     learn?(login: LearnLogin): Promise<LearnedModel>;

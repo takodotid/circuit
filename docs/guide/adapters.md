@@ -9,7 +9,7 @@ Circuit has an adapter for each OS in the table of [platforms](/reference/platfo
 If Circuit has the OS, but not the model, you do not need an adapter. Refer to [A new model](/guide/project#a-new-model).
 
 ::: info
-At this time, an adapter of a project can use `circuit validate`, `circuit diff`, and `circuit exec`, and only through SSH. `circuit apply` is not available for it.
+At this time, Circuit connects to a device with an adapter of a project only through SSH. It cannot use a serial console for the device, and it cannot send an enable password.
 :::
 
 ## The parts of an adapter
@@ -36,6 +36,7 @@ A device then uses the name of the adapter in `platform`. The editor completes t
 | `read`    | The command that shows the full config.                                                                                                                       |
 | `secrets` | The lines with a secret. Each pattern agrees with the text before the secret. Circuit shows `<redacted>` in the position of the secret.                       |
 | `plan`    | The comparison of the two configs. Refer to [The plan](#the-plan).                                                                                            |
+| `apply`   | The commands of `circuit apply` before and after the changes. Refer to [Apply and its rollback](#apply-and-its-rollback). This field is optional.             |
 | `render`  | The function that makes the full config of a device.                                                                                                          |
 
 ::: warning
@@ -64,7 +65,7 @@ Write the type of each key. The editor and `circuit validate` use the same types
 - `portName("10g-1")` gives the name of the port on the device.
 - `secretText(password)` gives the text for a secret. Circuit does not give the value of a secret to an adapter.
 
-Circuit sends the new blocks in the sequence of `render`. Thus write a route policy before the BGP session that uses it.
+Circuit sends the new blocks in the sequence of `render`. Thus write a route policy before the BGP session that uses it. If a block must lose some lines too, Circuit changes the block first, and then removes the blocks that are not in the file.
 
 Read only the fields that you write in the config. If a device has a field that `render` does not read, `circuit validate` shows an error:
 
@@ -94,10 +95,46 @@ The adapter frr does not know these lines of the device:
 
 With `--experimental`, Circuit continues and keeps these lines on the device.
 
+## Apply and its rollback
+
+`apply` has the commands around the changes:
+
+| Field      | Function                                                                                  |
+| ---------- | ----------------------------------------------------------------------------------------- |
+| `enter`    | The commands that open the configuration mode.                                            |
+| `leave`    | The commands that close the configuration mode.                                           |
+| `save`     | The commands that save the config. After a restart, the device then has the same config.  |
+| `rollback` | `arm` starts a timer on the device, and `disarm` stops the timer. This field is optional. |
+
+`circuit apply` does these steps:
+
+1. It sends the commands of `arm`. They get the number of minutes from `--rollback`.
+2. It sends `enter`, the changes, and `leave`. If the device rejects a command, Circuit stops.
+3. It closes the session and logs in again.
+4. If the login is successful, it sends `disarm` and `save`.
+
+If Circuit stops before step 4, the timer continues. When the time ends, the device loads the previous config itself. Thus a change that stops your connection does not stay on the device.
+
+In the example, `arm` starts a timer of systemd on the server and saves the config that operates at that time. When the time ends, the timer restarts FRRouting, which then loads the saved config. Other systems have a command for this function, such as a scheduled restart. Read the documentation of your OS.
+
+Obey these rules for the commands:
+
+- Start the timer first, and then save the config. The timer must not start if a timer from a previous `apply` is active. If not, `arm` saves the changes of an `apply` that was not successful.
+- Use only commands that do not ask a question. Circuit does not answer the questions of a device.
+- Write the error text of each command in `cli.refused`. Circuit finds a rejected command only with this pattern.
+- Give the login of Circuit the permission for these commands. In the example, the login must be able to run `vtysh`, `systemd-run`, and `systemctl` with `sudo`, without a password. With `systemd-run`, a user can start each program as `root`. Thus protect this login as you protect the login of `root`.
+
+If the adapter has no `rollback`, `circuit apply` stops before it connects. With `--experimental`, Circuit applies the changes without a rollback:
+
+```
+The adapter frr has no rollback. If a change stops the connection, the device keeps the change.
+```
+
 ## Test the adapter
 
 1. Run `circuit validate`.
 2. Run `circuit diff` on a lab device. Compare each command with the documentation of the OS.
-3. Send the commands manually to the lab device. Then run `circuit diff` again. The plan must be empty.
+3. Run `circuit apply` on the lab device. Then run `circuit diff` again. The plan must be empty.
+4. Test the rollback. Run `circuit apply` with `--rollback 1`, and disconnect the lab device from your network before Circuit logs in again. After the time ends, the device must have its previous config.
 
 If other networks can use your adapter, [open an issue](https://github.com/takodotid/circuit/issues) with its files.

@@ -85,6 +85,8 @@ After each change, Circuit logs in to the device again, in a new session. Circui
 | `fortios`      | Line by line                                   | Circuit loads the saved configuration again. If Circuit cannot do this, the device loads it after `--rollback` minutes. |
 | `eos`          | All at the same time, when the session commits | The device rolls back the change after `--rollback` minutes.                                                            |
 
+For a platform with [your own adapter](/guide/adapters#apply-and-its-rollback), the adapter gives the commands of the rollback. If it has no rollback, `circuit apply` stops before it connects, unless you add `--experimental`.
+
 The default for `--rollback` is 10 minutes. If the device resets or closes a login, Circuit tries again, to a maximum of 4 times in 30 seconds.
 
 ## The checks after a change {#checking-afterwards}

@@ -1,9 +1,11 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { adapter } from "../../src/config/adapter";
 import { Secrets } from "../../src/core/secrets";
 import type { Device } from "../../src/model";
 import { Platforms } from "../../src/platforms";
 import { AdapterPlan } from "../../src/platforms/adapter-plan";
-import type { Platform } from "../../src/platforms/platform";
+import type { ApplyOptions, Plan, Platform } from "../../src/platforms/platform";
+import { ProjectPlatform } from "../../src/platforms/project-platform";
 import { ConsoleShell } from "../../src/transport/console";
 import { Ssh } from "../../src/transport/ssh";
 import { Fixtures } from "../fixtures";
@@ -11,26 +13,38 @@ import { FakeSshDevice } from "./fake-ssh";
 
 const OPTIONS = { secrets: false, rollback: 10 };
 const SHORT_WAIT_MS = 50;
+const HOUR_MS = 3_600_000;
 
 let platform: Platform;
 let device: Device;
 let config = "";
 let version = "FRRouting 8.4.4 (rs-01)";
 
-const server = new FakeSshDevice(
-    "operator",
-    (command) => {
-        if (command === "show version") return `${version}\r\n`;
-        if (command === "show running-config") return config.replaceAll("\n", "\r\n");
-        return command.startsWith("show ") || command === "terminal length 0" ? "" : "% Unknown command.\r\n";
-    },
-    { banner: "\r\nrs-01# ", prompt: () => "rs-01# " }
-);
+const BASH = "operator@rs-01:~$ ";
+const READ = 'vtysh -c "show running-config"';
+const VERSION = 'vtysh -c "show version"';
+const ARM = /^sudo systemd-run /;
+let prompt = BASH;
+let refused: RegExp | undefined;
+let slow: RegExp | undefined;
 
-const waits = [
-    spyOn(Secrets, "valueOf").mockReturnValue(FakeSshDevice.PASSWORD),
-    spyOn(Ssh, "retrying").mockImplementation((login) => login()),
-];
+const prompts: Readonly<Record<string, string>> = { vtysh: "rs-01# ", "configure terminal": "rs-01(config)# ", end: "rs-01# " };
+
+function answer(command: string): string {
+    prompt = prompts[command] ?? prompt;
+    if (command === "exit" && prompt === "rs-01# ") prompt = BASH;
+    if (slow?.test(command)) setSystemTime(Date.now() + HOUR_MS);
+    if (refused?.test(command)) return `% Unknown command: ${command}\r\n`;
+    if (command === VERSION) return `${version}\r\n`;
+    return command === READ ? config.replaceAll("\n", "\r\n") : "";
+}
+
+const server = new FakeSshDevice("operator", answer, { banner: `\r\n\u001b[?2004h${BASH}`, prompt: () => prompt });
+
+const valueOf = Secrets.valueOf.bind(Secrets);
+process.env.LAB_PASSWORD = FakeSshDevice.PASSWORD;
+const secretValue = spyOn(Secrets, "valueOf").mockImplementation(() => valueOf("LAB_PASSWORD"));
+const login = spyOn(Ssh, "retrying").mockImplementation((open) => open());
 const settle = ConsoleShell.SETTLE;
 
 beforeAll(async () => {
@@ -41,7 +55,9 @@ beforeAll(async () => {
 });
 afterAll(() => {
     Object.assign(ConsoleShell, { SETTLE: settle });
-    for (const wait of waits) wait.mockRestore();
+    secretValue.mockRestore();
+    login.mockRestore();
+    delete process.env.LAB_PASSWORD;
     server.close();
 });
 
@@ -109,6 +125,19 @@ describe("the plan of an adapter", () => {
         ]);
     });
 
+    test("removes a top-level line last, because a different block can use it", () => {
+        const plan = planOf((text) =>
+            `${text}route-map old permit 10\nexit\n`.replace(
+                "router bgp 64500\n",
+                "router bgp 64500\n neighbor 203.0.113.9 remote-as 64511\n"
+            )
+        );
+        expect(plan.steps.map(({ send }) => send)).toEqual([
+            ["router bgp 64500", "no neighbor 203.0.113.9 remote-as 64511", "exit"],
+            ["no route-map old permit 10"],
+        ]);
+    });
+
     test("stops at a line that the adapter does not know, and shows its block", () => {
         const plan = planOf((text) => text.replace(" no bgp default ipv4-unicast", " no bgp default ipv4-unicast\n timers bgp 3 9"));
         expect(plan.steps).toEqual([]);
@@ -153,37 +182,142 @@ describe("through SSH, an adapter", () => {
         expect(live).toContain(" neighbor 203.0.113.11 password <redacted>");
         expect(live).not.toContain("lab-password");
         expect(platform.plan(platform.render(device), live, OPTIONS)).toEqual({ steps: [], problems: [] });
-        expect(server.shellLines.slice(0, 3)).toEqual(["terminal length 0", "show version", "show running-config"]);
+        expect(server.shellLines).toEqual([VERSION, READ]);
     });
 
     test("stops when the device has a different version", async () => {
         version = "FRRouting 10.1 (rs-01)";
         const failure = await platform.read(device, [device]).catch((error: Error) => error.message);
         version = "FRRouting 8.4.4 (rs-01)";
-        expect(failure).toBe("rs-01 is not FRRouting 8.4, or has a different version. It replied to show version: FRRouting 10.1 (rs-01)");
+        expect(failure).toBe(`rs-01 is not FRRouting 8.4, or has a different version. It replied to ${VERSION}: FRRouting 10.1 (rs-01)`);
     });
 
     test("stops when the device rejects the command that reads the config", async () => {
         config = "% Command incomplete.\n";
-        await expect(platform.read(device, [device])).rejects.toThrow("show running-config\n    The device replied: % Command incomplete.");
+        await expect(platform.read(device, [device])).rejects.toThrow(`${READ}\n    The device replied: % Command incomplete.`);
     });
 
     test("gives a session for circuit exec", async () => {
         const session = await platform.session(device);
-        expect(await session.run("show version")).toBe(version);
+        expect(await session.run(VERSION)).toBe(version);
         session.close();
     });
 });
 
 test("circuit exec sends only the read-only commands, and does not send a second command", () => {
+    const readOnly = (command: string) => platform.readOnly(command);
+    expect(readOnly('vtysh -c "show bgp summary"')).toBe(true);
     expect(
-        ["show bgp summary", "configure terminal", "show version; configure terminal", "show version\nconfigure", "show ?"].map((each) =>
-            platform.readOnly(each)
-        )
-    ).toEqual([true, false, false, false, false]);
+        ["vtysh", `${VERSION}; reboot`, `${VERSION}\nreboot`, `${VERSION} > file`, 'vtysh -c "show $(reboot)"'].filter(readOnly)
+    ).toEqual([]);
 });
 
-test("circuit apply is not available for an adapter", async () => {
-    expect(platform.canApply).toBe(false);
-    await expect(platform.apply(device, [device], { steps: [], problems: [] }, OPTIONS)).rejects.toThrow("Circuit cannot apply the config");
+describe("apply of an adapter", () => {
+    const plan: Plan = {
+        steps: [{ title: "", show: [], send: ["router bgp 64500", "neighbor 203.0.113.11 password <secret:KEY>", "exit"] }],
+        problems: [],
+    };
+    const apply = async (target: Platform = platform, options: Partial<ApplyOptions> = {}): Promise<string> => {
+        server.shellLines.length = 0;
+        prompt = BASH;
+        const result = await target.apply(device, [device], plan, { ...OPTIONS, ...options }).then(
+            () => "applied",
+            (error: Error) => error.message
+        );
+        setSystemTime();
+        refused = undefined;
+        slow = undefined;
+        return result;
+    };
+    const before = [
+        "sudo systemd-run --unit=circuit-rollback --on-active=10m --timer-property=AccuracySec=1s systemctl restart frr",
+        'sudo vtysh -c "write memory"',
+    ];
+    const changes = [
+        "vtysh",
+        "configure terminal",
+        "router bgp 64500",
+        `neighbor 203.0.113.11 password ${FakeSshDevice.PASSWORD}`,
+        "exit",
+        "end",
+        "exit",
+    ];
+    const after = ["sudo systemctl stop circuit-rollback.timer", 'sudo vtysh -c "write memory"'];
+
+    const withoutRollback = new ProjectPlatform(
+        adapter({
+            name: "lab",
+            os: "FRRouting 8.4",
+            models: {},
+            cli: { prompt: /[#$] $/, identify: { command: VERSION, answer: /8\.4/ }, refused: /^% /m, read_only: /^show$/ },
+            read: READ,
+            secrets: [/^neighbor \S+ password /],
+            plan: { known: [] },
+            apply: { enter: ["configure terminal"], leave: ["end"], save: ["write memory"] },
+            render: () => "",
+        })
+    );
+
+    test("arms the rollback, sends the changes, logs in again, disarms the rollback, and saves the config", async () => {
+        expect(await apply()).toBe("applied");
+        expect(server.shellLines).toEqual([VERSION, ...before, ...changes, VERSION, ...after]);
+    });
+
+    test("stops at a rejected command, does not disarm the rollback, and does not show the secret", async () => {
+        refused = /password/;
+        const failure = await apply();
+        expect(failure).toStartWith("neighbor 203.0.113.11 password <secret:KEY>\n    The device replied: % Unknown command");
+        expect(failure).toEndWith("\n  If the rollback is armed, the device loads the previous config after 10 minute(s).");
+        expect(failure).not.toContain(FakeSshDevice.PASSWORD);
+        expect(server.shellLines).not.toContain(after[0]!);
+    });
+
+    test("sends no change if the device rejects the rollback", async () => {
+        refused = ARM;
+        expect(await apply()).toContain("The device replied: % Unknown command");
+        expect(server.shellLines).toEqual([VERSION, before[0]!]);
+    });
+
+    test("does not disarm the rollback if a new login is not possible", async () => {
+        login.mockRejectedValueOnce(new Error("connect ETIMEDOUT"));
+        expect(await apply()).toBe(
+            "connect ETIMEDOUT\n  If the rollback is armed, the device loads the previous config after 10 minute(s)."
+        );
+        expect(server.shellLines).not.toContain(after[0]!);
+    });
+
+    test.each([
+        ["before a change", /^router bgp/],
+        ["before the new login", /^end$/],
+    ])("stops if the time of the rollback ends %s", async (_, command) => {
+        slow = command;
+        expect(await apply()).toStartWith("The changes needed more than 10 minute(s), and the rollback of the device started.");
+        expect(server.shellLines).not.toContain(after[0]!);
+    });
+
+    test("tells the user that the device has the changes if it does not save them", async () => {
+        refused = /^write memory$/;
+        expect(await apply(withoutRollback, { experimental: true })).toStartWith(
+            "The device has the changes, but it did not save them: write memory\n"
+        );
+    });
+
+    test("without a rollback, needs --experimental", async () => {
+        expect(await apply(withoutRollback)).toStartWith("rs-01: The adapter lab has no rollback.");
+        expect(server.shellLines).toEqual([]);
+
+        expect(await apply(withoutRollback, { experimental: true })).toBe("applied");
+        expect(server.shellLines).toEqual([VERSION, "configure terminal", ...changes.slice(2, 5), "end", VERSION, "write memory"]);
+
+        refused = /^router/;
+        expect(await apply(withoutRollback, { experimental: true })).toEndWith(
+            "The device has no rollback, thus it can have a part of the changes. Run `circuit diff` to see them."
+        );
+    });
+
+    test("does not connect if the CLI cannot accept a secret", async () => {
+        secretValue.mockReturnValueOnce("what?");
+        expect(await apply()).toStartWith("The secret KEY contains a ? or a control character");
+        expect(server.shellLines).toEqual([]);
+    });
 });

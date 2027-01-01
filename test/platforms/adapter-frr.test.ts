@@ -1,36 +1,35 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { Secrets } from "../../src/core/secrets";
 import type { Device, IP } from "../../src/model";
 import { Platforms } from "../../src/platforms";
 import type { ApplyOptions, Plan, Platform } from "../../src/platforms/platform";
 import { ConsoleShell } from "../../src/transport/console";
+import { Ssh } from "../../src/transport/ssh";
 import { Fixtures } from "../fixtures";
 
 const [host = "", port = ""] = (process.env.CIRCUIT_TEST_FRR ?? "").split(":");
 const OPTIONS: ApplyOptions = { secrets: false, rollback: 10 };
+const EMPTY = { steps: [], problems: [] };
 const PASSWORD = "lab-pass";
 const TIMEOUT_MS = 180_000;
 const SHORT_WAIT_MS = 100;
+const ROLLBACK_LIMIT_MS = 120_000;
+const POLL_MS = 3000;
 
 /** The example `route-server` on a real FRRouting, which the workflow `adapters` starts. */
 describe.skipIf(!host)("the adapter of the example on FRRouting", () => {
     let frr: Platform;
     let device: Device;
     const settle = ConsoleShell.SETTLE;
-    const secrets = spyOn(Secrets, "valueOf").mockReturnValue(PASSWORD);
 
     const planFor = async (target: Device, options = OPTIONS): Promise<Plan> =>
         frr.plan(frr.render(target), await frr.read(target, [target]), options);
 
-    const send = async (lines: readonly string[]) => {
+    const run = async (command: string): Promise<string> => {
         const session = await frr.session(device);
-        const answers: string[] = [];
-        for (const line of ["configure terminal", ...lines.map((each) => Secrets.substitute(each)), "end"]) {
-            const answer = await session.run(line);
-            if (answer.trim()) answers.push(`${line}: ${answer.trim()}`);
-        }
+        const answer = await session.run(command);
         session.close();
-        return answers;
+        return answer;
     };
 
     const without = (target: Device, neighbor: string): Device => {
@@ -43,6 +42,7 @@ describe.skipIf(!host)("the adapter of the example on FRRouting", () => {
     };
 
     beforeAll(async () => {
+        spyOn(Secrets, "valueOf").mockReturnValue(PASSWORD);
         Object.assign(ConsoleShell, { SETTLE: SHORT_WAIT_MS });
         const written = (await Fixtures.example("route-server"))["rs-01"]!;
         frr = Platforms.get("frr");
@@ -50,7 +50,7 @@ describe.skipIf(!host)("the adapter of the example on FRRouting", () => {
     });
     afterAll(() => {
         Object.assign(ConsoleShell, { SETTLE: settle });
-        secrets.mockRestore();
+        mock.restore();
     });
 
     test.each([
@@ -58,23 +58,50 @@ describe.skipIf(!host)("the adapter of the example on FRRouting", () => {
         ["a config without a member", () => without(device, "google")],
         ["the same member again", () => device],
     ])(
-        "the commands of the plan give %s, and the next plan is empty",
+        "apply gives %s, and the next plan is empty",
         async (_, target) => {
             const plan = await planFor(target());
             expect(plan.problems).toEqual([]);
             expect(plan.steps).not.toEqual([]);
 
-            expect(await send(plan.steps.flatMap((step) => step.send))).toEqual([]);
-            const live = await frr.read(device, [device]);
-            expect(await planFor(target()), live).toEqual({ steps: [], problems: [] });
+            await frr.apply(target(), [target()], plan, OPTIONS);
+            expect(await planFor(target()), await frr.read(device, [device])).toEqual(EMPTY);
+            expect(await run("systemctl is-active circuit-rollback.timer")).toBe("inactive");
+            expect(await run("sudo cat /etc/frr/frr.conf")).toContain("neighbor 203.0.113.11 remote-as");
         },
         TIMEOUT_MS
     );
 
     test(
+        "if a new login is not possible, the server loads the previous config",
+        async () => {
+            const target = without(device, "google");
+            const plan = await planFor(target);
+            const login = spyOn(Ssh, "retrying").mockRejectedValue(new Error("connect ETIMEDOUT"));
+            const failure = await frr.apply(target, [target], plan, { ...OPTIONS, rollback: 1 }).catch((error: Error) => error.message);
+            login.mockRestore();
+
+            expect(failure).toBe("connect ETIMEDOUT\n  If the rollback is armed, the device loads the previous config after 1 minute(s).");
+            expect(await planFor(target)).toEqual(EMPTY);
+
+            const limit = Date.now() + ROLLBACK_LIMIT_MS;
+            let restored = false;
+            while (!restored && Date.now() < limit) {
+                await Bun.sleep(POLL_MS);
+                restored = await planFor(device).then(
+                    (next) => !next.steps.length,
+                    () => false
+                );
+            }
+            expect(await planFor(device)).toEqual(EMPTY);
+        },
+        TIMEOUT_MS + ROLLBACK_LIMIT_MS
+    );
+
+    test(
         "a line that the adapter does not know stops the plan, and stays with --experimental",
         async () => {
-            await send(["router bgp 64500", "timers bgp 3 9", "exit"]);
+            await run('vtysh -c "configure terminal" -c "router bgp 64500" -c "timers bgp 3 9"');
 
             expect((await planFor(device)).problems).toEqual([expect.stringContaining("router bgp 64500 > timers bgp 3 9")]);
             expect((await planFor(device, { ...OPTIONS, experimental: true })).steps).toEqual([
@@ -87,10 +114,7 @@ describe.skipIf(!host)("the adapter of the example on FRRouting", () => {
     test(
         "the server shows the two sessions, and the config that Circuit reads has no password",
         async () => {
-            const session = await frr.session(device);
-            const summary = await session.run("show bgp ipv4 unicast summary");
-            session.close();
-
+            const summary = await run('vtysh -c "show bgp ipv4 unicast summary"');
             expect(summary).toContain("203.0.113.11");
             expect(summary).toContain("203.0.113.12");
             expect(await frr.read(device, [device])).not.toContain(PASSWORD);
