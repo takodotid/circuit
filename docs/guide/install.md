@@ -122,7 +122,7 @@ VS Code is the recommended editor. In a new project, VS Code recommends the Pret
 circuit update
 ```
 
-In a project, Circuit shows a maximum of five newer versions, with the newest version first. To use one version, write it: `circuit update 1.10.0`. That version can also be older than the version of the project.
+In a project, Circuit shows a maximum of five newer versions, with the [recommended version](#recommended-version) first. To use one version, write it: `circuit update 1.10.0`. That version can also be older than the version of the project.
 
 1. Select a version.
 2. Run `circuit validate`.
@@ -159,9 +159,12 @@ If you do not update, each command shows one line about the newer version. `circ
 
 If a package manager installed Circuit, Circuit does not show the question. It shows the command that updates the package.
 
-### The first 24 hours of a release
+### The recommended version and the latest version {#recommended-version}
 
-Circuit offers a release 24 hours after its publication. If the release has a problem, the maintainers can thus correct it before most users get it. To use the release before that time, write its version: `circuit update 1.11.0`. The install command does not wait 24 hours.
+- **The recommended version** is the newest version that is 24 hours old or more. `circuit update` and the messages about updates offer this version.
+- **The latest version** is the newest version, which can be some minutes old. To use it immediately, run `circuit update --latest`.
+
+If a release has a problem, the maintainers can correct it in the first 24 hours, before most users get it. The install command installs the latest version, and does not wait 24 hours.
 
 ### A version with a security problem
 

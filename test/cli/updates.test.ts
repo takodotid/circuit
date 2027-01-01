@@ -320,51 +320,56 @@ describe("`circuit update`", () => {
 
     test("shows the versions that you can select", async () => {
         online({ versions });
-        const { output } = await run(async () => expect(await Releases.pick(VERSION, false, "The app")).toBe(MIDDLE), [MIDDLE]);
+        const { output } = await run(
+            async () => expect(await Releases.select({ confirmed: false }, VERSION, "The app")).toBe(MIDDLE),
+            [MIDDLE]
+        );
         expect(output).toContain(`The app uses Circuit ${VERSION}.\nThe changes are at https://github.com/takodotid/circuit/releases.`);
         expect(output).toContain(
             [
                 "? Select a version.",
-                `  ${NEWER} (newest)`,
+                `  ${NEWER} (recommended)`,
                 `  ${MIDDLE} (nearest to your version, with the smallest changes, deprecated: use a newer version)`,
                 `  Stay on ${VERSION}`,
                 "",
             ].join("\n")
         );
 
-        await run(async () => expect(await Releases.pick(VERSION, false, "The app")).toBeUndefined(), ["Stay on"]);
+        await run(async () => expect(await Releases.select({ confirmed: false }, VERSION, "The app")).toBeUndefined(), ["Stay on"]);
     });
 
-    test("gets the newest version with `--confirm`, and needs it in a script", async () => {
+    test("gets the recommended version with `--confirm`, and needs it in a script", async () => {
         online({ versions });
-        await run(async () => expect(await Releases.pick(VERSION, true, "The app")).toBe(NEWER));
+        await run(async () => expect(await Releases.select({ confirmed: true }, VERSION, "The app")).toBe(NEWER));
 
         online({ versions: { ...versions, [NEWER]: { hours: 2 } } });
-        await run(async () => expect(await Releases.pick(VERSION, true, "The app")).toBe(MIDDLE));
+        await run(async () => expect(await Releases.select({ confirmed: true }, VERSION, "The app")).toBe(MIDDLE));
 
-        const script = await run(() => Releases.pick(VERSION, false, "The app"));
-        expect(script.output).toContain("Circuit did not update. Without a terminal, add `--confirm` to get the newest version.");
+        const script = await run(() => Releases.select({ confirmed: false }, VERSION, "The app"));
+        expect(script.output).toContain(
+            "Circuit did not update. Without a terminal, add `--confirm` to get the recommended version, or `--latest` to get the latest version."
+        );
         expect(script.exitCode).toBe(1);
     });
 
     test("does not let you stay on a version with a security problem", async () => {
         online({ versions, advisories: [advisory(`< ${NEWER}`)] });
-        const { output } = await run(() => Releases.pick(VERSION, false, "This project"), [NEWER]);
+        const { output } = await run(() => Releases.select({ confirmed: false }, VERSION, "This project"), [NEWER]);
         expect(output).toContain("Mandatory update\n");
         expect(output).toContain(
             "This version has a security problem. An update is mandatory:\nA password sent in plain text (critical): "
         );
-        expect(output).toContain(`? Select a version without the problem.\n  ${NEWER} (newest)\n`);
+        expect(output).toContain(`? Select a version without the problem.\n  ${NEWER} (recommended)\n`);
         expect(output).not.toContain("Stay on");
     });
 
-    test("tells you if the version is the newest, also if it has a security problem", async () => {
+    test("tells you if the version is the latest, also if it has a security problem", async () => {
         online({ versions: { [VERSION]: {} } });
-        const newest = await run(() => Releases.pick(VERSION, false, "The app"));
-        expect(newest.output).toBe(`✔ The app uses Circuit ${VERSION}, the newest version of ${MAJOR}.x.\n`);
+        const newest = await run(() => Releases.select({ confirmed: false }, VERSION, "The app"));
+        expect(newest.output).toBe(`✔ The app uses Circuit ${VERSION}, the latest version of ${MAJOR}.x.\n`);
 
         online({ versions: { [VERSION]: {} }, advisories: [advisory(`<= ${VERSION}`)] });
-        const problem = await run(() => Releases.pick(VERSION, false, "The app"));
+        const problem = await run(() => Releases.select({ confirmed: false }, VERSION, "The app"));
         expect(problem.output).toContain(
             `which has the security problem GHSA-test-test-test. No version of ${MAJOR}.x fixes this problem at this time.`
         );
@@ -374,25 +379,60 @@ describe("`circuit update`", () => {
     test("needs a connection to the registry", async () => {
         for (const request of [offline, () => online({})]) {
             request();
-            const { output, exitCode } = await run(() => Releases.pick(VERSION, false, "The app"));
-            expect(output).toContain("Circuit cannot connect to the npm registry to find the newest version.");
+            const { output, exitCode } = await run(() => Releases.select({ confirmed: false }, VERSION, "The app"));
+            expect(output).toContain("Circuit cannot connect to the npm registry to find the latest version.");
             expect(exitCode).toBe(1);
         }
     });
 
     test("tells you about a release that is less than 24 hours old, and uses it if you write its version", async () => {
         online({ versions: { [VERSION]: {}, [NEWER]: { hours: 2 } } });
-        const { output } = await run(async () => expect(await Releases.pick(VERSION, false, "The app")).toBeUndefined(), []);
-        expect(output).toContain(`✔ The app uses Circuit ${VERSION}. Circuit ${NEWER} is a new release.`);
+        const { output } = await run(
+            async () => expect(await Releases.select({ confirmed: false }, VERSION, "The app")).toBeUndefined(),
+            []
+        );
+        expect(output).toContain(
+            `✔ The app uses Circuit ${VERSION}. Circuit ${NEWER} is the latest version, but it is less than 24 hours old. Circuit does not recommend it before that time. To use it immediately, add \`--latest\`.`
+        );
 
-        await run(async () => expect(await Releases.exact(`v${NEWER}`, VERSION, "The app")).toBe(NEWER));
+        await run(async () => expect(await Releases.select({ version: `v${NEWER}`, confirmed: false }, VERSION, "The app")).toBe(NEWER));
+    });
+
+    test("gets the latest version with `--latest`, also if it is less than 24 hours old", async () => {
+        const latest = (answers?: readonly Answer[]) =>
+            run(async () => expect(await Releases.select({ latest: true, confirmed: false }, VERSION, "The app")).toBe(NEWER), answers);
+
+        online({ versions });
+        expect((await latest()).output).not.toContain("24 hours");
+
+        online({ versions: { ...versions, [NEWER]: { hours: 2 } } });
+        expect((await latest()).output).toContain(`warn   Circuit ${NEWER} is less than 24 hours old.`);
+
+        online({ versions: { ...versions, [NEWER]: { hours: 2 } }, tags: { latest: MIDDLE } });
+        const stopped = await run(async () =>
+            expect(await Releases.select({ latest: true, confirmed: false }, VERSION, "The app")).toBeUndefined()
+        );
+        expect(stopped.output).toBe(`✔ The app uses Circuit ${VERSION}, the latest version of ${MAJOR}.x.\n`);
+    });
+
+    test("with `--latest`, gives an error for a second version, and if no version fixes the security problem", async () => {
+        online({ versions: { [VERSION]: {} }, advisories: [advisory(`<= ${VERSION}`)] });
+        const problem = await run(() => Releases.select({ latest: true, confirmed: false }, VERSION, "The app"));
+        expect(problem.output).toContain("which has the security problem GHSA-test-test-test.");
+        expect(problem.exitCode).toBe(1);
+
+        const two = await run(() => Releases.select({ version: NEWER, latest: true, confirmed: false }, VERSION, "The app"));
+        expect(two.output).toContain("Write a version or `--latest`, and not the two together.");
     });
 
     test("accepts an older version, and tells you why it cannot use a version", async () => {
         online({ versions: { ...versions, [`${MAJOR}.0.0`]: {} }, advisories: [advisory(`= ${MIDDLE}`)] });
-        const exact = (version: string) => run(async () => expect(await Releases.exact(version, VERSION, "The app")).toBeUndefined());
+        const exact = (version: string) =>
+            run(async () => expect(await Releases.select({ version, confirmed: false }, VERSION, "The app")).toBeUndefined());
 
-        await run(async () => expect(await Releases.exact(`${MAJOR}.0.0`, VERSION, "The app")).toBe(`${MAJOR}.0.0`));
+        await run(async () =>
+            expect(await Releases.select({ version: `${MAJOR}.0.0`, confirmed: false }, VERSION, "The app")).toBe(`${MAJOR}.0.0`)
+        );
         expect((await exact(VERSION)).output).toBe(`✔ The app uses Circuit ${VERSION}.\n`);
         expect((await exact(`${MAJOR}.1.999`)).output).toContain(`There is no Circuit ${MAJOR}.1.999.`);
         expect((await exact(`${MAJOR + 1}.0.0`)).output).toContain(`changes it only to a version of ${MAJOR}.x.`);
@@ -402,30 +442,30 @@ describe("`circuit update`", () => {
     test("replaces the installed app", async () => {
         install();
         online({ versions, program: program("new app") });
-        const { output } = await run(() => Updates.select(true));
+        const { output } = await run(() => Updates.select({ confirmed: true }));
         expect(output).toContain(`✔ The app is now Circuit ${NEWER}. The version of each project does not change.\n`);
         expect(readFileSync(app, "utf8")).toBe(program("new app"));
 
         online({ versions, program: program("middle app") });
-        await run(() => Updates.select(false, MIDDLE));
+        await run(() => Updates.select({ version: MIDDLE, confirmed: false }));
         expect(readFileSync(app, "utf8")).toBe(program("middle app"));
     });
 
     test("does not install an app that updates automatically", async () => {
         install();
-        const { output, exitCode } = await run(() => Updates.select(false, "1.9.0"));
+        const { output, exitCode } = await run(() => Updates.select({ version: "1.9.0", confirmed: false }));
         expect(output).toContain("Circuit 1.9.0 updates automatically, thus the app does not stay on that version.");
         expect(exitCode).toBe(1);
     });
 
     test("does not replace an app from the source code or from a package manager", async () => {
-        const source = await run(() => Updates.select(true));
+        const source = await run(() => Updates.select({ confirmed: true }));
         expect(source.output).toContain("This Circuit runs from its source code. Update the source code, for example with `git pull`.");
         expect(source.exitCode).toBe(1);
 
         install();
         spyOn(Installation, "packaged").mockReturnValue({ update: "brew upgrade circuit", uninstall: "" });
-        const packaged = await run(() => Updates.select(true));
+        const packaged = await run(() => Updates.select({ confirmed: true }));
         expect(packaged.output).toContain("A package manager installed this Circuit. To update it, run: brew upgrade circuit");
         expect(packaged.exitCode).toBe(1);
     });
@@ -537,7 +577,7 @@ describe("the version of a project", () => {
     test("stops the command if you do not select a version without the security problem", async () => {
         install();
         online({ advisories: [advisory(`<= ${MIDDLE}`)] });
-        spyOn(Releases, "pick").mockResolvedValue(undefined);
+        spyOn(Releases, "select").mockResolvedValue(undefined);
         const { output, exitCode } = await run(() => Versions.run(project(MIDDLE), ["validate"]), []);
         expect(output).toContain("The command did not run, because the project uses a version with a security problem.");
         expect(exitCode).toBe(1);
@@ -545,9 +585,9 @@ describe("the version of a project", () => {
 
     test.skipIf(WINDOWS)("uses the installed app if you select the version of the app", async () => {
         install();
-        spyOn(Releases, "pick").mockResolvedValue(VERSION);
+        spyOn(Releases, "select").mockResolvedValue(VERSION);
         const folder = project(`${MAJOR}.0.0`);
-        await run(async () => expect(await Versions.updateProject(folder, true)).toBe(VERSION));
+        await run(async () => expect(await Versions.updateProject(folder, { confirmed: true })).toBe(VERSION));
         expect(ran()).toBe(`previous app setup ${folder} 1\n`);
         expect(Versions.pinned(folder)).toBe(VERSION);
     });
