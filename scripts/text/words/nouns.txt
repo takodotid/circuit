@@ -898,6 +898,7 @@ source-mac-address
 spacing
 spanning
 special-purpose
+speeds
 spine
 split-horizon
 sponsor
@@ -989,6 +990,8 @@ tracking
 trademark
 traffic
 transaction
+transceiver
+transceivers
 transit
 transit-area
 translation

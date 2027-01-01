@@ -105,6 +105,9 @@ export class Ssh {
 
     private static readonly REFUSED_LEVEL = "client-authentication";
 
+    /** Some servers sign only with `ssh-rsa`, but accept a newer algorithm in the negotiation. */
+    static readonly INCORRECT_SIGNATURE = "signature verification failed";
+
     private static readonly PASSWORD = "the password";
 
     private static readonly PASSWORD_PROMPT = /^\s*password(?: for \S+)?\s*:?\s*$/i;
@@ -290,6 +293,7 @@ export class Ssh {
             } catch (error) {
                 const level = (error as { level?: string }).level;
                 if (level && Ssh.FINAL_LEVELS.has(level)) throw error;
+                if ((error as Error).message.includes(Ssh.INCORRECT_SIGNATURE)) throw error;
                 if (tried >= Ssh.LOGIN_TRIES) throw new Error(`${(error as Error).message}, on all ${tried} tries`, { cause: error });
 
                 const cleared = Ssh.waiting?.(`The login stopped (${(error as Error).message}). Circuit tries again`);

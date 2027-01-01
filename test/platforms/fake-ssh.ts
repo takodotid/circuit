@@ -28,9 +28,10 @@ export class FakeSshDevice {
     constructor(
         private readonly user: string | readonly string[],
         private readonly answer: (command: string) => string | FakeParts,
-        private readonly shell?: FakeShell
+        private readonly shell?: FakeShell,
+        name?: string
     ) {
-        this.server = new Server({ hostKeys: [FakeSshDevice.HOST_KEY] }, (client) => {
+        this.server = new Server({ hostKeys: [FakeSshDevice.HOST_KEY], ...(name ? { ident: name } : {}) }, (client) => {
             client.on("authentication", (context) => {
                 const allowed =
                     context.method === "password" &&

@@ -37,7 +37,7 @@ First read `src/platforms/platform.ts`, which is the contract. Then read the ada
 
 Then do these steps. After each step, `bun run check` must pass.
 
-1. Write `models.ts` and add it to `Catalog.MODELS`. Write `panels.ts` and add it to `PANELS` in `src/platforms/panels.ts`. Refer to "New model".
+1. Write `models.ts` and add it to `MODELS` in `src/config/models.ts`. Write `panels.ts` and add it to `PANELS` in `src/platforms/panels.ts`. Refer to "New model".
 2. Write `index.ts` with `class <Name> extends Platform` (`name`, `os`, `extension`, and `console` if the device has one). Add it to `src/platforms/index.ts`. The name of each other class is `<Name><Task>`.
 3. Write `unsupported()` first. It gives each field of the model that the platform cannot have. Do not ignore a field in `render()`.
 4. Write `render()`. It makes the full config, with secrets as `Secrets.marker()`, in the format that the device prints.

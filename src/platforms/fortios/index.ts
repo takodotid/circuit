@@ -22,6 +22,7 @@ import type {
     Tool,
 } from "../platform";
 import { BgpHealth } from "../bgp-health";
+import { FortiOsLearn } from "./learn";
 import { FortiOsBgpSessions } from "./bgp-sessions";
 import { FortiOsCli } from "./cli";
 import type { Guard } from "./cli";
@@ -107,6 +108,7 @@ export class FortiOs extends Platform {
     override readonly extension = ".conf";
 
     override readonly console = FortiOs.CONSOLE;
+    override readonly hardware = FortiOsLearn.READER;
 
     override readonly experimentalTools: readonly Tool[] = ["bgp", "health"];
 

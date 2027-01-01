@@ -2,7 +2,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, te
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { RouterOsLearn } from "../../src/platforms/routeros/learn";
-import { SerialConsole } from "../../src/transport/console";
+import { ConsoleShell, SerialConsole } from "../../src/transport/console";
+import { DeviceOutputs } from "../platforms/device-outputs";
 import { FakeRouterConsole } from "../platforms/fake-router-console";
 import { FakeSshDevice } from "../platforms/fake-ssh";
 import { shortWaits } from "../platforms/short-waits";
@@ -16,7 +17,7 @@ const ADD = "Add this model to circuit.ts?";
 
 let answers: Record<string, string> = {};
 let port = 0;
-const router = new FakeSshDevice(["admin+ct300w"], (command) => answers[command] ?? "");
+const router = new FakeSshDevice(["admin+ct300w"], (command) => answers[command] ?? "", undefined, "ROSSSH");
 
 beforeAll(async () => {
     port = await router.listen();
@@ -103,7 +104,7 @@ test("learn does not add a model that Circuit has", async () => {
     const folder = newFolder({ "circuit.ts": NETWORK });
     const { output } = await circuit(folder, ["learn", "127.0.0.1", "--user", "admin", "--port", String(port)], { answers: [PASSWORD] });
 
-    expect(output).toContain('Circuit has this model. Write `model: "RB5009UG+S+"` in the file of the device.');
+    expect(output).toContain('Circuit has this model. Write `platform: "routeros"` and `model: "RB5009UG+S+"` in the file of the device.');
     expect(readFileSync(join(folder, "circuit.ts"), "utf8")).toBe(NETWORK);
     expect(router.commands.slice(-2)).toEqual([RouterOsLearn.RESOURCE, RouterOsLearn.BOARD]);
 });
@@ -117,6 +118,33 @@ test("learn stops without a terminal, and for text that is not an address", asyn
 
     const name = await circuit(folder, ["learn", "edge-01"], { answers: [] });
     expect(name.output).toContain("edge-01 is not an IP address. Write an address, such as 192.0.2.1.");
+});
+
+test("learn adds the model of a switch with a different OS, and stops at a version that the adapter does not have", async () => {
+    const restoreWaits = shortWaits(ConsoleShell, { SETTLE: 30 });
+    let outputs = DeviceOutputs.junos({ cards: "  PIC 0   BUILTIN   BUILTIN   32x100G", ports: ["em0"] });
+    outputs["show version"] = outputs["show version"]!.replace("qfx5100-48s-6q", "qfx5200-32c-32q");
+    const device = new FakeSshDevice("admin", (command) => `${outputs[command] ?? "error"}\n`, {
+        banner: "admin@lab> ",
+        prompt: () => "admin@lab> ",
+    });
+    const folder = newFolder({ "circuit.ts": NETWORK });
+    const run = async (given: Answer[]) =>
+        circuit(folder, ["learn", "127.0.0.1", "--user", "admin", "--port", String(await listening)], { answers: given });
+    const listening = device.listen();
+
+    const added = await run([PASSWORD, true]);
+    outputs = DeviceOutputs.junos({ release: "23.4R2.13" });
+    const refused = await run([PASSWORD]);
+    device.close();
+    restoreWaits();
+
+    expect(added.output).toContain(
+        "Juniper Junos 21.4R3-S8.5, QFX5200-32C-32Q\n  ports           100g: 32 (et-0/0/0 to et-0/0/31), 1g: 1 (em0)\n? Add"
+    );
+    expect(readFileSync(join(folder, "circuit.ts"), "utf8")).toContain('junos: {\n            "QFX5200-32C-32Q": {');
+    expect(refused.output).toContain("Juniper Junos 23.4R2.13, QFX5100-48S-6Q\n127.0.0.1: Circuit configures only Junos 21.");
+    expect(refused.exitCode).toBe(1);
 });
 
 describe.skipIf(process.platform === "win32")("through a serial console", () => {

@@ -1,8 +1,8 @@
 import type { Console } from "../../model";
 import { ConsoleShell, SerialConsole } from "../../transport/console";
-import type { ConsoleDialect } from "../../transport/console";
+import type { ConsoleDialect, ConsoleSession } from "../../transport/console";
 
-export type ConsoleLogin = { console: Console; user: string; password: string };
+export type ConsoleLogin = { console: Console; user: string; password: string; opened?: ConsoleSession };
 
 /** A login on the serial console of a router. */
 export class RouterOsConsole {
@@ -27,8 +27,8 @@ export class RouterOsConsole {
         private readonly close: () => Promise<void>
     ) {}
 
-    static async open({ console, user, password }: ConsoleLogin, settle = 0, attempts?: number): Promise<RouterOsConsole> {
-        const { channel, close } = await SerialConsole.open(console, attempts);
+    static async open({ console, user, password, opened }: ConsoleLogin, settle = 0): Promise<RouterOsConsole> {
+        const { channel, close } = opened ?? (await SerialConsole.open(console));
         const login = () => SerialConsole.login(channel, RouterOsConsole.DIALECT, user, password, console.password_only);
 
         try {

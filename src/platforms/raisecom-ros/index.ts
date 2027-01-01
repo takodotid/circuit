@@ -22,6 +22,7 @@ import type {
     Tool,
 } from "../platform";
 import { BgpHealth } from "../bgp-health";
+import { RaisecomRosLearn } from "./learn";
 import { RaisecomRosBgp } from "./bgp";
 import { RaisecomRosBgpSessions } from "./bgp-sessions";
 import { RaisecomRosIsis } from "./isis";
@@ -174,6 +175,7 @@ export class RaisecomRos extends Platform {
     override readonly extension = ".txt";
 
     override readonly console = RaisecomRos.CONSOLE;
+    override readonly hardware = RaisecomRosLearn.READER;
 
     override readonly experimentalTools: readonly Tool[] = ["bgp", "health"];
 

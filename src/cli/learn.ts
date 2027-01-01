@@ -1,11 +1,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { join } from "node:path";
-import { portsOf, spell } from "../config/models";
+import { MODELS, portsOf, spell } from "../config/models";
 import type { ProjectModel } from "../config/models";
 import { ProjectModelList } from "../core/project-model-list";
 import type { Console } from "../model";
-import { Platforms } from "../platforms";
+import { DeviceHardware } from "../platforms/device-hardware";
 import { SerialConsole } from "../transport/console";
 import { Format } from "./format";
 import { NetworkFile } from "./network-file";
@@ -18,9 +18,9 @@ type LearnFlags = { user?: string; port: number; console?: string; baud?: number
 type Target = { name: string; way: { host: string; port: number } | { console: Console } };
 
 export class Learn {
-    private static readonly PLATFORM = "routeros";
     private static readonly FIRST_USER = "admin";
     private static readonly FILE = "circuit.ts";
+    private static readonly ROUTEROS = "routeros";
     private static readonly TITLE_CHARS = 16;
     static readonly BAUD = 115_200;
     private static readonly SSH = "ssh";
@@ -38,17 +38,20 @@ export class Learn {
         const user = flags.user ?? (await Ui.text("Type the user name.", { initial: Learn.FIRST_USER }));
         const password = await Ui.secret(`Type the password of ${user}. Circuit does not save it.`, { empty: true });
 
-        const adapter = Platforms.get(Learn.PLATFORM);
-        const { os, model, spec } = await Ui.step(`Read the hardware of ${name}`, () =>
-            adapter.learn!({ ...way, user: user.trim(), password })
+        const { platform, os, model, spec, unsupported } = await Ui.step(`Read the hardware of ${name}`, () =>
+            DeviceHardware.read({ ...way, user: user.trim(), password })
         ).catch((error: unknown) => {
             if (!("console" in way)) throw error;
             return Ui.fail(`${name}: ${SerialConsole.explain(error, way.console.port)}`);
         });
         console.log(Ui.bold(`${os}, ${model}`));
-        if (!spec) return Ui.done(`Circuit has this model. Write \`model: "${model}"\` in the file of the device.`);
+        if (unsupported) Ui.fail(`${name}: ${unsupported}`);
+        if (!spec || Object.hasOwn((MODELS as Record<string, object>)[platform]!, model))
+            return Ui.done(
+                `Circuit has this model. Write \`platform: "${platform}"\` and \`model: "${model}"\` in the file of the device.`
+            );
 
-        const added = { platform: Learn.PLATFORM, model, spec };
+        const added = { platform, model, spec };
         Learn.show(added);
         await Learn.write(root, added);
     }
@@ -101,6 +104,7 @@ export class Learn {
                 .map((kind) => Learn.ports(platform, model, spec, kind))
                 .join(", ")
         );
+        if (platform !== Learn.ROUTEROS) return;
         line("switch chip", spec.switch_chip ?? "none");
         line("serial console", spec.serial_console === false ? "no" : "yes");
     }

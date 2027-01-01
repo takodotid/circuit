@@ -19,6 +19,7 @@ import type {
     Tool,
 } from "../platform";
 import { BgpHealth } from "../bgp-health";
+import { EosLearn } from "./learn";
 import { EosIgp } from "./igp";
 import { EosNames } from "./names";
 import { EosPlan } from "./plan";
@@ -94,6 +95,7 @@ export class Eos extends Platform {
     override readonly experimentalTools: readonly Tool[] = ["bgp", "health"];
 
     override readonly console = Eos.CONSOLE;
+    override readonly hardware = EosLearn.READER;
 
     override unsupported(device: Device): string[] {
         return EosUnsupported.of(device);
