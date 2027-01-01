@@ -73,6 +73,29 @@ describe.skipIf(!host)("the adapter of the example on FRRouting", () => {
     );
 
     test(
+        "through the login on a serial port, apply gives the same config",
+        async () => {
+            const console = { port: process.env.CIRCUIT_TEST_SERIAL!, baud: 115_200 };
+            const target = without(device, "google");
+            const onPort = { ...target, connection: { ...target.connection, console } };
+            const options = { ...OPTIONS, console: true };
+
+            const plan = frr.plan(frr.render(onPort), await frr.read(onPort, [onPort], options), options);
+            expect(plan.problems).toEqual([]);
+            expect(plan.steps).not.toEqual([]);
+
+            await frr.apply(onPort, [onPort], plan, options);
+            expect(await planFor(target)).toEqual(EMPTY);
+            expect(await run("systemctl is-active circuit-rollback.timer")).toBe("inactive");
+            expect(await frr.read(onPort, [onPort], options)).toBe(await frr.read(target, [target]));
+
+            await frr.apply(device, [device], await planFor(device), OPTIONS);
+            expect(await planFor(device)).toEqual(EMPTY);
+        },
+        TIMEOUT_MS
+    );
+
+    test(
         "if a new login is not possible, the server loads the previous config",
         async () => {
             const target = without(device, "google");

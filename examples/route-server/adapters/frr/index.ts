@@ -14,6 +14,7 @@ export const frr = adapter({
 
     cli: {
         prompt: /^([\w.-]+(\([\w-]+\))?# |[\w.-]+@[\w.-]+:\S*\$ )$/m,
+        console: { login: /(?<!Last) login: $/, password: /Password: $/, logout: "exit" },
         identify: { command: 'vtysh -c "show version"', answer: /^FRRouting 8\.4/m },
         refused: /^(% |Failed |sudo: |.*: command not found)/m,
         read_only: /^vtysh -c "show [\w .:/-]+"$/,

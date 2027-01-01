@@ -11,6 +11,7 @@ import type { Device, Finding } from "../model";
 import { Platforms } from "../platforms";
 import { BgpWait } from "../platforms/bgp-wait";
 import type { ApplyOptions, BgpLogLine, BgpSession, ExecContext, Plan, Platform, ReadSession, Tool } from "../platforms/platform";
+import { ProjectPlatform } from "../platforms/project-platform";
 import { ProjectError, Project } from "../project";
 import type { ProjectRead } from "../project";
 import { ConsoleScript, SerialConsole } from "../transport/console";
@@ -224,7 +225,10 @@ export class ProjectCommands {
         const adapter = Platforms.find(device.platform) ?? Ui.fail(`Circuit has no adapter for ${device.platform}.`);
         if (!this.optionsFor(device).console) return adapter;
 
-        if (!adapter.console) Ui.fail(`${device.name}: Circuit cannot connect to ${device.platform} through a console.`);
+        if (!adapter.console)
+            Ui.fail(
+                `${device.name}: Circuit cannot connect to ${device.platform} through a console.${adapter instanceof ProjectPlatform ? " To use the console, add `cli.console` to the adapter." : ""}`
+            );
         if (!device.connection.console) Ui.fail(`${device.name}: \`connection.console\` is necessary for \`--console\`.`);
         return adapter;
     }

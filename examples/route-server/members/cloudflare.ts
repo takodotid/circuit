@@ -1,6 +1,8 @@
+import { as64500 } from "../circuit";
+
 export const cloudflare = {
     parts: {
-        "rs-01": part("device", {
+        "rs-01": as64500.part("device", {
             routing: {
                 bgp: {
                     neighbors: {
@@ -20,6 +22,7 @@ export const cloudflare = {
                     "cloudflare-import": [{ if: { prefix_set: "cloudflare" }, then: "accept" }, { then: "reject" }],
                 },
             },
+            frr: { route_server_clients: ["cloudflare"] },
         }),
     },
 };

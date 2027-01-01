@@ -8,10 +8,6 @@ Circuit has an adapter for each OS in the table of [platforms](/reference/platfo
 
 If Circuit has the OS, but not the model, you do not need an adapter. Refer to [A new model](/guide/project#a-new-model).
 
-::: info
-At this time, Circuit connects to a device with an adapter of a project only through SSH. It cannot use a serial console for the device, and it cannot send an enable password.
-:::
-
 ## The parts of an adapter
 
 An adapter is one call of `adapter()`, in a file such as `adapters/frr/index.ts`. This one is for a route server with FRRouting, from the project [A route server](/guide/examples#a-route-server):
@@ -26,22 +22,44 @@ A device then uses the name of the adapter in `platform`. The editor completes t
 
 <<< @/../examples/route-server/sites/ix-1/rs-01.ts
 
-| Field     | Function                                                                                                                                                      |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`    | The value of `platform`, and the name of the new keys.                                                                                                        |
-| `os`      | The OS and its version. The messages and NetBox show it.                                                                                                      |
-| `models`  | The ports of each model, and their names on the device. [A new model](/guide/project#a-new-model) shows the fields.                                           |
-| `keys`    | The keys that the adapter adds to the language. This field is optional.                                                                                       |
-| `cli`     | The prompt, the commands after each login, the command that shows the version, the text of a rejected command, and the commands that `circuit exec` can send. |
-| `read`    | The command that shows the full config.                                                                                                                       |
-| `secrets` | The lines with a secret. Each pattern agrees with the text before the secret. Circuit shows `<redacted>` in the position of the secret.                       |
-| `plan`    | The comparison of the two configs. Refer to [The plan](#the-plan).                                                                                            |
-| `apply`   | The commands of `circuit apply` before and after the changes. Refer to [Apply and its rollback](#apply-and-its-rollback). This field is optional.             |
-| `render`  | The function that makes the full config of a device.                                                                                                          |
+| Field     | Function                                                                                                                                                                                             |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`    | The value of `platform`, and the name of the new keys.                                                                                                                                               |
+| `os`      | The OS and its version. The messages and NetBox show it.                                                                                                                                             |
+| `models`  | The ports of each model, and their names on the device. [A new model](/guide/project#a-new-model) shows the fields.                                                                                  |
+| `keys`    | The keys that the adapter adds to the language. This field is optional.                                                                                                                              |
+| `cli`     | The prompt, the commands after each login, the command that shows the version, the text of a rejected command, and the commands that `circuit exec` can send. Refer also to [The login](#the-login). |
+| `read`    | The command that shows the full config.                                                                                                                                                              |
+| `secrets` | The lines with a secret. Each pattern agrees with the text before the secret. Circuit shows `<redacted>` in the position of the secret.                                                              |
+| `plan`    | The comparison of the two configs. Refer to [The plan](#the-plan).                                                                                                                                   |
+| `apply`   | The commands of `circuit apply` before and after the changes. Refer to [Apply and its rollback](#apply-and-its-rollback). This field is optional.                                                    |
+| `render`  | The function that makes the full config of a device.                                                                                                                                                 |
 
 ::: warning
 Find all lines of your device that can have a password, a key, or an SNMP community. If `secrets` has no pattern for a line, Circuit shows its secret in the output.
 :::
+
+## The login
+
+Circuit connects to the device through SSH. Two optional fields of `cli` are for other types of login:
+
+- **`console`** is the serial console. It has the patterns for the two questions of the login, and the command that closes the session. You can then use [`--console`](/reference/cli#diff) and `connection.console` with the device. In `login`, the pattern must not agree with text such as `Last login: `.
+- **`enable`** is the command that gives all permissions after the login. If the device asks for a password, Circuit replies with `management.privilege_password` of the device. `prompt` must agree with the prompt before this command and after it.
+
+```ts
+// adapters/nxos/cli.ts
+export const cli = {
+    prompt: /^[\w.-]+(\([\w-]+\))?[>#] ?$/m,
+    console: { login: /(?<!Last) login: $/, password: /Password: $/, logout: "exit" },
+    enable: { command: "enable", password: /Password: $/ },
+    start: ["terminal length 0"],
+    identify: { command: "show version", answer: /^ +NXOS: version 9\.3/m },
+    refused: /^% /m,
+    read_only: /^show [\w ./:-]+$/,
+};
+```
+
+When Circuit closes a session on the serial console, it sends the command `logout` again until the device shows its login.
 
 ## New keys
 
@@ -57,6 +75,12 @@ Write the type of each key. The editor and `circuit validate` use the same types
 | `["string"]`                              | A list, such as `["cloudflare", "google"]`.                        |
 | `{ domain: "number", "role?": "string" }` | A map with these keys. A key with `?` at its end is optional.      |
 | `{ "*": "number" }`                       | A map with names that you select, such as `{ blue: 10, red: 20 }`. |
+
+A [part](/guide/parts) can also have the new keys. Use the function `part` of your network, because only the network knows its adapters. For example, each member of the route server adds its session to the list:
+
+<<< @/../examples/route-server/members/google.ts
+
+All keys are optional in a part. If a key is mandatory, write it in the file of the device.
 
 ## The function render
 

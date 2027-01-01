@@ -8,6 +8,7 @@ on:
             - src/transport/**
             - examples/route-server/**
             - test/platforms/adapter-frr.test.ts
+            - test/platforms/serial-line.py
             - .github/workflows/adapters.yml
     workflow_dispatch:
 
@@ -24,6 +25,7 @@ jobs:
         timeout-minutes: 15
         env:
             CIRCUIT_TEST_FRR: 127.0.0.1:2225
+            CIRCUIT_TEST_SERIAL: /dev/ttyLAB0
             FRR_USER: operator
             FRR_PASSWORD: lab-pass
             FRR_PORT: enp1s0f0
@@ -56,8 +58,15 @@ jobs:
                   sudo mkdir -p /run/sshd
                   sudo ssh-keygen -A
                   sudo /usr/sbin/sshd -f /dev/null -p "${CIRCUIT_TEST_FRR##*:}" -o ListenAddress=127.0.0.1 -o PasswordAuthentication=yes -o UsePAM=no
+            - name: Start a login on a serial port
+              run: |
+                  sudo systemd-run --unit=serial-line python3 "$PWD/test/platforms/serial-line.py" "$CIRCUIT_TEST_SERIAL" /dev/ttyLAB1
+                  sudo systemd-run --unit=serial-login --property=Restart=always --property=RestartSec=100ms --property=StartLimitIntervalSec=0 agetty 115200 ttyLAB1 vt100
             - name: Show the config of the empty server
               run: sudo -u "$FRR_USER" vtysh -c 'show version' -c 'show running-config'
 
             - name: Test the adapter of the example on FRRouting
               run: bun test test/platforms/adapter-frr.test.ts
+            - name: Show the messages of the serial login
+              if: failure()
+              run: sudo journalctl --no-pager -u serial-line -u serial-login

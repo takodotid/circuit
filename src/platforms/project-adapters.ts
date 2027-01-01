@@ -17,7 +17,15 @@ export class ProjectAdapters {
         os: 0,
         models: 0,
         keys: 0,
-        cli: { prompt: 0, start: 0, identify: { command: 0, answer: 0 }, refused: 0, read_only: 0 },
+        cli: {
+            prompt: 0,
+            console: { login: 0, password: 0, logout: 0 },
+            enable: { command: 0, password: 0 },
+            start: 0,
+            identify: { command: 0, answer: 0 },
+            refused: 0,
+            read_only: 0,
+        },
         read: 0,
         secrets: 0,
         plan: { ignore: 0, known: 0, replaces: 0, undo: 0 },
@@ -45,6 +53,8 @@ export class ProjectAdapters {
         os: "a text",
         models: "a map",
         "cli.prompt": ProjectAdapters.PATTERN,
+        "cli.console?": "a map",
+        "cli.enable?": "a map",
         "cli.start?": ProjectAdapters.COMMANDS,
         "cli.identify.command": "a text",
         "cli.identify.answer": ProjectAdapters.PATTERN,
@@ -58,6 +68,17 @@ export class ProjectAdapters {
         "plan.undo?": "a function",
         "apply?": "a map",
         render: "a function",
+    };
+
+    private static readonly CONSOLE_FIELDS: Readonly<Record<string, string>> = {
+        "cli.console.login": ProjectAdapters.PATTERN,
+        "cli.console.password": ProjectAdapters.PATTERN,
+        "cli.console.logout": "a text",
+    };
+
+    private static readonly ENABLE_FIELDS: Readonly<Record<string, string>> = {
+        "cli.enable.command": "a text",
+        "cli.enable.password": ProjectAdapters.PATTERN,
     };
 
     private static readonly APPLY_FIELDS: Readonly<Record<string, string>> = {
@@ -111,6 +132,8 @@ export class ProjectAdapters {
         }));
         const fields = {
             ...ProjectAdapters.FIELDS,
+            ...(adapter.cli?.console === undefined ? {} : ProjectAdapters.CONSOLE_FIELDS),
+            ...(adapter.cli?.enable === undefined ? {} : ProjectAdapters.ENABLE_FIELDS),
             ...(adapter.apply === undefined ? {} : ProjectAdapters.APPLY_FIELDS),
             ...(adapter.apply?.rollback === undefined ? {} : ProjectAdapters.ROLLBACK_FIELDS),
         };
@@ -150,10 +173,17 @@ export class ProjectAdapters {
     }
 
     private static patternProblems({ cli }: Adapter): KeyProblem[] {
+        const questions: [path: string, pattern: RegExp | undefined, sample: string][] = [
+            ["cli.prompt", cli.prompt, "/# $/"],
+            ["cli.console.login", cli.console?.login, "/login: $/"],
+            ["cli.console.password", cli.console?.password, "/Password: $/"],
+            ["cli.enable.password", cli.enable?.password, "/Password: $/"],
+        ];
+
         return [
-            ...(cli.prompt.source.endsWith("$")
-                ? []
-                : [{ path: "cli.prompt", message: "Write $ at the end of the pattern, such as /# $/." }]),
+            ...questions
+                .filter(([, pattern]) => pattern && !pattern.source.endsWith("$"))
+                .map(([path, , sample]) => ({ path, message: `Write $ at the end of the pattern, such as ${sample}.` })),
             ...(/^\^.*\$$/.test(cli.read_only.source) && !cli.read_only.source.includes("|^") && !cli.read_only.flags.includes("m")
                 ? []
                 : [
