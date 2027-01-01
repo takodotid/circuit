@@ -143,9 +143,10 @@ class Cli {
             .description("Show the changes that `apply` will make to a device. Circuit does not send them.")
             .argument("[device]", Cli.DEVICE_HELP)
             .option("--secrets", "Include all secrets in the plan, as `apply --secrets` does.")
-            .option("--console", Cli.CONSOLE_HELP)
+            .addOption(new Option("--console", Cli.CONSOLE_HELP).conflicts("file"))
             .option("--experimental", Cli.EXPERIMENTAL_HELP)
-            .action(async (device, flags) => (await ProjectCommands.open(flags)).diff(device));
+            .option("--file <path>", "Compare with a config in this file, not with the device. This is for an adapter of the project.")
+            .action(async (device, flags) => (await ProjectCommands.open(flags)).diff(device, flags.file));
 
         program
             .command("apply")
@@ -260,7 +261,9 @@ class Cli {
 
         program
             .command("learn")
-            .description("Read the model of a new device, and add it to `circuit.ts`. Circuit does not change the device.")
+            .description(
+                "Read the model of a new device, and add it to `circuit.ts`. For an OS that Circuit does not have, start an adapter. Circuit does not change the device."
+            )
             .argument("[address]", "The IP address of the device. Without it, Circuit shows a prompt.")
             .option("--user <name>", "The user name for the login. Without it, Circuit shows a prompt.")
             .option("--port <port>", "The SSH port of the device.", Cli.port, Ssh.PORT)
@@ -271,6 +274,12 @@ class Cli {
             )
             .option("--baud <speed>", `The speed of the console. The default is ${Learn.BAUD}.`, Cli.whole("speed", Learn.BAUD))
             .action(async (address, flags) => Learn.run(address, flags));
+
+        program
+            .command("share-adapter")
+            .description("Write the text of a GitHub issue with an adapter of the project. Circuit does not send it.")
+            .argument("<name>", "The name of the adapter.")
+            .action(async (name) => (await ProjectCommands.open()).shareAdapter(name));
 
         program
             .command("access-console")

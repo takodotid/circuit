@@ -110,10 +110,14 @@ export class ProjectPlatform extends Platform {
     override async read(device: Device, _network?: readonly Device[], options: ReadOptions = {}): Promise<string> {
         const session = await this.open(device, options);
         try {
-            return `${this.scrubOutput(await this.accepted(session, this.adapter.read, ProjectPlatform.READ_TIMEOUT_MS)).trim()}\n`;
+            return this.fromFile(await this.accepted(session, this.adapter.read, ProjectPlatform.READ_TIMEOUT_MS));
         } finally {
             await session.close();
         }
+    }
+
+    override fromFile(text: string): string {
+        return `${this.scrubOutput(text.replaceAll("\r\n", "\n")).trim()}\n`;
     }
 
     override session(device: Device, options: SessionOptions = {}): Promise<ReadSession> {

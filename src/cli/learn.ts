@@ -8,6 +8,7 @@ import type { Console } from "../model";
 import { DeviceHardware } from "../platforms/device-hardware";
 import { SerialConsole } from "../transport/console";
 import { Format } from "./format";
+import { LearnAdapter } from "./learn-adapter";
 import { NetworkFile } from "./network-file";
 import type { AddedModel } from "./network-file";
 import { ProjectCommands } from "./project-commands";
@@ -19,7 +20,6 @@ type Target = { name: string; way: { host: string; port: number } | { console: C
 
 export class Learn {
     private static readonly FIRST_USER = "admin";
-    private static readonly FILE = "circuit.ts";
     private static readonly ROUTEROS = "routeros";
     private static readonly TITLE_CHARS = 16;
     static readonly BAUD = 115_200;
@@ -38,14 +38,17 @@ export class Learn {
         const user = flags.user ?? (await Ui.text("Type the user name.", { initial: Learn.FIRST_USER }));
         const password = await Ui.secret(`Type the password of ${user}. Circuit does not save it.`, { empty: true });
 
-        const { platform, os, model, spec, unsupported } = await Ui.step(`Read the hardware of ${name}`, () =>
-            DeviceHardware.read({ ...way, user: user.trim(), password })
-        ).catch((error: unknown) => {
+        const login = { ...way, user: user.trim(), password };
+        const found = await Ui.step(`Read the hardware of ${name}`, () => DeviceHardware.read(login)).catch((error: unknown) => {
             if (!("console" in way)) throw error;
             return Ui.fail(`${name}: ${SerialConsole.explain(error, way.console.port)}`);
         });
+        if (found.platform === undefined)
+            return LearnAdapter.run(root, name, login, { problem: "Circuit does not know the OS of this device.", prompt: found.prompt });
+
+        const { platform, os, model, spec, unsupported } = found;
         console.log(Ui.bold(`${os}, ${model}`));
-        if (unsupported) Ui.fail(`${name}: ${unsupported}`);
+        if (unsupported) return LearnAdapter.run(root, name, login, { problem: unsupported, os });
         if (!spec || Object.hasOwn((MODELS as Record<string, object>)[platform]!, model))
             return Ui.done(
                 `Circuit has this model. Write \`platform: "${platform}"\` and \`model: "${model}"\` in the file of the device.`
@@ -118,35 +121,25 @@ export class Learn {
     }
 
     private static async write(root: string, added: AddedModel): Promise<void> {
-        const path = join(root, Learn.FILE);
+        const path = join(root, NetworkFile.NAME);
         const text = readFileSync(path, "utf8");
         const file = NetworkFile.read(text);
 
-        const network =
-            file.networks.length > 1
-                ? await Ui.select(
-                      "Select the network of the device.",
-                      file.networks.map((name) => ({ value: name, label: name }))
-                  )
-                : file.networks[0];
+        const network = await file.select();
         if (network !== undefined && file.has(network, added))
-            Ui.fail(`${Learn.FILE} has the model ${added.model} in models.${added.platform}. To learn it again, first remove it there.`);
+            Ui.fail(
+                `${NetworkFile.NAME} has the model ${added.model} in models.${added.platform}. To learn it again, first remove it there.`
+            );
 
         const changed = network === undefined ? undefined : file.with(network, added);
         if (changed === undefined) {
-            Ui.note(NetworkFile.source(added), `Circuit cannot change models in ${Learn.FILE}. Add this text to circuit():`);
+            Ui.note(NetworkFile.source(added), `Circuit cannot change models in ${NetworkFile.NAME}. Add this text to circuit():`);
             return;
         }
 
-        if (!(await Ui.confirm(`Add this model to ${Learn.FILE}?`, true))) return Ui.outro("Circuit made no changes.");
+        if (!(await Ui.confirm(`Add this model to ${NetworkFile.NAME}?`, true))) return Ui.outro("Circuit made no changes.");
 
-        writeFileSync(path, await Learn.formatted(root, text, changed));
-        Ui.done(`Circuit added the model to ${Learn.FILE}. Write \`model: "${added.model}"\` in the file of the device.`);
-    }
-
-    /** A file with a different format keeps it, thus the change contains only the model. */
-    private static async formatted(root: string, before: string, changed: string): Promise<string> {
-        const style = Format.style(root);
-        return (await Format.text(before, Learn.FILE, style)) === before ? Format.text(changed, Learn.FILE, style) : changed;
+        writeFileSync(path, await Format.changed(root, NetworkFile.NAME, text, changed));
+        Ui.done(`Circuit added the model to ${NetworkFile.NAME}. Write \`model: "${added.model}"\` in the file of the device.`);
     }
 }

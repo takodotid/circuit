@@ -103,6 +103,7 @@ export abstract class Platform {
     learn?(login: LearnLogin): Promise<LearnedModel>;
     readonly hardware: HardwareReader | undefined = undefined;
     contextProblem?(device: Device, context: ExecContext): string | undefined;
+    fromFile?(text: string): string;
     abstract session(device: Device, options?: SessionOptions): Promise<ReadSession>;
     scrubOutput?(text: string, command?: string): string;
     bgpSessions?(device: Device, session: ReadSession): Promise<BgpSession[]>;

@@ -1,5 +1,6 @@
 import type { ProjectModel } from "../config/models";
 import { Format } from "./format";
+import { Ui } from "./ui";
 
 type Node = { type: string; range: [number, number]; [field: string]: unknown };
 
@@ -7,8 +8,10 @@ type Network = { name: string; settings: Node };
 
 export type AddedModel = { platform: string; model: string; spec: ProjectModel };
 
-/** Adds a model to the text of `circuit.ts`, and keeps all other text. */
+/** Adds a model or an adapter to the text of `circuit.ts`, and keeps all other text. */
 export class NetworkFile {
+    static readonly NAME = "circuit.ts";
+
     private static readonly INDENT = 4;
 
     private static readonly PLAIN_KEY = /^[A-Za-z_$][\w$]*$/;
@@ -32,6 +35,15 @@ export class NetworkFile {
         return this.found.map(({ name }) => name);
     }
 
+    async select(): Promise<string | undefined> {
+        const names = this.networks;
+        if (names.length < 2) return names[0];
+        return Ui.select(
+            "Select the network of the device.",
+            names.map((name) => ({ value: name, label: name }))
+        );
+    }
+
     has(network: string, { platform, model }: AddedModel): boolean {
         return Boolean(NetworkFile.value(this.settings(network), "models", platform, model));
     }
@@ -52,17 +64,35 @@ export class NetworkFile {
         return this.insert(object, added, depth + 1);
     }
 
+    /** Gives `undefined` if Circuit cannot change the list of adapters. */
+    withAdapter(network: string, variable: string, file: string): string | undefined {
+        const settings = this.settings(network);
+        const list = NetworkFile.value(settings, "adapters");
+        const added = list ? this.appended(list, variable) : this.insertText(settings, `adapters: [${variable}],`, 1);
+        return added === undefined ? undefined : `import { ${variable} } from "${file}";\n${added}`;
+    }
+
+    private appended(list: Node, variable: string): string | undefined {
+        if (list.type !== "ArrayExpression") return undefined;
+        const last = (list["elements"] as Node[]).at(-1);
+        return last ? this.at(last.range[1], `, ${variable}`) : this.at(list.range[0] + 1, variable);
+    }
+
     private settings(network: string): Node {
         const found = this.found.find(({ name }) => name === network);
-        if (!found) throw new Error(`circuit.ts has no network ${network}.`);
+        if (!found) throw new Error(`${NetworkFile.NAME} has no network ${network}.`);
         return found.settings;
     }
 
     private insert(object: Node, value: object, depth: number): string | undefined {
+        return this.insertText(object, NetworkFile.entries(value, depth).trimStart(), depth);
+    }
+
+    private insertText(object: Node, text: string, depth: number): string | undefined {
         if (object.type !== "ObjectExpression") return undefined;
 
         const last = (object["properties"] as Node[]).at(-1);
-        const entries = `\n${NetworkFile.entries(value, depth)}`;
+        const entries = `\n${NetworkFile.margin(depth)}${text}`;
         if (!last) return this.at(object.range[0] + 1, `${entries}\n${NetworkFile.margin(depth - 1)}`);
 
         const comma = NetworkFile.REST_OF_LINE.exec(this.text.slice(last.range[1]));

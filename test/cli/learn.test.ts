@@ -135,7 +135,7 @@ test("learn adds the model of a switch with a different OS, and stops at a versi
 
     const added = await run([PASSWORD, true]);
     outputs = DeviceOutputs.junos({ release: "23.4R2.13" });
-    const refused = await run([PASSWORD]);
+    const refused = await run([PASSWORD, false]);
     device.close();
     restoreWaits();
 
@@ -143,8 +143,7 @@ test("learn adds the model of a switch with a different OS, and stops at a versi
         "Juniper Junos 21.4R3-S8.5, QFX5200-32C-32Q\n  ports           100g: 32 (et-0/0/0 to et-0/0/31), 1g: 1 (em0)\n? Add"
     );
     expect(readFileSync(join(folder, "circuit.ts"), "utf8")).toContain('junos: {\n            "QFX5200-32C-32Q": {');
-    expect(refused.output).toContain("Juniper Junos 23.4R2.13, QFX5100-48S-6Q\n127.0.0.1: Circuit configures only Junos 21.");
-    expect(refused.exitCode).toBe(1);
+    expect(refused.output).toContain("Juniper Junos 23.4R2.13, QFX5100-48S-6Q\n  warn   127.0.0.1: Circuit configures only Junos 21.");
 });
 
 describe.skipIf(process.platform === "win32")("through a serial console", () => {

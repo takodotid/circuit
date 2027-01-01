@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { defineConfig } from "vitepress";
 import type { DefaultTheme } from "vitepress";
@@ -30,6 +30,7 @@ const sidebar: DefaultTheme.SidebarItem[] = [
             { text: "Checks", link: "/guide/checks" },
             { text: "Secrets", link: "/guide/secrets" },
             { text: "Your own adapter", link: "/guide/adapters" },
+            { text: "Use an AI agent", link: "/guide/agents" },
         ],
     },
     {
@@ -144,6 +145,8 @@ export default defineConfig({
             mkdirSync(dirname(join(outDir, from)), { recursive: true });
             writeFileSync(join(outDir, `${from}.html`), redirect(to));
         }
+        mkdirSync(join(outDir, "skills/circuit-adapter"), { recursive: true });
+        copyFileSync(join(import.meta.dirname, "../../src/cli/adapter-skill.md"), join(outDir, "skills/circuit-adapter/SKILL.md"));
     },
     transformHead: ({ pageData }) =>
         Seo.head(pageData, {

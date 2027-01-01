@@ -54,3 +54,14 @@ test("Circuit does not change models that come from a different file", () => {
     expect(added('import { models } from "./models";\nexport const as64500 = circuit({ models });\n')).toBeUndefined();
     expect(NetworkFile.source(MODEL)).toStartWith("    models: {\n        routeros: {\n            RB760iGS: {\n");
 });
+
+test("the adapter goes into the list of adapters", () => {
+    const withAdapter = (settings: string) =>
+        NetworkFile.read(`export const as64500 = circuit({ ${settings} });\n`).withAdapter("as64500", "nxos", "./adapters/nxos");
+    const result = (settings: string) => `import { nxos } from "./adapters/nxos";\nexport const as64500 = circuit({ ${settings} });\n`;
+
+    expect(withAdapter("adapters: [frr]")).toBe(result("adapters: [frr, nxos]"));
+    expect(withAdapter("adapters: []")).toBe(result("adapters: [nxos]"));
+    expect(withAdapter("asn: 64500")).toBe(result("asn: 64500,\n    adapters: [nxos],"));
+    expect(withAdapter("adapters")).toBeUndefined();
+});

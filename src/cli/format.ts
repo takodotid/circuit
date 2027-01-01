@@ -103,6 +103,12 @@ export class Format {
         return format(text, { ...style, parser, plugins: [estree, typescript, babel] });
     }
 
+    /** A file with a different format keeps it, thus the result contains only the change. */
+    static async changed(root: string, file: string, before: string, after: string): Promise<string> {
+        const style = Format.style(root);
+        return (await Format.text(before, file, style)) === before ? Format.text(after, file, style) : after;
+    }
+
     static syntaxTree(text: string): unknown {
         return typescript.parsers.typescript.parse(text, {} as never);
     }
