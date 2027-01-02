@@ -219,7 +219,7 @@ export class CrossChecks {
 
         for (const device of devices) {
             for (const [portName, port] of Derive.ports(device)) {
-                const link = port.link;
+                const link = Derive.cable(port);
                 if (!link) continue;
 
                 const far = byName.get(link.device);

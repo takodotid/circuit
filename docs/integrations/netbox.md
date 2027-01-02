@@ -24,6 +24,7 @@ description: Sync the devices, ports, VLANs, addresses, and cables in your proje
 
 - The name of a port in NetBox is its name on the device, such as `sfp28-1`. The label of the port is its name in Circuit, such as `sfp-1`.
 - Ports and interfaces have their description, MTU, VRF, LAG, bridge, and VLANs. A port also has its `speed`, if the project sets it.
+- A `link` to equipment `outside` the project does not make a cable, because the project has no port for its other end.
 - If an address is the same as `connection.host`, it is the primary address of the device.
 
 ## Changes and deletions

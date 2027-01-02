@@ -98,7 +98,9 @@ test("the two ends of a cable have the same carrier, or no carrier", () => {
     const [r1, r2] = routers();
     const through = (device: Device, carrier: string): Device => {
         const cable = port(device, "qsfp-1");
-        return withInterfaces(device, "ethernet", { "qsfp-1": { ...cable, link: { ...cable.link!, through: carrier } } });
+        return withInterfaces(device, "ethernet", {
+            "qsfp-1": { ...cable, link: { device: cable.link!.device!, port: cable.link!.port!, through: carrier } },
+        });
     };
 
     expect(findings(through(r1, "Carrier local loop"), through(r2, "Carrier local loop"))).toEqual([]);

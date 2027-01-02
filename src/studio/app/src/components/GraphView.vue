@@ -47,9 +47,22 @@ const layer = computed<Layer>(() => {
     const last = Saved.get<string>("layer");
     return GraphLayer.isLayer(asked) ? asked : GraphLayer.isLayer(last) ? last : "l1";
 });
+const withoutOutside = ref(Saved.get<boolean>("without-outside") ?? false);
+const hasOutside = computed(() => GraphLayer.outsideCables(props.data, layer.value).length > 0);
 const counts = computed(() =>
-    Object.fromEntries(LAYERS.map((item) => [item.id, props.data.graph.edges.filter((edge) => edge.layer === item.id).length]))
+    Object.fromEntries(
+        LAYERS.map((item) => {
+            const lines = props.data.graph.edges.filter((edge) => edge.layer === item.id).length;
+            return [item.id, lines - (withoutOutside.value ? GraphLayer.outsideCables(props.data, item.id).length : 0)];
+        })
+    )
 );
+
+function toggleOutside(): void {
+    withoutOutside.value = !withoutOutside.value;
+    Saved.set("without-outside", withoutOutside.value);
+    draw();
+}
 
 const container = ref<HTMLElement>();
 const signalsCanvas = ref<HTMLCanvasElement>();
@@ -87,8 +100,15 @@ const widthOf = (node: ShownNode) => tagOf(node).width;
 function layOut(name: Layer): void {
     if (name !== "l1") layOut("l1");
 
-    const { nodes, edges } = name === layer.value ? shown.value : GraphLayer.of(props.data, name);
-    const boxes = nodes.map((node) => ({ id: node.id, label: node.label, width: widthOf(node), height: tagOf(node).height }));
+    const { nodes, edges } =
+        name === layer.value ? shown.value : GraphLayer.of(props.data, name, undefined, { withoutOutside: withoutOutside.value });
+    const boxes = nodes.map((node) => ({
+        id: node.id,
+        label: node.label,
+        width: widthOf(node),
+        height: tagOf(node).height,
+        apart: Boolean(node.apart),
+    }));
     layouts.layOut(name, boxes, edges, name === "l1" ? undefined : layouts.places("l1"));
     Saved.set(LAYOUTS_KEY, layouts.kept());
 }
@@ -125,12 +145,31 @@ function edgeData(edge: ShownEdge) {
     };
 }
 
+const GROUP: ShownNode = { id: "group:apart", kind: "outside", label: "No cable in the config", detail: [] };
+
+/** Puts the devices without a cable in a group. */
+function group(cy: Core, added: CollectionReturnValue): CollectionReturnValue {
+    const apart = new Set(shown.value.nodes.filter((node) => node.apart).map((node) => node.id));
+    const title = { ...nodeData(GROUP), kind: "group" };
+    const box = cy.getElementById(GROUP.id);
+    const fresh = apart.size && box.empty() ? cy.add({ group: "nodes", data: title }) : cy.collection();
+
+    cy.nodes().forEach((node) => {
+        const parent = apart.has(node.id()) ? GROUP.id : null;
+        if ((node.data("parent") ?? null) !== parent) node.move({ parent });
+        if (parent) node.ungrabify();
+        else node.grabify();
+    });
+    if (!apart.size) box.remove();
+    return added.union(fresh);
+}
+
 /** Shows the layer and keeps the position of each node that stays. */
 function draw(arrival?: "network" | "layer"): void {
     if (!graph) return;
     const cy = graph;
 
-    shown.value = GraphLayer.of(props.data, layer.value, store.graphFocus.comparison);
+    shown.value = GraphLayer.of(props.data, layer.value, store.graphFocus.comparison, { withoutOutside: withoutOutside.value });
     Saved.set("layer", layer.value);
     layOut(layer.value);
     const places = layouts.places(layer.value);
@@ -145,7 +184,7 @@ function draw(arrival?: "network" | "layer"): void {
             .filter((edge) => !edgeIds.has(edge.id()))
             .remove();
         cy.nodes()
-            .filter((node) => !nodeIds.has(node.id()))
+            .filter((node) => !nodeIds.has(node.id()) && node.id() !== GROUP.id)
             .remove();
 
         const added: ElementDefinition[] = [];
@@ -156,7 +195,7 @@ function draw(arrival?: "network" | "layer"): void {
             else existing.data(nodeData(node));
         }
 
-        fresh = fresh.union(cy.add(added));
+        fresh = group(cy, fresh.union(cy.add(added)));
 
         for (const edge of shown.value.edges) {
             const existing = cy.getElementById(edge.id);
@@ -345,7 +384,7 @@ function emphasize(): void {
         if (touring && !hovered) cy.getElementById(touring).addClass("touring");
         if (!litEdges || !litNodes) return;
 
-        cy.elements().not(litEdges).not(litNodes).addClass("dim");
+        cy.elements().not(litEdges).not(litNodes).not('[kind = "group"]').addClass("dim");
         litEdges.not(".picked").addClass("lit");
     });
 }
@@ -434,6 +473,13 @@ function saveImage(): void {
 
 const CYTOSCAPE_DOTS = [1, 1];
 
+function placeOf(node: NodeSingular): { x: number; y: number; width: number; height: number; titleAbove?: true } {
+    if (node.data("kind") !== "group") return { ...node.position(), width: node.width(), height: node.height() };
+
+    const { x1, y1, w, h } = node.boundingBox({ includeLabels: false });
+    return { x: x1 + w / 2, y: y1 + h / 2, width: w, height: h, titleAbove: true };
+}
+
 function saveSvg(): void {
     if (!graph) return;
     const box = graph.elements().boundingBox({});
@@ -445,10 +491,8 @@ function saveSvg(): void {
         box: { x: box.x1, y: box.y1, width: box.w, height: box.h },
         background: css("--bg"),
         font: css("--font"),
-        nodes: graph.nodes().map((node) => ({
-            ...node.position(),
-            width: node.width(),
-            height: node.height(),
+        nodes: [...graph.nodes('[kind = "group"]').toArray(), ...graph.nodes('[kind != "group"]').toArray()].map((node) => ({
+            ...placeOf(node as NodeSingular),
             label: String(node.data("label")),
             fill: node.style("background-color"),
             stroke: node.style("border-color"),
@@ -862,6 +906,14 @@ watch(
             <div class="actions">
                 <button @click="fit">Fit</button>
                 <button title="Removes the positions that you set on this layer" @click="layOutAgain">Reset the layout</button>
+                <button
+                    v-if="hasOutside"
+                    :aria-pressed="!withoutOutside"
+                    title="Shows the equipment that is not in the project"
+                    @click="toggleOutside"
+                >
+                    External equipment
+                </button>
                 <button @click="saveImage">Save PNG</button>
                 <button @click="saveSvg">Save SVG</button>
                 <button :aria-pressed="presenting" title="Press P" @click="togglePresenting">Presentation</button>

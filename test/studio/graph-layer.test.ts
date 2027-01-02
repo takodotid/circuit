@@ -132,6 +132,47 @@ describe("a layer of the graph", () => {
         expect([levelOf([]), levelOf(["warning"]), levelOf(["warning", "error"])]).toEqual([undefined, "warning", "error"]);
     });
 
+    describe("external equipment", () => {
+        const carrier: GraphNode = { id: "outside:Example ISP", kind: "outside", label: "Example ISP", detail: [] };
+        const toCarrier: GraphEdge = { ...cable("tor-02", "x", "sfp-1"), to: carrier.id };
+        const network = data(
+            [cable("edge-01", "tor-01", "1 to 1"), toCarrier, { ...toCarrier, layer: "l2" }],
+            [device("edge-01"), device("tor-01"), device("tor-02"), device("spare"), carrier]
+        );
+        const names = (layer: "l1" | "l2", withoutOutside: boolean) =>
+            GraphLayer.of(network, layer, undefined, { withoutOutside }).nodes.map((node) => node.label + (node.apart ? ", apart" : ""));
+
+        test("the cable layers show it, and the user can hide it", () => {
+            expect(names("l1", false)).toEqual(["edge-01", "tor-01", "tor-02", "spare, apart", "Example ISP"]);
+            expect(names("l1", true)).toEqual(["edge-01", "tor-01", "tor-02", "spare, apart"]);
+            expect(names("l2", true)).toEqual(["edge-01", "tor-01", "tor-02", "spare"]);
+            expect(GraphLayer.outsideCables(network, "l1")).toEqual([toCarrier]);
+        });
+
+        test("a different layer keeps its external nodes", () => {
+            const as: GraphNode = { id: "as:6939", kind: "outside", label: "AS6939", detail: [] };
+            const session: GraphEdge = { layer: "bgp", from: "device:edge-01", to: as.id, label: "transit", detail: [] };
+            const shown = GraphLayer.of(data([session], [device("edge-01"), as]), "bgp", undefined, { withoutOutside: true });
+            expect(shown.nodes).toHaveLength(2);
+            expect(GraphLayer.outsideCables(data([session], [device("edge-01"), as]), "bgp")).toEqual([]);
+        });
+    });
+
+    test("no device is apart if the network has no cable", () => {
+        expect(GraphLayer.of(data([]), "l1").nodes.some((node) => node.apart)).toBe(false);
+    });
+
+    test("the ports without a link are the ports in the config", () => {
+        const devices = [
+            {
+                name: "edge-01",
+                interfaces: { ethernet: { "sfp-1": { link: { outside: "Example ISP" } }, "sfp-2": { description: "Server" } } },
+            },
+            { name: "tor-01", interfaces: {} },
+        ];
+        expect(GraphLayer.portsWithoutLink({ devices } as unknown as StudioData)).toEqual([{ device: "edge-01", ports: ["sfp-2"] }]);
+    });
+
     test("a count uses the correct name of the lines", () => {
         expect([GraphLayer.count("l1", 1), GraphLayer.count("bgp", 3)]).toEqual(["1 cable", "3 sessions"]);
     });

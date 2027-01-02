@@ -217,14 +217,27 @@ export type Switched<Vlan extends string> = {
  *
  * Write the far end in the `description` of the port, as `<far device> <far port as that device prints it>`, such as `fw-01 port6`. Circuit shows a warning if they are different, but it does not write the description for you.
  */
-export type Link = {
+export type DeviceLink = {
     /** The `name` of the device at the far end. */
     device: string;
     /** The port on that device, such as `sfp-2`. */
     port: string;
     /** The equipment between the two ends when the cable does not go directly to the far end. An example is the local loop or the layer 2 transport of a carrier: `"Zayo local loop"`. On such a link, LLDP finds the switches of the carrier and not the far end. Thus Circuit does not check the LLDP neighbor of this port. Write the same carrier at the two ends. */
     through?: string;
+    outside?: never;
 };
+
+/** The far end of a cable to equipment that is not in the project, such as a carrier, an exchange, a server, or its management card. Studio shows this equipment. Circuit does not examine the far end. */
+export type OutsideLink = {
+    /** The name of the equipment, such as `"Example ISP"`. Ports with the same name go to the same equipment. */
+    outside: string;
+    device?: never;
+    port?: never;
+    through?: never;
+};
+
+/** The far end of the cable: a port of a device of the project, or equipment that is not in the project. */
+export type Link = DeviceLink | OutsideLink;
 
 /** The position of a default route from a DHCP server: a table, and the distance in that table. */
 export type DhcpDefaultRoute<Table extends string> = {
@@ -264,7 +277,7 @@ export type Port<
         ingress_acl?: Acl;
         /** The LAG that this port is a member of, from `interfaces.lag`. Write all other settings on the LAG. */
         in_lag?: Lag;
-        /** The device and the port at the far end of the cable, in the same project. Circuit checks that the far end has a link back. It shows a warning if `description` does not agree with the link. */
+        /** The far end of the cable: a device and its port in the same project, or equipment outside the project, as `{ outside: "Example ISP" }`. Circuit checks that a device at the far end has a link back. It shows a warning if `description` does not agree with the link. */
         link?: Link;
         /** Also get an IPv4 address from a DHCP server on the link. The port has this address together with the addresses in `addresses`. The default is off. */
         dhcp_client?: DhcpClient<Table>;

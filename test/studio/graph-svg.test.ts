@@ -2,6 +2,32 @@ import { describe, expect, test } from "bun:test";
 import { GraphSvg } from "../../src/studio/app/src/lib/graph-svg";
 
 describe("the graph as an SVG", () => {
+    test("a group is a frame without a fill, with its title above", () => {
+        const look = { fill: "#fff", stroke: "#49536a", strokeWidth: 1, dash: [6, 3], color: "#49536a", fontSize: 13, opacity: 1 };
+        const svg = GraphSvg.of({
+            box: { x: 0, y: 0, width: 200, height: 100 },
+            background: "#eff2f9",
+            font: "sans-serif",
+            nodes: [
+                {
+                    x: 100,
+                    y: 50,
+                    width: 120,
+                    height: 60,
+                    label: "No cable",
+                    titleAbove: true,
+                    fontFamily: "Gothic",
+                    fontWeight: "700",
+                    ...look,
+                },
+            ],
+            edges: [],
+        });
+
+        expect(svg).toContain('<rect x="40" y="20" width="120" height="60" rx="8" fill="none"');
+        expect(svg).toContain('<text x="100" y="7"');
+    });
+
     test("the file has the lines below the nodes, with the styles from the screen", () => {
         const svg = GraphSvg.of({
             box: { x: 0, y: 0, width: 200, height: 100 },

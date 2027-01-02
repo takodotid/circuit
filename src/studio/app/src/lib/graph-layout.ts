@@ -2,7 +2,8 @@ import type { Layer } from "../../../../core/graph";
 
 export type Point = { x: number; y: number };
 
-export type Box = { id: string; label: string; width: number; height: number };
+/** An item with `apart` is always below all items without it. */
+export type Box = { id: string; label: string; width: number; height: number; apart?: boolean };
 
 export type Kept = Partial<Record<Layer, Record<string, [number, number]>>>;
 
@@ -83,12 +84,13 @@ export class GraphLayout {
 
     /** Pushes the nodes apart, pulls the ends of each line together, and keeps each node that has a position. */
     static arrange(
-        boxes: readonly Box[],
+        all: readonly Box[],
         edges: readonly { from: string; to: string }[],
         places: Map<string, Point>,
         seed?: ReadonlyMap<string, Point>
     ): void {
         const half = (box: Box) => box.width / 2;
+        const boxes = all.filter((box) => !box.apart);
         const fixed = new Set(boxes.filter((box) => places.has(box.id)).map((box) => box.id));
 
         const neighbors = new Map<string, Set<string>>();
@@ -135,6 +137,12 @@ export class GraphLayout {
         }
 
         GraphLayout.park(loose, linked, places, half);
+        GraphLayout.park(
+            all.filter((box) => box.apart),
+            boxes,
+            places,
+            half
+        );
     }
 
     private static settle(

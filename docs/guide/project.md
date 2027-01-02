@@ -140,7 +140,8 @@ export default as64500.device({
 | the other fields | `system`, `management`, `monitoring`, `interfaces`, `switching`, `services`, `routing`, `firewall`, and `qos`. To read the description of a field, point to the field in your editor. |
 
 - **The name of a port** is `<type>-<number>`, such as `sfp-1`. The number is the number that the real device shows at the port. For example, the first SFP+ port of a QFX5100 is `sfp-0`. Circuit writes the name in the format of the vendor, such as `sfp28-1` on RouterOS or `10GE1/0/1` on VRP. If the model does not have the port, `circuit validate` shows an error.
-- **A link has two ends.** Write `link` on the port at each end. Also write the device and the port of the other end in the `description`, such as `switch-01 10GE1/0/1`. If the description does not contain the other end, Circuit shows a warning, but does not change the description.
+- **A link has two ends.** Write `link` on the port at each end. Also write the device and the port of the other end in the `description`, such as `switch-01 10GE1/0/1`. If the description does not contain the other end, Circuit shows a warning, but does not change the description. It also shows a warning if the description gives a port of a different device, but the port has no `link`.
+- **A cable can go to equipment that is not in the project**, such as a carrier, an exchange, or a server. Write its name: `link: { outside: "Example ISP" }`. [Studio](/studio/#the-graph) then shows this equipment. Circuit does not check the other end.
 
 The router also has BGP with one transit, a firewall, and NAT:
 

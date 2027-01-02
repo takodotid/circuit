@@ -10,8 +10,9 @@ import * as globals from "./config/index";
 import { ProjectModelList } from "./core/project-model-list";
 import { ACTIONS, CHECKS, NETWORK, POLICY_RULE, closest, plainSecrets, unknownKeyHelp, unknownKeys } from "./config/keys";
 import { isOrdered, lineOf, source, userFrames, writtenAt } from "./config/merge";
-import { isPort, modelsOf, specOf, spell, VLANS_WITHOUT_DESCRIPTION } from "./config/models";
+import { modelsOf, specOf, VLANS_WITHOUT_DESCRIPTION } from "./config/models";
 import { policyRuleProblem } from "./config/routing";
+import { Links } from "./checks/links";
 import { Address } from "./core/address";
 import { Secrets } from "./core/secrets";
 import { SecretsFile } from "./core/secrets-file";
@@ -178,7 +179,9 @@ export class Project {
                 );
                 Project.checkNames(name, device);
                 Project.checkModel(name, device, registered.devices.find((d) => d.device === device)!.at);
-                Project.checkLinks(name, device, devices);
+                const links = Links.check(name, device, devices);
+                Project.findings.push(...links.findings);
+                Project.warnings.push(...links.warnings);
                 if (device.routing?.bgp && device.routing.bgp.asn === undefined && network.asn === undefined)
                     Project.findings.push(
                         `${registered.devices.find((d) => d.device === device)!.at}: ${name}: routing.bgp has no asn, and circuit.ts has no asn. Write asn in one of the two files.`
@@ -246,10 +249,6 @@ export class Project {
 
     private static keys(map: unknown): string[] {
         return Object.keys((map as object | undefined) ?? {});
-    }
-
-    private static escape(text: string): string {
-        return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     }
 
     private static async load(file: string): Promise<Record<string, unknown>> {
@@ -670,34 +669,6 @@ export class Project {
         Project.findings.push(
             `${at}: ${name}: Circuit has no ${platform} model ${model}. ${hint ? `The nearest name is ${hint}.` : `The models are ${known.join(", ")}.`} To add a model, write its ports in ${ProjectAdapters.find(platform) ? `models of the adapter ${platform}` : `models.${platform} of circuit.ts`}.`
         );
-    }
-
-    private static checkLinks(name: string, device: AnyDevice, devices: Record<string, AnyDevice>): void {
-        for (const [port, settings] of Object.entries(device.interfaces?.ethernet ?? {})) {
-            const at = `${writtenAt(device.interfaces?.ethernet, port, ["ethernet", port])}${name}: interfaces.ethernet.${port}`;
-            if (specOf(device.platform, device.model) && !isPort(device.platform, device.model, port))
-                Project.findings.push(`${at}: ${device.model} has no port ${port}.`);
-            const link = settings.link;
-            if (!link) continue;
-            const far = devices[link.device]?.interfaces?.ethernet?.[link.port];
-            if (!devices[link.device]) Project.findings.push(`${at}.link: the network has no device ${link.device}.`);
-            else if (!far) Project.findings.push(`${at}.link: ${link.device} has no port ${link.port}.`);
-            else if (far.link?.device !== name || far.link.port !== port)
-                Project.findings.push(
-                    `${at}.link: ${link.device} ${link.port} has no link to ${name} ${port}. Write a link there, or correct this link.`
-                );
-            else if (far.link.through !== link.through)
-                Project.findings.push(`${at}.link: the two ends have different values of through. Write the same value at the two ends.`);
-            else {
-                const farPort = spell(devices[link.device]!.platform, devices[link.device]!.model, link.port);
-                const names = (text: string) => new RegExp(`(^|\\s)${Project.escape(text)}($|[\\s,.;:)])`).test(settings.description ?? "");
-                if (!names(link.device) || !names(farPort))
-                    Project.warnings.push({
-                        device: name,
-                        message: `${at}.description ${settings.description === undefined ? "is not set" : `is ${JSON.stringify(settings.description)}`}. Write the far end in it: ${link.device} ${farPort}.`,
-                    });
-            }
-        }
     }
 
     private static resolved(network: Json, devices: Record<string, AnyDevice>): ResolvedNetwork {

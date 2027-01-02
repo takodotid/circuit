@@ -28,8 +28,13 @@ export default as64500.device({
     interfaces: {
         ethernet: {
             "mgmt-1": { description: "Management", addresses: ["10.0.0.1/24"], urpf: { ipv4: "loose" } },
-            "sfp-1": { description: "Hurricane Electric", access_vlan: "transit", ingress_acl: "edge" },
-            "sfp-2": { description: "DE-CIX", access_vlan: "exchange", ingress_acl: "edge" },
+            "sfp-1": {
+                description: "Hurricane Electric",
+                access_vlan: "transit",
+                ingress_acl: "edge",
+                link: { outside: "Hurricane Electric" },
+            },
+            "sfp-2": { description: "DE-CIX", access_vlan: "exchange", ingress_acl: "edge", link: { outside: "DE-CIX" } },
         },
         vlan_interface: {
             transit: { vlan: "transit", addresses: ["203.0.113.2/30"], urpf: { ipv4: "loose" } },

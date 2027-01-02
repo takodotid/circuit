@@ -378,7 +378,7 @@ export const DEVICE = {
                 lldp: 0,
                 ingress_acl: 0,
                 in_lag: 0,
-                link: { device: 0, port: 0, through: 0 },
+                link: { device: 0, port: 0, through: 0, outside: 0 },
                 dhcp_client: { default_routes: [{ routing_table: 0, distance: 0 }] },
                 shaping: { algorithm: 0, mbps: 0 },
                 rate_limit: RATE_LIMIT,

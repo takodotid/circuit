@@ -94,6 +94,7 @@ If you want to use an experimental feature, add `--experimental` to the command.
 `circuit validate` **shows a warning** and continues if the configuration can run, but possibly has an error. Examples are:
 
 - The description of a port with a `link` does not give the device and the port at the other end.
+- The description of a port gives a device and a port of the project, but the port has no `link`.
 - A VLAN has a different name at each end of a link.
 - Two loopbacks have the same address, which is correct only for anycast.
 - An external system writes the members of an address set.

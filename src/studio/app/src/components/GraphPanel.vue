@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import type { CarriedVlan, Layer } from "../../../../core/graph";
 import type { StudioData } from "../../../types";
+import { Format } from "../lib/format";
 import { GraphLayer } from "../lib/graph-layer";
 import type { Shown, ShownEdge, ShownNode } from "../lib/graph-layer";
 import { store } from "../lib/store";
@@ -41,6 +42,10 @@ const layerVlans = computed(() => {
     return [...vlans.values()].sort((a, b) => a.id - b.id);
 });
 
+const withoutLink = computed(() => (props.layer === "l1" ? GraphLayer.portsWithoutLink(props.data) : []));
+const portsWithoutLink = computed(() => withoutLink.value.reduce((count, { ports }) => count + ports.length, 0));
+const nodeWithoutLink = computed(() => withoutLink.value.find(({ device }) => device === props.selected.node?.label)?.ports ?? []);
+
 function toggleVlan(id: number): void {
     emit("select", undefined);
     if (store.graphFocus.vlan === id) delete store.graphFocus.vlan;
@@ -77,6 +82,10 @@ function toggleVlan(id: number): void {
                         <span class="muted"> with {{ other }}</span>
                     </li>
                 </ul>
+                <template v-if="nodeWithoutLink.length">
+                    <h3>Ports without a link</h3>
+                    <p>{{ nodeWithoutLink.join(", ") }}</p>
+                </template>
             </div>
 
             <div v-else-if="selected.edge" :key="key">
@@ -127,6 +136,19 @@ function toggleVlan(id: number): void {
                 <template v-if="store.graphFocus.comparison">
                     <h3>Compared with {{ store.graphFocus.comparison.name }}</h3>
                     <p><button type="button" class="link" @click="delete store.graphFocus.comparison">Stop the comparison</button></p>
+                </template>
+                <template v-if="withoutLink.length">
+                    <h3>Ports without a link</h3>
+                    <p>
+                        {{ Format.count(portsWithoutLink, "port") }} in the config without a <code>link</code>. This layer does not show
+                        their cables.
+                    </p>
+                    <ul>
+                        <li v-for="{ device, ports } in withoutLink" :key="device">
+                            <button type="button" class="link" @click="emit('select', { node: `device:${device}` })">{{ device }}</button>:
+                            {{ ports.length }}
+                        </li>
+                    </ul>
                 </template>
                 <template v-if="layer === 'l2' && layerVlans.length">
                     <h3>VLANs</h3>

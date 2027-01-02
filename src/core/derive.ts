@@ -9,6 +9,7 @@ import type {
     BoundHost,
     DeterministicPoolNatRule,
     Device,
+    DeviceLink,
     Dhcpv6Server,
     Dscp,
     EvpnVxlan,
@@ -234,6 +235,12 @@ export class Derive {
                 settings ? [{ name, kind, settings }] : []
             )
         );
+    }
+
+    /** The link of a port to a device of the project, and not to external equipment. */
+    static cable(port: Pick<Port, "link"> | undefined): DeviceLink | undefined {
+        const link = port?.link;
+        return link?.outside === undefined ? link : undefined;
     }
 
     static ports(device: Device): [string, Port][] {

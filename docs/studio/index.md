@@ -42,14 +42,14 @@ Each page has an address, such as `/devices/edge-01`. You can bookmark the addre
 
 The graph shows one layer of your network at a time. To select a layer, use the tabs at the top of the graph, or press 1 to 6.
 
-| Layer     | Contents                                                                                                  |
-| --------- | --------------------------------------------------------------------------------------------------------- |
-| Cables    | One line for each cable, from the `link` of each port. The cables of one LAG are one line.                |
-| VLANs     | The VLANs on each cable. To highlight the cables of a VLAN, select the VLAN in the side panel.            |
-| Addresses | The prefixes that two or more devices use together.                                                       |
-| BGP       | The sessions between your devices, which Studio matches by address, and the sessions to each external AS. |
-| OSPF      | The interfaces with the same area and the same prefix, if the two sides are not passive.                  |
-| Tunnels   | The GRE, VXLAN, and IPsec tunnels, which Studio matches by their endpoints, and the WireGuard peers.      |
+| Layer     | Contents                                                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Cables    | One line for each cable, from the `link` of each port. The cables of one LAG are one line. A port without a `link` has no line. |
+| VLANs     | The VLANs on each cable. To highlight the cables of a VLAN, select the VLAN in the side panel.                                  |
+| Addresses | The prefixes that two or more devices use together.                                                                             |
+| BGP       | The sessions between your devices, which Studio matches by address, and the sessions to each external AS.                       |
+| OSPF      | The interfaces with the same area and the same prefix, if the two sides are not passive.                                        |
+| Tunnels   | The GRE, VXLAN, and IPsec tunnels, which Studio matches by their endpoints, and the WireGuard peers.                            |
 
 - To see the details of a device or a line, click it. To clear the selection, press Esc.
 - To open the page of a device, double-click the device.
@@ -60,6 +60,10 @@ The graph shows one layer of your network at a time. To select a layer, use the 
 - To save an image of the layer, press **Save PNG** or **Save SVG**.
 
 The legend in the side panel tells you about each type of line, such as a line that only one end declares. If there are more than 3 lines between two devices, Studio shows one line, such as "4 cables". To see the list of the lines, click that line.
+
+The Cables layer and the VLANs layer also show the external equipment, such as a carrier or a server, if a port has `link: { outside: "Example ISP" }`. To hide this equipment, press **External equipment**.
+
+On the Cables layer, the devices without a cable are in the group **No cable in the config**. You cannot move these devices. The side panel shows the number of ports in the config that have no `link`.
 
 The graph shows the data in your files, not the real cables. To check the cables, run `circuit diff` on the device. It compares the LLDP data with each `link`.
 

@@ -192,8 +192,8 @@ const code = computed(() => {
 });
 
 const IMPORT_ERRORS = [
-    "sites/pop-1/edge-01.ts:108: edge-01: routing.policies.transit-import: this policy has a communities rule, but it is not the import policy of a neighbor. Put the rule in the policy that the neighbor names, and not in a policy that a different policy calls.",
-    "sites/pop-1/edge-01.ts:66: imports_filtered: edge-01: routing.bgp.neighbors.hurricane-electric: has no import_policy, thus the router accepts no route from it. Write an import_policy.",
+    "sites/pop-1/edge-01.ts:113: edge-01: routing.policies.transit-import: this policy has a communities rule, but it is not the import policy of a neighbor. Put the rule in the policy that the neighbor names, and not in a policy that a different policy calls.",
+    "sites/pop-1/edge-01.ts:71: imports_filtered: edge-01: routing.bgp.neighbors.hurricane-electric: has no import_policy, thus the router accepts no route from it. Write an import_policy.",
 ];
 
 const validate = computed(() => {

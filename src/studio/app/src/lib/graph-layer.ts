@@ -1,7 +1,8 @@
 import type { GraphEdge, GraphNode, Layer } from "../../../../core/graph";
 import type { StudioData } from "../../../types";
 
-export type ShownNode = GraphNode & { level?: "error" | "warning"; gone?: true };
+/** An `apart` node is a device without a cable in the config. */
+export type ShownNode = GraphNode & { level?: "error" | "warning"; gone?: true; apart?: true };
 
 export type ShownEdge = GraphEdge & {
     id: string;
@@ -28,7 +29,7 @@ export class GraphLayer {
     };
 
     static readonly HELP: Record<Layer, string> = {
-        l1: "One line for each cable, from the link of each port. The cables of one LAG are one line.",
+        l1: "One line for each cable, from the link of each port. The cables of one LAG are one line. A port without a link has no line.",
         l2: "The VLANs on each cable. To highlight the cables of a VLAN, select the VLAN.",
         l3: "The prefixes that two or more devices use together.",
         bgp: "The sessions between your devices, and the sessions to each external AS.",
@@ -54,6 +55,25 @@ export class GraphLayer {
         return `${count} ${count === 1 ? one : many}`;
     }
 
+    /** The layers on which a link can go to equipment outside the project. */
+    static hasCables(layer: Layer): boolean {
+        return layer === "l1" || layer === "l2";
+    }
+
+    static outsideCables(data: StudioData, layer: Layer): GraphEdge[] {
+        const outside = new Set(data.graph.nodes.filter((node) => node.kind === "outside").map((node) => node.id));
+        return data.graph.edges.filter((edge) => GraphLayer.hasCables(layer) && edge.layer === layer && outside.has(edge.to));
+    }
+
+    static portsWithoutLink(data: StudioData): { device: string; ports: string[] }[] {
+        return data.devices
+            .map((device) => ({
+                device: device.name,
+                ports: Object.entries(device.interfaces?.ethernet ?? {}).flatMap(([name, port]) => (port && !port.link ? [name] : [])),
+            }))
+            .filter(({ ports }) => ports.length);
+    }
+
     static oneSided(data: StudioData): GraphEdge[] {
         return data.graph.edges.filter((edge) => edge.oneSided && edge.layer !== "l2");
     }
@@ -70,17 +90,20 @@ export class GraphLayer {
         return findings.length ? "warning" : undefined;
     }
 
-    static of(data: StudioData, layer: Layer, comparison?: Comparison): Shown {
+    static of(data: StudioData, layer: Layer, comparison?: Comparison, { withoutOutside = false } = {}): Shown {
         const added = new Set(comparison?.added.map(GraphLayer.keyOf));
         const nodeIds = new Set(data.graph.nodes.map((node) => node.id));
         const goneNodes = new Map((comparison?.removedNodes ?? []).filter((node) => !nodeIds.has(node.id)).map((node) => [node.id, node]));
         const known = (id: string) => nodeIds.has(id) || goneNodes.has(id);
         const gone = (comparison?.removed ?? []).filter((edge) => edge.layer === layer && known(edge.from) && known(edge.to));
 
-        const lines = [
-            ...data.graph.edges.filter((edge) => edge.layer === layer).map((edge) => ({ edge, gone: false })),
-            ...gone.map((edge) => ({ edge, gone: true })),
-        ];
+        const own = data.graph.edges.filter((edge) => edge.layer === layer);
+        const isOutside = (id: string) =>
+            [...data.graph.nodes, ...goneNodes.values()].some((node) => node.id === id && node.kind === "outside");
+        const hidden = new Set(withoutOutside && GraphLayer.hasCables(layer) ? [...own, ...gone].filter((edge) => isOutside(edge.to)) : []);
+        const lines = [...own.map((edge) => ({ edge, gone: false })), ...gone.map((edge) => ({ edge, gone: true }))].filter(
+            ({ edge }) => !hidden.has(edge)
+        );
 
         const seen = new Map<string, number>();
         const edges = lines.map(({ edge, gone }) => {
@@ -99,12 +122,15 @@ export class GraphLayer {
         });
 
         const drawn = GraphLayer.bundled(edges);
-        const ends = new Set(drawn.flatMap((edge) => [edge.from, edge.to]));
+        const endsOf = (edges: readonly GraphEdge[]) => edges.flatMap((edge) => [edge.from, edge.to]);
+        const ends = new Set(endsOf(drawn));
+        const cabled = new Set([...endsOf(own), ...ends]);
+        const isApart = (node: GraphNode) => layer === "l1" && cabled.size > 0 && !cabled.has(node.id);
         const nodes: ShownNode[] = data.graph.nodes
             .filter((node) => node.kind === "device" || ends.has(node.id))
             .map((node) => {
                 const level = GraphLayer.levelOf(data, node);
-                return { ...node, ...(level ? { level } : {}) };
+                return { ...node, ...(level ? { level } : {}), ...(isApart(node) ? { apart: true as const } : {}) };
             });
         for (const node of goneNodes.values()) if (ends.has(node.id)) nodes.push({ ...node, gone: true });
 

@@ -12,6 +12,7 @@ export type Drawing = {
         width: number;
         height: number;
         label: string;
+        titleAbove?: true;
         fill: string;
         stroke: string;
         strokeWidth: number;
@@ -69,10 +70,11 @@ export class GraphSvg {
         });
 
         const nodes = drawing.nodes.map((node) => {
-            const box = `<rect x="${n(node.x - node.width / 2)}" y="${n(node.y - node.height / 2)}" width="${n(node.width)}" height="${n(node.height)}" rx="8" fill="${node.fill}" stroke="${node.stroke}" stroke-width="${node.strokeWidth}"${GraphSvg.dashOf(node.dash)}/>`;
+            const box = `<rect x="${n(node.x - node.width / 2)}" y="${n(node.y - node.height / 2)}" width="${n(node.width)}" height="${n(node.height)}" rx="8" fill="${node.titleAbove ? "none" : node.fill}" stroke="${node.stroke}" stroke-width="${node.strokeWidth}"${GraphSvg.dashOf(node.dash)}/>`;
 
             if (!node.device) {
-                const text = `<text x="${n(node.x)}" y="${n(node.y)}" fill="${node.color}" font-size="${node.fontSize}" font-family="${GraphSvg.escape(node.fontFamily)}" font-weight="${node.fontWeight}" text-anchor="middle" dominant-baseline="central">${GraphSvg.escape(node.label)}</text>`;
+                const y = node.titleAbove ? node.y - node.height / 2 - node.fontSize : node.y;
+                const text = `<text x="${n(node.x)}" y="${n(y)}" fill="${node.color}" font-size="${node.fontSize}" font-family="${GraphSvg.escape(node.fontFamily)}" font-weight="${node.fontWeight}" text-anchor="middle" dominant-baseline="central">${GraphSvg.escape(node.label)}</text>`;
                 return `<g opacity="${node.opacity}">${box}${text}</g>`;
             }
 

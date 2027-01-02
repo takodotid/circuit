@@ -148,7 +148,7 @@ export class Topology {
 
         for (const device of devices) {
             for (const [portName, port] of Derive.ports(device)) {
-                const link = port.link;
+                const link = Derive.cable(port);
                 if (!link) continue;
 
                 const here = `${device.name} ${portName}`;
@@ -194,21 +194,47 @@ export class Topology {
 
                 if (isBundle) bundles.set(bundleKey, { cable, members: 1 });
 
-                const vlans = Topology.carriedBy(device, Topology.carrierOf(device, port));
-                if (!vlans.length) continue;
+                Topology.carried(device, [portName, port], to, linksBack, graph);
+            }
+        }
+    }
+
+    private static carried(device: Device, [portName, port]: [string, Port], to: string, linksBack: boolean, graph: Builder): void {
+        const vlans = Topology.carriedBy(device, Topology.carrierOf(device, port));
+        if (!vlans.length) return;
+
+        graph.edge({
+            layer: "l2",
+            from: Topology.deviceId(device.name),
+            to,
+            label: Topology.vlanLabel(vlans),
+            detail: [
+                `${device.name} ${port.in_lag ?? portName}`,
+                ...vlans.map((vlan) => `${vlan.name}, VLAN ${vlan.id}${vlan.untagged ? ", untagged" : ""}`),
+            ],
+            vlans,
+            ...(linksBack ? {} : { oneSided: true as const }),
+        });
+    }
+
+    private static outsideCables(devices: readonly Device[], graph: Builder): void {
+        for (const device of devices) {
+            const linked = Derive.ports(device).filter(([, port]) => port.link?.outside);
+            const lines = Map.groupBy(linked, ([name, port]) => `${port.in_lag ?? name} ${port.link!.outside}`);
+
+            for (const ports of lines.values()) {
+                const [name, port] = ports[0]!;
+                const outside = port.link!.outside!;
+                const to = graph.node(`outside:${outside}`, "outside", outside);
 
                 graph.edge({
-                    layer: "l2",
+                    layer: "l1",
                     from: Topology.deviceId(device.name),
                     to,
-                    label: Topology.vlanLabel(vlans),
-                    detail: [
-                        `${device.name} ${lag ?? portName}`,
-                        ...vlans.map((vlan) => `${vlan.name}, VLAN ${vlan.id}${vlan.untagged ? ", untagged" : ""}`),
-                    ],
-                    vlans,
-                    ...(linksBack ? {} : { oneSided: true as const }),
+                    label: `${port.in_lag ?? name}${ports.length > 1 ? `, ${ports.length} cables` : ""}`,
+                    detail: ports.map(([each]) => `${device.name} ${each} to ${outside}`),
                 });
+                Topology.carried(device, [name, port], to, true, graph);
             }
         }
     }
@@ -600,6 +626,7 @@ export class Topology {
         const owners = Topology.owners(holders);
 
         Topology.cables(devices, graph);
+        Topology.outsideCables(devices, graph);
         Topology.segments(holders, owners, graph);
         Topology.sessions(devices, owners, graph);
         Topology.adjacencies(devices, graph);

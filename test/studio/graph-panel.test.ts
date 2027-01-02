@@ -58,6 +58,21 @@ describe("the panel next to the graph", () => {
         expect(selected).toEqual([{ edge: "line" }]);
     });
 
+    test("the cable layer shows the number of ports without a link, and a device shows their names", async () => {
+        const ethernet = { "sfp-1": {}, "sfp-2": {}, "sfp-3": { link: { outside: "Example ISP" } } };
+        const data = { findings: [], devices: [{ name: "edge-01", interfaces: { ethernet } }] };
+        const all = await draw({ data, layer: "l1" });
+        expect(
+            all
+                .all("p")
+                .map((item) => item.content)
+                .join(" ")
+        ).toMatch(/2 ports in the config without a\s*link/);
+
+        const one = await draw({ data, layer: "l1", selected: { node: node("edge-01") } });
+        expect(one.all("p").map((item) => item.content)).toContain("sfp-1, sfp-2");
+    });
+
     test("a device without a line shows that it has none", async () => {
         const drawn = await draw({ selected: { node: node("tor-01") }, shown: { nodes: [node("tor-01")], edges: [] } });
         expect(drawn.all("p", "muted").map((text) => text.content)).toEqual(["None."]);
