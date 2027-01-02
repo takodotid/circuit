@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { portNamesOf, portsOf, previousModels, specOf } from "../config/models";
 import type { Device } from "../model";
 import { Project, ProjectError } from "../project";
+import { GitHooks } from "./git-hooks";
 import { PreviousModels } from "./previous-models";
 import { ProjectCopy } from "./project-copy";
 import { Releases } from "./releases";
@@ -279,6 +280,7 @@ export class PortNumbering {
         const numbering = PortNumbering.of(root);
         if (numbering === "now") {
             Ui.done("This project has the port names of this version.");
+            PortNumbering.showOthers(root);
             return;
         }
 
@@ -286,6 +288,7 @@ export class PortNumbering {
         if (plan.state === "same" || plan.state === "converted") {
             PortNumbering.record(root);
             Ui.done(`This project has the port names of this version. Commit ${PortNumbering.FILE}.`);
+            PortNumbering.showOthers(root);
             return;
         }
         if (plan.state === "incorrect") {
@@ -318,5 +321,16 @@ export class PortNumbering {
         Rename.apply(root, { changes: plan.changes, moves: [], mentions: [] });
         PortNumbering.record(root);
         Ui.done(`Circuit changed ${size}. Commit them, and also commit ${PortNumbering.FILE}.`);
+        PortNumbering.showOthers(root);
+    }
+
+    private static showOthers(root: string): void {
+        for (const project of GitHooks.innerProjects(root)) {
+            const folder = relative(root, project).replaceAll("\\", "/");
+            if (!PortNumbering.recorded(project))
+                Ui.warn(
+                    `Circuit did not change the project in ${folder}. To change its port names, run \`circuit renumber\` in that folder.`
+                );
+        }
     }
 }

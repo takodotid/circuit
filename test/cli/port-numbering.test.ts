@@ -191,6 +191,37 @@ describe("a project with the port names of Circuit 1.14", () => {
     });
 });
 
+describe("a project in the folder of a different project", () => {
+    const SHOP = "customers/shop";
+    const cpe = (ports: readonly string[]) =>
+        device("cpe-01", "routeros", "RB5009UG+S+", ports.map((port) => `            "${port}": { description: "Server" },`).join("\n"));
+    const nested = () =>
+        oldProject({
+            [`${SHOP}/circuit.ts`]: FILES["circuit.ts"],
+            [`${SHOP}/.circuit/version`]: `${VERSION}\n`,
+            [`${SHOP}/sites/site-a/cpe-01.ts`]: cpe(["2.5g-1", "1g-1", "1g-2"]),
+        });
+    const shopText = (root: string) => readFileSync(join(root, SHOP, "sites/site-a/cpe-01.ts"), "utf8");
+
+    test("`circuit renumber` changes only its project, and shows the other project", async () => {
+        const root = nested();
+        const outer = await circuit(root, ["renumber", "--confirm"]);
+
+        expect(outer.exitCode).toBe(0);
+        expect(outer.output).toContain("Circuit did not change the project in customers/shop");
+        expect(textOf(root, "fw-01")).toContain('"sfp-5"');
+        expect(shopText(root)).toBe(cpe(["2.5g-1", "1g-1", "1g-2"]));
+        expect(PortNumbering.recorded(join(root, SHOP))).toBe(false);
+
+        const inner = await circuit(join(root, SHOP), ["renumber", "--confirm"]);
+        expect(inner.exitCode).toBe(0);
+        expect(shopText(root)).toBe(cpe(["rj45-1", "rj45-2", "rj45-3"]));
+
+        const again = await circuit(root, ["renumber", "--confirm"]);
+        expect(again.output).not.toContain(SHOP);
+    });
+});
+
 describe("a project that imports a file from the folder around it", () => {
     const sharing = (
         library: Readonly<Record<string, string>>,

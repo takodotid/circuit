@@ -52,6 +52,16 @@ test("each string that is only the name gets the new name, but not in `node_modu
     ]);
 });
 
+test.each(["circuit.ts", ".circuit/version"])("the rename does not change a project in the folder that has the file %s", (marker) => {
+    const shop = join(project(), "customers", "shop");
+    mkdirSync(join(shop, ".circuit"), { recursive: true });
+    writeFileSync(join(shop, marker), "");
+    writeFileSync(join(shop, "names.ts"), 'export const name = "tor-01";\n');
+
+    const plan = Rename.plan(root, "tor-01", "rack-a-01", { declaring: join("sites", "site-a", "tor-01.ts"), file: false });
+    expect([...plan.changes, ...plan.mentions].filter((line) => slashes(line.file).startsWith("customers/"))).toEqual([]);
+});
+
 test("the file of the device and the imports of that file can also get the new name", () => {
     const plan = Rename.plan(project(), "tor-01", "rack-a-01", { declaring: join("sites", "site-a", "tor-01.ts"), file: true });
 
