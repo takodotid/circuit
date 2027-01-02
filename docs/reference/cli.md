@@ -420,6 +420,8 @@ Change 12 line(s) in 3 file(s)? Each name then selects the same port as before. 
 2. Circuit shows each line, and writes the files after you agree.
 3. Circuit writes `.circuit/port-numbers`, which records that the project has the new names. Commit this file with the other changes.
 
+If a folder of the project contains a different Circuit project, Circuit does not change the files of that project, and shows its folder. Run `circuit renumber` in that folder too.
+
 The project can import a file from outside its folder, such as a library that two projects share. Circuit reads that file, but does not change it. If that file has port names, change them manually.
 
 | Option      | Function                              |

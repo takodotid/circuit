@@ -18,12 +18,19 @@ export class Rename {
         return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     }
 
+    private static isProject(folder: string): boolean {
+        return existsSync(join(folder, "circuit.ts")) || existsSync(join(folder, ".circuit", "version"));
+    }
+
+    /** The source files of a project, without the files of the projects in its folders. */
     static sources(root: string, directory = root): string[] {
         const entries = readdirSync(directory, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
         return entries.flatMap((entry) => {
-            if (entry.isDirectory())
-                return Rename.FOLDERS_WITHOUT_SOURCES.has(entry.name) ? [] : Rename.sources(root, join(directory, entry.name));
+            if (entry.isDirectory()) {
+                const folder = join(directory, entry.name);
+                return Rename.FOLDERS_WITHOUT_SOURCES.has(entry.name) || Rename.isProject(folder) ? [] : Rename.sources(root, folder);
+            }
             return /\.(ts|mts|cts)$/.test(entry.name) && !entry.name.endsWith(".d.ts") ? [relative(root, join(directory, entry.name))] : [];
         });
     }
