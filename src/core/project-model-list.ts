@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { MODELS, portsOf, projectModelKey, projectModels, spell } from "../config/models";
+import { MODELS, portsOf, projectModelKey, projectModels, rangeOf, spell } from "../config/models";
 import type { ProjectModel, ProjectModels } from "../config/models";
 
 /** The models that `circuit()` adds to the models of Circuit. */
@@ -42,12 +42,16 @@ export class ProjectModelList {
 
         const patterns = Object.entries(spelling).flatMap(([kind, pattern]) => {
             if (kind.includes("-")) return [`.spelling.${kind}: The name of a class cannot have a hyphen. Write a speed, such as 10g.`];
-            if (ports[kind] !== 1 && !/\{n([+-]\d+)?\}/.test(pattern))
-                return [`.spelling.${kind}: The name must have {n}, the position of the port. An example is ether{n}.`];
+            if (!(kind in ports && rangeOf(ports[kind]!).count === 1) && !/\{n([+-]\d+)?\}/.test(pattern))
+                return [`.spelling.${kind}: The name must have {n}, the number of the port. An example is ether{n}.`];
             return !(kind in ports) ? [`.spelling.${kind}: ports does not have this class. Add it to ports, or remove it here.`] : [];
         });
-        const counts = Object.entries(ports).flatMap(([kind, count]) => {
-            if (!Number.isInteger(count) || count < 1) return [`.ports.${kind} ${count}: Write the number of ports, 1 or more.`];
+        const counts = Object.entries(ports).flatMap(([kind, range]) => {
+            const { first, count } = rangeOf(range);
+            if (!Number.isInteger(first) || first < 0 || !Number.isInteger(count) || count < 1)
+                return [
+                    `.ports.${kind} ${JSON.stringify(range)}: Write the number of ports, 1 or more, or the first and the last number, such as { from: 0, to: 47 }.`,
+                ];
             return kind in spelling
                 ? []
                 : [`.ports.${kind}: spelling does not have this class. Write the port name of the platform there.`];

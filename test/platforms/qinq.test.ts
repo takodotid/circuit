@@ -31,7 +31,7 @@ const sent = (platform: string, desired: string, current: string) =>
 const messages = (device: Device) => Checks.run([device], undefined, { experimental: true }).map((finding) => finding.message);
 
 test("Junos joins the QinQ VLAN with a unit on each port and its ID as the tag, and the QinQ VLAN has no ID", () => {
-    const device = tunnel("junos", "QFX5100-48S-6Q", "10g-37", "10g-38", "10g-39");
+    const device = tunnel("junos", "QFX5100-48S-6Q", "10g-36", "10g-37", "10g-38");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
     const desired = Platforms.get("junos").render(device);
 
@@ -93,22 +93,22 @@ test("VRP tunnels the port only with `--experimental`, and FortiOS rejects it", 
 
     expect(vrp.render(device)).toContain("interface 10GE1/0/40\n port link-type dot1q-tunnel\n port default vlan 600");
     expect(vrp.experimental!(device)).toEqual(["interfaces.ethernet.10g-40.qinq_vlan"]);
-    expect(Platforms.get("fortios").unsupported(tunnel("fortios", "FG-3700D", "10g-1", "10g-2", "10g-3"))).toContain(
-        "interfaces.ethernet.10g-1.qinq_vlan: FortiOS routes all ports, and does not switch. Remove it."
+    expect(Platforms.get("fortios").unsupported(tunnel("fortios", "FG-3700D", "10g-5", "10g-6", "10g-7"))).toContain(
+        "interfaces.ethernet.10g-5.qinq_vlan: FortiOS routes all ports, and does not switch. Remove it."
     );
 });
 
 test("validate accepts a QinQ port only in its one VLAN, and an address only on a different VLAN", () => {
-    const device = tunnel("junos", "QFX5100-48S-6Q", "10g-37", "10g-38", "10g-39");
+    const device = tunnel("junos", "QFX5100-48S-6Q", "10g-36", "10g-37", "10g-38");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
     device.switching!.dhcp_snooping = true;
-    device.interfaces!.ethernet!["10g-37"] = { qinq_vlan: "hall-2", access_vlan: "servers", dhcp_trusted: true };
+    device.interfaces!.ethernet!["10g-36"] = { qinq_vlan: "hall-2", access_vlan: "servers", dhcp_trusted: true };
     device.interfaces!.vlan_interface = { gateway: { vlan: "hall-2", addresses: ["198.51.100.1/24"] } };
 
     expect(messages(device)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-37 has qinq_vlan and access_vlan. Remove one of them.",
-            "interfaces.ethernet.10g-37.dhcp_trusted is on a QinQ port, but its frames have the tags of the customer. Remove dhcp_trusted.",
+            "interfaces.ethernet.10g-36 has qinq_vlan and access_vlan. Remove one of them.",
+            "interfaces.ethernet.10g-36.dhcp_trusted is on a QinQ port, but its frames have the tags of the customer. Remove dhcp_trusted.",
             "interfaces.vlan_interface.gateway is on hall-2, which is a QinQ VLAN for the frames of customers. Use a different VLAN, or write inner_vlan_id to use one VLAN in it.",
         ])
     );

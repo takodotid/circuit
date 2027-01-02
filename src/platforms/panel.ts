@@ -1,4 +1,4 @@
-import { atPosition } from "../config/models";
+import { withNumber } from "../config/models";
 import { Colors } from "./colors";
 import type { Color } from "./colors";
 import type { Logo } from "./logos";
@@ -8,7 +8,7 @@ type Rect = { x: number; y: number; w: number; h: number };
 type Ports =
     | {
           speed: string;
-          /** The text that the device shows at each socket, where `{n}` is the position in the speed class. */
+          /** The text that the device shows at each socket, where `{n}` is the number in the name of the port. */
           label: string;
       }
     | { speed?: never; label?: never };
@@ -71,7 +71,7 @@ export class Panel {
                 w,
                 h,
                 cage,
-                ...(speed ? { port: `${speed}-${from + index}`, position: from + index, label: atPosition(label, from + index) } : {}),
+                ...(speed ? { port: `${speed}-${from + index}`, position: from + index, label: withNumber(label, from + index) } : {}),
             }))
         );
     }

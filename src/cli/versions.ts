@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Installation } from "../core/installation";
+import { PortNumbering } from "./port-numbering";
 import { Releases } from "./releases";
 import type { UpdateRequest } from "./releases";
 import { Ui } from "./ui";
@@ -177,11 +178,18 @@ export class Versions {
         const target = await Releases.select(request, current, "This project");
         if (!target) return undefined;
 
+        await PortNumbering.allow(root, target, request.confirmed);
+
         const binary = target === VERSION ? (Installation.binary() ?? (await Versions.ensure(target))) : await Versions.ensure(target);
         Versions.pin(root, target);
         Versions.remember(root);
 
-        spawnSync(binary, ["setup", root], { stdio: "inherit", env: { ...process.env, [Versions.RUNNING]: "1" } });
+        const prepared = spawnSync(binary, ["setup", root], { stdio: "inherit", env: { ...process.env, [Versions.RUNNING]: "1" } });
+        if (prepared.status !== 0) {
+            Versions.pin(root, current);
+            Ui.fail(`This project did not change to Circuit ${target}. It uses Circuit ${current}.`);
+        }
+        if (PortNumbering.isBefore(target)) PortNumbering.forget(root);
         Ui.done(`This project uses Circuit ${target}. Commit ${Versions.FILE}.`);
 
         Versions.prune();

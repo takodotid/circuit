@@ -13,15 +13,15 @@ const firewall: Device = {
     system: { users: { netops: { role: "admin", password: { secret: "EXAMPLE_NETOPS_PASSWORD" } } } },
     interfaces: {
         ethernet: {
-            "10g-1": { addresses: ["203.0.113.2/30", "2001:db8:1::2/64"] },
-            "10g-2": { addresses: ["198.51.100.1/24"] },
+            "10g-5": { addresses: ["203.0.113.2/30", "2001:db8:1::2/64"] },
+            "10g-6": { addresses: ["198.51.100.1/24"] },
         },
     },
 };
 
 const gapsOf = (change: Partial<Device>) => platform.unsupported({ ...firewall, ...change });
 const port = (settings: object): Partial<Device> => ({
-    interfaces: { ethernet: { ...firewall.interfaces!.ethernet, "10g-2": { addresses: ["198.51.100.1/24"], ...settings } } },
+    interfaces: { ethernet: { ...firewall.interfaces!.ethernet, "10g-6": { addresses: ["198.51.100.1/24"], ...settings } } },
 });
 const system = (settings: object): Partial<Device> => ({ system: { ...firewall.system, ...settings } });
 const sourceNat = (rule: object): Partial<Device> => ({ firewall: { nat: { source: [rule] } } }) as Partial<Device>;
@@ -68,12 +68,12 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
     "the offload of one port": [
         port({ hardware_offload: false }),
         [
-            "interfaces.ethernet.10g-2.hardware_offload: FortiOS offloads traffic for each policy, and not for each interface. Remove hardware_offload.",
+            "interfaces.ethernet.10g-6.hardware_offload: FortiOS offloads traffic for each policy, and not for each interface. Remove hardware_offload.",
         ],
     ],
     "a peer on an interface that is not a tunnel": [
         port({ addresses: [{ address: "198.51.100.1/32", peer_address: "198.51.100.2" }] }),
-        ["interfaces.ethernet.10g-2.addresses with a peer: Only a tunnel can have a peer. Write only the address."],
+        ["interfaces.ethernet.10g-6.addresses with a peer: Only a tunnel can have a peer. Write only the address."],
     ],
     "a tunnel with VRRP and two address families": [
         {
@@ -113,7 +113,7 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
                 vrfs: { customers: {} },
                 static_routes: [
                     { prefix: "10.1.0.0/16", blackhole: true, vrf: "customers" },
-                    { prefix: "10.2.0.0/16", interface: "10g-1", vrf: "customers" },
+                    { prefix: "10.2.0.0/16", interface: "10g-5", vrf: "customers" },
                 ],
             },
         } as unknown as Partial<Device>,
@@ -189,7 +189,7 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
             services: {
                 dhcp_server: {
                     lan: {
-                        interface: "10g-2",
+                        interface: "10g-6",
                         network: "198.51.100.0/24",
                         gateway: "198.51.100.1",
                         pool: ["198.51.100.10", "198.51.100.20"],
@@ -205,7 +205,7 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
             services: {
                 dhcpv6_server: {
                     lan: {
-                        interface: "10g-1",
+                        interface: "10g-5",
                         pool: ["2001:db8:1::10", "2001:db8:1::20"],
                         lease_time: 60,
                         dns: ["2001:db8::1", "2001:db8::2", "2001:db8::3", "2001:db8::4", "2001:db8::5"],
@@ -326,11 +326,11 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
     ],
     "a scheduler with incorrect rates, and QoS on an interface of the management VDOM": [
         {
-            system: { ...firewall.system, vdoms: { management: { name: "mgmt", interfaces: ["10g-2"] } } },
+            system: { ...firewall.system, vdoms: { management: { name: "mgmt", interfaces: ["10g-6"] } } },
             interfaces: {
                 ethernet: {
                     ...firewall.interfaces!.ethernet,
-                    "10g-2": { addresses: ["198.51.100.1/24"], scheduler: "wan", qos_trust: ["dscp"] },
+                    "10g-6": { addresses: ["198.51.100.1/24"], scheduler: "wan", qos_trust: ["dscp"] },
                 },
             },
             qos: {
@@ -348,8 +348,8 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
             },
         } as unknown as Partial<Device>,
         [
-            "interfaces.ethernet.10g-2.scheduler: Circuit does not build this on an interface of the management VDOM at this time. Remove it.",
-            "interfaces.ethernet.10g-2.qos_trust: Circuit does not build this on an interface of the management VDOM at this time. Remove it.",
+            "interfaces.ethernet.10g-6.scheduler: Circuit does not build this on an interface of the management VDOM at this time. Remove it.",
+            "interfaces.ethernet.10g-6.qos_trust: Circuit does not build this on an interface of the management VDOM at this time. Remove it.",
             "qos.schedulers.wan.rate: FortiOS accepts an integer in kbit/s, with a maximum of 16776000k. Write a different rate.",
             "qos.schedulers.wan.queues[0] without max: FortiOS reserves the max of a strict queue. Write max.",
         ],
@@ -358,8 +358,8 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
         {
             connection: { host: "192.0.2.9", user: "netops" },
             interfaces: {
-                bridge: { lan: { members: ["10g-1", "10g-2"] } },
-                ethernet: { "1g-1": { addresses: ["2001:db8:1::2/64"] }, "10g-1": {}, "10g-2": {} },
+                bridge: { lan: { members: ["10g-5", "10g-6"] } },
+                ethernet: { "1g-1": { addresses: ["2001:db8:1::2/64"] }, "10g-5": {}, "10g-6": {} },
             },
             management: { ssh: {} },
             routing: {
@@ -383,10 +383,10 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
     ],
     "a tunnel and a VRF in the management VDOM": [
         {
-            system: { ...firewall.system, vdoms: { management: { name: "mgmt", interfaces: ["10g-1"] } } },
+            system: { ...firewall.system, vdoms: { management: { name: "mgmt", interfaces: ["10g-5"] } } },
             routing: { vrfs: { customers: {} } },
             interfaces: {
-                ethernet: { "10g-1": { addresses: ["203.0.113.2/30"], vrf: "customers" } },
+                ethernet: { "10g-5": { addresses: ["203.0.113.2/30"], vrf: "customers" } },
                 ipsec: {
                     "vpn-1": {
                         local_address: "203.0.113.2",
@@ -399,8 +399,8 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
             },
         } as unknown as Partial<Device>,
         [
-            "interfaces.ipsec.vpn-1.local_address, on 10g-1 in system.vdoms.management: A tunnel must be in root. Use an address on an interface of root.",
-            "system.vdoms.management interface 10g-1 in VRF customers: Circuit does not build a VRF in the management VDOM. Remove vrf.",
+            "interfaces.ipsec.vpn-1.local_address, on 10g-5 in system.vdoms.management: A tunnel must be in root. Use an address on an interface of root.",
+            "system.vdoms.management interface 10g-5 in VRF customers: Circuit does not build a VRF in the management VDOM. Remove vrf.",
         ],
     ],
     "two remote accesses, and one with the name of a tunnel": [
@@ -433,29 +433,29 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
     ],
     "a rate limit on an interface of the management VDOM": [
         {
-            ...system({ vdoms: { management: { name: "mgmt", interfaces: ["10g-2"] } } }),
+            ...system({ vdoms: { management: { name: "mgmt", interfaces: ["10g-6"] } } }),
             ...port({ rate_limit: { input: "100M", output: "100M", per_prefix: { output: "10M" } } }),
         },
         [
-            "interfaces.ethernet.10g-2.rate_limit: Circuit does not build this on an interface of the management VDOM at this time. Remove it.",
-            "interfaces.ethernet.10g-2.rate_limit.per_prefix: The `per-ip-shaper` of FortiOS 6.2 counts a session for the address that started it. If the far end starts the session, the limit applies to the incorrect address. Remove this limit.",
+            "interfaces.ethernet.10g-6.rate_limit: Circuit does not build this on an interface of the management VDOM at this time. Remove it.",
+            "interfaces.ethernet.10g-6.rate_limit.per_prefix: The `per-ip-shaper` of FortiOS 6.2 counts a session for the address that started it. If the far end starts the session, the limit applies to the incorrect address. Remove this limit.",
         ],
     ],
     "a rate limit and a bridge": [
         {
             interfaces: {
-                bridge: { lan: { members: ["10g-1", "10g-2"] } },
-                ethernet: { "10g-1": { rate_limit: { input: "100M", output: "100M" } }, "10g-2": {} },
+                bridge: { lan: { members: ["10g-5", "10g-6"] } },
+                ethernet: { "10g-5": { rate_limit: { input: "100M", output: "100M" } }, "10g-6": {} },
             },
         } as unknown as Partial<Device>,
         [
             "connection.host, in transparent mode, which a bridge must have: The device replies only on its management address, one IPv4 address that is not on a bridge. Write that address.",
-            "interfaces.ethernet.10g-1.rate_limit: Circuit does not build this in transparent mode at this time. Remove it.",
+            "interfaces.ethernet.10g-5.rate_limit: Circuit does not build this in transparent mode at this time. Remove it.",
         ],
     ],
     "a scheduler without a rate, with RED, and with a depth": [
         {
-            interfaces: { ethernet: { "10g-1": { scheduler: "lan" }, "10g-2": { scheduler: "wan" } } },
+            interfaces: { ethernet: { "10g-5": { scheduler: "lan" }, "10g-6": { scheduler: "wan" } } },
             qos: {
                 classes: { voice: { dscp: ["ef"], pcp: [5] }, best: { dscp: ["cs0"] } },
                 schedulers: {
@@ -480,7 +480,7 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
     ],
     "the management access and the SNMP users": [
         {
-            management: { native_protocol: { port: 542, interfaces: ["10g-2"] }, ssh: { auth_retries: 3 } },
+            management: { native_protocol: { port: 542, interfaces: ["10g-6"] }, ssh: { auth_retries: 3 } },
             monitoring: {
                 snmp: {
                     users: { monitor: { auth: "sha256", auth_key: { secret: "EXAMPLE_SNMP" } } },
@@ -507,7 +507,7 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
                     input: {
                         rules: [
                             {
-                                if: { src: "192.0.2.0/24", src_address_set: "office", out_interface: "10g-1" },
+                                if: { src: "192.0.2.0/24", src_address_set: "office", out_interface: "10g-5" },
                                 then: "reject",
                                 fast_path: true,
                             },
@@ -533,7 +533,7 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
     ],
     "the interfaces of the management VDOM, with a tunnel": [
         {
-            ...system({ vdoms: { management: { name: "mgmt", interfaces: ["10g-2"] } } }),
+            ...system({ vdoms: { management: { name: "mgmt", interfaces: ["10g-6"] } } }),
             interfaces: {
                 ...firewall.interfaces,
                 gre: {
@@ -543,13 +543,13 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
                         addresses: [{ address: "10.0.0.1/30", peer_address: "10.0.0.2" }],
                     },
                 },
-                bridge: { lan: { members: ["10g-1"] } },
+                bridge: { lan: { members: ["10g-5"] } },
             },
         } as unknown as Partial<Device>,
         [
             "connection.host, in transparent mode, which a bridge must have: The device replies only on its management address, one IPv4 address that is not on a bridge. Write that address.",
-            "interfaces.ethernet.10g-1.addresses, in transparent mode, which a bridge must have: The device has only one address, an IPv4 management address that is not on a bridge. Remove the other addresses.",
-            "interfaces.ethernet.10g-2.addresses, in transparent mode, which a bridge must have: The device has only one address, an IPv4 management address that is not on a bridge. Remove the other addresses.",
+            "interfaces.ethernet.10g-5.addresses, in transparent mode, which a bridge must have: The device has only one address, an IPv4 management address that is not on a bridge. Remove the other addresses.",
+            "interfaces.ethernet.10g-6.addresses, in transparent mode, which a bridge must have: The device has only one address, an IPv4 management address that is not on a bridge. Remove the other addresses.",
             "interfaces.gre.gre-1.addresses, in transparent mode, which a bridge must have: The device has only one address, an IPv4 management address that is not on a bridge. Remove the other addresses.",
             "system.vdoms with GRE or VXLAN tunnels (gre-1): FortiOS keeps these tunnels in a VDOM, and Circuit does not build that at this time. Remove the tunnels.",
             "system.vdoms with a bridge: A bridge must have transparent mode, and Circuit does not build that with VDOMs at this time. Remove one of the two.",
@@ -559,15 +559,15 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
         {
             interfaces: {
                 ethernet: {
-                    "10g-1": { in_lag: "uplink", addresses: ["203.0.113.2/30"] },
-                    "10g-2": { addresses: ["2001:db8:2::2/64"], vrrp: [{ id: 6, address: "2001:db8:2::1" }] },
+                    "10g-5": { in_lag: "uplink", addresses: ["203.0.113.2/30"] },
+                    "10g-6": { addresses: ["2001:db8:2::2/64"], vrrp: [{ id: 6, address: "2001:db8:2::1" }] },
                 },
                 lag: { uplink: { id: 7 } },
             },
         } as unknown as Partial<Device>,
         [
-            "interfaces.ethernet.10g-1.addresses: A port in a LAG uses the settings of the LAG. Write addresses on the LAG.",
-            "interfaces.ethernet.10g-2.vrrp 6, IPv6: Circuit builds VRRP on FortiOS only for IPv4. Remove this group.",
+            "interfaces.ethernet.10g-5.addresses: A port in a LAG uses the settings of the LAG. Write addresses on the LAG.",
+            "interfaces.ethernet.10g-6.vrrp 6, IPv6: Circuit builds VRRP on FortiOS only for IPv4. Remove this group.",
             "interfaces.lag.uplink.id: On FortiOS, the key of a LAG is its name, and a LAG has no number. Remove id.",
         ],
     ],
@@ -593,7 +593,7 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
     "a scheduler with the offload, with a rule on the fast path, and with a rate limit": [
         {
             ...system({ hardware_offload: true }),
-            interfaces: { ethernet: { "10g-1": { scheduler: "wan", rate_limit: { output: "50M" } } } },
+            interfaces: { ethernet: { "10g-5": { scheduler: "wan", rate_limit: { output: "50M" } } } },
             firewall: { filter: { forward: { rules: [{ if: { protocol: "tcp" }, then: "accept", fast_path: true }] } } },
             qos: {
                 classes: { best: { dscp: ["cs0"] } },
@@ -603,7 +603,7 @@ const GAPS: Record<string, readonly [Partial<Device>, readonly string[]]> = {
         [
             "system.hardware_offload with qos.marking or a scheduler: On FortiOS 6.2, the egress shaping profile does not apply to an offloaded session (Fortinet bug 469798). No test showed that FortiOS marks such a session. Write system.hardware_offload: false, and Circuit writes auto-asic-offload disable on each policy that accepts. As an alternative, remove qos.",
             "firewall.filter.forward.rules[0].fast_path with qos.marking or a scheduler: FortiOS 6.2 offloads the sessions of this rule, and an offloaded session gets no marking and no scheduler (Fortinet bug 469798). Remove fast_path.",
-            "interfaces.ethernet.10g-1.rate_limit with qos.marking or qos.classes: Each of the two must have its shaping policy, but FortiOS applies only one to a session. Write the rate in a scheduler.",
+            "interfaces.ethernet.10g-5.rate_limit with qos.marking or qos.classes: Each of the two must have its shaping policy, but FortiOS applies only one to a session. Write the rate in a scheduler.",
         ],
     ],
 };

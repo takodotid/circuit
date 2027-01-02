@@ -17,7 +17,7 @@ const router = (tables: string[]) => ({
     system: { users: { admin: { role: "admin", password: { secret: "PASSWORD" } } } },
     interfaces: {
         ethernet: {
-            "1g-1": { dhcp_client: { default_routes: [{ routing_table: "biznet" }, { routing_table: "biznet2", distance: 200 }] } },
+            "1g-2": { dhcp_client: { default_routes: [{ routing_table: "biznet" }, { routing_table: "biznet2", distance: 200 }] } },
         },
         loopback: { loopback: { addresses: ["192.0.2.1/32"] } },
         wireguard: { wg1: { listen_port: 51811, routing_table: "biznet2", private_key: { secret: "WG" } } },
@@ -43,7 +43,7 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 test("the error shows a table or an interface that the device does not declare", () => {
     expect(stopped).toEqual([
-        "sites/home/cpe-01.ts:24: cpe-01: interfaces.ethernet.1g-1.dhcp_client.default_routes[1].routing_table: the device has no table biznet2. The nearest name is biznet.",
+        "sites/home/cpe-01.ts:24: cpe-01: interfaces.ethernet.1g-2.dhcp_client.default_routes[1].routing_table: the device has no table biznet2. The nearest name is biznet.",
         "sites/home/cpe-01.ts:46: cpe-01: interfaces.wireguard.wg1.routing_table: the device has no table biznet2. The nearest name is biznet.",
         "cpe-01: services.upnp.internal: the device has no interface lan9.",
     ]);

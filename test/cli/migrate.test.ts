@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Migrate } from "../../src/cli/migrate";
+import { PortNumbering } from "../../src/cli/port-numbering";
 import { OnePassword } from "../../src/core/one-password";
 import { SecretsFile } from "../../src/core/secrets-file";
 import { Project } from "../../src/project";
@@ -45,8 +46,9 @@ afterEach(() => mock.restore());
 afterAll(() => rmSync(parent, { recursive: true, force: true }));
 afterAll(removeFolders);
 
-test("each example has a project after `circuit migrate`", () => {
+test("each example has a project after `circuit migrate`, with the port numbers of the real devices", () => {
     expect(readdirSync(parent).sort()).toEqual([...examples.keys()].sort());
+    for (const example of examples.keys()) expect(PortNumbering.recorded(join(parent, example))).toBe(true);
 });
 
 for (const compiler of Object.keys(COMPILERS) as (keyof typeof COMPILERS)[]) {

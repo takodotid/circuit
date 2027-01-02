@@ -399,6 +399,32 @@ circuit rename edge-01 edge-02
 
 After the rename, run `circuit validate`, and then `circuit apply edge-02`. The hostname on the device does not change until you run `apply`.
 
+### `renumber`
+
+Circuit 1.14 uses the port numbers that the real device shows. Before this version, the first port of each speed had the number 1. This command changes the port names in the files of a project from before version 1.14:
+
+```sh
+circuit renumber
+```
+
+```
+sites/pop-2/edge-02.ts:21
+  - "10g-1": { description: "Hurricane Electric" },
+  + "10g-0": { description: "Hurricane Electric" },
+Change 12 line(s) in 3 file(s)? Each name then selects the same port as before. (y/N)
+```
+
+1. Circuit changes a copy of the project, and makes sure that each name selects the same port as before. If it cannot change all the names, it does not change a file, and shows the devices.
+2. Circuit shows each line, and writes the files after you agree.
+3. Circuit writes `.circuit/port-numbers`, which records that the project has the new names. Commit this file with the other changes.
+
+| Option      | Function                                                                                                        |
+| ----------- | --------------------------------------------------------------------------------------------------------------- |
+| `--confirm` | Write the changes without a question.                                                                           |
+| `--keep`    | Change no port name. Use this option only if you changed all the names manually. Circuit records the new names. |
+
+Refer to [The port numbers of version 1.14](/guide/install#port-numbers).
+
 ### `fmt`
 
 This command formats the spaces and the line breaks in the `.ts` files of the project. It changes no other text.

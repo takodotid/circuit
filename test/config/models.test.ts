@@ -13,17 +13,17 @@ const add = (spec: ProjectModel, model = "CCR2116-12G-4S+") => ProjectModelList.
 
 afterEach(() => ProjectModelList.clear());
 
-test("the ports of a model are in the sequence of its classes, and each class starts at 1", () => {
+test("the ports of a model are in the sequence of its classes, with the numbers of the device", () => {
     const ports = portsOf("fortios", "FG-3700D");
 
     expect(ports).toHaveLength(34);
-    expect(ports.slice(0, 5)).toEqual(["40g-1", "40g-2", "40g-3", "40g-4", "10g-1"]);
-    expect(ports.slice(-3)).toEqual(["10g-28", "1g-1", "1g-2"]);
+    expect(ports.slice(0, 5)).toEqual(["40g-1", "40g-2", "40g-3", "40g-4", "10g-5"]);
+    expect(ports.slice(-3)).toEqual(["10g-32", "1g-1", "1g-2"]);
 });
 
-test("the port name of the platform includes the offset of the class", () => {
+test("the port name of the platform has the number of the port", () => {
     expect(spell("fortios", "FG-3700D", "40g-2")).toBe("port2");
-    expect(spell("fortios", "FG-3700D", "10g-2")).toBe("port6");
+    expect(spell("fortios", "FG-3700D", "10g-6")).toBe("port6");
     expect(spell("fortios", "FG-3700D", "1g-2")).toBe("mgmt2");
 });
 
@@ -49,6 +49,14 @@ test("a model of the project has its ports, their names on the device, and its s
     expect(modelsOf("eos")).not.toContain("CCR2116-12G-4S+");
 });
 
+test("a model of the project can start at a different number", () => {
+    expect(add({ ports: { "10g": { from: 0, to: 47 } }, spelling: { "10g": "sfp{n}" } }, "LAB-48")).toEqual([]);
+
+    expect(portsOf("routeros", "LAB-48")).toHaveLength(48);
+    expect(isPort("routeros", "LAB-48", "10g-48")).toBe(false);
+    expect(spell("routeros", "LAB-48", "10g-0")).toBe("sfp0");
+});
+
 test("two networks of a project can have the same model only with the same data", () => {
     expect(add(CCR2116)).toEqual([]);
     expect(add({ ...CCR2116 })).toEqual([]);
@@ -68,8 +76,12 @@ test("each problem in a model gives its correction", () => {
         ": Write ports, with the number of ports in each class, and spelling, with their names on the device.",
     ]);
     expect(problems({ ports: { "1g": 0 }, spelling: { "1g": "ether{n}" } })).toEqual([
-        ".ports.1g 0: Write the number of ports, 1 or more.",
+        ".ports.1g 0: Write the number of ports, 1 or more, or the first and the last number, such as { from: 0, to: 47 }.",
     ]);
+    for (const range of [{ from: 5, to: 4 }, { from: -1, to: 4 }, { from: 0.5, to: 4 }, { from: 0 }])
+        expect(problems({ ports: { "1g": range }, spelling: { "1g": "ether{n}" } })).toEqual([
+            `.ports.1g ${JSON.stringify(range)}: Write the number of ports, 1 or more, or the first and the last number, such as { from: 0, to: 47 }.`,
+        ]);
     expect(problems({ ports: { "1g": 5, sfp: 1 }, spelling: { "1g": "ether{n}" } })).toEqual([
         ".ports.sfp: spelling does not have this class. Write the port name of the platform there.",
     ]);
@@ -77,7 +89,7 @@ test("each problem in a model gives its correction", () => {
         ".spelling.sfp: ports does not have this class. Add it to ports, or remove it here.",
     ]);
     expect(problems({ ports: { "1g": 5 }, spelling: { "1g": "ether" } })).toEqual([
-        ".spelling.1g: The name must have {n}, the position of the port. An example is ether{n}.",
+        ".spelling.1g: The name must have {n}, the number of the port. An example is ether{n}.",
     ]);
     expect(problems({ ports: { "1g": 5, dmz: 1 }, spelling: { "1g": "port{n}", dmz: "dmz" } })).toEqual([]);
     ProjectModelList.clear();

@@ -65,7 +65,7 @@ test("RouterOS changes a flag, unsets a default cost before the area gets the de
 
 test("Junos writes the area type and the timers and key of the interface, and the plan against the printed config is empty", () => {
     const junos = Platforms.get("junos");
-    const device = withOspf("platforms--example-aggregation-switch", abr("10g-48", "loopback"));
+    const device = withOspf("platforms--example-aggregation-switch", abr("10g-47", "loopback"));
     const desired = junos.render(device);
 
     for (const statement of [
@@ -92,8 +92,8 @@ test("Junos writes the area type and the timers and key of the interface, and th
 test("Junos and FortiOS reject HMAC-SHA, and FortiOS and VRP reject a key ID of 0", () => {
     const sha = (fixture: string, backbone: string, other: string) => withOspf(fixture, abr(backbone, other, "hmac-sha-256"));
 
-    expect(Platforms.get("junos").unsupported(sha("platforms--example-aggregation-switch", "10g-48", "loopback"))).toContain(
-        "routing.ospf.areas.0.0.0.0.interfaces.10g-48.authentication.algorithm hmac-sha-256: Junos 21 signs OSPF only with md5. Write md5."
+    expect(Platforms.get("junos").unsupported(sha("platforms--example-aggregation-switch", "10g-47", "loopback"))).toContain(
+        "routing.ospf.areas.0.0.0.0.interfaces.10g-47.authentication.algorithm hmac-sha-256: Junos 21 signs OSPF only with md5. Write md5."
     );
     expect(Platforms.get("fortios").unsupported(sha("platforms--example-firewall", "management", "loopback"))).toContain(
         "routing.ospf.areas.0.0.0.0.interfaces.management.authentication.algorithm hmac-sha-256: FortiOS 6.2 has only md5 for OSPF. Write md5."

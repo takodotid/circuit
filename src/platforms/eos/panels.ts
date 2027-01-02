@@ -13,7 +13,7 @@ export const panels: Record<string, PanelSpec> = {
             color: "#90958f",
             logo: { image: LOGOS.arista, x: 2.9, y: 1.9, w: 20.2, color: "#2b2e33" },
             sockets: [
-                { speed: "10g", label: "{n+32}", from: 1, to: 2, cage: "sfp", x: 9.9, w: 14.1, h: 9, step: 0, rows: [10.4, 25.8] },
+                { speed: "10g", label: "{n}", from: 33, to: 34, cage: "sfp", x: 9.9, w: 14.1, h: 9, step: 0, rows: [10.4, 25.8] },
                 ...Array.from({ length: 8 }, (_, block) => ({
                     speed: "100g",
                     label: "{n}",

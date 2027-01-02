@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PortNumbering } from "../../src/cli/port-numbering";
 import { SyncCommand } from "../../src/cli/sync";
 import type { SyncAnswers } from "../../src/cli/sync";
 import type { SyncPlan, SyncTarget } from "../../src/integrations/sync";
@@ -134,16 +135,17 @@ export default as64500.device({
     model: "FG-3700D",
     connection: { host: "10.0.0.1", user: "netops" },
     system: { users: { netops: { role: "admin", password: secret("FW_01_NETOPS_PASSWORD") } } },
-    interfaces: { ethernet: { "10g-1": { description: "Upstream", addresses: ["203.0.113.2/30"] } } },
+    interfaces: { ethernet: { "10g-5": { description: "Upstream", addresses: ["203.0.113.2/30"] } } },
     firewall: {
         flood_limits: [
-            { if: { in_interface: "10g-1", dst: "198.51.100.0/24" }, limits: { tcp_syn: { pps: 2000, then: "syn_proxy" } } },
+            { if: { in_interface: "10g-5", dst: "198.51.100.0/24" }, limits: { tcp_syn: { pps: 2000, then: "syn_proxy" } } },
         ],
     },
     monitoring: { snmp: { community: secret("FW_01_SNMP_COMMUNITY") } },
 });
 `
     );
+    PortNumbering.record(root);
     const untested = "firewall.flood_limits[0].limits.tcp_syn.then syn_proxy is not tested on a real device.";
 
     const validate = circuit("validate");

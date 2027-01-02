@@ -19,6 +19,7 @@ import { ConsoleScript, SerialConsole } from "../transport/console";
 import type { ConsoleSession } from "../transport/console";
 import { PathCheck } from "../transport/path-check";
 import { AdapterIssue } from "./adapter-issue";
+import { PortNumbering } from "./port-numbering";
 import { Communities } from "./communities";
 import type { CommunityFormat } from "./communities";
 import { Remember } from "./remember";
@@ -77,6 +78,7 @@ export class ProjectCommands {
         const root = ProjectCommands.findOrFail();
 
         Setup.prepare(root);
+        await PortNumbering.ready(root);
         Secrets.useRoot(root);
         Ui.filterOutput((text) => Secrets.scrub(text));
 

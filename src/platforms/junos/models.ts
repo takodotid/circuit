@@ -1,6 +1,6 @@
 export const models = {
     "QFX5100-48S-6Q": {
-        ports: { "40g": 6, "10g": 48, "1g": 2 },
-        spelling: { "40g": "et-0/0/{n+47}", "10g": "xe-0/0/{n-1}", "1g": "em{n-1}" },
+        ports: { "40g": { from: 48, to: 53 }, "10g": { from: 0, to: 47 }, "1g": { from: 0, to: 1 } },
+        spelling: { "40g": "et-0/0/{n}", "10g": "xe-0/0/{n}", "1g": "em{n}" },
     },
 } as const;

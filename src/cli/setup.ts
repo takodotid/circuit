@@ -7,6 +7,7 @@ import { GitHooks } from "./git-hooks";
 import { Ui } from "./ui";
 import { Format } from "./format";
 import { VERSION } from "./version";
+import { PortNumbering } from "./port-numbering";
 import { Versions } from "./versions";
 
 export type ProjectSetup = {
@@ -31,6 +32,7 @@ export class Setup {
 Circuit writes all files in this folder. Do not change them manually. Change the other files of the project, or use the commands below.
 
 - \`version\`: the version of Circuit that this project runs. To change it, use \`circuit update\`. A full install does not have this file, because \`package.json\` sets the version.
+- \`port-numbers\`: the record that the port names have the numbers of the real devices. Commit this file.
 - \`secrets\`: the encrypted secrets of the project. Commit this file. To change a secret, use \`circuit secrets\`.
 - \`types/\`: the types that your editor reads. Each update of Circuit writes them again. A full install does not have this folder, because the package in \`node_modules\` has the types.
 - \`hooks/\`: the git hook that checks each commit. The hook stops a commit if a secret is not encrypted, or if \`circuit validate\` finds an error.
@@ -171,6 +173,7 @@ export const as${setup.asn} = circuit({
             writeFileSync(join(root, ".gitignore"), Setup.GITIGNORE);
             writeFileSync(join(root, "tsconfig.json"), setup.kind === "full" ? EditorTypes.TSCONFIG_FULL : EditorTypes.TSCONFIG);
             Setup.writeEditor(root);
+            PortNumbering.record(root);
             if (setup.kind === "simple") Versions.pin(root, VERSION);
             if (setup.kind === "simple") EditorTypes.write(root);
             Setup.writeNotice(root);
@@ -242,6 +245,7 @@ export const as${setup.asn} = circuit({
                     throw new Error(`\`bun install\` stopped with an error: ${(result.stderr || result.stdout).trim()}`);
             });
         }
+        await PortNumbering.ready(root, { incorrect: "accept" });
 
         Ui.done(`The project in ${root} is prepared. Run \`circuit\` in that folder.`);
     }

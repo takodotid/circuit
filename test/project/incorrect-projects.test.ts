@@ -35,7 +35,7 @@ const two = (first: string, second: string, network = circuit()) => ({
     [r2]: router("r2", second),
 });
 const link = (device: string, port: string, more = "") =>
-    `interfaces: { ethernet: { "1g-1": { link: { device: "${device}", port: "${port}"${more} } } } },`;
+    `interfaces: { ethernet: { "1g-2": { link: { device: "${device}", port: "${port}"${more} } } } },`;
 const vlan = (settings: string) => `switching: { vlans: { guests: { ${settings} } } },`;
 const forward = (rule: string) => `firewall: { filter: { forward: { rules: [{ ${rule} }] } } },`;
 
@@ -51,7 +51,7 @@ const cases: Case[] = [
         problem: "with a model that Circuit does not have",
         files: {
             "circuit.ts": circuit(),
-            [r1]: router("r1", 'interfaces: { ethernet: { "1g-1": {} } },').replace("RB5009UG+S+", "RB5009UG+S"),
+            [r1]: router("r1", 'interfaces: { ethernet: { "1g-2": {} } },').replace("RB5009UG+S+", "RB5009UG+S"),
         },
         lines: [
             `${r1}:3: r1: Circuit has no routeros model RB5009UG+S. The nearest name is RB5009UG+S+. To add a model, write its ports in models.routeros of circuit.ts.`,
@@ -64,7 +64,7 @@ const cases: Case[] = [
             [r1]: router("r1"),
         },
         lines: [
-            "circuit.ts:1: models.routeros.RB760iGS.spelling.1g: The name must have {n}, the position of the port. An example is ether{n}.",
+            "circuit.ts:1: models.routeros.RB760iGS.spelling.1g: The name must have {n}, the number of the port. An example is ether{n}.",
         ],
     },
     {
@@ -212,7 +212,7 @@ const cases: Case[] = [
     {
         problem: "with an interface and an interface set in one rule",
         files: one(
-            `interfaces: { ethernet: { "1g-1": {} } }, firewall: { interface_sets: { lan: ["1g-1"] }, filter: { forward: { rules: [{ if: { in_interface: "1g-1", in_interface_set: "lan" }, then: "accept" }] } } },`
+            `interfaces: { ethernet: { "1g-2": {} } }, firewall: { interface_sets: { lan: ["1g-2"] }, filter: { forward: { rules: [{ if: { in_interface: "1g-2", in_interface_set: "lan" }, then: "accept" }] } } },`
         ),
         lines: ["r1: firewall.filter.forward.rules[0].if: in_interface and in_interface_set are together. Remove one of them."],
     },
@@ -230,27 +230,27 @@ const cases: Case[] = [
     },
     {
         problem: "with a link to an unknown device",
-        files: one(link("r9", "1g-1")),
-        lines: ["sites/home/r1.ts:10: r1: interfaces.ethernet.1g-1.link: the network has no device r9."],
+        files: one(link("r9", "1g-2")),
+        lines: ["sites/home/r1.ts:10: r1: interfaces.ethernet.1g-2.link: the network has no device r9."],
     },
     {
         problem: "with a link to an unknown port",
-        files: two(link("r2", "1g-7"), ""),
-        lines: ["sites/home/r1.ts:10: r1: interfaces.ethernet.1g-1.link: r2 has no port 1g-7."],
+        files: two(link("r2", "1g-8"), ""),
+        lines: ["sites/home/r1.ts:10: r1: interfaces.ethernet.1g-2.link: r2 has no port 1g-8."],
     },
     {
         problem: "with a link in one direction",
-        files: two(link("r2", "1g-1"), 'interfaces: { ethernet: { "1g-1": {} } },'),
+        files: two(link("r2", "1g-2"), 'interfaces: { ethernet: { "1g-2": {} } },'),
         lines: [
-            "sites/home/r1.ts:10: r1: interfaces.ethernet.1g-1.link: r2 1g-1 has no link to r1 1g-1. Write a link there, or correct this link.",
+            "sites/home/r1.ts:10: r1: interfaces.ethernet.1g-2.link: r2 1g-2 has no link to r1 1g-2. Write a link there, or correct this link.",
         ],
     },
     {
         problem: "with a link that has two values of through",
-        files: two(link("r2", "1g-1", ', through: "patch 1"'), link("r1", "1g-1")),
+        files: two(link("r2", "1g-2", ', through: "patch 1"'), link("r1", "1g-2")),
         lines: [
-            "sites/home/r1.ts:10: r1: interfaces.ethernet.1g-1.link: the two ends have different values of through. Write the same value at the two ends.",
-            "sites/home/r2.ts:10: r2: interfaces.ethernet.1g-1.link: the two ends have different values of through. Write the same value at the two ends.",
+            "sites/home/r1.ts:10: r1: interfaces.ethernet.1g-2.link: the two ends have different values of through. Write the same value at the two ends.",
+            "sites/home/r2.ts:10: r2: interfaces.ethernet.1g-2.link: the two ends have different values of through. Write the same value at the two ends.",
         ],
     },
     {

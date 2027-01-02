@@ -240,7 +240,7 @@ export type DhcpClient<Table extends string> = {
     default_routes?: readonly DhcpDefaultRoute<Table>[];
 };
 
-/** A port of the device. Its key is `<speed>-<position>`, such as `10g-4`. Circuit disables all ports that the device does not list. */
+/** A port of the device. Its key is `<speed>-<number>`, such as `10g-4`. Circuit disables all ports that the device does not list. */
 export type Port<
     Vlan extends string,
     Acl extends string,
@@ -685,7 +685,7 @@ export type PppoeClient<Carrier extends string, I extends string, Vrf extends st
 };
 
 /**
- * The ports and interfaces, by type. The key of each one is its name. Two interfaces cannot have the same name, and an interface cannot have the name of a port. The key of a port is `<speed>-<position>` from the model.
+ * The ports and interfaces, by type. The key of each one is its name. Two interfaces cannot have the same name, and an interface cannot have the name of a port. The key of a port is `<speed>-<number>` from the model.
  *
  * The type parameters are the names that the device declares:
  *
@@ -712,7 +712,7 @@ export type Interfaces<
     I extends string = string,
     S extends string = string,
 > = {
-    /** The ports of the device. The key is `<speed>-<position>` from the model, such as `10g-4`. Circuit disables a port that is not in the list. */
+    /** The ports of the device. The key is `<speed>-<number>` from the model, such as `10g-4`. Circuit disables a port that is not in the list. */
     ethernet?: Ethernet;
     /** The link aggregations, by name. Each member port gives this name in `in_lag`. */
     lag?: Named<L, Lag<V, F, S>>;

@@ -10,6 +10,7 @@ import { ProjectError, Project } from "../project";
 import { Derive } from "../core/derive";
 import type { Rate } from "../model";
 import { EditorTypes } from "./editor-types";
+import { PortNumbering } from "./port-numbering";
 import { Setup } from "./setup";
 import { Ui } from "./ui";
 
@@ -326,7 +327,7 @@ export class Migrate {
                 `The 0.x network has no \`site\`. Thus all devices are at \`${Migrate.DEFAULT_SITE}\`. Rename this site in \`circuit.ts\`, and rename its folder in \`sites/\`.`
             );
 
-        const devices = network.devices.map((d) => {
+        const withOldPorts = network.devices.map((d) => {
             const site = siteOf(d);
             const device = Migrate.device(d, site, (certificate, pem) => {
                 const path = `certificates/${d.name}-${certificate}.pem`;
@@ -340,6 +341,8 @@ export class Migrate {
             notes[d.name] = Migrate.deviceNotes(d);
             return { site, device };
         });
+        const hardware = withOldPorts.map(({ device }) => device);
+        const devices = withOldPorts.map(({ site, device }) => ({ site, device: PortNumbering.renumbered(device, hardware) }));
 
         const checks: Record<string, true> = {};
         let own = 0;
@@ -445,6 +448,7 @@ export class Migrate {
         writeFileSync(join(out, "tsconfig.json"), EditorTypes.TSCONFIG);
         EditorTypes.write(out);
         Setup.writeNotice(out);
+        PortNumbering.record(out);
 
         Migrate.writeSecrets(out, from);
     }

@@ -62,7 +62,7 @@ describe("the ports that a device shows", () => {
     test("a firewall without VDOMs, with a port that has no number", async () => {
         const answers = DeviceOutputs.fortios({ vdoms: "disable", ports: ["dmz", "port5", "port6"] });
         const { spec } = await read("fortios", answers);
-        expect(spec).toEqual({ ports: { "10g": 2, dmz: 1 }, spelling: { "10g": "port{n+4}", dmz: "dmz" } });
+        expect(spec).toEqual({ ports: { "10g": { from: 5, to: 6 }, dmz: 1 }, spelling: { "10g": "port{n}", dmz: "dmz" } });
         expect(sent).toEqual(["get system interface physical", "diagnose npu np6 port-list"]);
     });
 
@@ -73,8 +73,8 @@ describe("the ports that a device shows", () => {
             DeviceOutputs.eosPort("Ma1", "a-1G", "10/100/1000"),
         ];
         expect((await read("eos", DeviceOutputs.eos("4.29.7M", ports))).spec).toEqual({
-            ports: { "10g": 2, "1g": 2, management: 1 },
-            spelling: { "10g": "Ethernet{n+2}", "1g": "Ethernet{n}", management: "Management{n}" },
+            ports: { "10g": { from: 3, to: 4 }, "1g": 2, management: 1 },
+            spelling: { "10g": "Ethernet{n}", "1g": "Ethernet{n}", management: "Management{n}" },
         });
     });
 

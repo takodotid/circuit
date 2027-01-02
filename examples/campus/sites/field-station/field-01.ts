@@ -22,14 +22,14 @@ export default campus.device({
 
     interfaces: {
         ethernet: {
-            "1g-1": {
+            "1g-2": {
                 description: "library-01 ether2",
                 addresses: ["10.1.3.2/30"],
-                link: { device: "library-01", port: "1g-1" },
+                link: { device: "library-01", port: "1g-2" },
                 qos_trust: ["dscp"],
             },
-            "1g-2": { description: "Radio to the observatory and the boathouse", addresses: ["10.1.4.1/28"], scheduler: "radio" },
-            "1g-3": { description: "Carrier's line to the farm", addresses: ["10.1.5.1/29"], qos_trust: ["dscp"] },
+            "1g-3": { description: "Radio to the observatory and the boathouse", addresses: ["10.1.4.1/28"], scheduler: "radio" },
+            "1g-4": { description: "Carrier's line to the farm", addresses: ["10.1.5.1/29"], qos_trust: ["dscp"] },
         },
         loopback: { loopback: { addresses: ["10.255.0.3/32"] } },
     },
@@ -41,12 +41,12 @@ export default campus.device({
                 "0.0.0.1": {
                     type: "stub",
                     interfaces: {
-                        "1g-1": { network: "point-to-point" },
-                        "1g-2": {
+                        "1g-2": { network: "point-to-point" },
+                        "1g-3": {
                             network: "point-to-multipoint",
                             authentication: { algorithm: "hmac-sha-256", key_id: 1, key: secret("OSPF_RADIO_KEY") },
                         },
-                        "1g-3": { network: "non-broadcast", neighbors: ["10.1.5.2"], hello_interval: 30, dead_interval: 120, cost: 100 },
+                        "1g-4": { network: "non-broadcast", neighbors: ["10.1.5.2"], hello_interval: 30, dead_interval: 120, cost: 100 },
                         loopback: { passive: true },
                     },
                 },

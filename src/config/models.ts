@@ -15,9 +15,12 @@ export type ModelLimits = {
     readonly switch_port_ranges?: number;
 };
 
+/** The ports of one class: their number, if the first port of the device is 1, or the first and the last number. For example, a QFX5100 has `{ from: 0, to: 47 }`. */
+export type PortNumbers = number | { readonly from: number; readonly to: number };
+
 /** One model: the number of ports in each class, the port names of the platform, and the limits of the hardware. */
 export type ModelSpec = {
-    /** The port name of the platform for each class. `{n}` is the position in the class. `{n+4}` and `{n-1}` move the number, because some platforms count all ports together, or start at 0. A class with one port can have a name without `{n}`, such as `dmz`. */
+    /** The port name of the platform for each class. `{n}` is the number in the name of the port. `{n+4}` and `{n-1}` move the number, if the name on the platform has a different number. A class with one port can have a name without `{n}`, such as `dmz`. */
     readonly spelling: Readonly<Record<string, string>>;
     /** The limits of the hardware, if a real device had a lower limit than its datasheet shows. */
     readonly limits?: ModelLimits;
@@ -27,8 +30,8 @@ export type ModelSpec = {
     readonly switch_chip?: string;
 } & (
     | {
-          /** The number of ports in each speed class, for example `{ "10g": 48 }`. The name of a port is `<class>-<position>`, for example `10g-4`. */
-          readonly ports: Readonly<Record<string, number>>;
+          /** The ports in each speed class, with the numbers that the real device shows. `{ "10g": 48 }` is the ports 1 to 48, and `{ "10g": { from: 0, to: 47 } }` is the ports 0 to 47. The name of a port is `<class>-<number>`, for example `10g-4`. */
+          readonly ports: Readonly<Record<string, PortNumbers>>;
           readonly virtual?: never;
       }
     | {
@@ -70,6 +73,10 @@ export type Model<P extends string, Added = {}> = P extends string ? (keyof Buil
 type Upto<N extends number, A extends unknown[] = [], R = never> = A["length"] extends N
     ? R
     : Upto<N, [...A, 0], R | `${[...A, 0]["length"]}`>;
+type Between<From extends number, To extends number> = Exclude<Upto<To> | "0", Exclude<Upto<From> | "0", `${From}`>>;
+type NumbersOf<Range> = Range extends { from: infer From extends number; to: infer To extends number }
+    ? Between<From, To>
+    : Upto<Range & number>;
 type SpecOf<P extends string, M extends string, Added> = P extends string
     ? M extends keyof BuiltIn<P>
         ? BuiltIn<P>[M]
@@ -80,12 +87,12 @@ type SpecOf<P extends string, M extends string, Added> = P extends string
 type PortsOf<P extends string, M extends string, Added> = SpecOf<P, M, Added> extends { ports: infer Ports } ? Ports : never;
 type SpellingOf<P extends string, M extends string, Added> = SpecOf<P, M, Added> extends { spelling: infer Spelling } ? Spelling : never;
 
-/** A port of the model, `<class>-<position>`. For example, a model with 48 ports of 10G has `10g-1` to `10g-48`. On a virtual model, all positions are correct. */
+/** A port of the model, `<class>-<number>`, with the number that the real device shows. For example, a QFX5100 has `10g-0` to `10g-47`. On a virtual model, all numbers from 1 are correct. */
 export type PortName<P extends string, M extends string, Added = {}> =
     SpecOf<P, M, Added> extends { virtual: true }
         ? `${keyof SpellingOf<P, M, Added> & string}-${number}`
         : {
-              [S in keyof PortsOf<P, M, Added>]: `${S & string}-${Upto<PortsOf<P, M, Added>[S] & number>}`;
+              [S in keyof PortsOf<P, M, Added>]: `${S & string}-${NumbersOf<PortsOf<P, M, Added>[S]>}`;
           }[keyof PortsOf<P, M, Added>];
 
 /** The names of the models of a platform, from Circuit and from the project. */
@@ -98,13 +105,23 @@ export const modelsOf = (platform: string): string[] => [
 export const specOf = (platform: string, model: string): ModelSpec | undefined =>
     (MODELS as Record<string, Record<string, ModelSpec>>)[platform]?.[model] ?? projectModels.get(projectModelKey(platform, model));
 
+/** Circuit 1.13 and before gave the number 1 to the first port of each class. */
+export const portNumbers = { from_one: false };
+
+/** The first number of a class, and its number of ports. */
+export const rangeOf = (range: PortNumbers): { first: number; count: number } =>
+    typeof range === "number" ? { first: 1, count: range } : { first: range.from, count: range.to - range.from + 1 };
+
 /** All ports of a model, in sequence. For a virtual model, the list is empty, because the ports are the adapters of the machine. */
 export function portsOf(platform: string, model: string): string[] {
     const ports = specOf(platform, model)?.ports ?? {};
-    return Object.entries(ports).flatMap(([speed, count]) => Array.from({ length: count }, (_, i) => `${speed}-${i + 1}`));
+    return Object.entries(ports).flatMap(([speed, range]) => {
+        const { first, count } = rangeOf(range);
+        return Array.from({ length: count }, (_, index) => `${speed}-${index + (portNumbers.from_one ? 1 : first)}`);
+    });
 }
 
-/** True if the model has a port with this name. On a virtual model, all positions of a known class are correct. */
+/** True if the model has a port with this name. On a virtual model, all numbers from 1 of a known class are correct. */
 export function isPort(platform: string, model: string, port: string): boolean {
     const spec = specOf(platform, model);
     if (!spec?.virtual) return portsOf(platform, model).includes(port);
@@ -113,15 +130,19 @@ export function isPort(platform: string, model: string, port: string): boolean {
     return kind !== undefined && kind in spec.spelling;
 }
 
-/** Puts the position of a port in a pattern. For example, `{n-1}` gives `0` for position 1. */
-export const atPosition = (pattern: string, position: number): string =>
-    pattern.replace(/\{n([+-]\d+)?\}/g, (_, shift: string | undefined) => String(position + Number(shift ?? 0)));
+/** Puts the number of a port in a pattern. For example, `{n-1}` gives `0` for the number 1. */
+export const withNumber = (pattern: string, number: number): string =>
+    pattern.replace(/\{n([+-]\d+)?\}/g, (_, shift: string | undefined) => String(number + Number(shift ?? 0)));
 
-/** The port name of the platform. For example, `10g-2` on an FG-3700D is `port6`. If the model has no name for the port, the result is the initial name. */
+/** The port name of the platform. For example, `10g-6` on an FG-3700D is `port6`. If the model has no name for the port, the result is the initial name. */
 export function spell(platform: string, model: string, port: string): string {
     const [kind = "", n = ""] = port.split("-");
-    const pattern = specOf(platform, model)?.spelling[kind];
-    return pattern ? atPosition(pattern, Number(n)) : port;
+    const spec = specOf(platform, model);
+    const pattern = spec?.spelling[kind];
+    if (!pattern) return port;
+
+    const moved = portNumbers.from_one ? rangeOf(spec.ports?.[kind] ?? 1).first - 1 : 0;
+    return withNumber(pattern, Number(n) + moved);
 }
 
 /** The platforms where a VLAN does not have a description. In Raisecom ROS and FortiOS, a VLAN has only a number. In EOS, a VLAN has a number and a name. */

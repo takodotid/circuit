@@ -23,9 +23,9 @@ export default as64500.device({
     interfaces: {
         ethernet: {
             "1g-1": { description: "Management", addresses: ["10.0.2.1/24"] },
-            "40g-1": { description: "core-01 et-0/0/48", addresses: ["10.0.12.2/30"], link: { device: "core-01", port: "40g-1" } },
-            "10g-1": { description: "Cogent", addresses: ["203.0.113.6/30"] },
-            "10g-2": { description: "Office internet line, behind the office router's NAT", addresses: ["192.168.10.2/24"] },
+            "40g-1": { description: "core-01 et-0/0/48", addresses: ["10.0.12.2/30"], link: { device: "core-01", port: "40g-48" } },
+            "10g-5": { description: "Cogent", addresses: ["203.0.113.6/30"] },
+            "10g-6": { description: "Office internet line, behind the office router's NAT", addresses: ["192.168.10.2/24"] },
         },
         loopback: { loopback: { addresses: ["10.255.2.1/32"] } },
         ipsec: {
@@ -137,7 +137,7 @@ export default as64500.device({
             source: [
                 {
                     description: "Branch offices to the internet",
-                    if: { src: "10.20.0.0/14", out_interface: "10g-1" },
+                    if: { src: "10.20.0.0/14", out_interface: "10g-5" },
                     then: "snat",
                     to_pool: "198.51.100.240/28",
                     port_allocation: "dynamic",
@@ -153,7 +153,7 @@ export default as64500.device({
             "dns-servers": ["198.51.100.53", "198.51.100.54"],
             "uptime-monitors": ["192.0.2.64/28", "192.0.2.96/28"],
         },
-        interface_sets: { internet: ["10g-1"] },
+        interface_sets: { internet: ["10g-5"] },
         flood_limits: [
             {
                 description: "The uptime monitors' probes",
@@ -162,12 +162,12 @@ export default as64500.device({
             },
             {
                 description: "Our DNS servers answer many queries",
-                if: { in_interface: "10g-1", dst_address_set: "dns-servers", protocol: "udp" },
+                if: { in_interface: "10g-5", dst_address_set: "dns-servers", protocol: "udp" },
                 limits: { udp: { pps: 200000, then: "drop" } },
             },
             {
                 description: "Toward each of our addresses",
-                if: { in_interface: "10g-1", dst: as64500.prefixes.ours.v4 },
+                if: { in_interface: "10g-5", dst: as64500.prefixes.ours.v4 },
                 limits: {
                     tcp_syn: { pps: 2000, then: "drop" },
                     udp: { pps: 20000, then: "drop" },
@@ -182,7 +182,7 @@ export default as64500.device({
             },
             {
                 description: "From each address on the internet",
-                if: { in_interface: "10g-1", src: "0.0.0.0/0" },
+                if: { in_interface: "10g-5", src: "0.0.0.0/0" },
                 limits: {
                     tcp_syn_from_source: { pps: 1000, then: "drop" },
                     new_udp_sessions_from_source: { per_second: 2000, then: "drop" },

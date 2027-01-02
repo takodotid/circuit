@@ -64,9 +64,9 @@ describe("the drawing of a device", () => {
             return buttons.find((button) => String(button.props["title"]).startsWith(`${name},`))!.content;
         };
 
-        expect(await labelOf("junos", "QFX5100-48S-6Q", "10g-1")).toBe("0");
-        expect(await labelOf("junos", "QFX5100-48S-6Q", "40g-1")).toBe("48");
-        expect(await labelOf("junos", "QFX5100-48S-6Q", "1g-1")).toBe("C0");
+        expect(await labelOf("junos", "QFX5100-48S-6Q", "10g-0")).toBe("0");
+        expect(await labelOf("junos", "QFX5100-48S-6Q", "40g-48")).toBe("48");
+        expect(await labelOf("junos", "QFX5100-48S-6Q", "1g-0")).toBe("C0");
         expect(await labelOf("raisecom-ros", "RAX721-C-6C48", "10g-1")).toBe("1");
     });
 

@@ -143,6 +143,23 @@ If a project uses an older version, Circuit shows a message after the output of 
 
 Circuit does not show the message in CI, or when its error output goes to a file. If the version of the project has a security problem, the command does not run until you update the project.
 
+### The port numbers of version 1.14 {#port-numbers}
+
+From version 1.14, the name of a port has the number that the real device shows. Before this version, the first port of each speed had the number 1. The names change on these models:
+
+| Model          | Before 1.14                                             | From 1.14                                                 |
+| -------------- | ------------------------------------------------------- | --------------------------------------------------------- |
+| QFX5100-48S-6Q | `10g-1` to `10g-48`, `40g-1` to `40g-6`, `1g-1`, `1g-2` | `10g-0` to `10g-47`, `40g-48` to `40g-53`, `1g-0`, `1g-1` |
+| FG-3700D       | `10g-1` to `10g-28`                                     | `10g-5` to `10g-32`                                       |
+| DCS-7060CX-32S | `10g-1`, `10g-2`                                        | `10g-33`, `10g-34`                                        |
+| RB5009UG+S+    | `1g-1` to `1g-7`                                        | `1g-2` to `1g-8`                                          |
+
+The same name can thus select a different port. If a project has one of these models, no command reads the project until you agree to the new names. Circuit shows each line, and changes the files for you. The config of each device does not change.
+
+- In CI, Circuit stops with an error. Run [`circuit renumber`](/reference/cli#renumber) on your computer, and commit the files.
+- To keep the old names, run `circuit update 1.13.1`.
+- The models that you wrote in `models` do not change.
+
 ### The app
 
 The app does not update automatically. If there is a newer version, Circuit shows a question after the output of the command:

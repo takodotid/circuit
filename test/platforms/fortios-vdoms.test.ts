@@ -31,8 +31,8 @@ const firewall: Device = {
     interfaces: {
         ethernet: {
             "1g-1": { description: "Out-of-band", addresses: ["192.0.2.4/24"] },
-            "10g-1": { description: "Upstream", addresses: ["203.0.113.2/30"] },
-            "10g-2": { description: "Tenants", addresses: ["198.51.100.1/24"] },
+            "10g-5": { description: "Upstream", addresses: ["203.0.113.2/30"] },
+            "10g-6": { description: "Tenants", addresses: ["198.51.100.1/24"] },
         },
     },
     routing: { static_routes: [{ prefix: "0.0.0.0/0", next_hop: "203.0.113.1", description: "Routed traffic out" }] },
@@ -46,12 +46,12 @@ test("the management VDOM must not be root, and must have correct interfaces and
         ...firewall,
         system: {
             ...firewall.system,
-            vdoms: { management: { name: "root", interfaces: ["1g-1"], static_routes: [{ prefix: "10.0.0.0/8", interface: "10g-1" }] } },
+            vdoms: { management: { name: "root", interfaces: ["1g-1"], static_routes: [{ prefix: "10.0.0.0/8", interface: "10g-5" }] } },
         },
     };
     expect(platform.checks(wrong).map((finding) => `${finding.level} ${finding.device}: ${finding.message}`)).toEqual([
         "error fw-01: system.vdoms.management.name: The name is root, but root is the VDOM of all the other configuration. Write a different name.",
-        "error fw-01: system.vdoms.management.static_routes 10.0.0.0/8: This route goes through 10g-1, but that interface is not in this VDOM. Write an interface of the VDOM.",
+        "error fw-01: system.vdoms.management.static_routes 10.0.0.0/8: This route goes through 10g-5, but that interface is not in this VDOM. Write an interface of the VDOM.",
     ]);
 });
 
@@ -118,7 +118,7 @@ test("the plan changes the ports of a deleted LAG only after it deletes the LAG"
     const withLag: Device = {
         ...firewall,
         interfaces: {
-            ethernet: { ...firewall.interfaces?.ethernet, "10g-3": { in_lag: "uplink" }, "10g-4": { in_lag: "uplink" } },
+            ethernet: { ...firewall.interfaces?.ethernet, "10g-7": { in_lag: "uplink" }, "10g-8": { in_lag: "uplink" } },
             lag: { uplink: { mode: "lacp", trunk_vlans: ["office"] } },
             vlan_interface: { "office-lan": { vlan: "office", addresses: ["198.51.100.129/30"] } },
         },

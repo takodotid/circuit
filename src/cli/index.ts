@@ -21,6 +21,7 @@ import type { UpdateRequest } from "./releases";
 import { SecretsAgent } from "./secrets-agent";
 import { Remember } from "./remember";
 import { Format } from "./format";
+import { PortNumbering } from "./port-numbering";
 import { Setup } from "./setup";
 import { Updates } from "./updates";
 import { Versions } from "./versions";
@@ -440,6 +441,15 @@ class Cli {
             .action(async (folder, flags) => Migrate.run(folder, { ...flags, yes: flags.yes ?? false }));
 
         program
+            .command("renumber")
+            .description("Change the port names of the project to the port numbers of the real devices.")
+            .option("--confirm", "Change the files without a question.")
+            .option("--keep", "Change no file, because each name has the number of the real device.")
+            .action(async (flags: { confirm?: true; keep?: true }) =>
+                PortNumbering.run(ProjectCommands.findOrFail(), { confirmed: flags.confirm ?? false, keep: flags.keep ?? false })
+            );
+
+        program
             .command("setup", { hidden: true })
             .description("Prepare the project in a folder, or start a new project. The installer runs this command.")
             .argument("[folder]", "The folder of the project.")
@@ -473,6 +483,7 @@ class Cli {
     private static async studio(flags: { port: number; host: string; allowHost?: string[]; open: boolean }): Promise<void> {
         const root = ProjectCommands.findOrFail();
         Setup.prepare(root);
+        await PortNumbering.ready(root);
 
         const { StudioServer } = await import("../studio/server");
         const url = await Ui.step("Start Studio", () =>

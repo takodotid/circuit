@@ -15,14 +15,14 @@ function firewall(rules: FloodLimitRule[]): Device {
         model: "FG-3700D",
         connection: { host: "127.0.0.1", user: "netops" },
         system: { users: { netops: { role: "admin", password: { secret: "EXAMPLE_NETOPS_PASSWORD" } } } },
-        interfaces: { ethernet: { "10g-1": { description: "Upstream", addresses: ["203.0.113.2/30"] } } },
+        interfaces: { ethernet: { "10g-5": { description: "Upstream", addresses: ["203.0.113.2/30"] } } },
         firewall: { flood_limits: rules },
     };
 }
 
 const TENANTS: FloodLimitRule = {
     description: "Every tenant",
-    if: { in_interface: "10g-1", dst: "198.51.100.0/24" },
+    if: { in_interface: "10g-5", dst: "198.51.100.0/24" },
     limits: {
         tcp_syn: { pps: 2000, then: "drop" },
         sessions_to_destination: { max: 50000, then: "log" },
@@ -126,7 +126,7 @@ test("a rule without addresses applies to IPv4 and IPv6, with its SYN proxy and 
     const rendered = platform.render(
         firewall([
             {
-                if: { in_interface: "10g-1" },
+                if: { in_interface: "10g-5" },
                 limits: { tcp_syn: { pps: 3000, then: "syn_proxy" }, udp: { pps: 20000, then: "drop", block_source_minutes: 65 } },
             },
         ])
@@ -142,7 +142,7 @@ test("a rule without addresses applies to IPv4 and IPv6, with its SYN proxy and 
         );
     }
     expect(
-        platform.experimental(firewall([{ if: { in_interface: "10g-1" }, limits: { tcp_syn: { pps: 3000, then: "syn_proxy" } } }]))
+        platform.experimental(firewall([{ if: { in_interface: "10g-5" }, limits: { tcp_syn: { pps: 3000, then: "syn_proxy" } } }]))
     ).toContain("firewall.flood_limits[0].limits.tcp_syn.then syn_proxy");
 });
 
@@ -182,7 +182,7 @@ test("with hardware offload, each rule gives a warning that the CPU forwards its
 });
 
 test("in a flood limit, Circuit rejects the number of a protocol that has a name", () => {
-    const device = firewall([{ if: { in_interface: "10g-1", protocol: 6 }, limits: { udp: { pps: 20000, then: "drop" } } }]);
+    const device = firewall([{ if: { in_interface: "10g-5", protocol: 6 }, limits: { udp: { pps: 20000, then: "drop" } } }]);
 
     expect(Checks.run([device], undefined).map((finding) => finding.message)).toContain(
         'firewall.flood_limits[0].if.protocol 6 is tcp. Write protocol: "tcp".'

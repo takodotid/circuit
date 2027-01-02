@@ -91,7 +91,7 @@ describe("the panels of the models", () => {
             socketOf("routeros", "CCR2216-1G-12XS-2XQ", "25g-2").y
         );
         expect(socketOf("vrp", "CE6855-48S6Q-HI", "10g-7").y).toBeLessThan(socketOf("vrp", "CE6855-48S6Q-HI", "10g-8").y);
-        expect(socketOf("fortios", "FG-3700D", "10g-1").y).toBeLessThan(socketOf("fortios", "FG-3700D", "10g-2").y);
+        expect(socketOf("fortios", "FG-3700D", "10g-5").y).toBeLessThan(socketOf("fortios", "FG-3700D", "10g-6").y);
         expect(socketOf("eos", "DCS-7060CX-32S", "100g-1").y).toBeLessThan(socketOf("eos", "DCS-7060CX-32S", "100g-2").y);
     });
 
@@ -116,8 +116,8 @@ describe("the panels of the models", () => {
     });
 
     test("the management ports of a QFX5100 are at the rear: em0 is an RJ45 socket, and em1 is an SFP cage", () => {
-        expect(socketOf("junos", "QFX5100-48S-6Q", "1g-1")).toMatchObject({ side: "Rear", cage: "rj45" });
-        expect(socketOf("junos", "QFX5100-48S-6Q", "1g-2")).toMatchObject({ side: "Rear", cage: "sfp" });
+        expect(socketOf("junos", "QFX5100-48S-6Q", "1g-0")).toMatchObject({ side: "Rear", cage: "rj45" });
+        expect(socketOf("junos", "QFX5100-48S-6Q", "1g-1")).toMatchObject({ side: "Rear", cage: "sfp" });
     });
 
     test("each side that shows a logo in its source has the logo of its vendor", () => {

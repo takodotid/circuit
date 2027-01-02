@@ -25,7 +25,7 @@ export default as64500.device({
     interfaces: {
         ethernet: {
             "10g-1": { description: "bng-01", addresses: ["198.51.100.110/30"] },
-            "1g-1": {
+            "1g-2": {
                 description: "Apartment block",
                 addresses: ["100.64.128.1/24"],
                 rate_limit: { per_prefix: { ipv4: 32, ipv6: 56, input: "20M", output: "100M" } },
@@ -38,7 +38,7 @@ export default as64500.device({
 
     services: {
         dhcp_relay: {
-            "block-a": { interface: "1g-1", servers: ["198.51.100.109"], relay_agent_information: true },
+            "block-a": { interface: "1g-2", servers: ["198.51.100.109"], relay_agent_information: true },
         },
         ipsec_remote_access: {
             technicians: {
