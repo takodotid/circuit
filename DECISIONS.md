@@ -1714,6 +1714,7 @@ If a decision states that a function is not available "at this time", a newer de
 - **337.** The two ends of a `link` have the same VLANs, with two exceptions. Each exception applies only if no traffic can go to an incorrect VLAN ([#579](https://github.com/takodotid/circuit/issues/579)):
     - One end cannot have a `native_vlan`, because its platform rejects this field there. Then the other end can have one, if no other port, LAG, or interface of its device uses this VLAN. Such a native VLAN is the setup that the check `native_vlans_are_dead_ends` requires.
     - One end is an access port, and the other end is a port with an address. The two ends send only untagged frames.
+- **338.** Studio shows a feature that is not tested on a real device as a warning, without an option. `--experimental` protects a device from an untested command, and Studio does not change a device ([#581](https://github.com/takodotid/circuit/issues/581)).
 
 ## Releases
 

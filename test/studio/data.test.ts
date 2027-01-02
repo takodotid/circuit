@@ -99,3 +99,23 @@ describe("the data of a project", () => {
         }
     });
 });
+    test("a feature that is not tested on a real device is a warning, without an option that Studio does not have", () => {
+        const firewall = device("fw-01", {
+            platform: "fortios",
+            model: "FG-3700D",
+            firewall: {
+                flood_limits: [{ if: { in_interface: "sfp-5" }, limits: { tcp_syn: { pps: 3000, then: "syn_proxy" } } }],
+            },
+        });
+        const findings = build(network("one", {}, [firewall])).findings.filter(({ message }) => message.includes("not tested"));
+
+        expect(findings).toEqual([
+            {
+                level: "warning",
+                device: "fw-01",
+                message:
+                    "firewall.flood_limits[0].limits.tcp_syn.then syn_proxy is not tested on a real device. First, test it on a lab device.",
+            },
+        ]);
+    });
+

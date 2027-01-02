@@ -77,15 +77,15 @@ The view waits while you point to a device or drag a device. To stop, press **St
 
 The tabs at the top contain tables with all the data in your files.
 
-| Tab       | Contents                                                                                                                                                       |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Devices   | All devices, with their site, platform, model, address, number of ports in the file, problems, and file. The name is a link to the page of the device.         |
-| VLANs     | All VLANs, with their devices, their gateways, and the number of access ports and trunk ports on each device.                                                  |
-| Addresses | Each address space with its segments, the available space, and the next available address. **All addresses** shows a mark on an address that occurs two times. |
-| BGP       | All sessions, the values that each session gets from its group, and the device at the other end.                                                               |
-| Cables    | All cables, with their VLANs.                                                                                                                                  |
-| Secrets   | All secrets, and the storage method of each secret. Refer to [Secrets in Studio](/guide/secrets#in-studio).                                                    |
-| Problems  | The problems that `circuit validate` finds, and each line that only one end declares. The number in the top bar is the number of these problems.               |
+| Tab       | Contents                                                                                                                                                                         |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Devices   | All devices, with their site, platform, model, address, number of ports in the file, problems, and file. The name is a link to the page of the device.                           |
+| VLANs     | All VLANs, with their devices, their gateways, and the number of access ports and trunk ports on each device.                                                                    |
+| Addresses | Each address space with its segments, the available space, and the next available address. **All addresses** shows a mark on an address that occurs two times.                   |
+| BGP       | All sessions, the values that each session gets from its group, and the device at the other end.                                                                                 |
+| Cables    | All cables, with their VLANs.                                                                                                                                                    |
+| Secrets   | All secrets, and the storage method of each secret. Refer to [Secrets in Studio](/guide/secrets#in-studio).                                                                      |
+| Problems  | The problems that `circuit validate` finds, and each line that only one end declares. The number in the top bar is the number of these problems. A feature with 🧪 is a warning. |
 
 **Save as CSV** at the top of a table saves the table for a spreadsheet.
 

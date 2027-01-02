@@ -39,7 +39,9 @@ export class StudioDataReader {
         const devices = read.networks.flatMap((network) => Object.values(network.devices));
         const findings: Finding[] = [
             ...read.warnings.map((warning) => ({ level: "warning" as const, ...warning })),
-            ...read.networks.flatMap((network) => Checks.run(Object.values(network.devices), network.settings.checks)),
+            ...read.networks.flatMap((network) =>
+                Checks.run(Object.values(network.devices), network.settings.checks, { experimental: "show" })
+            ),
         ];
 
         return {
