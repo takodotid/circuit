@@ -213,7 +213,7 @@ export type Switched<Vlan extends string> = {
 };
 
 /**
- * The far end of a cable: a different device of the project, and its port. The VLAN settings of the two ends must agree, and the far end must have a link back to this port.
+ * The far end of a cable: a different device of the project, and its port. The VLAN settings of the two ends must agree, and the far end must have a link back to this port. Two differences are permitted. An access port can go to a port with an address. If the far end cannot have a `native_vlan`, such as on FortiOS, this end can have one that no other port, LAG, or interface of the device uses.
  *
  * Write the far end in the `description` of the port, as `<far device> <far port as that device prints it>`, such as `fw-01 port6`. Circuit shows a warning if they are different, but it does not write the description for you.
  */
