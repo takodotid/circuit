@@ -58,6 +58,18 @@ describe("the drawing of a device", () => {
         });
     }
 
+    test("a socket shows its label on the device, and a port without a known socket shows the number of its name", async () => {
+        const labelOf = async (platform: string, model: string, name: string) => {
+            const buttons = (await draw(platform, model)).all("button");
+            return buttons.find((button) => String(button.props["title"]).startsWith(`${name},`))!.content;
+        };
+
+        expect(await labelOf("junos", "QFX5100-48S-6Q", "10g-1")).toBe("0");
+        expect(await labelOf("junos", "QFX5100-48S-6Q", "40g-1")).toBe("48");
+        expect(await labelOf("junos", "QFX5100-48S-6Q", "1g-1")).toBe("C0");
+        expect(await labelOf("raisecom-ros", "RAX721-C-6C48", "10g-1")).toBe("1");
+    });
+
     test("a port shows its use", async () => {
         const model = "CE6855-48S6Q-HI";
         const drawn = await draw("vrp", model, {

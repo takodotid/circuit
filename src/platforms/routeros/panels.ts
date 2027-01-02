@@ -14,9 +14,9 @@ export const panels: Record<string, PanelSpec> = {
             color: "#cbcacb",
             logo: { image: LOGOS.mikrotik_before_2022, x: 409.3, y: 9.3, w: 31, color: "#121212" },
             sockets: [
-                { speed: "100g", from: 1, to: 2, cage: "qsfp", x: 14.3, w: 20, h: 9.6, step: 25.9, rows: [25.6] },
-                { speed: "25g", from: 1, to: 12, cage: "sfp", x: 71.5, w: 15.5, h: 8.7, step: 21.25, rows: [26.4, 11] },
-                { speed: "1g", from: 1, to: 1, cage: "rj45", x: 204.6, w: 16, h: 10, step: 0, rows: [25.2] },
+                { speed: "100g", label: "{n}", from: 1, to: 2, cage: "qsfp", x: 14.3, w: 20, h: 9.6, step: 25.9, rows: [25.6] },
+                { speed: "25g", label: "{n}", from: 1, to: 12, cage: "sfp", x: 71.5, w: 15.5, h: 8.7, step: 21.25, rows: [26.4, 11] },
+                { speed: "1g", label: "MGMT", from: 1, to: 1, cage: "rj45", x: 204.6, w: 16, h: 10, step: 0, rows: [25.2] },
             ],
             parts: [
                 { kind: "vent", x: 3, y: 3.4, w: 437, h: 5.4 },
@@ -39,10 +39,10 @@ export const panels: Record<string, PanelSpec> = {
             height: 21.5,
             color: "#2a2927",
             sockets: [
-                { speed: "10g", from: 1, to: 1, cage: "sfp", x: 35.9, w: 16.2, h: 11, step: 0, rows: [3.3] },
-                { speed: "2.5g", from: 1, to: 1, cage: "rj45", x: 72.7, w: 14.3, h: 12.8, step: 0, rows: [0.6] },
-                { speed: "1g", from: 1, to: 3, cage: "rj45", x: 88.7, w: 14.3, h: 12.8, step: 16, rows: [0.6] },
-                { speed: "1g", from: 4, to: 7, cage: "rj45", x: 139.1, w: 14.3, h: 12.8, step: 16, rows: [0.6] },
+                { speed: "10g", label: "SFP+", from: 1, to: 1, cage: "sfp", x: 35.9, w: 16.2, h: 11, step: 0, rows: [3.3] },
+                { speed: "2.5g", label: "2.5G", from: 1, to: 1, cage: "rj45", x: 72.7, w: 14.3, h: 12.8, step: 0, rows: [0.6] },
+                { speed: "1g", label: "{n+1}", from: 1, to: 3, cage: "rj45", x: 88.7, w: 14.3, h: 12.8, step: 16, rows: [0.6] },
+                { speed: "1g", label: "{n+1}", from: 4, to: 7, cage: "rj45", x: 139.1, w: 14.3, h: 12.8, step: 16, rows: [0.6] },
             ],
             parts: [
                 { kind: "plate", x: 13.5, y: 0, w: 193.3, h: 18 },

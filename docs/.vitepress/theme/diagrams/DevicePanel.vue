@@ -11,6 +11,7 @@ const props = defineProps<{ platform: string; model: string }>();
 const RACK_WIDTH = 443;
 const NAMES_HEIGHT = 13;
 const LETTER_WIDTH = 4;
+const LONGEST_NUMBER = 2;
 
 const panel = computed(() => PANELS[props.platform]?.[props.model]);
 
@@ -60,7 +61,13 @@ const numbered = computed(() => sides.value.some((side) => side.numbers.length))
                 <g v-for="place in side.numbers" :key="place.port">
                     <title>{{ place.port }}, {{ spell(platform, model, place.port!) }}</title>
                     <rect class="hit" :x="place.x" :y="place.y" :width="place.w" :height="place.h" />
-                    <text class="number" :x="place.x + place.w / 2" :y="place.y + place.h / 2">{{ place.position }}</text>
+                    <text
+                        :class="['number', { long: place.label!.length > LONGEST_NUMBER }]"
+                        :x="place.x + place.w / 2"
+                        :y="place.y + place.h / 2"
+                    >
+                        {{ place.label }}
+                    </text>
                 </g>
                 <g v-for="span in side.spans" :key="span.speed">
                     <path class="span" :d="`M${span.x} ${side.face.height + 3}h${span.w}`" />
@@ -69,8 +76,8 @@ const numbered = computed(() => sides.value.some((side) => side.numbers.length))
             </svg>
         </div>
         <figcaption v-if="numbered">
-            The drawing is to scale. The number in a socket is the number in the port's name in Circuit. Point to a socket to see its two
-            names: in Circuit, and on the device.
+            The drawing is to scale. The number in a socket is the number on the real device. The names below the drawing are the names in
+            Circuit. Point to a socket to see the two names of its port.
         </figcaption>
         <figcaption v-else>
             The drawing is to scale. No source shows which port each socket is. Thus the sockets have no numbers.
@@ -122,6 +129,10 @@ text {
 
 .number {
     fill: #ffffff;
+}
+
+.long {
+    font-size: 4px;
 }
 
 .name {

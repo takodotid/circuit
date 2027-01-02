@@ -21,6 +21,7 @@ description: Add a device to Circuit - a new operating system (a platform adapte
 1. Add the model to `src/platforms/<platform>/models.ts`. Copy the shape of a model that is there. If a real device showed a limit below the limit of the datasheet, add it to `limits`.
 2. Run `bun run typecheck`. If a device uses a port that the model does not have, the editor must show an error.
 3. Add its panel to `src/platforms/<platform>/panels.ts`: its dimensions and the position of each socket, in millimeters. Add the color of the metal in the photo. If the side has a logo, add the logo and its position. The vendor files are in `src/platforms/logos.ts`.
+    - Write the text that the device shows at each socket in `label`, such as `{n-1}` if the first port is 0. Do not copy it from the port name in Circuit.
     - Get them from the hardware guide, the drawings, or the photos of the vendor. Add the URL of each source to `sources`.
     - If no source shows a dimension or a port number, do not add it, and tell the owner.
 4. Run `bun test test/platforms/panels.test.ts`. Then compare the drawing in Studio with the photo.

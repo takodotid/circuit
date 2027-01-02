@@ -1,11 +1,19 @@
+import { atPosition } from "../config/models";
 import { Colors } from "./colors";
 import type { Color } from "./colors";
 import type { Logo } from "./logos";
 
 type Rect = { x: number; y: number; w: number; h: number };
 
-export type Sockets = {
-    speed?: string;
+type Ports =
+    | {
+          speed: string;
+          /** The text that the device shows at each socket, where `{n}` is the position in the speed class. */
+          label: string;
+      }
+    | { speed?: never; label?: never };
+
+export type Sockets = Ports & {
     from: number;
     to: number;
     cage: "rj45" | "sfp" | "qsfp";
@@ -37,7 +45,7 @@ export type PanelSpec = { sources: string[]; lid?: Color; front: Face; rear?: Fa
 
 export type Shape = { path: string; color: Color; transform?: string };
 
-export type Place = Rect & { cage: Sockets["cage"]; port?: string; position?: number };
+export type Place = Rect & { cage: Sockets["cage"]; port?: string; position?: number; label?: string };
 
 export class Panel {
     static readonly CAGE: Color = "#b4bac4";
@@ -56,14 +64,14 @@ export class Panel {
     }
 
     static places(face: Face): Place[] {
-        return face.sockets.flatMap(({ speed, from, to, cage, x, w, h, step, rows }) =>
+        return face.sockets.flatMap(({ speed, label, from, to, cage, x, w, h, step, rows }) =>
             Array.from({ length: to - from + 1 }, (_, index) => ({
                 x: x + Math.floor(index / rows.length) * step,
                 y: rows[index % rows.length]!,
                 w,
                 h,
                 cage,
-                ...(speed ? { port: `${speed}-${from + index}`, position: from + index } : {}),
+                ...(speed ? { port: `${speed}-${from + index}`, position: from + index, label: atPosition(label, from + index) } : {}),
             }))
         );
     }

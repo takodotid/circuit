@@ -95,6 +95,26 @@ describe("the panels of the models", () => {
         expect(socketOf("eos", "DCS-7060CX-32S", "100g-1").y).toBeLessThan(socketOf("eos", "DCS-7060CX-32S", "100g-2").y);
     });
 
+    test("each socket has the number or the word that the real device shows", () => {
+        const labelsOf = (platform: string, model: string) => {
+            const labels = new Map<string, string[]>();
+            const places = Panel.sides(PANELS[platform]![model]!).flatMap(({ face }) => Panel.places(face));
+            for (const { port, label } of places) {
+                const speed = port!.split("-")[0]!;
+                labels.set(speed, [...(labels.get(speed) ?? []), label!]);
+            }
+            return Object.fromEntries(labels);
+        };
+        const range = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, index) => String(first + index));
+
+        expect(labelsOf("junos", "QFX5100-48S-6Q")).toEqual({ "10g": range(0, 47), "40g": range(48, 53), "1g": ["C0", "C1"] });
+        expect(labelsOf("fortios", "FG-3700D")).toEqual({ "1g": ["MGMT 1", "MGMT 2"], "40g": range(1, 4), "10g": range(5, 32) });
+        expect(labelsOf("eos", "DCS-7060CX-32S")).toEqual({ "10g": ["33", "34"], "100g": range(1, 32), "1g": ["MGMT"] });
+        expect(labelsOf("vrp", "CE6855-48S6Q-HI")).toEqual({ "10g": range(1, 48), "40g": range(1, 6) });
+        expect(labelsOf("routeros", "CCR2216-1G-12XS-2XQ")).toEqual({ "100g": ["1", "2"], "25g": range(1, 12), "1g": ["MGMT"] });
+        expect(labelsOf("routeros", "RB5009UG+S+")).toEqual({ "10g": ["SFP+"], "2.5g": ["2.5G"], "1g": range(2, 8) });
+    });
+
     test("the management ports of a QFX5100 are at the rear: em0 is an RJ45 socket, and em1 is an SFP cage", () => {
         expect(socketOf("junos", "QFX5100-48S-6Q", "1g-1")).toMatchObject({ side: "Rear", cage: "rj45" });
         expect(socketOf("junos", "QFX5100-48S-6Q", "1g-2")).toMatchObject({ side: "Rear", cage: "sfp" });
@@ -148,7 +168,7 @@ describe("the panels of the models", () => {
     });
 
     test("the holes of the sockets are one path, and a hole can be smaller than its socket", () => {
-        const sockets: Sockets[] = [{ speed: "10g", from: 1, to: 2, cage: "sfp", x: 10, w: 14, h: 9, step: 20, rows: [5] }];
+        const sockets: Sockets[] = [{ speed: "10g", label: "{n}", from: 1, to: 2, cage: "sfp", x: 10, w: 14, h: 9, step: 20, rows: [5] }];
         const face: Face = { width: 100, height: 44, color: "#ffffff", sockets, parts: [] };
         expect(Panel.holes(face, 0)).toBe("M10 5h14v9h-14zM30 5h14v9h-14z");
         expect(Panel.holes(face, 0.5)).toBe("M10.5 5.5h13v8h-13zM30.5 5.5h13v8h-13z");

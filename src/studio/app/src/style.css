@@ -1009,6 +1009,11 @@ pre.code {
     color: var(--muted);
 }
 
+.faceplate .chassis .port.word {
+    font-size: 8px;
+    line-height: 1;
+}
+
 .faceplate .chassis .port::before {
     content: "";
     position: absolute;
@@ -1085,6 +1090,7 @@ pre.code {
     background: var(--ok);
 }
 
+.printed,
 .trademark {
     margin: 0 0 12px;
     color: var(--muted);
