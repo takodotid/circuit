@@ -229,7 +229,7 @@ export class EosRender {
             const mode = this.device.interfaces!.lag![settings.in_lag]!.mode === "static" ? "on" : "active";
             return [...lines, `channel-group ${Derive.lagIds(this.device).get(settings.in_lag)} mode ${mode}`];
         }
-        if (EosNames.isManagement(port)) return [...lines, ...this.routed(port, settings, true)];
+        if (EosNames.isManagement(this.device, port)) return [...lines, ...this.routed(port, settings, true)];
         return [...lines, ...this.carries(port, settings)];
     }
 
@@ -331,7 +331,9 @@ export class EosRender {
 
     private routing(): void {
         const routes = this.device.routing?.static_routes ?? [];
-        const holders = Derive.holders(this.device).filter(({ kind, name }) => !(kind === "ethernet" && EosNames.isManagement(name)));
+        const holders = Derive.holders(this.device).filter(
+            ({ kind, name }) => !(kind === "ethernet" && EosNames.isManagement(this.device, name))
+        );
 
         for (const vrf of [undefined, ...Object.keys(this.device.routing?.vrfs ?? {})]) {
             const table = vrf === undefined ? "" : ` vrf ${vrf}`;

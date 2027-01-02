@@ -91,8 +91,8 @@ test("a 0.x message has the paths and field names of v1", () => {
         interfaces: { loopback: { lo: {} }, lag: { uplink: {} } },
     } as Device;
 
-    expect(inV1("ports.10g-1.acl, ports are switched; use a VLAN interface", device)).toBe(
-        "interfaces.ethernet.10g-1.ingress_acl, ports are switched; use a VLAN interface"
+    expect(inV1("ports.sfp-1.acl, ports are switched; use a VLAN interface", device)).toBe(
+        "interfaces.ethernet.sfp-1.ingress_acl, ports are switched; use a VLAN interface"
     );
     expect(inV1("interfaces.lo, a loopback", device)).toBe("interfaces.loopback.lo, a loopback");
     expect(inV1("interfaces.uplink.ethertypes, on a LAG is not tested", device)).toBe(

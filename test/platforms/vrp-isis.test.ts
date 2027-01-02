@@ -191,13 +191,13 @@ test("VRP rejects an unknown algorithm, a key for each level on a point-to-point
             1: { authentication: { algorithm: "hmac-sha-256", key_id: 1, key: { secret: "ISIS_L1_KEY" } } },
             2: { authentication: { algorithm: "hmac-md5", key: { secret: "ISIS_L2_KEY" } } },
         },
-        interfaces: { mgmt: { network: "point-to-point" }, "10g-2": {} },
+        interfaces: { mgmt: { network: "point-to-point" }, "sfp-2": {} },
     };
 
     expect(vrp.unsupported(routed(refused))).toEqual([
         "routing.isis.authentication.algorithm hmac-sha-1: The switch signs IS-IS only with hmac-md5 or hmac-sha-256. Write one of these.",
         "routing.isis.interfaces.mgmt.network point-to-point with a key for each level: The switch sends one hello there for the two levels, and signs it with one key. Write routing.isis.authentication.",
-        "routing.isis.interfaces.10g-2: On VRP, Circuit writes IS-IS only on a VLAN interface or a routed port. Write one of these.",
+        "routing.isis.interfaces.sfp-2: On VRP, Circuit writes IS-IS only on a VLAN interface or a routed port. Write one of these.",
     ]);
 });
 
@@ -240,7 +240,7 @@ test("RouterOS rejects a leak between levels, and FortiOS has it as an experimen
     expect(Platforms.get("routeros").unsupported(withLeak("platforms--example-router", "uplink"))).toContain(
         "routing.isis.level2_to_level1: RouterOS 7.24 leaks all level 2 routes into level 1, and l1.out-filter-chain does not stop them. Remove level2_to_level1."
     );
-    const fortios = withLeak("platforms--example-firewall", "10g-2");
+    const fortios = withLeak("platforms--example-firewall", "sfp-2");
     expect(
         Platforms.get("fortios")
             .unsupported(fortios)

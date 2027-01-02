@@ -21,7 +21,7 @@ const routed: Device = {
     switching: { ...coreSwitch.switching, vlans: { ...coreSwitch.switching?.vlans, test: { id: 3999 } } },
     interfaces: {
         ...coreSwitch.interfaces,
-        ethernet: { ...coreSwitch.interfaces?.ethernet, "10g-24": { description: "circuit test", addresses: ["198.51.100.1/30"] } },
+        ethernet: { ...coreSwitch.interfaces?.ethernet, "sfp-24": { description: "circuit test", addresses: ["198.51.100.1/30"] } },
         vlan_interface: { ...coreSwitch.interfaces?.vlan_interface, test: { vlan: "test", addresses: ["192.0.2.129/25"] } },
         loopback: { main: { addresses: ["203.0.113.1/32"] } },
     },
@@ -29,7 +29,7 @@ const routed: Device = {
         ...coreSwitch.routing,
         static_routes: [
             ...(coreSwitch.routing?.static_routes ?? []),
-            { prefix: "203.0.113.128/25", next_hop: "198.51.100.2", interface: "10g-24" },
+            { prefix: "203.0.113.128/25", next_hop: "198.51.100.2", interface: "sfp-24" },
             { prefix: "203.0.113.64/26", next_hop: "192.0.2.130", interface: "test" },
         ],
     },
@@ -97,7 +97,7 @@ const inVrf: Device = {
         ...routed.interfaces,
         ethernet: {
             ...routed.interfaces?.ethernet,
-            "10g-24": { description: "circuit test", vrf: "test", addresses: ["198.51.100.1/30"] },
+            "sfp-24": { description: "circuit test", vrf: "test", addresses: ["198.51.100.1/30"] },
         },
         vlan_interface: {
             ...routed.interfaces?.vlan_interface,
@@ -170,7 +170,7 @@ const checked: Device = {
         ...routed.interfaces,
         ethernet: {
             ...routed.interfaces?.ethernet,
-            "10g-24": { description: "circuit test", addresses: ["198.51.100.1/30"], urpf: { ipv4: "loose" } },
+            "sfp-24": { description: "circuit test", addresses: ["198.51.100.1/30"], urpf: { ipv4: "loose" } },
         },
         vlan_interface: {
             ...routed.interfaces?.vlan_interface,
@@ -192,7 +192,7 @@ ip urpf strict
 
 test("uRPF is for IPv4 on a routed port and a VLAN interface, and Circuit removes it with its keyword", () => {
     expect(platform.unsupported(checked)).toEqual([]);
-    expect(platform.experimental!(checked)).toEqual(["interfaces.ethernet.10g-24.urpf.ipv4", "interfaces.vlan_interface.test.urpf.ipv4"]);
+    expect(platform.experimental!(checked)).toEqual(["interfaces.ethernet.sfp-24.urpf.ipv4", "interfaces.vlan_interface.test.urpf.ipv4"]);
     const headers = ["interface tengigabitethernet 1/3/24", "interface vlan 3999"];
     expect(sent(blocks(platform.render(checked), headers), PRINTED_URPF)).toEqual([]);
     expect(sent(blocks(platform.render(routed), headers), PRINTED_URPF)).toEqual([
@@ -220,7 +220,7 @@ const withOspf: Device = {
         ...routed.interfaces,
         ethernet: {
             ...routed.interfaces?.ethernet,
-            "10g-24": { description: "circuit test", addresses: ["198.51.100.1/30"], urpf: { ipv4: "loose" } },
+            "sfp-24": { description: "circuit test", addresses: ["198.51.100.1/30"], urpf: { ipv4: "loose" } },
         },
         vlan_interface: {
             ...routed.interfaces?.vlan_interface,
@@ -235,7 +235,7 @@ const withOspf: Device = {
             areas: {
                 "0.0.0.0": {
                     interfaces: {
-                        "10g-24": { network: "point-to-point", hello_interval: 5, dead_interval: 20, cost: 100, bfd: true },
+                        "sfp-24": { network: "point-to-point", hello_interval: 5, dead_interval: 20, cost: 100, bfd: true },
                         main: {},
                     },
                 },
@@ -313,10 +313,10 @@ test("the configuration of OSPF and uRPF agrees with the output of the switch", 
     expect(blocks(rendered, ["interface vlan 3998"])).not.toContain("interval");
 
     expect(platform.experimental!(withOspf)).toEqual([
-        "interfaces.ethernet.10g-24.urpf.ipv4",
+        "interfaces.ethernet.sfp-24.urpf.ipv4",
         "interfaces.vlan_interface.test.urpf.ipv4",
-        "routing.ospf.areas.0.0.0.0.interfaces.10g-24.hello_interval",
-        "routing.ospf.areas.0.0.0.0.interfaces.10g-24.dead_interval",
+        "routing.ospf.areas.0.0.0.0.interfaces.sfp-24.hello_interval",
+        "routing.ospf.areas.0.0.0.0.interfaces.sfp-24.dead_interval",
         "routing.ospf.areas.0.0.0.1.type",
         "routing.ospf.areas.0.0.0.1.no_summaries",
         "routing.ospf.areas.0.0.0.1.stub_default_cost",
@@ -357,13 +357,13 @@ test("Circuit rejects the OSPF and uRPF values that the switch does not accept",
     const astray = structuredClone(withOspf);
     const areas = astray.routing!.ospf!.areas;
     areas["0.0.0.0"]!.interfaces.main = { passive: true };
-    areas["0.0.0.0"]!.interfaces["10g-24"] = { network: "point-to-multipoint" };
+    areas["0.0.0.0"]!.interfaces["sfp-24"] = { network: "point-to-multipoint" };
     areas["0.0.0.2"]!.interfaces.test2 = { authentication: { algorithm: "hmac-sha-256", key_id: 0, key: { secret: "OSPF_KEY" } } };
     astray.interfaces!.vlan_interface!.test = { vlan: "test", addresses: ["192.0.2.129/25"], urpf: { ipv6: "strict" } };
 
     expect(platform.unsupported(astray)).toEqual([
         "interfaces.vlan_interface.test.urpf.ipv6: This platform checks only IPv4. Remove ipv6.",
-        "routing.ospf.areas.0.0.0.0.interfaces.10g-24.network point-to-multipoint: The switch does not have this network type. Write a different type.",
+        "routing.ospf.areas.0.0.0.0.interfaces.sfp-24.network point-to-multipoint: The switch does not have this network type. Write a different type.",
         "routing.ospf.areas.0.0.0.0.interfaces.main: A loopback makes no adjacency and accepts no OSPF setting on this platform. Write {}.",
         "routing.ospf.areas.0.0.0.2.interfaces.test2.authentication.algorithm hmac-sha-256: The switch signs OSPF only with MD5. Write algorithm md5.",
         "routing.ospf.areas.0.0.0.2.interfaces.test2.authentication.key_id 0: The switch accepts 1 to 255. Write a value in this range.",
@@ -377,7 +377,7 @@ test("Circuit rejects the routed port, loopback, and route values that the switc
             ...routed.interfaces,
             ethernet: {
                 ...routed.interfaces?.ethernet,
-                "10g-24": { addresses: ["198.51.100.1/30", "2001:db8::1/64"], stp: false },
+                "sfp-24": { addresses: ["198.51.100.1/30", "2001:db8::1/64"], stp: false },
             },
             lag: { uplink: { trunk_vlans: ["test"] } },
             loopback: { main: { description: "router ID", addresses: ["203.0.113.1/32"] } },
@@ -386,8 +386,8 @@ test("Circuit rejects the routed port, loopback, and route values that the switc
     } as Device;
 
     expect(platform.unsupported(astray)).toEqual([
-        "interfaces.ethernet.10g-24.addresses 2001:db8::1/64: Circuit writes only IPv4 addresses on Raisecom ROS. Remove this address.",
-        "interfaces.ethernet.10g-24.stp on a routed port: Circuit tested this only on switched ports. Remove stp.",
+        "interfaces.ethernet.sfp-24.addresses 2001:db8::1/64: Circuit writes only IPv4 addresses on Raisecom ROS. Remove this address.",
+        "interfaces.ethernet.sfp-24.stp on a routed port: Circuit tested this only on switched ports. Remove stp.",
         "interfaces.loopback.main.description: A loopback on this platform does not have this. Remove description.",
         "routing.static_routes 203.0.113.0/24 interface uplink: A route on this platform goes through a routed port or a VLAN interface. Write one of them.",
     ]);

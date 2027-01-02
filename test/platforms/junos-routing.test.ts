@@ -53,7 +53,7 @@ test("Junos rejects a link-local next hop without its interface, because commit 
 
 function withPolicyRouting(routing: Partial<NonNullable<Device["routing"]>>): Device {
     const device = structuredClone(Fixtures.device("platforms--example-aggregation-switch"));
-    delete device.interfaces!.ethernet!["10g-47"]!.ingress_acl;
+    delete device.interfaces!.ethernet!["sfp-47"]!.ingress_acl;
     return { ...device, routing: { ...device.routing, static_routes: [], ...routing } };
 }
 
@@ -235,13 +235,13 @@ test("Junos rejects a table on a BGP session, a rule on a VRF interface, two fal
 
 test("Junos rejects policy routing with marking or with the ACL of a routed port, because an interface accepts one filter of each family", () => {
     const device = withPolicyRouting(POLICY_ROUTING);
-    device.interfaces!.ethernet!["10g-47"]!.ingress_acl = "transit-in";
+    device.interfaces!.ethernet!["sfp-47"]!.ingress_acl = "transit-in";
     device.qos = { marking: [{ if: { dst: "192.0.2.0/24" }, then: { dscp: "ef" } }] };
 
     expect(junos.unsupported(device)).toEqual(
         expect.arrayContaining([
             "routing.policy_routing together with qos.marking: An interface accepts one input filter of each family, and each of the two uses it. Write only one of them.",
-            "interfaces.ethernet.10g-47.ingress_acl: The device also has routing.policy_routing, and a port that routes accepts one filter of each family. Write only one of them.",
+            "interfaces.ethernet.sfp-47.ingress_acl: The device also has routing.policy_routing, and a port that routes accepts one filter of each family. Write only one of them.",
         ])
     );
 });

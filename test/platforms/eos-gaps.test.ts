@@ -14,7 +14,7 @@ const base: Device = {
     management: { ssh: {} },
     switching: { vlans: { servers: { id: 10 }, guests: { id: 20 } }, stp: {}, lldp: true },
     interfaces: {
-        ethernet: { "100g-1": { addresses: ["198.51.100.1/31"] }, "100g-2": { access_vlan: "servers" } },
+        ethernet: { "qsfp-1": { addresses: ["198.51.100.1/31"] }, "qsfp-2": { access_vlan: "servers" } },
         vlan_interface: {
             servers: { vlan: "servers", addresses: ["192.0.2.1/25"] },
             guests: { vlan: "guests", addresses: ["192.0.2.129/25"] },
@@ -45,14 +45,14 @@ const GAPS: Readonly<Record<string, readonly [change: Partial<Device>, keys: rea
         ["services.dhcp_relay"],
     ],
     "a relay on a port that switches": [
-        { services: { dhcp_relay: { servers: relay("100g-2") } } },
+        { services: { dhcp_relay: { servers: relay("qsfp-2") } } },
         ["services.dhcp_relay.servers.interface"],
     ],
     "a relay on an interface of a VRF": [
         {
             routing: { vrfs: { guests: {} } },
-            interfaces: { ...base.interfaces, ethernet: { "100g-1": { addresses: ["198.51.100.1/31"], vrf: "guests" } } },
-            services: { dhcp_relay: { guests: relay("100g-1") } },
+            interfaces: { ...base.interfaces, ethernet: { "qsfp-1": { addresses: ["198.51.100.1/31"], vrf: "guests" } } },
+            services: { dhcp_relay: { guests: relay("qsfp-1") } },
         },
         ["services.dhcp_relay.guests.interface"],
     ],

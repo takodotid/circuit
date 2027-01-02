@@ -18,8 +18,8 @@ const findingsOf = (written: Settings) => Checks.run([{ ...router, ...written } 
 const vlans = { lan: { id: 10 }, shared: { id: 20 }, alone: { id: 21, private_vlan: { primary: "shared", type: "isolated" } } };
 const lo = { addresses: ["10.255.0.1/32"] };
 const link = { addresses: ["10.0.12.1/30"] };
-const interfaces = { ethernet: { "25g-1": link }, loopback: { lo } };
-const ldp = { lsr_id: "10.255.0.1", interfaces: ["25g-1"] };
+const interfaces = { ethernet: { "sfp-1": link }, loopback: { lo } };
+const ldp = { lsr_id: "10.255.0.1", interfaces: ["sfp-1"] };
 
 const ospf = (settings: Settings, more: Settings = {}): Settings => ({
     interfaces: { ...interfaces, ...more },
@@ -29,13 +29,13 @@ const mpls = (settings: Settings, more: Settings = {}, area: Settings = {}, igp:
     switching: { vlans },
     interfaces: { ...interfaces, ...more },
     routing: {
-        ospf: { areas: { "0.0.0.0": { interfaces: { lo: { passive: true }, "25g-1": {} }, ...area } }, ...igp },
+        ospf: { areas: { "0.0.0.0": { interfaces: { lo: { passive: true }, "sfp-1": {} }, ...area } }, ...igp },
         mpls: { ldp, ...settings },
     },
 });
 const pseudowire = (settings: Settings): Settings => mpls({}, { pseudowire: { hall: { peer: "10.255.0.2", pw_id: 1, ...settings } } });
 const rsvp = (settings: Settings, more: Settings = {}, igp: Settings = {}): Settings =>
-    mpls({ rsvp_te: { interfaces: { "25g-1": { bandwidth: "10G" } }, ...settings } }, more, { traffic_engineering: true }, igp);
+    mpls({ rsvp_te: { interfaces: { "sfp-1": { bandwidth: "10G" } }, ...settings } }, more, { traffic_engineering: true }, igp);
 const tunnel = (settings: Settings): Settings => rsvp({ tunnels: { far: { destination: "10.255.0.2", ...settings } } });
 
 const algorithms = {
@@ -96,7 +96,7 @@ const evpn = (segment: Settings, neighbor: Settings = {}): Settings => ({
 });
 
 const qos = (settings: Settings, port: Settings = {}): Settings => ({
-    interfaces: { ethernet: { "25g-1": port } },
+    interfaces: { ethernet: { "sfp-1": port } },
     qos: { classes: { voice: { dscp: ["ef"] }, rest: { dscp: ["af11"] } }, default_class: "rest", ...settings },
 });
 const strict = { class: "voice", priority: "strict", max: "2G" };
@@ -121,8 +121,8 @@ const cases: Case[] = [
     },
     {
         setting: "QinQ VLAN of a port",
-        written: { switching: { vlans }, interfaces: { ethernet: { "25g-1": { qinq_vlan: "alone" } } } },
-        findings: ["interfaces.ethernet.25g-1.qinq_vlan alone is in a private VLAN. Give the QinQ port a different VLAN."],
+        written: { switching: { vlans }, interfaces: { ethernet: { "sfp-1": { qinq_vlan: "alone" } } } },
+        findings: ["interfaces.ethernet.sfp-1.qinq_vlan alone is in a private VLAN. Give the QinQ port a different VLAN."],
     },
     {
         setting: "OSPF area ID",
@@ -131,7 +131,7 @@ const cases: Case[] = [
     },
     {
         setting: "default route of a stub area",
-        written: ospf({ areas: { "0.0.0.0": { interfaces: { lo: {} } }, "0.0.0.1": { type: "stub", interfaces: { "25g-1": {} } } } }),
+        written: ospf({ areas: { "0.0.0.0": { interfaces: { lo: {} } }, "0.0.0.1": { type: "stub", interfaces: { "sfp-1": {} } } } }),
         findings: [
             "routing.ospf.areas.0.0.0.1 is a stub area without stub_default_cost, and this device is its border router. RouterOS and Junos then announce no default route into the area. Other platforms announce one, with different costs. Write stub_default_cost, such as 10.",
         ],
@@ -139,7 +139,7 @@ const cases: Case[] = [
     {
         setting: "OSPF range",
         written: ospf({
-            areas: { "0.0.0.0": { interfaces: { lo: {} } }, "0.0.0.1": { ranges: [{ prefix: "office" }], interfaces: { "25g-1": {} } } },
+            areas: { "0.0.0.0": { interfaces: { lo: {} } }, "0.0.0.1": { ranges: [{ prefix: "office" }], interfaces: { "sfp-1": {} } } },
         }),
         findings: ["routing.ospf.areas.0.0.0.1.ranges[0].prefix: 'office' is not an address with a length, such as 10.1.0.0/16."],
     },
@@ -148,7 +148,7 @@ const cases: Case[] = [
         written: ospf({
             areas: {
                 "0.0.0.0": { interfaces: { lo: {} }, virtual_links: [{ router_id: "10.255.0.9", transit_area_id: "0.0.0.1" }] },
-                "0.0.0.1": { type: "nssa", interfaces: { "25g-1": {} } },
+                "0.0.0.1": { type: "nssa", interfaces: { "sfp-1": {} } },
             },
         }),
         findings: [
@@ -158,12 +158,12 @@ const cases: Case[] = [
     {
         setting: "OSPF interface",
         written: ospf(
-            { vrf: "red", areas: { "0.0.0.0": { interfaces: { "25g-1": { hello_interval: 0, dead_interval: 40 } } } } },
-            { ethernet: { "25g-1": { ...link, vrf: "blue" } } }
+            { vrf: "red", areas: { "0.0.0.0": { interfaces: { "sfp-1": { hello_interval: 0, dead_interval: 40 } } } } },
+            { ethernet: { "sfp-1": { ...link, vrf: "blue" } } }
         ),
         findings: [
-            'routing.ospf.areas.0.0.0.0.interfaces.25g-1: 25g-1 is in VRF blue, but OSPF is in VRF red. Write vrf: "red" on 25g-1, or remove 25g-1 from the area.',
-            "routing.ospf.areas.0.0.0.0.interfaces.25g-1.hello_interval 0 is not an integer from 1 to 65535, in seconds.",
+            'routing.ospf.areas.0.0.0.0.interfaces.sfp-1: sfp-1 is in VRF blue, but OSPF is in VRF red. Write vrf: "red" on sfp-1, or remove sfp-1 from the area.',
+            "routing.ospf.areas.0.0.0.0.interfaces.sfp-1.hello_interval 0 is not an integer from 1 to 65535, in seconds.",
         ],
     },
     {
@@ -192,9 +192,9 @@ const cases: Case[] = [
     },
     {
         setting: "address of an RSVP-TE interface",
-        written: rsvp({}, { ethernet: { "25g-1": { addresses: ["2001:db8::1/64"] } } }),
+        written: rsvp({}, { ethernet: { "sfp-1": { addresses: ["2001:db8::1/64"] } } }),
         findings: [
-            "routing.mpls.rsvp_te.interfaces.25g-1 has no IPv4 address, but RSVP-TE must have one. Give the interface an IPv4 address, or remove it.",
+            "routing.mpls.rsvp_te.interfaces.sfp-1 has no IPv4 address, but RSVP-TE must have one. Give the interface an IPv4 address, or remove it.",
         ],
     },
     {
@@ -303,14 +303,14 @@ const cases: Case[] = [
     {
         setting: "trust setting",
         written: qos({}, { qos_trust: "dscp" }),
-        findings: ['interfaces.ethernet.25g-1.qos_trust "dscp" is not a list. Write ["dscp"], ["pcp"], or ["dscp", "pcp"].'],
+        findings: ['interfaces.ethernet.sfp-1.qos_trust "dscp" is not a list. Write ["dscp"], ["pcp"], or ["dscp", "pcp"].'],
     },
     {
         setting: "list of trusted marks",
         written: qos({}, { qos_trust: ["dscp", "dscp", "tos"] }),
         findings: [
-            'interfaces.ethernet.25g-1.qos_trust: "tos" is not "dscp" or "pcp".',
-            "interfaces.ethernet.25g-1.qos_trust has a mark two times. Remove one of them.",
+            'interfaces.ethernet.sfp-1.qos_trust: "tos" is not "dscp" or "pcp".',
+            "interfaces.ethernet.sfp-1.qos_trust has a mark two times. Remove one of them.",
         ],
     },
     {
@@ -352,18 +352,18 @@ const cases: Case[] = [
         setting: "scheduler with a rate limit",
         written: qos({ schedulers: { uplink: { rate: "1G", queues: [] } } }, { scheduler: "uplink", rate_limit: { output: "1G" } }),
         findings: [
-            "interfaces.ethernet.25g-1.scheduler is set with rate_limit.output, but each of them limits the output. Write rate in the scheduler, and remove rate_limit.output.",
+            "interfaces.ethernet.sfp-1.scheduler is set with rate_limit.output, but each of them limits the output. Write rate in the scheduler, and remove rate_limit.output.",
         ],
     },
     {
         setting: "scheduler on the member of a LAG",
         written: qos({ schedulers: { uplink: { rate: "1G", queues: [] } } }, { scheduler: "uplink", in_lag: "core" }),
-        findings: ["interfaces.ethernet.25g-1.scheduler is on a member of core. Write it on the LAG."],
+        findings: ["interfaces.ethernet.sfp-1.scheduler is on a member of core. Write it on the LAG."],
     },
     {
         setting: "neighbor of an OSPF interface",
-        written: ospf({ areas: { "0.0.0.0": { interfaces: { "25g-1": { network: "non-broadcast", neighbors: ["r2"] } } } } }),
-        findings: ["routing.ospf.areas.0.0.0.0.interfaces.25g-1.neighbors[0]: 'r2' is not an IPv4 address."],
+        written: ospf({ areas: { "0.0.0.0": { interfaces: { "sfp-1": { network: "non-broadcast", neighbors: ["r2"] } } } } }),
+        findings: ["routing.ospf.areas.0.0.0.0.interfaces.sfp-1.neighbors[0]: 'r2' is not an IPv4 address."],
     },
     {
         setting: "VRF of a session for VPN routes",
@@ -388,10 +388,10 @@ test.each(cases)("an incorrect $setting gives a finding that tells the correctio
 
 test("an incorrect hello interval of OSPF gives its range, and no value for the dead interval", () => {
     const intervals = (settings: Settings) =>
-        findingsOf(ospf({ areas: { "0.0.0.0": { interfaces: { "25g-1": settings } } } })).filter((message) =>
+        findingsOf(ospf({ areas: { "0.0.0.0": { interfaces: { "sfp-1": settings } } } })).filter((message) =>
             message.startsWith("routing.ospf")
         );
-    const where = "routing.ospf.areas.0.0.0.0.interfaces.25g-1";
+    const where = "routing.ospf.areas.0.0.0.0.interfaces.sfp-1";
 
     expect(intervals({ hello_interval: 0 })).toEqual([`${where}.hello_interval 0 is not an integer from 1 to 65535, in seconds.`]);
     expect(intervals({ hello_interval: 0, dead_interval: 0 })).toEqual([

@@ -6,7 +6,7 @@ const platform = new FortiOs();
 const options = { secrets: false, rollback: 10 };
 
 const INTERNET: PppoeClient = {
-    interface: "10g-5",
+    interface: "sfp-5",
     description: "Hurricane Electric",
     user: "branch-1",
     password: { secret: "ISP_PASSWORD" },
@@ -22,13 +22,13 @@ function firewall(clients: Record<string, PppoeClient>, management = false): Dev
         connection: { host: "127.0.0.1", user: "netops" },
         system: {
             users: { netops: { role: "admin", password: { secret: "EXAMPLE_NETOPS_PASSWORD" } } },
-            ...(management && { vdoms: { management: { name: "mgmt", interfaces: ["1g-1"] } } }),
+            ...(management && { vdoms: { management: { name: "mgmt", interfaces: ["mgmt-1"] } } }),
         },
         interfaces: {
             ethernet: {
-                "1g-1": { description: "Out-of-band", addresses: ["192.0.2.4/24"] },
-                "10g-5": { description: "ONT" },
-                "10g-6": { description: "Office", addresses: ["198.51.100.1/24"] },
+                "mgmt-1": { description: "Out-of-band", addresses: ["192.0.2.4/24"] },
+                "sfp-5": { description: "ONT" },
+                "sfp-6": { description: "Office", addresses: ["198.51.100.1/24"] },
             },
             pppoe_client: clients,
         },
@@ -122,9 +122,9 @@ test("to disable IPv6 on a session, the plan changes only the entry, because the
 test("Circuit rejects each PPPoE setting that FortiOS cannot have", () => {
     const device = firewall(
         {
-            internet: { ...INTERNET, mtu: 1492, prefix_delegation: { interfaces: { "10g-6": "::1" } } },
+            internet: { ...INTERNET, mtu: 1492, prefix_delegation: { interfaces: { "sfp-6": "::1" } } },
             "hurricane-electric": INTERNET,
-            oob: { ...INTERNET, interface: "1g-1" },
+            oob: { ...INTERNET, interface: "mgmt-1" },
         },
         true
     );
@@ -134,7 +134,7 @@ test("Circuit rejects each PPPoE setting that FortiOS cannot have", () => {
         "interfaces.pppoe_client.hurricane-electric: The name of an interface has a maximum of 15 characters on FortiOS. Write a shorter name.",
         "interfaces.pppoe_client.internet.mtu: A PPPoE interface of FortiOS has no MTU setting, and `set mtu` gives `command parse error`. Remove mtu.",
         "interfaces.pppoe_client.internet.prefix_delegation: Circuit does not build this on FortiOS. FortiOS must have the position of the /64 in the delegated prefix, `ip6-subnet`, and the config does not have it. Remove prefix_delegation.",
-        "interfaces.pppoe_client.oob, 1g-1 in system.vdoms.management: A PPPoE client must be in root. Remove it from the management VDOM.",
+        "interfaces.pppoe_client.oob, mgmt-1 in system.vdoms.management: A PPPoE client must be in root. Remove it from the management VDOM.",
         "routing.static_routes ::/0, through interfaces.pppoe_client.internet: FortiOS 6.2 accepts no IPv6 route through a PPPoE interface. Remove the route.",
     ]);
 });

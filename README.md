@@ -48,7 +48,7 @@ export default as64500.device({
     },
     interfaces: {
         ethernet: {
-            "10g-1": { description: "edge-01 sfp28-2", trunk_vlans: ["mgmt"], link: { device: "edge-01", port: "25g-2" } },
+            "sfp-1": { description: "edge-01 sfp28-2", trunk_vlans: ["mgmt"], link: { device: "edge-01", port: "sfp-2" } },
         },
         vlan_interface: {
             mgmt: { vlan: "mgmt", addresses: [site_a.addresses.switch] },
@@ -60,7 +60,7 @@ export default as64500.device({
 });
 ```
 
-If you write the port `"10g-49"`, the editor shows an error, because this switch does not have that port. An incorrect name, such as `trunk_vlans: ["mgnt"]`, is also an error. `circuit validate` then shows the nearest correct name, `mgmt`. For the full project, refer to [How to write a project](https://circuit.tako.id/guide/project).
+If you write the port `"sfp-49"`, the editor shows an error, because this switch does not have that port. An incorrect name, such as `trunk_vlans: ["mgnt"]`, is also an error. `circuit validate` then shows the nearest correct name, `mgmt`. For the full project, refer to [How to write a project](https://circuit.tako.id/guide/project).
 
 ## Circuit Studio
 

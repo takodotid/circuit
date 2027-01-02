@@ -15,14 +15,14 @@ export default dc.device({
 
     interfaces: {
         ethernet: {
-            "40g-1": {
+            "qsfp-1": {
                 description: "spine-11 40GE1/0/1",
                 addresses: ["10.1.0.2/30", "2001:db8:1::2/64"],
-                link: { device: "spine-11", port: "40g-1" },
+                link: { device: "spine-11", port: "qsfp-1" },
             },
-            "10g-1": { description: "Rack 1, server 1", access_vlan: "servers" },
-            "10g-2": { description: "Rack 1, server 2", access_vlan: "servers" },
-            "10g-48": { description: "Management", access_vlan: "mgmt" },
+            "sfp-1": { description: "Rack 1, server 1", access_vlan: "servers" },
+            "sfp-2": { description: "Rack 1, server 2", access_vlan: "servers" },
+            "sfp-48": { description: "Management", access_vlan: "mgmt" },
         },
         vlan_interface: {
             mgmt: { vlan: "mgmt", addresses: ["10.0.0.21/24"] },
@@ -46,7 +46,7 @@ export default dc.device({
             multi_topology: true,
             authentication: { algorithm: "hmac-sha-256", key_id: 1, key: secret("ISIS_HALL_1_KEY") },
             interfaces: {
-                "40g-1": { metric: 10, bfd: true },
+                "qsfp-1": { metric: 10, bfd: true },
                 servers: { passive: true },
             },
         },

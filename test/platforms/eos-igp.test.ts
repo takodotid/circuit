@@ -13,9 +13,9 @@ const core = {
     connection: { user: "admin", console: { port: "/dev/cu.usbserial-1110", baud: 9600 } },
     interfaces: {
         ethernet: {
-            "100g-1": { addresses: ["198.51.100.1/31", "2001:db8:1::1/64"] },
-            "100g-2": { addresses: ["203.0.113.1/31"] },
-            "100g-3": { trunk_vlans: ["servers"] },
+            "qsfp-1": { addresses: ["198.51.100.1/31", "2001:db8:1::1/64"] },
+            "qsfp-2": { addresses: ["203.0.113.1/31"] },
+            "qsfp-3": { trunk_vlans: ["servers"] },
         },
         loopback: { lo0: { addresses: ["192.0.2.1/32"] } },
     },
@@ -34,7 +34,7 @@ const area1 = {
         { prefix: "198.51.100.0/24", advertise: true, cost: 100 },
         { prefix: "203.0.113.0/24", advertise: false },
     ],
-    interfaces: { "100g-2": { passive: true } },
+    interfaces: { "qsfp-2": { passive: true } },
 } as const;
 
 const ospfV2 = withRouting({
@@ -45,7 +45,7 @@ const ospfV2 = withRouting({
             "0.0.0.0": {
                 interfaces: {
                     lo0: { cost: 1, passive: true },
-                    "100g-1": { cost: 20, network: "point-to-point", priority: 1, hello_interval: 10, dead_interval: 40 },
+                    "qsfp-1": { cost: 20, network: "point-to-point", priority: 1, hello_interval: 10, dead_interval: 40 },
                 },
             },
             "0.0.0.1": area1,
@@ -70,9 +70,9 @@ test("OSPFv2 has the type, default route, and ranges of an area in its instance,
 });
 
 test("an OSPF interface joins its area, and EOS prints no setting that has its default value", () => {
-    expect(EosIgp.interfaceLines(ospfV2, "100g-1")).toEqual(["ip ospf area 0.0.0.0", "ip ospf cost 20", "ip ospf network point-to-point"]);
-    expect(EosIgp.interfaceLines(ospfV2, "100g-2")).toEqual(["ip ospf area 0.0.0.1"]);
-    expect(EosIgp.interfaceLines(ospfV2, "100g-3")).toEqual([]);
+    expect(EosIgp.interfaceLines(ospfV2, "qsfp-1")).toEqual(["ip ospf area 0.0.0.0", "ip ospf cost 20", "ip ospf network point-to-point"]);
+    expect(EosIgp.interfaceLines(ospfV2, "qsfp-2")).toEqual(["ip ospf area 0.0.0.1"]);
+    expect(EosIgp.interfaceLines(ospfV2, "qsfp-3")).toEqual([]);
 });
 
 test("a cost of 10 prints only on an Ethernet port, because EOS calculates that cost from the reference bandwidth", () => {
@@ -82,7 +82,7 @@ test("a cost of 10 prints only on an Ethernet port, because EOS calculates that 
             name
         );
 
-    expect(lines("100g-1")).toEqual(["ip ospf area 0.0.0.0", "ip ospf cost 10"]);
+    expect(lines("qsfp-1")).toEqual(["ip ospf area 0.0.0.0", "ip ospf cost 10"]);
     expect(lines("lo0")).toEqual(["ip ospf area 0.0.0.0"]);
 });
 
@@ -95,9 +95,9 @@ const dual = withRouting({
         areas: {
             "0.0.0.0": {
                 ranges: [{ prefix: "2001:db8:1::/48", advertise: true }],
-                interfaces: { lo0: { passive: true }, "100g-1": { cost: 30, hello_interval: 5, dead_interval: 20 } },
+                interfaces: { lo0: { passive: true }, "qsfp-1": { cost: 30, hello_interval: 5, dead_interval: 20 } },
             },
-            "0.0.0.2": { type: "stub", no_summaries: false, interfaces: { "100g-2": {} } },
+            "0.0.0.2": { type: "stub", no_summaries: false, interfaces: { "qsfp-2": {} } },
         },
     },
 });
@@ -117,7 +117,7 @@ test("OSPFv3 is a different instance in the same table, and has the IPv6 ranges"
 });
 
 test("an interface joins the instance of each version with the commands of that version", () => {
-    expect(EosIgp.interfaceLines(dual, "100g-1")).toEqual([
+    expect(EosIgp.interfaceLines(dual, "qsfp-1")).toEqual([
         "ip ospf area 0.0.0.0",
         "ip ospf cost 30",
         "ip ospf hello-interval 5",
@@ -144,7 +144,7 @@ const signed = withRouting({
     ospf: {
         areas: {
             "0.0.0.0": {
-                interfaces: { "100g-1": { authentication: { algorithm: "md5", key_id: 7, key: OSPF_KEY }, bfd: true } },
+                interfaces: { "qsfp-1": { authentication: { algorithm: "md5", key_id: 7, key: OSPF_KEY }, bfd: true } },
             },
         },
     },
@@ -153,9 +153,9 @@ const signed = withRouting({
 test("an OSPF priority prints when it is not the default of EOS", () => {
     const priority = withRouting({
         router_id: "192.0.2.1",
-        ospf: { areas: { "0.0.0.0": { interfaces: { "100g-1": { priority: 200 } } } } },
+        ospf: { areas: { "0.0.0.0": { interfaces: { "qsfp-1": { priority: 200 } } } } },
     });
-    expect(EosIgp.interfaceLines(priority, "100g-1")).toEqual(["ip ospf area 0.0.0.0", "ip ospf priority 200"]);
+    expect(EosIgp.interfaceLines(priority, "qsfp-1")).toEqual(["ip ospf area 0.0.0.0", "ip ospf priority 200"]);
 });
 
 test("Circuit rejects OSPF on the management port, and accepts a priority on a loopback that only OSPFv3 uses", () => {
@@ -164,14 +164,14 @@ test("Circuit rejects OSPF on the management port, and accepts a priority on a l
             router_id: "192.0.2.1",
             ospf: {
                 address_families: ["ipv6"],
-                areas: { "0.0.0.0": { interfaces: { "1g-1": {}, lo0: { priority: 5, passive: true } } } },
+                areas: { "0.0.0.0": { interfaces: { "mgmt-1": {}, lo0: { priority: 5, passive: true } } } },
             },
         }),
-        interfaces: { ...core.interfaces, ethernet: { ...core.interfaces!.ethernet, "1g-1": { addresses: ["192.0.2.9/24"] } } },
+        interfaces: { ...core.interfaces, ethernet: { ...core.interfaces!.ethernet, "mgmt-1": { addresses: ["192.0.2.9/24"] } } },
     } as Device;
 
     expect(EosIgp.refused(managed)).toEqual([
-        "routing.ospf.areas.0.0.0.0.interfaces.1g-1: 1g-1 is the management port, which runs no routing protocol. Write a port that routes.",
+        "routing.ospf.areas.0.0.0.0.interfaces.mgmt-1: mgmt-1 is the management port, which runs no routing protocol. Write a port that routes.",
     ]);
 });
 
@@ -189,7 +189,7 @@ test("Circuit rejects BFD for IS-IS on a loopback", () => {
 });
 
 test("the render gives an OSPF key as a secret marker, with its key ID", () => {
-    expect(EosIgp.interfaceLines(signed, "100g-1")).toEqual([
+    expect(EosIgp.interfaceLines(signed, "qsfp-1")).toEqual([
         "ip ospf area 0.0.0.0",
         "ip ospf authentication message-digest",
         "ip ospf message-digest-key 7 md5 0 <secret:OSPF_BACKBONE_KEY>",
@@ -205,9 +205,9 @@ test("Circuit rejects the OSPF settings that EOS cannot run, and tells the user 
             areas: {
                 "0.0.0.0": {
                     interfaces: {
-                        "100g-1": { network: "non-broadcast", neighbors: ["198.51.100.0"], hello_interval: 9000, bfd: true },
-                        "100g-2": { authentication: { algorithm: "hmac-sha-256", key_id: 0, key: OSPF_KEY } },
-                        "100g-3": {},
+                        "qsfp-1": { network: "non-broadcast", neighbors: ["198.51.100.0"], hello_interval: 9000, bfd: true },
+                        "qsfp-2": { authentication: { algorithm: "hmac-sha-256", key_id: 0, key: OSPF_KEY } },
+                        "qsfp-3": {},
                         lo0: { network: "point-to-point", hello_interval: 5 },
                     },
                 },
@@ -223,12 +223,12 @@ test("Circuit rejects the OSPF settings that EOS cannot run, and tells the user 
     });
 
     expect(EosIgp.refused(rejected)).toEqual([
-        "routing.ospf.areas.0.0.0.0.interfaces.100g-1.network non-broadcast: EOS has no NBMA or point-to-multipoint links. Write broadcast or point-to-point.",
-        "routing.ospf.areas.0.0.0.0.interfaces.100g-1.hello_interval 9000: OSPFv2 accepts 1 to 8192 seconds. Write a smaller number, or remove ipv4 from address_families.",
-        "routing.ospf.areas.0.0.0.0.interfaces.100g-1.bfd: The EOS manual has no BFD command for OSPFv3. Remove bfd, or remove ipv6 from address_families.",
-        "routing.ospf.areas.0.0.0.0.interfaces.100g-2.authentication.algorithm hmac-sha-256: EOS signs OSPFv2 with md5 keys only. Write md5.",
-        "routing.ospf.areas.0.0.0.0.interfaces.100g-2.authentication.key_id 0: EOS accepts 1 to 255. Write a number in that range.",
-        "routing.ospf.areas.0.0.0.0.interfaces.100g-3: 100g-3 switches. A routing protocol runs on a port that routes, a LAG, or a VLAN interface. Remove its VLANs, or write the VLAN interface.",
+        "routing.ospf.areas.0.0.0.0.interfaces.qsfp-1.network non-broadcast: EOS has no NBMA or point-to-multipoint links. Write broadcast or point-to-point.",
+        "routing.ospf.areas.0.0.0.0.interfaces.qsfp-1.hello_interval 9000: OSPFv2 accepts 1 to 8192 seconds. Write a smaller number, or remove ipv4 from address_families.",
+        "routing.ospf.areas.0.0.0.0.interfaces.qsfp-1.bfd: The EOS manual has no BFD command for OSPFv3. Remove bfd, or remove ipv6 from address_families.",
+        "routing.ospf.areas.0.0.0.0.interfaces.qsfp-2.authentication.algorithm hmac-sha-256: EOS signs OSPFv2 with md5 keys only. Write md5.",
+        "routing.ospf.areas.0.0.0.0.interfaces.qsfp-2.authentication.key_id 0: EOS accepts 1 to 255. Write a number in that range.",
+        "routing.ospf.areas.0.0.0.0.interfaces.qsfp-3: qsfp-3 switches. A routing protocol runs on a port that routes, a LAG, or a VLAN interface. Remove its VLANs, or write the VLAN interface.",
         "routing.ospf.areas.0.0.0.0.interfaces.lo0.hello_interval: lo0 is a loopback, and has no adjacency. Remove hello_interval.",
         "routing.ospf.areas.0.0.0.0.interfaces.lo0.network: lo0 is a loopback, and has no adjacency. Remove network.",
         "routing.ospf.areas.0.0.0.1.no_summaries: EOS has no no-summary on an OSPFv3 area. Remove it, or remove ipv6 from address_families.",
@@ -247,8 +247,8 @@ const isis = withRouting({
         levels: { 2: { authentication: { algorithm: "hmac-md5", key: ISIS_KEY } } },
         interfaces: {
             lo0: { passive: true },
-            "100g-1": { metric: 30, network: "point-to-point", bfd: true },
-            "100g-2": { metric: 10 },
+            "qsfp-1": { metric: 30, network: "point-to-point", bfd: true },
+            "qsfp-2": { metric: 10 },
         },
     },
 });
@@ -274,7 +274,7 @@ test("an IS-IS level prints when it is not the two levels together, which is the
 });
 
 test("an IS-IS interface joins the instance, signs hellos at the level of its key, and does not print a metric of 10", () => {
-    expect(EosIgp.interfaceLines(isis, "100g-1")).toEqual([
+    expect(EosIgp.interfaceLines(isis, "qsfp-1")).toEqual([
         "isis enable circuit",
         "isis metric 30",
         "isis ipv6 metric 30",
@@ -283,7 +283,7 @@ test("an IS-IS interface joins the instance, signs hellos at the level of its ke
         "isis authentication mode md5 level-2",
         "isis authentication key 0 <secret:ISIS_L2_KEY> level-2",
     ]);
-    expect(EosIgp.interfaceLines(isis, "100g-2").slice(0, 2)).toEqual(["isis enable circuit", "isis authentication mode md5 level-2"]);
+    expect(EosIgp.interfaceLines(isis, "qsfp-2").slice(0, 2)).toEqual(["isis enable circuit", "isis authentication mode md5 level-2"]);
 });
 
 test("two keys, one for each level, have one mode line, as EOS prints it", () => {
@@ -297,7 +297,7 @@ test("two keys, one for each level, have one mode line, as EOS prints it", () =>
         },
     });
 
-    expect(EosIgp.interfaceLines(both, "100g-2")).toEqual([
+    expect(EosIgp.interfaceLines(both, "qsfp-2")).toEqual([
         "isis enable circuit",
         "isis authentication mode md5",
         "isis authentication key 0 <secret:ISIS_L1_KEY> level-1",
@@ -316,12 +316,12 @@ test("one IS-IS key for all levels has no level, and IPv6 has no metric without 
             level_capability: "level-1-2",
             address_families: ["ipv4", "ipv6"],
             authentication: { algorithm: "hmac-md5", key: ISIS_KEY },
-            interfaces: { "100g-1": { metric: 30 } },
+            interfaces: { "qsfp-1": { metric: 30 } },
         },
     });
 
     expect(EosIgp.lines(shared)).toContain("   authentication key 0 <secret:ISIS_L2_KEY>");
-    expect(EosIgp.interfaceLines(shared, "100g-1")).toEqual([
+    expect(EosIgp.interfaceLines(shared, "qsfp-1")).toEqual([
         "isis enable circuit",
         "isis metric 30",
         "isis authentication mode md5",
@@ -336,14 +336,14 @@ test("Circuit rejects an IS-IS key that EOS does not accept, BFD without IPv4, a
             level_capability: "level-1-2",
             address_families: ["ipv6"],
             authentication: { algorithm: "hmac-sha-256", key_id: 1, key: ISIS_KEY },
-            interfaces: { "100g-1": { bfd: true }, "100g-3": {} },
+            interfaces: { "qsfp-1": { bfd: true }, "qsfp-3": {} },
         },
     });
 
     expect(EosIgp.refused(rejected)).toEqual([
         "routing.isis.authentication.algorithm hmac-sha-256: The EOS manual signs IS-IS with md5 or text keys only. Write hmac-md5.",
-        "routing.isis.interfaces.100g-1.bfd: EOS runs BFD only for the IPv4 routes of IS-IS. Remove bfd, or add ipv4 to address_families.",
-        "routing.isis.interfaces.100g-3: 100g-3 switches. A routing protocol runs on a port that routes, a LAG, or a VLAN interface. Remove its VLANs, or write the VLAN interface.",
+        "routing.isis.interfaces.qsfp-1.bfd: EOS runs BFD only for the IPv4 routes of IS-IS. Remove bfd, or add ipv4 to address_families.",
+        "routing.isis.interfaces.qsfp-3: qsfp-3 switches. A routing protocol runs on a port that routes, a LAG, or a VLAN interface. Remove its VLANs, or write the VLAN interface.",
     ]);
 });
 
@@ -432,7 +432,7 @@ test("a router ID must have a protocol that uses it", () => {
 
 test("a device without routing has no block, and no setting on its ports", () => {
     expect(EosIgp.lines(core)).toEqual([]);
-    expect(EosIgp.interfaceLines(core, "100g-1")).toEqual([]);
+    expect(EosIgp.interfaceLines(core, "qsfp-1")).toEqual([]);
     expect(EosIgp.refused(core)).toEqual([]);
 });
 

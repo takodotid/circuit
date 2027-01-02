@@ -112,7 +112,7 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "10g-1": { description: "edge-01 sfp28-2", trunk_vlans: ["mgmt"], link: { device: "edge-01", port: "25g-2" } },
+            "sfp-1": { description: "edge-01 sfp28-2", trunk_vlans: ["mgmt"], link: { device: "edge-01", port: "sfp-2" } },
         },
         vlan_interface: {
             mgmt: { vlan: "mgmt", addresses: [site_a.addresses.switch] },
@@ -139,7 +139,7 @@ export default as64500.device({
 | `connection`     | The `host` and the `user` that Circuit uses to log in. You can also write a `port`, and a `console` for a serial console.                                                             |
 | the other fields | `system`, `management`, `monitoring`, `interfaces`, `switching`, `services`, `routing`, `firewall`, and `qos`. To read the description of a field, point to the field in your editor. |
 
-- **The name of a port** is `<speed>-<number>`, such as `25g-1`. The number is the number that the real device shows at the port. For example, the first 10G port of a QFX5100 is `10g-0`. Circuit writes the name in the format of the vendor, such as `sfp28-1` on RouterOS or `10GE1/0/1` on VRP. If the model does not have the port, `circuit validate` shows an error.
+- **The name of a port** is `<type>-<number>`, such as `sfp-1`. The number is the number that the real device shows at the port. For example, the first SFP+ port of a QFX5100 is `sfp-0`. Circuit writes the name in the format of the vendor, such as `sfp28-1` on RouterOS or `10GE1/0/1` on VRP. If the model does not have the port, `circuit validate` shows an error.
 - **A link has two ends.** Write `link` on the port at each end. Also write the device and the port of the other end in the `description`, such as `switch-01 10GE1/0/1`. If the description does not contain the other end, Circuit shows a warning, but does not change the description.
 
 The router also has BGP with one transit, a firewall, and NAT:
@@ -168,8 +168,8 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "25g-1": { description: "Hurricane Electric", addresses: ["198.51.100.2/30"] },
-            "25g-2": { description: "switch-01 10GE1/0/1", trunk_vlans: ["mgmt"], link: { device: "switch-01", port: "10g-1" } },
+            "sfp-1": { description: "Hurricane Electric", addresses: ["198.51.100.2/30"] },
+            "sfp-2": { description: "switch-01 10GE1/0/1", trunk_vlans: ["mgmt"], link: { device: "switch-01", port: "sfp-1" } },
         },
         vlan_interface: {
             mgmt: { vlan: "mgmt", addresses: [site_a.addresses.gateway] },
@@ -215,7 +215,7 @@ export default as64500.device({
             "bgp-neighbors": bgpNeighbors(),
         },
         interface_sets: {
-            uplinks: ["25g-1"],
+            uplinks: ["sfp-1"],
         },
         filter: {
             input: {
@@ -267,12 +267,13 @@ Circuit has the models on which it was tested. The page of each [platform](/refe
 
 A device then uses the name in `model`, such as `model: "RB760iGS"`. The editor completes its ports, and `circuit validate` checks them.
 
-| Field            | Function                                                                                                                                                                                                                            |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ports`          | The ports in each class, with the numbers that the real device shows. The name of a class is usually a speed. With `"1g": 5`, the ports are `1g-1` to `1g-5`. With `"10g": { from: 0, to: 47 }`, the ports are `10g-0` to `10g-47`. |
-| `spelling`       | The port name on the device. `{n}` is the number of the port. If the name on the device has a different number, write for example <code v-pre>{n-1}</code>. A class with one port can have a name without `{n}`, such as `dmz`.     |
-| `switch_chip`    | The switch chip. On RouterOS, Circuit uses it to find the [functions of the hardware](/reference/routeros#switch-chips). If the model has no switch chip, do not write this field.                                                  |
-| `serial_console` | Write `false` if the device has no serial console.                                                                                                                                                                                  |
+| Field            | Function                                                                                                                                                                                                                                                                                                                                |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ports`          | The ports of each type, with the numbers that the real device shows. Write `rj45`, `sfp`, `qsfp`, `qsfpdd`, or `osfp`, and `mgmt` for the management ports. With `rj45: 5`, the ports are `rj45-1` to `rj45-5`. With `sfp: { from: 0, to: 47 }`, the ports are `sfp-0` to `sfp-47`.                                                     |
+| `spelling`       | The port name on the device. `{n}` is the number of the port. If the name on the device has a different number, write for example <code v-pre>{n-1}</code>. If the ports of one type have different names, write a name for each range of numbers, such as `"0-23"`. A type with one port can have a name without `{n}`, such as `dmz`. |
+| `speeds`         | All speeds of each type, or of each range of numbers. Circuit uses the highest speed to check `speed`, `fec`, and some rates, and Studio shows all speeds. Without this field, Circuit does not know the speeds.                                                                                                                        |
+| `switch_chip`    | The switch chip. On RouterOS, Circuit uses it to find the [functions of the hardware](/reference/routeros#switch-chips). If the model has no switch chip, do not write this field.                                                                                                                                                      |
+| `serial_console` | Write `false` if the device has no serial console.                                                                                                                                                                                                                                                                                      |
 
 Before the first apply:
 

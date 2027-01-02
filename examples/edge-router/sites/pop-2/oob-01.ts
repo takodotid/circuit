@@ -18,8 +18,8 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "1g-1": { description: "KPN", addresses: ["203.0.113.202/30"] },
-            "1g-2": { description: "Management", addresses: ["10.0.1.254/24"] },
+            "rj45-1": { description: "KPN", addresses: ["203.0.113.202/30"] },
+            "rj45-2": { description: "Management", addresses: ["10.0.1.254/24"] },
         },
     },
     routing: {

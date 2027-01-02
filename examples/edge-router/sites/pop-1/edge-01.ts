@@ -19,7 +19,7 @@ export default as64500.device({
         flow_export: {
             protocol: "netflow-v9",
             collectors: [{ address: "10.0.0.31" }],
-            interfaces: ["25g-1", "25g-2"],
+            interfaces: ["sfp-1", "sfp-2"],
             active_timeout: 60,
             idle_timeout: 15,
         },
@@ -27,9 +27,9 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "1g-1": { description: "Management", addresses: ["10.0.0.1/24"], urpf: { ipv4: "loose" } },
-            "25g-1": { description: "Hurricane Electric", access_vlan: "transit", ingress_acl: "edge" },
-            "25g-2": { description: "DE-CIX", access_vlan: "exchange", ingress_acl: "edge" },
+            "mgmt-1": { description: "Management", addresses: ["10.0.0.1/24"], urpf: { ipv4: "loose" } },
+            "sfp-1": { description: "Hurricane Electric", access_vlan: "transit", ingress_acl: "edge" },
+            "sfp-2": { description: "DE-CIX", access_vlan: "exchange", ingress_acl: "edge" },
         },
         vlan_interface: {
             transit: { vlan: "transit", addresses: ["203.0.113.2/30"], urpf: { ipv4: "loose" } },
@@ -216,7 +216,7 @@ export default as64500.device({
             },
             {
                 description: "Monitoring of our devices",
-                if: { in_interface: "1g-1", dst: as64500.prefixes.ours.v4 },
+                if: { in_interface: "mgmt-1", dst: as64500.prefixes.ours.v4 },
                 then: { dscp: "cs2" },
             },
             {

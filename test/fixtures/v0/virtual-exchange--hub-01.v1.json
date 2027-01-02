@@ -25,19 +25,19 @@
   },
   "interfaces": {
     "ethernet": {
-      "1g-1": {
+      "mgmt-1": {
         "description": "Management",
         "addresses": [
           "10.0.0.1/24"
         ]
       },
-      "25g-1": {
+      "sfp-1": {
         "description": "Internet",
         "addresses": [
           "198.51.100.2/30"
         ]
       },
-      "25g-2": {
+      "sfp-2": {
         "description": "Route servers rs1 and rs2",
         "addresses": [
           "10.254.0.1/24"

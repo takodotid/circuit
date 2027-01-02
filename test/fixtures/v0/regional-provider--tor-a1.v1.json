@@ -60,7 +60,7 @@
   },
   "interfaces": {
     "ethernet": {
-      "10g-1": {
+      "sfp-1": {
         "stp": {
           "edge": true
         },
@@ -75,7 +75,7 @@
         "description": "acme router, first link",
         "access_vlan": "acme"
       },
-      "10g-2": {
+      "sfp-2": {
         "stp": {
           "edge": true
         },
@@ -90,7 +90,7 @@
         "description": "globex router",
         "access_vlan": "globex"
       },
-      "10g-3": {
+      "sfp-3": {
         "stp": {
           "edge": true
         },
@@ -105,7 +105,7 @@
         "description": "globex web 1",
         "access_vlan": "globex"
       },
-      "10g-4": {
+      "sfp-4": {
         "stp": {
           "edge": true
         },
@@ -120,7 +120,7 @@
         "description": "soylent game server 1",
         "access_vlan": "soylent"
       },
-      "10g-5": {
+      "sfp-5": {
         "stp": {
           "edge": true
         },
@@ -135,7 +135,7 @@
         "description": "soylent game server 2",
         "access_vlan": "soylent"
       },
-      "10g-6": {
+      "sfp-6": {
         "stp": {
           "edge": true
         },
@@ -150,7 +150,7 @@
         "description": "soylent game server 3",
         "access_vlan": "soylent"
       },
-      "10g-7": {
+      "sfp-7": {
         "stp": {
           "edge": true
         },
@@ -165,7 +165,7 @@
         "description": "soylent game server 4",
         "access_vlan": "soylent"
       },
-      "10g-8": {
+      "sfp-8": {
         "stp": {
           "edge": true
         },
@@ -180,7 +180,7 @@
         "description": "tyrell server",
         "access_vlan": "tyrell"
       },
-      "40g-1": {
+      "qsfp-1": {
         "description": "core-a1",
         "trunk_vlans": [
           "mgmt",
@@ -195,10 +195,10 @@
         ],
         "link": {
           "device": "core-a1",
-          "port": "40g-2"
+          "port": "qsfp-2"
         }
       },
-      "40g-2": {
+      "qsfp-2": {
         "description": "core-a2",
         "trunk_vlans": [
           "mgmt",
@@ -213,7 +213,7 @@
         ],
         "link": {
           "device": "core-a2",
-          "port": "40g-2"
+          "port": "qsfp-2"
         }
       }
     },

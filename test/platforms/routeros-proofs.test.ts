@@ -107,12 +107,12 @@ test("For LLDP neighbors, the near port has its name in Circuit, and the far por
     const firewall: Device = {
         ...edge,
         name: "fw-01",
-        interfaces: { ...edge.interfaces, ethernet: { "25g-3": { description: "edge-01 sfp28-1" } } },
+        interfaces: { ...edge.interfaces, ethernet: { "sfp-3": { description: "edge-01 sfp28-1" } } },
     };
 
     expect(await platform.neighbors!(device, [device, firewall])).toEqual([
-        { port: "100g-1", system: "Vendor", remote_port: "edge-01 uplink" },
-        { port: "25g-1", system: "fw-01", remote_port: "25g-3" },
+        { port: "qsfp-1", system: "Vendor", remote_port: "edge-01 uplink" },
+        { port: "sfp-1", system: "fw-01", remote_port: "sfp-3" },
     ]);
 });
 
@@ -268,7 +268,7 @@ test("The endpoint of a WireGuard interface is the client-endpoint of each peer.
 });
 
 test("An ethertype filter is one switch rule for each type after the ACL of the port, and then a drop rule. The router printed the same rules", () => {
-    const filtered = withPorts({ "25g-2": { ...ethernet["25g-2"]!, ethertypes: ["ipv4", "ipv6", "arp"] } });
+    const filtered = withPorts({ "sfp-2": { ...ethernet["sfp-2"]!, ethertypes: ["ipv4", "ipv6", "arp"] } });
     const desired = platform.render(filtered);
     const rules = desired.slice(desired.indexOf("/interface ethernet switch rule\n")).split("\n/")[0]!.split("\n").slice(1);
 
@@ -311,20 +311,20 @@ test("A switch rule uses the names of the switch chip for ESP, AH, and the ICMP 
 });
 
 test("Circuit rejects a MAC limit, because the router has no such limit. It also rejects an ethertype filter on a LAG, because it was not tested on a device", () => {
-    const ported = withPorts({ "25g-2": { ...ethernet["25g-2"]!, mac_limit: 1, ethertypes: ["ipv4"] } });
+    const ported = withPorts({ "sfp-2": { ...ethernet["sfp-2"]!, mac_limit: 1, ethertypes: ["ipv4"] } });
     const device: Device = { ...ported, interfaces: { ...ported.interfaces, lag: { members: { mac_limit: 1, ethertypes: ["ipv4"] } } } };
     const noLimit =
         "RouterOS 7.24 has no MAC limit for a port. A bridge port accepts no limit. The max-learned-entries of the bridge counts all its ports together, and only stops new entries. Thus a host above that limit can continue to send traffic. Remove mac_limit.";
 
     expect(platform.unsupported(device)).toEqual([
-        `interfaces.ethernet.25g-2.mac_limit: ${noLimit}`,
+        `interfaces.ethernet.sfp-2.mac_limit: ${noLimit}`,
         `interfaces.lag.members.mac_limit: ${noLimit}`,
         "interfaces.lag.members.ethertypes: This key was not tested on a LAG. Remove ethertypes.",
     ]);
 });
 
 const bound = withPorts({
-    "25g-4": {
+    "sfp-4": {
         access_vlan: "ix",
         bound_to: [
             { mac: "02:00:00:00:00:01", addresses: ["192.0.2.10", "2001:DB8:0::10"] },
@@ -363,7 +363,7 @@ test("A port with bound_to is a chain of the bridge NAT that does not use the sw
     expect(printed).not.toBe(rendered);
     expect(platform.plan(rendered, printed, options).steps).toEqual([]);
 
-    const unbound = withPorts({ "25g-4": { access_vlan: "ix" } });
+    const unbound = withPorts({ "sfp-4": { access_vlan: "ix" } });
     const sent = platform.plan(platform.render(unbound), rendered, options).steps.flatMap((step) => step.send);
     expect(sent).toContain("/interface bridge port set [ find interface=sfp28-4 ] hw=yes");
     expect(sent).toContain('/interface bridge nat remove [ find chain="bound-sfp28-4" ]');
@@ -371,11 +371,11 @@ test("A port with bound_to is a chain of the bridge NAT that does not use the sw
 
 test("Circuit rejects bound_to on a LAG or on a member of a LAG, because it was not tested on a device", () => {
     const host = [{ mac: "02:00:00:00:00:01", addresses: ["192.0.2.10"] }] as const;
-    const ported = withPorts({ "25g-4": { in_lag: "members", bound_to: host } });
+    const ported = withPorts({ "sfp-4": { in_lag: "members", bound_to: host } });
     const device: Device = { ...ported, interfaces: { ...ported.interfaces, lag: { members: { access_vlan: "ix", bound_to: host } } } };
 
     expect(platform.unsupported(device)).toEqual([
-        "interfaces.ethernet.25g-4.bound_to: This key was not tested on a LAG. Remove bound_to.",
+        "interfaces.ethernet.sfp-4.bound_to: This key was not tested on a LAG. Remove bound_to.",
         "interfaces.lag.members.bound_to: This key was not tested on a LAG. Remove bound_to.",
     ]);
 });

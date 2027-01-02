@@ -15,26 +15,26 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "1g-1": { description: "Management", addresses: ["10.0.2.1/24"] },
-            "25g-1": {
+            "mgmt-1": { description: "Management", addresses: ["10.0.2.1/24"] },
+            "sfp-1": {
                 description: "Bank, office 2",
                 vrf: "bank",
                 addresses: ["172.16.2.1/30", "2001:db8:b1:ff02::1/64"],
             },
-            "25g-2": { description: "Clinic, site 2", access_vlan: "clinic" },
-            "25g-3": { description: "School, campus 2", access_vlan: "school" },
-            "25g-4": { description: "TV station, site 1", trunk_vlans: ["tv-studio", "tv-news"] },
-            "25g-5": { description: "ISP, handoff 2", qinq_vlan: "isp" },
-            "25g-6": { description: "Museum, site 2", access_vlan: "museum" },
-            "100g-1": {
+            "sfp-2": { description: "Clinic, site 2", access_vlan: "clinic" },
+            "sfp-3": { description: "School, campus 2", access_vlan: "school" },
+            "sfp-4": { description: "TV station, site 1", trunk_vlans: ["tv-studio", "tv-news"] },
+            "sfp-5": { description: "ISP, handoff 2", qinq_vlan: "isp" },
+            "sfp-6": { description: "Museum, site 2", access_vlan: "museum" },
+            "qsfp-1": {
                 description: "pe-01 qsfp28-1-1",
                 addresses: ["10.0.12.2/30", "2001:db8:100:12::2/64"],
-                link: { device: "pe-01", port: "100g-1" },
+                link: { device: "pe-01", port: "qsfp-1" },
             },
-            "100g-2": {
+            "qsfp-2": {
                 description: "pe-03 qsfp28-1-1",
                 addresses: ["10.0.23.1/30", "2001:db8:100:23::1/64"],
-                link: { device: "pe-03", port: "100g-1" },
+                link: { device: "pe-03", port: "qsfp-1" },
             },
         },
         loopback: { loopback: { addresses: ["10.255.0.2/32", "2001:db8:100:ffff::2/128"] } },
@@ -105,8 +105,8 @@ export default as64500.device({
             address_families: ["ipv4", "ipv6"],
             interfaces: {
                 loopback: { passive: true },
-                "100g-1": { network: "point-to-point", metric: 10 },
-                "100g-2": { network: "point-to-point", metric: 10 },
+                "qsfp-1": { network: "point-to-point", metric: 10 },
+                "qsfp-2": { network: "point-to-point", metric: 10 },
             },
         },
         mpls: {
@@ -115,7 +115,7 @@ export default as64500.device({
                 address_families: ["ipv4", "ipv6"],
                 ipv6_transport_address: "2001:db8:100:ffff::2",
                 prefer_ipv4_transport: true,
-                interfaces: ["100g-1", "100g-2"],
+                interfaces: ["qsfp-1", "qsfp-2"],
                 import_policy: "loopbacks",
                 export_policy: "loopbacks",
             },

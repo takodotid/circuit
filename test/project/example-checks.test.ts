@@ -28,7 +28,7 @@ test(
     "the example `single-site` rejects a management VLAN on an access port",
     async () => {
         const problems = await problemsAfter("single-site", "sites/home/switch.ts", 'access_vlan: "guests"', 'access_vlan: "mgmt"');
-        expect(problems).toContain("interfaces.ethernet.10g-4: gives management to each device that a person connects.");
+        expect(problems).toContain("interfaces.ethernet.sfp-4: gives management to each device that a person connects.");
     },
     READ_PROJECT_MS
 );
@@ -55,7 +55,7 @@ test(
     "the example `internet-exchange` rejects a member port without a description",
     async () => {
         const problems = await problemsAfter("internet-exchange", "members/google.ts", ', description: "Google, AS15169"', "");
-        expect(problems).toContain("interfaces.ethernet.40g-1: is on the peering LAN, but has no name of a member.");
+        expect(problems).toContain("interfaces.ethernet.qsfp-1: is on the peering LAN, but has no name of a member.");
     },
     READ_PROJECT_MS
 );

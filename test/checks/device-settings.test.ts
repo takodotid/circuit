@@ -26,7 +26,7 @@ afterAll(() => {
 });
 
 const vlans = { lan: { id: 10 }, guests: { id: 20 } };
-const port = (settings: Settings): Settings => ({ switching: { vlans }, interfaces: { ethernet: { "25g-1": settings } } });
+const port = (settings: Settings): Settings => ({ switching: { vlans }, interfaces: { ethernet: { "sfp-1": settings } } });
 const eoip = (settings: Settings): Settings => ({ local_address: "192.0.2.1", remote_address: "192.0.2.2", ...settings });
 
 const cases: Case[] = [
@@ -38,7 +38,7 @@ const cases: Case[] = [
     },
     {
         setting: "management VDOM",
-        written: { ...port({}), system: { vdoms: { management: { name: "mgmt", interfaces: ["25g-1"] } } } },
+        written: { ...port({}), system: { vdoms: { management: { name: "mgmt", interfaces: ["sfp-1"] } } } },
         findings: ["system.vdoms is only for FortiOS. Remove it."],
     },
     {
@@ -57,7 +57,7 @@ const cases: Case[] = [
     {
         setting: "address",
         written: port({ addresses: ["192.0.2.1"] }),
-        findings: ["interfaces.ethernet.25g-1: '192.0.2.1' is not an address with a length."],
+        findings: ["interfaces.ethernet.sfp-1: '192.0.2.1' is not an address with a length."],
     },
     {
         setting: "VLAN ID",
@@ -72,48 +72,48 @@ const cases: Case[] = [
     {
         setting: "VRRP ID",
         written: port({ addresses: ["192.0.2.1/24"], vrrp: [{ id: 256, address: "192.0.2.3" }] }),
-        findings: ["interfaces.ethernet.25g-1 VRRP id 256 is not a number from 1 to 255."],
+        findings: ["interfaces.ethernet.sfp-1 VRRP id 256 is not a number from 1 to 255."],
     },
     {
         setting: "router advertisement",
         written: port({ addresses: ["2001:db8::1/64"], ipv6_ra: { interval: 600, lifetime: 9001, dns_servers: ["192.0.2.53"] } }),
         findings: [
-            "interfaces.ethernet.25g-1.ipv6_ra.lifetime 9001 is not an integer from 0 to 9000.",
-            "interfaces.ethernet.25g-1.ipv6_ra.dns_servers 192.0.2.53 is not an IPv6 address.",
+            "interfaces.ethernet.sfp-1.ipv6_ra.lifetime 9001 is not an integer from 0 to 9000.",
+            "interfaces.ethernet.sfp-1.ipv6_ra.dns_servers 192.0.2.53 is not an IPv6 address.",
         ],
     },
     {
         setting: "port with an access VLAN and a trunk",
         written: port({ access_vlan: "lan", trunk_vlans: ["guests"] }),
-        findings: ["interfaces.ethernet.25g-1 has access_vlan and trunk_vlans. Remove one of them."],
+        findings: ["interfaces.ethernet.sfp-1 has access_vlan and trunk_vlans. Remove one of them."],
     },
     {
         setting: "native VLAN",
         written: port({ access_vlan: "lan", native_vlan: "guests" }),
-        findings: ["interfaces.ethernet.25g-1 has native_vlan, but it is not a trunk. Add trunk_vlans, or remove native_vlan."],
+        findings: ["interfaces.ethernet.sfp-1 has native_vlan, but it is not a trunk. Add trunk_vlans, or remove native_vlan."],
     },
     {
         setting: "port with a VLAN and an address",
         written: port({ access_vlan: "lan", addresses: ["192.0.2.1/24"] }),
-        findings: ["interfaces.ethernet.25g-1 has VLANs and addresses. Remove the VLANs, or remove the addresses."],
+        findings: ["interfaces.ethernet.sfp-1 has VLANs and addresses. Remove the VLANs, or remove the addresses."],
     },
     {
         setting: "member port of a LAG",
         written: port({ access_vlan: "lan", in_lag: "uplink" }),
-        findings: ["interfaces.ethernet.25g-1.in_lag is uplink, but the port also has VLANs or addresses. Write them on the LAG."],
+        findings: ["interfaces.ethernet.sfp-1.in_lag is uplink, but the port also has VLANs or addresses. Write them on the LAG."],
     },
     {
         setting: "list of hosts on a trunk",
         written: port({ trunk_vlans: ["lan"], bound_to: [{ mac: "02:00:00:00:00:01", addresses: ["printer"] }] }),
         findings: [
-            "interfaces.ethernet.25g-1.bound_to is on a port that is not an access port. Write access_vlan, or remove bound_to.",
-            "interfaces.ethernet.25g-1.bound_to[0].addresses: 'printer' is not an address or a prefix.",
+            "interfaces.ethernet.sfp-1.bound_to is on a port that is not an access port. Write access_vlan, or remove bound_to.",
+            "interfaces.ethernet.sfp-1.bound_to[0].addresses: 'printer' is not an address or a prefix.",
         ],
     },
     {
         setting: "interface name",
-        written: { switching: { vlans }, interfaces: { ethernet: { "25g-1": {} }, vlan_interface: { "25g-1": { vlan: "lan" } } } },
-        findings: ["interfaces.vlan_interface.25g-1 has the name of a port. Write a different name."],
+        written: { switching: { vlans }, interfaces: { ethernet: { "sfp-1": {} }, vlan_interface: { "sfp-1": { vlan: "lan" } } } },
+        findings: ["interfaces.vlan_interface.sfp-1 has the name of a port. Write a different name."],
     },
     {
         setting: "shaping rate and proxy ARP address",
@@ -220,7 +220,7 @@ const cases: Case[] = [
             services: {
                 dhcpv6_server: {
                     lan: {
-                        interface: "25g-1",
+                        interface: "sfp-1",
                         pool: ["first", "2001:db8::2"],
                         lease_time: 0,
                         prefix_delegation: { pool: "2001:db8:100::1/48", prefix_length: 56 },
@@ -232,7 +232,7 @@ const cases: Case[] = [
             "services.dhcpv6_server.lan: 'first' is not an IPv6 address, such as 2001:db8:100:20::1000.",
             "services.dhcpv6_server.lan.prefix_delegation.pool 2001:db8:100::1/48 has bits after its length. Write 2001:db8:100::/48.",
             "services.dhcpv6_server.lan.lease_time 0 is not an integer of 1 or more, in seconds.",
-            "services.dhcpv6_server.lan: interfaces.ethernet.25g-1 sends no router advertisements, thus hosts have no gateway and do not use the server. Write ipv6_ra: { managed: true } on the interface.",
+            "services.dhcpv6_server.lan: interfaces.ethernet.sfp-1 sends no router advertisements, thus hosts have no gateway and do not use the server. Write ipv6_ra: { managed: true } on the interface.",
         ],
     },
     {
@@ -253,8 +253,8 @@ const cases: Case[] = [
         setting: "PPPoE client",
         written: {
             interfaces: {
-                ethernet: { "25g-1": {} },
-                pppoe_client: { wan: { interface: "25g-1", user: "", prefix_delegation: { interfaces: {} } } },
+                ethernet: { "sfp-1": {} },
+                pppoe_client: { wan: { interface: "sfp-1", user: "", prefix_delegation: { interfaces: {} } } },
             },
         },
         findings: [
@@ -282,20 +282,20 @@ const cases: Case[] = [
         written: {
             platform: "fortios",
             model: "FG-3700D",
-            interfaces: { ethernet: { "10g-1": {}, "10g-2": {} } },
+            interfaces: { ethernet: { "sfp-1": {}, "sfp-2": {} } },
             system: {
                 vdoms: {
                     management: {
                         name: "root",
-                        interfaces: ["10g-1"],
-                        static_routes: [{ prefix: "0.0.0.0/0", next_hop: "192.0.2.254", interface: "10g-2" }],
+                        interfaces: ["sfp-1"],
+                        static_routes: [{ prefix: "0.0.0.0/0", next_hop: "192.0.2.254", interface: "sfp-2" }],
                     },
                 },
             },
         },
         findings: [
             "system.vdoms.management.name is root, which is the VDOM of all other settings. Write a different name.",
-            "system.vdoms.management.static_routes 0.0.0.0/0 uses 10g-2, which is not in the VDOM. Add it to system.vdoms.management.interfaces, or use a different interface.",
+            "system.vdoms.management.static_routes 0.0.0.0/0 uses sfp-2, which is not in the VDOM. Add it to system.vdoms.management.interfaces, or use a different interface.",
         ],
     },
     {
@@ -309,12 +309,12 @@ const cases: Case[] = [
             addresses: ["2001:db8::1/64"],
             ipv6_ra: { prefixes: [{ prefix: "2001:db8::/64", valid_lifetime: -1 }] },
         }),
-        findings: ["interfaces.ethernet.25g-1.ipv6_ra.prefixes[0].valid_lifetime -1 is not an integer from 0 to 4294967295."],
+        findings: ["interfaces.ethernet.sfp-1.ipv6_ra.prefixes[0].valid_lifetime -1 is not an integer from 0 to 4294967295."],
     },
     {
         setting: "trusted port without a VLAN",
-        written: { switching: { vlans, dhcp_snooping: true }, interfaces: { ethernet: { "25g-1": { dhcp_trusted: true } } } },
-        findings: ["interfaces.ethernet.25g-1.dhcp_trusted is on a port that has no VLAN. Remove it, or add the VLAN of the port."],
+        written: { switching: { vlans, dhcp_snooping: true }, interfaces: { ethernet: { "sfp-1": { dhcp_trusted: true } } } },
+        findings: ["interfaces.ethernet.sfp-1.dhcp_trusted is on a port that has no VLAN. Remove it, or add the VLAN of the port."],
     },
     {
         setting: "local address of a BGP neighbor",
@@ -355,7 +355,7 @@ const cases: Case[] = [
         setting: "pool of a DHCPv6 server",
         written: {
             ...port({ addresses: ["2001:db8::1/64"], ipv6_ra: { managed: true } }),
-            services: { dhcpv6_server: { lan: { interface: "25g-1", pool: ["2001:db8::20", "2001:db8::10"] } } },
+            services: { dhcpv6_server: { lan: { interface: "sfp-1", pool: ["2001:db8::20", "2001:db8::10"] } } },
         },
         findings: [
             "services.dhcpv6_server.lan.pool has the first address 2001:db8::20, which is after the last address 2001:db8::10. Write the lower address first.",
@@ -365,14 +365,14 @@ const cases: Case[] = [
         setting: "interface of a DHCPv6 server",
         written: {
             ...port({ addresses: ["192.0.2.1/24"] }),
-            services: { dhcpv6_server: { lan: { interface: "25g-1", pool: ["2001:db8::10", "2001:db8::20"] } } },
+            services: { dhcpv6_server: { lan: { interface: "sfp-1", pool: ["2001:db8::10", "2001:db8::20"] } } },
         },
-        findings: ["services.dhcpv6_server.lan.pool: 25g-1 has no IPv6 address. Give it an address in the network that contains the pool."],
+        findings: ["services.dhcpv6_server.lan.pool: sfp-1 has no IPv6 address. Give it an address in the network that contains the pool."],
     },
     {
         setting: "delegated prefix",
         written: {
-            services: { dhcpv6_server: { lan: { interface: "25g-1", prefix_delegation: { pool: "192.0.2.0/24", prefix_length: 56 } } } },
+            services: { dhcpv6_server: { lan: { interface: "sfp-1", prefix_delegation: { pool: "192.0.2.0/24", prefix_length: 56 } } } },
         },
         findings: [
             "services.dhcpv6_server.lan.prefix_delegation.pool '192.0.2.0/24' is not an IPv6 prefix, such as 2001:db8:100:8000::/49.",
@@ -384,7 +384,7 @@ const cases: Case[] = [
             services: {
                 pppoe_server: {
                     olt: {
-                        interfaces: ["25g-1"],
+                        interfaces: ["sfp-1"],
                         local_address: "192.0.2.1",
                         pool: ["192.0.2.2", "192.0.2.9"],
                         mtu: 1492,

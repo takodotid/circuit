@@ -112,7 +112,7 @@ Circuit cannot know which of your VLANs is the management one. So the [single-si
 Put the guest access point's port on `mgmt`, and `circuit validate` gives the file and line of the port:
 
 ```text
-sites/home/switch.ts:30: management_stays_on_trunks: switch: interfaces.ethernet.10g-4: gives management to each device that a person connects. Put the port in a different VLAN.
+sites/home/switch.ts:30: management_stays_on_trunks: switch: interfaces.ethernet.sfp-4: gives management to each device that a person connects. Put the port in a different VLAN.
 
 1 error(s).
 ```

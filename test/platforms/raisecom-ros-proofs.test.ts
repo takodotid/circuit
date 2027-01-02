@@ -59,8 +59,8 @@ tengigabitethernet1/3/4 has  0 remotes:
 
 test("the LLDP neighbors have the port names of Circuit and the remote port that the neighbor sends", () => {
     expect(RaisecomRosLldp.remotes(LLDP_REMOTE_DETAIL.replace(/\n/g, "\r\n"), coreSwitch)).toEqual([
-        { port: "100g-4", system: "tor-1", remote_port: "520" },
-        { port: "10g-3", system: "PROVIDER-SWITCH-1", remote_port: "tengigabitethernet1/3/10" },
+        { port: "qsfp-4", system: "tor-1", remote_port: "520" },
+        { port: "sfp-3", system: "PROVIDER-SWITCH-1", remote_port: "tengigabitethernet1/3/10" },
     ]);
 });
 
@@ -153,7 +153,7 @@ switchport port-security maximum 1
 !
 `;
 
-const portDevice = (settings: Port): Device => ({ ...plain, interfaces: { ...plain.interfaces, ethernet: { "25g-1": settings } } });
+const portDevice = (settings: Port): Device => ({ ...plain, interfaces: { ...plain.interfaces, ethernet: { "sfp-25": settings } } });
 const portBlocks = (config: string) =>
     config
         .split("!\n")
@@ -211,7 +211,7 @@ test("a port without a MAC limit and ethertypes removes port security and the fi
 test("port security accepts 1 to 1024, and the default 1024 prints no line", () => {
     expect(platform.render(portDevice({ mac_limit: 1024 }))).toContain("switchport port-security\n!\n");
     expect(platform.unsupported(portDevice({ mac_limit: 1025 }))).toEqual([
-        "interfaces.ethernet.25g-1.mac_limit 1025: Port security accepts 1 to 1024. Write a value in this range.",
+        "interfaces.ethernet.sfp-25.mac_limit 1025: Port security accepts 1 to 1024. Write a value in this range.",
     ]);
 });
 
@@ -271,7 +271,7 @@ test("the next hop of a static route with BFD must be in the network of a VLAN i
 
 test("an LLDP neighbor without a name has its chassis ID, and Circuit ignores a port that is not in the catalog", () => {
     const nameless = LLDP_REMOTE_DETAIL.replace(/^SysName: .*tor-1\n/m, "").replace("tengigabitethernet1/3/3 has", "fastethernet1/0/1 has");
-    expect(RaisecomRosLldp.remotes(nameless, coreSwitch)).toEqual([{ port: "100g-4", system: "0200.0000.0100", remote_port: "520" }]);
+    expect(RaisecomRosLldp.remotes(nameless, coreSwitch)).toEqual([{ port: "qsfp-4", system: "0200.0000.0100", remote_port: "520" }]);
 });
 
 const withSources = (count: number): Device => ({

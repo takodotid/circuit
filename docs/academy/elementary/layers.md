@@ -103,7 +103,7 @@ Here is part of a router's file, with the layer of each line in its comment.
 system: { dns: { servers: ["203.0.113.53"] } }, // 7: the DNS server this router asks
 interfaces: {
     ethernet: {
-        "1g-1": { description: "Internet provider", addresses: ["203.0.113.2/30"] }, // 1: a port, and 3: its IP address
+        "mgmt-1": { description: "Internet provider", addresses: ["203.0.113.2/30"] }, // 1: a port, and 3: its IP address
     },
 },
 routing: { static_routes: [{ prefix: "0.0.0.0/0", next_hop: "203.0.113.1" }] }, // 3: everything else goes to the provider

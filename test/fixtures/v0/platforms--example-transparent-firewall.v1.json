@@ -22,11 +22,11 @@
   },
   "interfaces": {
     "ethernet": {
-      "10g-5": {
+      "sfp-5": {
         "description": "Router",
         "in_lag": "router"
       },
-      "10g-6": {
+      "sfp-6": {
         "description": "Router",
         "in_lag": "router"
       }

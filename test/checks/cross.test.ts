@@ -20,8 +20,8 @@ function routers(): [Device, Device] {
         switching: { vlans: { mgmt: { id: 10 } } },
         interfaces: {
             ethernet: {
-                "100g-1": { addresses: [`10.0.0.${n}/30`], link: { device: `r${3 - n}`, port: "100g-1" } },
-                "25g-1": { trunk_vlans: ["mgmt"], link: { device: `r${3 - n}`, port: "25g-1" } },
+                "qsfp-1": { addresses: [`10.0.0.${n}/30`], link: { device: `r${3 - n}`, port: "qsfp-1" } },
+                "sfp-1": { trunk_vlans: ["mgmt"], link: { device: `r${3 - n}`, port: "sfp-1" } },
             },
             loopback: { loopback: { addresses: [`10.255.0.${n}/32`] } },
             vlan_interface: { mgmt: { vlan: "mgmt", addresses: [`10.0.10.${n}/24`], vrrp: [{ id: 1, address: "10.0.10.254" }] } },
@@ -73,32 +73,32 @@ test("the two ends of a cable agree on prefix, MTU, and speed", () => {
     const changed = findings(
         r1,
         withInterfaces(r2, "ethernet", {
-            "100g-1": { addresses: ["10.0.0.2/31"], mtu: 9000, speed: "40g", link: { device: "r1", port: "100g-1" } },
+            "qsfp-1": { addresses: ["10.0.0.2/31"], mtu: 9000, speed: "40g", link: { device: "r1", port: "qsfp-1" } },
         })
     );
 
     expect(changed).toContain(
-        "error r1: interfaces.ethernet.100g-1.link: interfaces.ethernet.100g-1 has 10.0.0.1/30, but r2 interfaces.ethernet.100g-1 has 10.0.0.2/31. Write addresses of the same prefix, with the same length, at the two ends."
+        "error r1: interfaces.ethernet.qsfp-1.link: interfaces.ethernet.qsfp-1 has 10.0.0.1/30, but r2 interfaces.ethernet.qsfp-1 has 10.0.0.2/31. Write addresses of the same prefix, with the same length, at the two ends."
     );
     expect(changed).toContain(
-        "error r1: interfaces.ethernet.100g-1.link: interfaces.ethernet.100g-1 has MTU 1500, but r2 interfaces.ethernet.100g-1 has 9000. Write the same mtu at the two ends."
+        "error r1: interfaces.ethernet.qsfp-1.link: interfaces.ethernet.qsfp-1 has MTU 1500, but r2 interfaces.ethernet.qsfp-1 has 9000. Write the same mtu at the two ends."
     );
     expect(changed.filter((line) => line.includes("speed"))).toEqual([]);
 
     const speeds = findings(
-        withInterfaces(r1, "ethernet", { "100g-1": { ...port(r1, "100g-1"), speed: "100g" } }),
-        withInterfaces(r2, "ethernet", { "100g-1": { ...port(r2, "100g-1"), speed: "40g" } })
+        withInterfaces(r1, "ethernet", { "qsfp-1": { ...port(r1, "qsfp-1"), speed: "100g" } }),
+        withInterfaces(r2, "ethernet", { "qsfp-1": { ...port(r2, "qsfp-1"), speed: "40g" } })
     );
     expect(speeds).toContain(
-        "error r1: interfaces.ethernet.100g-1.link: the speed is 100g, but r2 interfaces.ethernet.100g-1 has 40g. Write the same speed at the two ends."
+        "error r1: interfaces.ethernet.qsfp-1.link: the speed is 100g, but r2 interfaces.ethernet.qsfp-1 has 40g. Write the same speed at the two ends."
     );
 });
 
 test("the two ends of a cable have the same carrier, or no carrier", () => {
     const [r1, r2] = routers();
     const through = (device: Device, carrier: string): Device => {
-        const cable = port(device, "100g-1");
-        return withInterfaces(device, "ethernet", { "100g-1": { ...cable, link: { ...cable.link!, through: carrier } } });
+        const cable = port(device, "qsfp-1");
+        return withInterfaces(device, "ethernet", { "qsfp-1": { ...cable, link: { ...cable.link!, through: carrier } } });
     };
 
     expect(findings(through(r1, "Carrier local loop"), through(r2, "Carrier local loop"))).toEqual([]);
@@ -111,18 +111,18 @@ test("the two ends of a cable have the same VLANs, and the check compares a LAG 
 
     const trunks = findings(
         withInterfaces({ ...r1, switching: { vlans } }, "ethernet", {
-            "25g-1": { trunk_vlans: ["mgmt", "office"], link: { device: "r2", port: "25g-1" } },
+            "sfp-1": { trunk_vlans: ["mgmt", "office"], link: { device: "r2", port: "sfp-1" } },
         }),
         r2
     );
     expect(trunks).toContain(
-        "error r1: interfaces.ethernet.25g-1.link: interfaces.ethernet.25g-1 has VLANs 10, 20 tagged, but r2 interfaces.ethernet.25g-1 has VLAN 10 tagged. Write the same VLANs at the two ends."
+        "error r1: interfaces.ethernet.sfp-1.link: interfaces.ethernet.sfp-1 has VLANs 10, 20 tagged, but r2 interfaces.ethernet.sfp-1 has VLAN 10 tagged. Write the same VLANs at the two ends."
     );
 
     const bonded = (router: Device, other: string, carried: ("mgmt" | "office")[]): Device => {
         const ports = withInterfaces({ ...router, switching: { vlans } }, "ethernet", {
-            "25g-1": { in_lag: "bond", link: { device: other, port: "25g-1" } },
-            "25g-2": { in_lag: "bond", link: { device: other, port: "25g-2" } },
+            "sfp-1": { in_lag: "bond", link: { device: other, port: "sfp-1" } },
+            "sfp-2": { in_lag: "bond", link: { device: other, port: "sfp-2" } },
         });
         return withInterfaces(ports, "lag", { bond: { trunk_vlans: carried } satisfies Lag });
     };
@@ -131,18 +131,18 @@ test("the two ends of a cable have the same VLANs, and the check compares a LAG 
 
     const lags = findings(bonded(r1, "r2", ["mgmt", "office"]), bonded(r2, "r1", ["mgmt"]));
     expect(lags).toContain(
-        "error r1: interfaces.ethernet.25g-1.link: interfaces.lag.bond has VLANs 10, 20 tagged, but r2 interfaces.lag.bond has VLAN 10 tagged. Write the same VLANs at the two ends."
+        "error r1: interfaces.ethernet.sfp-1.link: interfaces.lag.bond has VLANs 10, 20 tagged, but r2 interfaces.lag.bond has VLAN 10 tagged. Write the same VLANs at the two ends."
     );
 
     const oneSided = findings(
         bonded(r1, "r2", ["mgmt"]),
-        withInterfaces(r2, "ethernet", { "25g-2": { trunk_vlans: ["mgmt"], link: { device: "r1", port: "25g-2" } } })
+        withInterfaces(r2, "ethernet", { "sfp-2": { trunk_vlans: ["mgmt"], link: { device: "r1", port: "sfp-2" } } })
     );
     expect(oneSided).toContain(
-        "error r1: interfaces.ethernet.25g-1.link: this port is in LAG bond, but r2 interfaces.ethernet.25g-1 is not in a LAG. Put the two ports in a LAG, or remove in_lag."
+        "error r1: interfaces.ethernet.sfp-1.link: this port is in LAG bond, but r2 interfaces.ethernet.sfp-1 is not in a LAG. Put the two ports in a LAG, or remove in_lag."
     );
     expect(oneSided).toContain(
-        "error r2: interfaces.ethernet.25g-1.link: this port is not in a LAG, but r1 interfaces.ethernet.25g-1 is in LAG bond. Put the two ports in a LAG, or remove in_lag."
+        "error r2: interfaces.ethernet.sfp-1.link: this port is not in a LAG, but r1 interfaces.ethernet.sfp-1 is in LAG bond. Put the two ports in a LAG, or remove in_lag."
     );
 });
 
@@ -151,15 +151,15 @@ test("one address can be in two VRFs, on one device or on two, and two routers c
 
     const customers = (router: Device): Device =>
         withInterfaces({ ...router, routing: { ...router.routing, vrfs: { a: {}, b: {} } } }, "ethernet", {
-            "25g-2": { addresses: ["10.9.0.1/30"], vrf: "a" },
-            "25g-3": { addresses: ["10.9.0.1/30"], vrf: "b" },
+            "sfp-2": { addresses: ["10.9.0.1/30"], vrf: "a" },
+            "sfp-3": { addresses: ["10.9.0.1/30"], vrf: "b" },
         });
 
     expect(findings(customers(r1), r2)).toEqual([]);
 
-    const sameVrf = findings(withInterfaces(customers(r1), "ethernet", { "25g-3": { addresses: ["10.9.0.1/30"], vrf: "a" } }), r2);
+    const sameVrf = findings(withInterfaces(customers(r1), "ethernet", { "sfp-3": { addresses: ["10.9.0.1/30"], vrf: "a" } }), r2);
     expect(sameVrf).toContain(
-        "error r1: 10.9.0.1 is on interfaces.ethernet.25g-2 and on interfaces.ethernet.25g-3. Give each interface a different address."
+        "error r1: 10.9.0.1 is on interfaces.ethernet.sfp-2 and on interfaces.ethernet.sfp-3. Give each interface a different address."
     );
 
     const second = (router: Device, n: 1 | 2): Device =>
@@ -173,36 +173,36 @@ test("one VLAN with two names across a cable is a warning", () => {
 
     const renamed = withInterfaces(
         withInterfaces({ ...r2, switching: { vlans: { management: { id: 10 } } } }, "ethernet", {
-            "25g-1": { trunk_vlans: ["management"], link: { device: "r1", port: "25g-1" } },
+            "sfp-1": { trunk_vlans: ["management"], link: { device: "r1", port: "sfp-1" } },
         }),
         "vlan_interface",
         { mgmt: { vlan: "management", addresses: ["10.0.10.2/24"], vrrp: [{ id: 1, address: "10.0.10.254" }] } }
     );
 
     expect(findings(r1, renamed)).toEqual([
-        "warning r1: interfaces.ethernet.25g-1.link: VLAN 10 is mgmt here, but management on r2. Give the VLAN one name on the two devices.",
-        "warning r2: interfaces.ethernet.25g-1.link: VLAN 10 is management here, but mgmt on r1. Give the VLAN one name on the two devices.",
+        "warning r1: interfaces.ethernet.sfp-1.link: VLAN 10 is mgmt here, but management on r2. Give the VLAN one name on the two devices.",
+        "warning r2: interfaces.ethernet.sfp-1.link: VLAN 10 is management here, but mgmt on r1. Give the VLAN one name on the two devices.",
     ]);
 });
 
 test("the check compares a translated VLAN with the ID that it has on the cable", () => {
     const [r1, r2] = routers();
-    const link = { device: "r1", port: "25g-1" };
+    const link = { device: "r1", port: "sfp-1" };
     const far = withInterfaces({ ...r2, switching: { vlans: { mgmt: { id: 10 }, hall: { id: 30 } } } }, "ethernet", {
-        "25g-1": { trunk_vlans: ["hall"], link },
+        "sfp-1": { trunk_vlans: ["hall"], link },
     });
     const onLinks = (...devices: Device[]) => findings(...devices).filter((finding) => finding.includes(".link:"));
 
     expect(onLinks(r1, far)).toContain(
-        "error r1: interfaces.ethernet.25g-1.link: interfaces.ethernet.25g-1 has VLAN 10 tagged, but r2 interfaces.ethernet.25g-1 has VLAN 30 tagged. Write the same VLANs at the two ends."
+        "error r1: interfaces.ethernet.sfp-1.link: interfaces.ethernet.sfp-1 has VLAN 10 tagged, but r2 interfaces.ethernet.sfp-1 has VLAN 30 tagged. Write the same VLANs at the two ends."
     );
 
     const translated = withInterfaces(r1, "ethernet", {
-        "25g-1": { trunk_vlans: ["mgmt"], vlan_translation: [{ from: 30, to: "mgmt" }], link: { device: "r2", port: "25g-1" } },
+        "sfp-1": { trunk_vlans: ["mgmt"], vlan_translation: [{ from: 30, to: "mgmt" }], link: { device: "r2", port: "sfp-1" } },
     });
     expect(onLinks(translated, far)).toEqual([
-        "warning r1: interfaces.ethernet.25g-1.link: VLAN 30 is mgmt here, but hall on r2. Give the VLAN one name on the two devices.",
-        "warning r2: interfaces.ethernet.25g-1.link: VLAN 30 is hall here, but mgmt on r1. Give the VLAN one name on the two devices.",
+        "warning r1: interfaces.ethernet.sfp-1.link: VLAN 30 is mgmt here, but hall on r2. Give the VLAN one name on the two devices.",
+        "warning r2: interfaces.ethernet.sfp-1.link: VLAN 30 is hall here, but mgmt on r1. Give the VLAN one name on the two devices.",
     ]);
 });
 
@@ -408,7 +408,7 @@ test("an OSPF virtual link to a different device needs a link back, across the s
                         virtual_links: across ? [{ transit_area_id: across, router_id: `10.255.0.${3 - n}` }] : [],
                         interfaces: {},
                     },
-                    "0.0.0.1": { interfaces: { "100g-1": {} } },
+                    "0.0.0.1": { interfaces: { "qsfp-1": {} } },
                     "0.0.0.3": { interfaces: { loopback: { passive: true } } },
                 },
             },

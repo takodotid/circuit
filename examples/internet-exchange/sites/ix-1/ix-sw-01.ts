@@ -20,10 +20,10 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "10g-47": { description: "Route server rs1", access_vlan: "peering", stp: false },
-            "10g-48": { description: "Route server rs2", access_vlan: "peering", stp: false },
-            "40g-5": { description: "ix-sw-02 40GE1/0/5", trunk_vlans: ["peering", "mgmt"], link: { device: "ix-sw-02", port: "40g-5" } },
-            "40g-6": { description: "Management network", access_vlan: "mgmt" },
+            "sfp-47": { description: "Route server rs1", access_vlan: "peering", stp: false },
+            "sfp-48": { description: "Route server rs2", access_vlan: "peering", stp: false },
+            "qsfp-5": { description: "ix-sw-02 40GE1/0/5", trunk_vlans: ["peering", "mgmt"], link: { device: "ix-sw-02", port: "qsfp-5" } },
+            "qsfp-6": { description: "Management network", access_vlan: "mgmt" },
         },
         vlan_interface: {
             mgmt: { vlan: "mgmt", addresses: ["10.0.0.2/24"] },

@@ -344,7 +344,7 @@ The status rail is a white bar of counts, and each count has a dot. The dot is f
 
 ### Panels
 
-A panel shows each side of a device that has ports, with its real proportions. The device page of Studio and the platform pages of the docs (`DevicePanel`) use it. Each socket shows the number or the word that the real device shows at that socket, such as `0`, `C0`, or `SFP+`. The names of the ports in Circuit are below the chassis, and a sentence tells the reader the difference. The color of the metal selects ink or white for the text on the chassis. If the panel shows a logo, a sentence tells the reader that the logo is a trademark of its vendor.
+A panel shows each side of a device that has ports, with its real proportions. The device page of Studio and the platform pages of the docs (`DevicePanel`) use it. Each socket shows the number or the word that the real device shows at that socket, such as `0`, `C0`, or `SFP+`. Below the chassis is a line for each group of ports with the same type and the same speeds. Each line has the names of the ports in Circuit, and then all their speeds, such as `1G / 10G / 25G`. A narrow group uses more lines of text. A sentence tells the reader the difference between the number and the name. The color of the metal selects ink or white for the text on the chassis. If the panel shows a logo, a sentence tells the reader that the logo is a trademark of its vendor.
 
 On a small screen, the panel scrolls from side to side and keeps its shape. If no source shows which port each socket is, the sockets have no numbers, and a sentence tells the reader. If a port has no known socket, it is in a row that is not part of the drawing.
 

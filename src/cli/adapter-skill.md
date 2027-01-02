@@ -24,7 +24,7 @@ The types of the language are in `.circuit/types/` or in `node_modules/@takodoti
 
 ## Write the adapter
 
-1. **`models`**: write the model of the device, the number of ports in each class, and their names on the device. Read them from the output. Do not use the speed of a transceiver as the speed of its port.
+1. **`models`**: write the model of the device, the number of ports of each type (`rj45`, `sfp`, `qsfp`, `mgmt`), their names on the device, and their speeds. Read them from the output. Do not use the speed of a transceiver as the speed of its port.
 2. **`cli`**: compare each pattern with the output. `identify.answer` must agree with the version, because a different version can have a different syntax.
 3. **`secrets`**: write a pattern for each line that can contain a secret, and not only for the lines in the output. Use the documentation of the vendor to find them.
 4. **The file of the device**: write `sites/<site>/<device>.ts` with the config of the output, in the language of Circuit. If the project does not have the device, ask the user for its name and its site. Write `secret("NAME")` for each secret.

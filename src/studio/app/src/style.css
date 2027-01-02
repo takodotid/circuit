@@ -986,13 +986,16 @@ pre.code {
 }
 
 .faceplate .spans {
-    position: relative;
-    height: 24px;
+    display: grid;
     margin-top: 6px;
 }
 
 .faceplate .spans span {
-    position: absolute;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    grid-area: 1 / 1;
     box-sizing: border-box;
     padding-top: 4px;
     border-top: 2px solid var(--edge);
@@ -1002,6 +1005,10 @@ pre.code {
     line-height: 1.2;
     text-align: center;
     white-space: nowrap;
+}
+
+.faceplate .spans i {
+    font-style: normal;
 }
 
 .faceplate .unplaced {
@@ -1020,14 +1027,14 @@ pre.code {
     inset: -3px 0;
 }
 
-.faceplate .speed {
+.faceplate .kind {
     display: flex;
     align-items: center;
     gap: 10px;
     min-width: max-content;
 }
 
-.faceplate .speed-name {
+.faceplate .kind-name {
     min-width: 36px;
     color: var(--muted);
     font-family: var(--mono);

@@ -31,7 +31,7 @@ const NETWORKS = [
     'const sites = { "site-a": { description: "A" } } as const;',
     "export const as64500 = circuit({ asn: 64500, sites });",
     "export const as64501 = circuit({ asn: 64501, sites, communities: { blackhole: { code: 1 } } });",
-    `export const as64503 = circuit({ asn: 64503, sites, models: { junos: { "EX4300-24T": { ports: { "1g": 24 }, spelling: { "1g": "ge-0/0/{n-1}" } } } } });`,
+    `export const as64503 = circuit({ asn: 64503, sites, models: { junos: { "EX4300-24T": { ports: { rj45: 24 }, spelling: { rj45: "ge-0/0/{n-1}" } } } } });`,
     "export const as64502 = circuit({ asn: 64502, sites, communities: { groups: { transit: { value: 1 } }, blackhole: { code: 1 } } });",
     "",
 ].join("\n");
@@ -40,7 +40,7 @@ const ADAPTER = [
     "export const nxos = adapter({",
     '    name: "nxos",',
     '    os: "Cisco NX-OS 9.3",',
-    '    models: { "N9K-C9372PX-E": { ports: { "10g": 48 }, spelling: { "10g": "Ethernet1/{n}" } } },',
+    '    models: { "N9K-C9372PX-E": { ports: { sfp: 48 }, spelling: { sfp: "Ethernet1/{n}" } } },',
     '    keys: { "vpc?": { domain: "number", "role?": "primary|secondary", "peers?": ["string"], "key?": "secret" } },',
     '    cli: { prompt: /# $/, identify: { command: "show version", answer: /NXOS/ }, refused: /^% /m, read_only: /^show \\w+$/ },',
     '    read: "show running-config",',
@@ -64,8 +64,8 @@ const adapted = (fields: string) =>
 const cases: Case[] = [
     {
         problem: "a port that the model of an adapter does not have",
-        source: adapted('interfaces: { ethernet: { "10g-48": {}, "10g-49": {} } },'),
-        error: "10g-49 is not a port of N9K-C9372PX-E",
+        source: adapted('interfaces: { ethernet: { "sfp-48": {}, "sfp-49": {} } },'),
+        error: "sfp-49 is not a port of N9K-C9372PX-E",
     },
     {
         problem: "a model that the adapter does not have",
@@ -124,13 +124,13 @@ const cases: Case[] = [
     },
     {
         problem: "a port that the model does not have",
-        source: device('interfaces: { ethernet: { "10g-1": {}, "10g-49": {} } },'),
-        error: "10g-49 is not a port of QFX5100-48S-6Q",
+        source: device('interfaces: { ethernet: { "sfp-1": {}, "sfp-49": {} } },'),
+        error: "sfp-49 is not a port of QFX5100-48S-6Q",
     },
     {
         problem: "a port that a model of the project does not have",
-        source: device('interfaces: { ethernet: { "1g-24": {}, "1g-25": {} } },', "as64503").replace("QFX5100-48S-6Q", "EX4300-24T"),
-        error: "1g-25 is not a port of EX4300-24T",
+        source: device('interfaces: { ethernet: { "rj45-24": {}, "rj45-25": {} } },', "as64503").replace("QFX5100-48S-6Q", "EX4300-24T"),
+        error: "rj45-25 is not a port of EX4300-24T",
     },
     {
         problem: "a model that only a different network has",
@@ -140,7 +140,7 @@ const cases: Case[] = [
     {
         problem: "a VLAN that the device does not declare",
         source: device(
-            'switching: { vlans: { mgmt: { id: 10 } } }, interfaces: { ethernet: { "10g-1": { trunk_vlans: merge(["mgmt", "exchange"]) } } },'
+            'switching: { vlans: { mgmt: { id: 10 } } }, interfaces: { ethernet: { "sfp-1": { trunk_vlans: merge(["mgmt", "exchange"]) } } },'
         ),
         error: `'"exchange"' is not assignable to type 'ItemOrList<"mgmt">'`,
     },
@@ -192,8 +192,8 @@ const cases: Case[] = [
     },
     {
         problem: "one field with two values in the parts of a device",
-        source: twoParts('interfaces: { ethernet: { "10g-1": { mtu: 9000 } } }', 'interfaces: { ethernet: { "10g-1": { mtu: 1500 } } }'),
-        error: "interfaces.ethernet.10g-1.mtu is written two times",
+        source: twoParts('interfaces: { ethernet: { "sfp-1": { mtu: 9000 } } }', 'interfaces: { ethernet: { "sfp-1": { mtu: 1500 } } }'),
+        error: "interfaces.ethernet.sfp-1.mtu is written two times",
     },
     {
         problem: "one rule list in two parts of a device",

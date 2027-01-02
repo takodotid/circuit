@@ -154,7 +154,7 @@ test("VRP rejects a routed port without reserved VLANs, a bridge, and a VLAN int
     const device = routed(
         {},
         {
-            ethernet: { ...base.interfaces!.ethernet, "10g-48": { addresses: ["192.0.2.33/30"] } },
+            ethernet: { ...base.interfaces!.ethernet, "sfp-48": { addresses: ["192.0.2.33/30"] } },
             vlan_interface: { inner: { vlan: "home", inner_vlan_id: 100, addresses: ["192.0.2.65/28"] } },
             bridge: { both: { member_interfaces: ["inner"] } },
         }
@@ -163,7 +163,7 @@ test("VRP rejects a routed port without reserved VLANs, a bridge, and a VLAN int
     expect(vrp.unsupported(device)).toEqual(
         expect.arrayContaining([
             "interfaces.bridge.both, a bridge: A bridge domain on a CloudEngine binds one VLAN without a VLAN interface. Remove the bridge.",
-            "interfaces.ethernet.10g-48.addresses, a routed port: The switch must have a range of VLANs that only routed ports use. The range must not contain a VLAN of the switch. Write switching.reserved_vlans, such as { min: 4000, max: 4063 }.",
+            "interfaces.ethernet.sfp-48.addresses, a routed port: The switch must have a range of VLANs that only routed ports use. The range must not contain a VLAN of the switch. Write switching.reserved_vlans, such as { min: 4000, max: 4063 }.",
             "interfaces.vlan_interface.inner.inner_vlan_id: A VLAN interface on V200R005 cannot terminate an inner VLAN, and Circuit cannot write a sub-interface of a routed port at this time. Remove inner_vlan_id.",
         ])
     );

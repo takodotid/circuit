@@ -52,8 +52,8 @@ const links: Link[] = [
         meters: 25,
         fibers: ["OM3", "OM4", "OS2"],
         why: "Across the room, from the router's 100G port to the switch's 40G port.",
-        a: { device: "edge-a1", kind: "router", port: "100g-2", spelled: "qsfp28-2-1", cage: "QSFP28", gigabits: 100 },
-        b: { device: "core-a1", kind: "switch", port: "40g-1", spelled: "40GE1/0/1", cage: "QSFP+", gigabits: 40 },
+        a: { device: "edge-a1", kind: "router", port: "qsfp-2", spelled: "qsfp28-2-1", cage: "QSFP28", gigabits: 100 },
+        b: { device: "core-a1", kind: "switch", port: "qsfp-1", spelled: "40GE1/0/1", cage: "QSFP+", gigabits: 40 },
     },
     {
         id: "edge2-core2",
@@ -61,8 +61,8 @@ const links: Link[] = [
         meters: 10,
         fibers: ["OM3", "OM4", "OS2"],
         why: "In the next rack, from the router's 25G port to the switch's 10G port.",
-        a: { device: "edge-a2", kind: "router", port: "25g-3", spelled: "sfp28-3", cage: "SFP28", gigabits: 25 },
-        b: { device: "core-a2", kind: "switch", port: "10g-1", spelled: "10GE1/0/1", cage: "SFP+", gigabits: 10 },
+        a: { device: "edge-a2", kind: "router", port: "sfp-3", spelled: "sfp28-3", cage: "SFP28", gigabits: 25 },
+        b: { device: "core-a2", kind: "switch", port: "sfp-1", spelled: "10GE1/0/1", cage: "SFP+", gigabits: 10 },
     },
     {
         id: "tor-server",
@@ -70,7 +70,7 @@ const links: Link[] = [
         meters: 3,
         fibers: ["OM3", "OM4", "OS2"],
         why: "In the same rack, to a customer's server with a 25G card.",
-        a: { device: "tor-a3", kind: "switch", port: "25g-1", spelled: "twenty-fivegige 1/2/1", cage: "SFP28", gigabits: 25 },
+        a: { device: "tor-a3", kind: "switch", port: "sfp-1", spelled: "twenty-fivegige 1/2/1", cage: "SFP28", gigabits: 25 },
         b: { device: "Server", kind: "server", spelled: "a 25G card", cage: "SFP28", gigabits: 25 },
     },
     {
@@ -79,7 +79,7 @@ const links: Link[] = [
         meters: 2000,
         fibers: ["OS2"],
         why: "To the router of Hurricane Electric in another building, 2 km away.",
-        a: { device: "edge-a1", kind: "router", port: "25g-1", spelled: "sfp28-1", cage: "SFP28", gigabits: 25 },
+        a: { device: "edge-a1", kind: "router", port: "sfp-1", spelled: "sfp28-1", cage: "SFP28", gigabits: 25 },
         b: { device: "Hurricane Electric", kind: "router", spelled: "a 25G port", cage: "SFP28", gigabits: 25 },
     },
 ];

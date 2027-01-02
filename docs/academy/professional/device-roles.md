@@ -149,8 +149,8 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "40g-1": { description: "core-a1 40GE1/0/2", trunk_vlans: ["mgmt"], link: { device: "core-a1", port: "40g-2" } },
-            "40g-2": { description: "core-a2 40GE1/0/2", trunk_vlans: ["mgmt"], link: { device: "core-a2", port: "40g-2" } },
+            "qsfp-1": { description: "core-a1 40GE1/0/2", trunk_vlans: ["mgmt"], link: { device: "core-a1", port: "qsfp-2" } },
+            "qsfp-2": { description: "core-a2 40GE1/0/2", trunk_vlans: ["mgmt"], link: { device: "core-a2", port: "qsfp-2" } },
         },
     },
     switching: {

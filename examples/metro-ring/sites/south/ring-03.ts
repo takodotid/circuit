@@ -15,17 +15,17 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "1g-1": { description: "Management", addresses: ["10.1.3.1/24"] },
-            "25g-1": { description: "TV station, studio 2", access_vlan: "tv" },
-            "100g-1": {
+            "mgmt-1": { description: "Management", addresses: ["10.1.3.1/24"] },
+            "sfp-1": { description: "TV station, studio 2", access_vlan: "tv" },
+            "qsfp-1": {
                 description: "ring-02 qsfp28-2-1",
                 addresses: ["10.1.23.2/30"],
-                link: { device: "ring-02", port: "100g-2" },
+                link: { device: "ring-02", port: "qsfp-2" },
             },
-            "100g-2": {
+            "qsfp-2": {
                 description: "ring-01 qsfp28-2-1",
                 addresses: ["10.1.13.2/30"],
-                link: { device: "ring-01", port: "100g-2" },
+                link: { device: "ring-01", port: "qsfp-2" },
             },
         },
         loopback: { loopback: { addresses: ["10.255.1.3/32"] } },
@@ -48,19 +48,19 @@ export default as64500.device({
                     traffic_engineering: true,
                     interfaces: {
                         loopback: { passive: true },
-                        "100g-1": { network: "point-to-point" },
-                        "100g-2": { network: "point-to-point" },
+                        "qsfp-1": { network: "point-to-point" },
+                        "qsfp-2": { network: "point-to-point" },
                     },
                 },
             },
         },
         mpls: {
-            ldp: { lsr_id: "10.255.1.3", interfaces: ["100g-1", "100g-2"] },
+            ldp: { lsr_id: "10.255.1.3", interfaces: ["qsfp-1", "qsfp-2"] },
             rsvp_te: {
                 admin_groups: { "dark-fiber": 0, wave: 1, protected: 2, "low-latency": 3 },
                 interfaces: {
-                    "100g-1": { bandwidth: "40G", admin_groups: ["wave", "protected"] },
-                    "100g-2": { bandwidth: "40G", admin_groups: ["dark-fiber"] },
+                    "qsfp-1": { bandwidth: "40G", admin_groups: ["wave", "protected"] },
+                    "qsfp-2": { bandwidth: "40G", admin_groups: ["dark-fiber"] },
                 },
                 tunnels: {
                     "ring-01": {

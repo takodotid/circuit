@@ -743,7 +743,7 @@ test("An IPv6 virtual router address goes on its VRRP interface as a /128 that t
     const vrrp: Vrrp[] = [{ id: 10, address: "2001:db8:10::1", priority: 120 }];
     const device: Device = {
         ...router,
-        interfaces: { ...router.interfaces, ethernet: { "25g-3": { addresses: ["2001:db8:10::2/64"], vrrp } } },
+        interfaces: { ...router.interfaces, ethernet: { "sfp-3": { addresses: ["2001:db8:10::2/64"], vrrp } } },
     };
     const platform = Platforms.get("routeros");
     const desired = platform.render(device);

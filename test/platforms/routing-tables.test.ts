@@ -106,7 +106,7 @@ test("a rule that continues to `main` is a lookup, and a rule for an interface u
             ...device.routing!,
             policy_routing: [
                 ...rules,
-                { match: { src: "198.51.100.0/24", in_interface: "25g-2" }, routing_table: "block-b", fallback: "main" },
+                { match: { src: "198.51.100.0/24", in_interface: "sfp-2" }, routing_table: "block-b", fallback: "main" },
             ],
         },
     });

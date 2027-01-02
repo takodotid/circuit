@@ -38,7 +38,7 @@ test("learn reads a router, shows its hardware, and adds the model to circuit.ts
     const { output, exitCode, file } = await learn([PASSWORD, true]);
 
     expect(output).toContain(`MikroTik RouterOS 7.24.8, CCR2116-12G-4S+
-  ports           10g: 4 (sfp-sfpplus1 to sfp-sfpplus4), 1g: 13 (ether1 to ether13)
+  ports           sfp: 4 (sfp-sfpplus1 to sfp-sfpplus4), rj45: 13 (ether1 to ether13)
   switch chip     98DX3255
   serial console  yes
 ? ${ADD}
@@ -52,8 +52,9 @@ test("learn reads a router, shows its hardware, and adds the model to circuit.ts
     models: {
         routeros: {
             "CCR2116-12G-4S+": {
-                ports: { "10g": 4, "1g": 13 },
-                spelling: { "10g": "sfp-sfpplus{n}", "1g": "ether{n}" },
+                ports: { sfp: 4, rj45: 13 },
+                spelling: { sfp: "sfp-sfpplus{n}", rj45: "ether{n}" },
+                speeds: { sfp: ["10m", "100m", "1g", "10g"], rj45: ["10m", "100m", "1g"] },
                 switch_chip: "98DX3255",
             },
         },
@@ -140,7 +141,7 @@ test("learn adds the model of a switch with a different OS, and stops at a versi
     restoreWaits();
 
     expect(added.output).toContain(
-        "Juniper Junos 21.4R3-S8.5, QFX5200-32C-32Q\n  ports           100g: 32 (et-0/0/0 to et-0/0/31), 1g: 1 (em0)\n? Add"
+        "Juniper Junos 21.4R3-S8.5, QFX5200-32C-32Q\n  ports           qsfp: 32 (et-0/0/0 to et-0/0/31), mgmt: 1 (em0)\n? Add"
     );
     expect(readFileSync(join(folder, "circuit.ts"), "utf8")).toContain('junos: {\n            "QFX5200-32C-32Q": {');
     expect(refused.output).toContain("Juniper Junos 23.4R2.13, QFX5100-48S-6Q\n  warn   127.0.0.1: Circuit configures only Junos 21.");
@@ -169,7 +170,7 @@ describe.skipIf(process.platform === "win32")("through a serial console", () => 
         const { output, exitCode, file } = await run(["--console", serial.port, "--user", "admin"], ["", true]);
 
         expect(output).toContain(`Read the hardware of ${serial.port}, 115200 baud`);
-        expect(output).toContain("10g: 4 (sfp-sfpplus1 to sfp-sfpplus4), 1g: 13 (ether1 to ether13)");
+        expect(output).toContain("sfp: 4 (sfp-sfpplus1 to sfp-sfpplus4), rj45: 13 (ether1 to ether13)");
         expect(exitCode).toBe(0);
         expect(file).toContain('"CCR2116-12G-4S+": {');
 

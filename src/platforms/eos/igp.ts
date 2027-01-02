@@ -262,7 +262,7 @@ export class EosIgp {
         const port = device.interfaces?.ethernet?.[name];
         const lag = device.interfaces?.lag?.[name];
 
-        if (port && EosNames.isManagement(name))
+        if (port && EosNames.isManagement(device, name))
             return `${name} is the management port, which runs no routing protocol. Write a port that routes.`;
         if (port?.in_lag) return `${name} is in LAG ${port.in_lag}, and the LAG routes for it. Write ${port.in_lag}.`;
         if (device.interfaces?.vxlan?.[name])

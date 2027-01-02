@@ -17,7 +17,7 @@ const base: Device = {
         },
     },
     management: { ssh: {} },
-    interfaces: { ethernet: { "25g-1": { addresses: ["203.0.113.2/24"] } } },
+    interfaces: { ethernet: { "sfp-1": { addresses: ["203.0.113.2/24"] } } },
     routing: { vrfs: { guests: {} } },
 };
 const vlans: Record<string, Vlan> = { servers: { id: 10 }, guests: { id: 20 } };
@@ -31,7 +31,7 @@ const refused = (change: Partial<Device>): string[] => {
         .map((message) => message.split(": ")[0]!);
 };
 
-const port = (settings: Port): Partial<Device> => ({ interfaces: { ethernet: { "25g-3": settings } } });
+const port = (settings: Port): Partial<Device> => ({ interfaces: { ethernet: { "sfp-3": settings } } });
 
 const VPLS: Vlan["vpls"] = { route_distinguisher: "64500:10", route_targets: { import: ["64500:10"], export: ["64500:10"] }, site_id: 1 };
 const PSEUDOWIRE: Pseudowire = { peer: "10.255.0.2", pw_id: 10, access_vlan: "servers" };
@@ -53,7 +53,7 @@ const ACCESS: IpsecRemoteAccess = {
     esp: { encryption: "aes-256-cbc", integrity: "hmac-sha2-256-128", lifetime: 3600 },
 };
 
-const DHCP = { interface: "25g-3", network: "192.0.2.0/24", gateway: "192.0.2.1", pool: ["192.0.2.10", "192.0.2.20"] } as const;
+const DHCP = { interface: "sfp-3", network: "192.0.2.0/24", gateway: "192.0.2.1", pool: ["192.0.2.10", "192.0.2.20"] } as const;
 
 const GAPS: Readonly<Record<string, readonly [change: Partial<Device>, keys: readonly string[]]>> = {
     "a setting for malformed packets": [{ firewall: { malformed: "drop" } }, ["firewall.malformed"]],
@@ -66,16 +66,16 @@ const GAPS: Readonly<Record<string, readonly [change: Partial<Device>, keys: rea
         { interfaces: { bridge: { lan: { member_interfaces: ["servers", "guests"] } } } },
         ["interfaces.bridge.lan"],
     ],
-    "a speed that the port does not have": [port({ speed: "100m" }), ["interfaces.ethernet.25g-3.speed 100m"]],
+    "a speed that the port does not have": [port({ speed: "100m" }), ["interfaces.ethernet.sfp-3.speed 100m"]],
     "storm control in packets for each second": [
         port({ storm_control: { broadcast: { pps: 1000 } } }),
-        ["interfaces.ethernet.25g-3.storm_control in pps"],
+        ["interfaces.ethernet.sfp-3.storm_control in pps"],
     ],
     "a different percentage of storm control for each type of traffic": [
         port({ storm_control: { broadcast: { percent: 1 }, multicast: { percent: 5 } } }),
-        ["interfaces.ethernet.25g-3.storm_control with different percentages"],
+        ["interfaces.ethernet.sfp-3.storm_control with different percentages"],
     ],
-    "hardware offload on a port": [port({ hardware_offload: false }), ["interfaces.ethernet.25g-3.hardware_offload"]],
+    "hardware offload on a port": [port({ hardware_offload: false }), ["interfaces.ethernet.sfp-3.hardware_offload"]],
     "storm control and spanning tree on a LAG": [
         { interfaces: { lag: { uplink: { storm_control: { broadcast: { percent: 1 } }, stp: { edge: true } } } } },
         ["interfaces.lag.uplink.storm_control", "interfaces.lag.uplink.stp"],
@@ -101,12 +101,12 @@ const GAPS: Readonly<Record<string, readonly [change: Partial<Device>, keys: rea
         {
             switching: { vlans },
             interfaces: {
-                ethernet: { "25g-3": { access_vlan: "guests", tpid: "0x88a8", ethertypes: ["ipv4"] } },
+                ethernet: { "sfp-3": { access_vlan: "guests", tpid: "0x88a8", ethertypes: ["ipv4"] } },
                 vxlan: { servers: SEGMENT },
                 pseudowire: { site: { ...PSEUDOWIRE, access_vlan: "guests" } },
             },
         },
-        ["interfaces.pseudowire.site", "interfaces.ethernet.25g-3.ethertypes", "interfaces.vxlan.servers"],
+        ["interfaces.pseudowire.site", "interfaces.ethernet.sfp-3.ethertypes", "interfaces.vxlan.servers"],
     ],
     "a pseudowire in a private VLAN": [
         { switching: { vlans: isolated }, interfaces: { pseudowire: { site: PSEUDOWIRE } } },

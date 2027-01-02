@@ -14,40 +14,40 @@ const device = (name: string, ethernet: Record<string, Port>): Device => ({
 });
 
 const linked = [
-    device("edge-01", { "25g-1": { link: { device: "edge-02", port: "25g-1" } } }),
-    device("edge-02", { "25g-1": { link: { device: "edge-01", port: "25g-1" } } }),
+    device("edge-01", { "sfp-1": { link: { device: "edge-02", port: "sfp-1" } } }),
+    device("edge-02", { "sfp-1": { link: { device: "edge-01", port: "sfp-1" } } }),
 ];
 
 const compared = (devices: Device[], neighbors: Neighbor[]) =>
     Cabling.compare(devices, new Map([["edge-01", neighbors]])).map((finding) => finding.message);
 
 test("no warning occurs when LLDP and the links show the same cable", () => {
-    expect(compared(linked, [{ port: "25g-1", system: "edge-02.example.net", remote_port: "25g-1" }])).toEqual([]);
+    expect(compared(linked, [{ port: "sfp-1", system: "edge-02.example.net", remote_port: "sfp-1" }])).toEqual([]);
 });
 
 test("a warning shows each cable that is different from the links", () => {
     expect(compared(linked, [])).toEqual([
-        "port 25g-1: link gives edge-02 25g-1, but LLDP finds no device. Make sure that the cable is connected and that the port is up.",
+        "port sfp-1: link gives edge-02 sfp-1, but LLDP finds no device. Make sure that the cable is connected and that the port is up.",
     ]);
-    expect(compared(linked, [{ port: "25g-1", system: "edge-02", remote_port: "25g-2" }])).toEqual([
-        "port 25g-1: LLDP finds edge-02 25g-2, but link gives edge-02 25g-1. Correct the cable or the link.",
+    expect(compared(linked, [{ port: "sfp-1", system: "edge-02", remote_port: "sfp-2" }])).toEqual([
+        "port sfp-1: LLDP finds edge-02 sfp-2, but link gives edge-02 sfp-1. Correct the cable or the link.",
     ]);
     expect(
-        compared([device("edge-01", { "25g-1": {} }), device("edge-02", {})], [{ port: "25g-1", system: "edge-02", remote_port: "25g-1" }])
-    ).toEqual(["port 25g-1: LLDP finds edge-02 25g-1, but the port has no link. Write link on the port."]);
+        compared([device("edge-01", { "sfp-1": {} }), device("edge-02", {})], [{ port: "sfp-1", system: "edge-02", remote_port: "sfp-1" }])
+    ).toEqual(["port sfp-1: LLDP finds edge-02 sfp-1, but the port has no link. Write link on the port."]);
 });
 
 test("Circuit compares the port as LLDP gives it, when the model does not have the port or Circuit does not have the model", () => {
-    const cable = (port: string) => device("edge-01", { "25g-1": { link: { device: "edge-02", port } } });
+    const cable = (port: string) => device("edge-01", { "sfp-1": { link: { device: "edge-02", port } } });
     const virtual = { ...device("edge-02", { ether1: {} }), model: "CHR" };
 
-    expect(compared([cable("ether1"), virtual], [{ port: "25g-1", system: "edge-02", remote_port: "ether2" }])).toEqual([
-        "port 25g-1: LLDP finds edge-02 ether2, but link gives edge-02 ether1. Correct the cable or the link.",
+    expect(compared([cable("ether1"), virtual], [{ port: "sfp-1", system: "edge-02", remote_port: "ether2" }])).toEqual([
+        "port sfp-1: LLDP finds edge-02 ether2, but link gives edge-02 ether1. Correct the cable or the link.",
     ]);
     expect(
         compared(
-            [device("edge-01", { "25g-1": {} }), { ...virtual, model: "unknown" }],
-            [{ port: "25g-1", system: "edge-02", remote_port: "ether1" }]
+            [device("edge-01", { "sfp-1": {} }), { ...virtual, model: "unknown" }],
+            [{ port: "sfp-1", system: "edge-02", remote_port: "ether1" }]
         )
-    ).toEqual(["port 25g-1: LLDP finds edge-02 ether1, but the port has no link. Write link on the port."]);
+    ).toEqual(["port sfp-1: LLDP finds edge-02 ether1, but the port has no link. Write link on the port."]);
 });

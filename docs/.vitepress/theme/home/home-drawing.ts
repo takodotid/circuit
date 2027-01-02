@@ -102,11 +102,11 @@ export class HomeDrawing {
             device: "tor-b1",
             model: "Huawei CE6855",
             panel: PANELS["vrp"]!["CE6855-48S6Q-HI"]!,
-            lit: ["10g-7"],
+            lit: ["sfp-7"],
             file: [
                 { text: "interfaces: {", mark: "" },
                 { text: "  ethernet: {", mark: "" },
-                { text: '    "10g-7": { description: "Sirius", access_vlan: "sirius" },', mark: "added" },
+                { text: '    "sfp-7": { description: "Sirius", access_vlan: "sirius" },', mark: "added" },
                 { text: "  },", mark: "" },
                 { text: "},", mark: "" },
             ],

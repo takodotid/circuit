@@ -12,7 +12,7 @@ The router in this example sends to a radio link of 95 Mbit/s. Calls go first, a
 // edge-01.ts
 interfaces: {
     ethernet: {
-        "1g-1": {
+        "mgmt-1": {
             description: "Radio to the next site",
             addresses: ["192.0.2.1/30"],
             qos_trust: ["dscp"],
@@ -177,7 +177,7 @@ For the platforms that have this feature, refer to [Platforms](/reference/platfo
 
 ```ts
 // edge-01.ts, in interfaces.ethernet
-"10g-1": {
+"sfp-1": {
     description: "Transit customer",
     addresses: ["198.51.100.1/30"],
     rate_limit: { input: { cir: "100M", bc: 1_250_000, pir: "200M", be: 2_500_000, exceed: { dscp: "af12" } } },

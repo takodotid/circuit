@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { spell } from "../../../../src/config/models";
+import { speedsOf, spell } from "../../../../src/config/models";
 import { Colors } from "../../../../src/platforms/colors";
 import { Panel } from "../../../../src/platforms/panel";
 import { PANELS } from "../../../../src/platforms/panels";
@@ -9,23 +9,30 @@ import PanelFace from "./PanelFace.vue";
 const props = defineProps<{ platform: string; model: string }>();
 
 const RACK_WIDTH = 443;
-const NAMES_HEIGHT = 13;
-const LETTER_WIDTH = 4;
+const FIRST_LINE = 8;
+const LINE_HEIGHT = 7.5;
 const LONGEST_NUMBER = 2;
 
 const panel = computed(() => PANELS[props.platform]?.[props.model]);
 
 const sides = computed(() =>
     (panel.value ? Panel.sides(panel.value) : []).map(({ name, face }) => {
-        const spans = Panel.spans(face).map((span) => {
+        const spans = Panel.spans(face, (port) => speedsOf(props.platform, props.model, port)).map((span) => {
             const range = span.first === span.last ? span.first : `${span.first} to ${span.last}`;
-            return { ...span, range, text: range.length * LETTER_WIDTH > span.w ? span.speed : range };
+            const { names, speeds } = Panel.caption(span);
+            return {
+                ...span,
+                range,
+                lines: [...names.map((text) => ({ text, kind: "name" })), ...speeds.map((text) => ({ text, kind: "speed" }))],
+            };
         });
+        const lines = Math.max(0, ...spans.map((span) => span.lines.length));
         return {
             name,
             face,
             print: Colors.textOn(face.color),
             spans,
+            height: face.height + (lines ? FIRST_LINE + lines * LINE_HEIGHT : 0),
             numbers: Panel.places(face).filter((place) => place.port),
             words: Panel.parts(face).flatMap((part) => (Panel.LABELS[part.kind] ? [{ ...part, text: Panel.LABELS[part.kind] }] : [])),
             label: `${name} of the ${props.model}${spans.length ? `: ${spans.map((span) => span.range).join(", ")}` : ""}`,
@@ -42,7 +49,7 @@ const numbered = computed(() => sides.value.some((side) => side.numbers.length))
         <div v-for="side in sides" :key="side.name" class="scroll" tabindex="0" role="group" :aria-label="side.label">
             <p>{{ side.name }} of the {{ model }}</p>
             <svg
-                :viewBox="`-1 -1 ${side.face.width + 2} ${side.face.height + NAMES_HEIGHT + 1}`"
+                :viewBox="`-1 -1 ${side.face.width + 2} ${side.height + 2}`"
                 :style="{ '--width': side.face.width, width: `${(side.face.width / RACK_WIDTH) * 100}%` }"
                 role="img"
                 :aria-label="side.label"
@@ -69,15 +76,23 @@ const numbered = computed(() => sides.value.some((side) => side.numbers.length))
                         {{ place.label }}
                     </text>
                 </g>
-                <g v-for="span in side.spans" :key="span.speed">
+                <g v-for="span in side.spans" :key="span.first">
                     <path class="span" :d="`M${span.x} ${side.face.height + 3}h${span.w}`" />
-                    <text class="name" :x="span.x + span.w / 2" :y="side.face.height + 8">{{ span.text }}</text>
+                    <text
+                        v-for="(line, index) in span.lines"
+                        :key="index"
+                        :class="['caption', line.kind]"
+                        :x="span.x + span.w / 2"
+                        :y="side.face.height + FIRST_LINE + index * LINE_HEIGHT"
+                    >
+                        {{ line.text }}
+                    </text>
                 </g>
             </svg>
         </div>
         <figcaption v-if="numbered">
-            The drawing is to scale. The number in a socket is the number on the real device. The names below the drawing are the names in
-            Circuit. Point to a socket to see the two names of its port.
+            The drawing is to scale. The number in a socket is the number on the real device. Below the drawing are the names in Circuit and
+            all speeds of the ports. Point to a socket to see the two names of its port.
         </figcaption>
         <figcaption v-else>
             The drawing is to scale. No source shows which port each socket is. Thus the sockets have no numbers.
@@ -135,9 +150,13 @@ text {
     font-size: 4px;
 }
 
-.name {
+.caption {
     fill: var(--circuit-soft);
     font: 6.4px var(--circuit-mono);
+}
+
+.caption.name {
+    font-weight: 600;
 }
 
 .span {

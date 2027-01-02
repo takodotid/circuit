@@ -143,21 +143,24 @@ If a project uses an older version, Circuit shows a message after the output of 
 
 Circuit does not show the message in CI, or when its error output goes to a file. If the version of the project has a security problem, the command does not run until you update the project.
 
-### The port numbers of version 1.14 {#port-numbers}
+### The port names of version 1.15 {#port-names}
 
-From version 1.14, the name of a port has the number that the real device shows. Before this version, the first port of each speed had the number 1. The names change on these models:
+From version 1.15, the name of a port has the type of the port and the number that the real device shows, such as `sfp-25`. Before this version, the name had the highest speed of the port. But one port can have more than one speed, and the number was not always the number on the device. The names change on all models that Circuit has:
 
-| Model          | Before 1.14                                             | From 1.14                                                 |
-| -------------- | ------------------------------------------------------- | --------------------------------------------------------- |
-| QFX5100-48S-6Q | `10g-1` to `10g-48`, `40g-1` to `40g-6`, `1g-1`, `1g-2` | `10g-0` to `10g-47`, `40g-48` to `40g-53`, `1g-0`, `1g-1` |
-| FG-3700D       | `10g-1` to `10g-28`                                     | `10g-5` to `10g-32`                                       |
-| DCS-7060CX-32S | `10g-1`, `10g-2`                                        | `10g-33`, `10g-34`                                        |
-| RB5009UG+S+    | `1g-1` to `1g-7`                                        | `1g-2` to `1g-8`                                          |
+| Model               | In 1.14                                                        | From 1.15                                                       |
+| ------------------- | -------------------------------------------------------------- | --------------------------------------------------------------- |
+| CCR2216-1G-12XS-2XQ | `100g-1`, `100g-2`, `25g-1` to `25g-12`, `1g-1`                | `qsfp-1`, `qsfp-2`, `sfp-1` to `sfp-12`, `mgmt-1`               |
+| RB5009UG+S+         | `10g-1`, `2.5g-1`, `1g-2` to `1g-8`                            | `sfp-1`, `rj45-1`, `rj45-2` to `rj45-8`                         |
+| CE6855-48S6Q-HI     | `10g-1` to `10g-48`, `40g-1` to `40g-6`                        | `sfp-1` to `sfp-48`, `qsfp-1` to `qsfp-6`                       |
+| RAX721-C-6C48       | `10g-1` to `10g-24`, `25g-1` to `25g-24`, `100g-1` to `100g-6` | `sfp-1` to `sfp-24`, `sfp-25` to `sfp-48`, `qsfp-1` to `qsfp-6` |
+| QFX5100-48S-6Q      | `10g-0` to `10g-47`, `40g-48` to `40g-53`, `1g-0`, `1g-1`      | `sfp-0` to `sfp-47`, `qsfp-48` to `qsfp-53`, `mgmt-0`, `mgmt-1` |
+| FG-3700D            | `40g-1` to `40g-4`, `10g-5` to `10g-32`, `1g-1`, `1g-2`        | `qsfp-1` to `qsfp-4`, `sfp-5` to `sfp-32`, `mgmt-1`, `mgmt-2`   |
+| DCS-7060CX-32S      | `100g-1` to `100g-32`, `10g-33`, `10g-34`, `1g-1`              | `qsfp-1` to `qsfp-32`, `sfp-33`, `sfp-34`, `mgmt-1`             |
 
-The same name can thus select a different port. If a project has one of these models, no command reads the project until you agree to the new names. Circuit shows each line, and changes the files for you. The config of each device does not change.
+If a project has one of these models, no command reads the project until you agree to the new names. Circuit shows each line, and changes the files for you. The config of each device does not change. A project from before version 1.14, where the first port of each speed had the number 1, gets the same new names.
 
 - In CI, Circuit stops with an error. Run [`circuit renumber`](/reference/cli#renumber) on your computer, and commit the files.
-- To keep the old names, run `circuit update 1.13.1`.
+- To keep the old names, run `circuit update 1.14.1`. For a project from before version 1.14, run `circuit update 1.13.1`.
 - The models that you wrote in `models` do not change.
 
 ### The app

@@ -6,7 +6,7 @@ import type { Edits } from "./PlanEditor";
 const edits = reactive<Edits>({ describe: false, removeIntern: false, dns: false, drift: false });
 
 const fileEdits: { key: keyof Edits; label: string }[] = [
-    { key: "describe", label: "Describe port 25g-1" },
+    { key: "describe", label: "Describe port sfp-1" },
     { key: "removeIntern", label: "Remove the intern's login" },
     { key: "dns", label: "Add a DNS server" },
 ];
@@ -27,12 +27,12 @@ const meanings = computed(() => {
 
     if (edits.describe) {
         said.push(
-            "~ Port 25g-1, which this router calls sfp28-1, gets the comment Office. Circuit puts the description on the port's address too, so one line of the file became two commands."
+            "~ Port sfp-1, which this router calls sfp28-1, gets the comment Office. Circuit puts the description on the port's address too, so one line of the file became two commands."
         );
     }
     if (edits.drift) {
         said.push(
-            "~ Port 25g-5, which this router calls sfp28-5, is turned off again. Someone turned it on by hand, but the file does not list it."
+            "~ Port sfp-5, which this router calls sfp28-5, is turned off again. Someone turned it on by hand, but the file does not list it."
         );
     }
     if (edits.dns) said.push("~ The router's DNS setting changes to ask 203.0.113.53.");
@@ -64,7 +64,7 @@ const meanings = computed(() => {
             <span>Or change the router by hand</span>
             <div class="ac-row">
                 <button type="button" class="ac-button small" :aria-pressed="edits.drift" @click="edits.drift = !edits.drift">
-                    Turn on port 25g-5
+                    Turn on port sfp-5
                 </button>
             </div>
         </div>

@@ -52,32 +52,32 @@ const pic = (modules: Record<number, string>) => `<rpc-reply xmlns:junos="http:/
 const withPorts = (ethernet: Record<string, object>) => ({ ...aggregationSwitch, interfaces: { ethernet } }) as Device;
 
 test("Circuit gives a warning for a 10G module in a port with speed 1g, and for a 1G module in a port without speed", () => {
-    const device = withPorts({ "10g-0": { speed: "1g" }, "10g-1": {}, "10g-2": { speed: "1g" }, "10g-3": {} });
+    const device = withPorts({ "sfp-0": { speed: "1g" }, "sfp-1": {}, "sfp-2": { speed: "1g" }, "sfp-3": {} });
     const modules = { 0: "10GBASE ACU 3M", 1: "GIGE 1000T", 2: "10GBASE LR", 3: "GIGE 1000SX" };
 
     expect(JunosModules.misfits(device, pic(modules))).toEqual([
-        "port 10g-0: The speed is 1g, but the module is a 10G module, 10GBASE ACU 3M. The port stays down with this combination. Remove speed, or change the module.",
-        `port 10g-1: The module is a 1G module, GIGE 1000T, but the port has no speed. The port stays down with this combination. Write speed: "1g", or change the module.`,
-        "port 10g-2: The speed is 1g, but the module is a 10G module, 10GBASE LR. The port stays down with this combination. Remove speed, or change the module.",
-        `port 10g-3: The module is a 1G module, GIGE 1000SX, but the port has no speed. The port stays down with this combination. Write speed: "1g", or change the module.`,
+        "port sfp-0: The speed is 1g, but the module is a 10G module, 10GBASE ACU 3M. The port stays down with this combination. Remove speed, or change the module.",
+        `port sfp-1: The module is a 1G module, GIGE 1000T, but the port has no speed. The port stays down with this combination. Write speed: "1g", or change the module.`,
+        "port sfp-2: The speed is 1g, but the module is a 10G module, 10GBASE LR. The port stays down with this combination. Remove speed, or change the module.",
+        `port sfp-3: The module is a 1G module, GIGE 1000SX, but the port has no speed. The port stays down with this combination. Write speed: "1g", or change the module.`,
     ]);
 });
 
 test("a module that agrees with its port gives no warning", () => {
-    const device = withPorts({ "10g-0": { speed: "1g" }, "10g-1": {}, "40g-48": {} });
+    const device = withPorts({ "sfp-0": { speed: "1g" }, "sfp-1": {}, "qsfp-48": {} });
 
     expect(JunosModules.misfits(device, pic({ 0: "GIGE 1000T", 1: "10GBASE LR", 48: "40GBASE SR4" }))).toEqual([]);
 });
 
 test("an empty cage, a port that is not in the config, a QSFP port, and a management port give no warning", () => {
-    const device = withPorts({ "10g-0": { speed: "1g" }, "10g-1": {}, "40g-48": {}, "1g-0": {} });
+    const device = withPorts({ "sfp-0": { speed: "1g" }, "sfp-1": {}, "qsfp-48": {}, "mgmt-0": {} });
 
     expect(JunosModules.misfits(device, pic({ 2: "GIGE 1000T", 3: "10GBASE LR", 48: "GIGE 1000T" }))).toEqual([]);
     expect(JunosModules.misfits(device, pic({}))).toEqual([]);
 });
 
 test("a module gives no warning if its name does not show its speed", () => {
-    const device = withPorts({ "10g-0": { speed: "1g" }, "10g-1": {}, "10g-2": { speed: "1g" }, "10g-3": {} });
+    const device = withPorts({ "sfp-0": { speed: "1g" }, "sfp-1": {}, "sfp-2": { speed: "1g" }, "sfp-3": {} });
 
     expect(JunosModules.misfits(device, pic({ 0: "10GBASE T", 1: "10GBASE T", 2: "UNKNOWN", 3: "" }))).toEqual([]);
 });
@@ -98,7 +98,7 @@ let closed = 0;
 
 const FITS = pic({ 0: "10GBASE LR" });
 const MISFIT = pic({ 0: "GIGE 1000T" });
-const MISFIT_WARNING = "core-01: port 10g-0: The module is a 1G module, GIGE 1000T, but the port has no speed.";
+const MISFIT_WARNING = "core-01: port sfp-0: The module is a 1G module, GIGE 1000T, but the port has no speed.";
 
 async function apply(name: string, lldp = false): Promise<void> {
     const copy = join(folder, name);

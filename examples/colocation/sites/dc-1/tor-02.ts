@@ -21,10 +21,10 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "10g-3": { description: "Switch of a tenant in halls 1 and 2", qinq_vlan: "hall-2", stp: { guard: "root" } },
-            "10g-46": { description: "Core switch of hall 2", trunk_vlans: ["hall-2"] },
+            "sfp-3": { description: "Switch of a tenant in halls 1 and 2", qinq_vlan: "hall-2", stp: { guard: "root" } },
+            "sfp-46": { description: "Core switch of hall 2", trunk_vlans: ["hall-2"] },
             // #region rate-limit
-            "10g-4": {
+            "sfp-4": {
                 description: "Server of a small tenant",
                 access_vlan: "tenants",
                 stp: { edge: true, bpdu_guard: true },
@@ -32,16 +32,16 @@ export default as64500.device({
             },
             // #endregion rate-limit
             // #region port-guards
-            "10g-47": {
+            "sfp-47": {
                 description: "edge-01 sfp28-3",
                 trunk_vlans: ["mgmt", "shared"],
                 dhcp_trusted: true,
                 ra_trusted: true,
-                link: { device: "edge-01", port: "25g-3" },
+                link: { device: "edge-01", port: "sfp-3" },
             },
-            "10g-0": { description: "Web server of a small tenant", access_vlan: "tenants", stp: { edge: true, bpdu_guard: true } },
-            "10g-1": { description: "Mail server of a small tenant", access_vlan: "tenants", stp: { edge: true, bpdu_guard: true } },
-            "10g-2": { description: "Switch of a small tenant", access_vlan: "tenants", stp: { guard: "root" } },
+            "sfp-0": { description: "Web server of a small tenant", access_vlan: "tenants", stp: { edge: true, bpdu_guard: true } },
+            "sfp-1": { description: "Mail server of a small tenant", access_vlan: "tenants", stp: { edge: true, bpdu_guard: true } },
+            "sfp-2": { description: "Switch of a small tenant", access_vlan: "tenants", stp: { guard: "root" } },
         },
         vlan_interface: {
             mgmt: { vlan: "mgmt", addresses: [dc_1.addresses.tor_02] },

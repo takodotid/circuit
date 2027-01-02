@@ -5,7 +5,7 @@ import type { AddedModel } from "../../src/cli/network-file";
 const MODEL: AddedModel = {
     platform: "routeros",
     model: "RB760iGS",
-    spec: { ports: { "1g": 5 }, spelling: { "1g": "ether{n}" }, serial_console: false },
+    spec: { ports: { rj45: 5 }, spelling: { rj45: "ether{n}" }, serial_console: false },
 };
 const added = (text: string, network = "as64500") => NetworkFile.read(text).with(network, MODEL);
 
@@ -16,8 +16,8 @@ test("the model goes after the last setting, and a comment stays on its line", (
     models: {
         routeros: {
             RB760iGS: {
-                ports: { "1g": 5 },
-                spelling: { "1g": "ether{n}" },
+                ports: { rj45: 5 },
+                spelling: { rj45: "ether{n}" },
                 serial_console: false,
             },
         },

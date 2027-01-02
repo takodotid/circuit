@@ -37,13 +37,13 @@
   },
   "interfaces": {
     "ethernet": {
-      "1g-1": {
+      "mgmt-1": {
         "description": "Internet provider",
         "addresses": [
           "203.0.113.2/30"
         ]
       },
-      "25g-1": {
+      "sfp-1": {
         "description": "Switch",
         "speed": "10g",
         "trunk_vlans": [
@@ -53,7 +53,7 @@
         ],
         "link": {
           "device": "switch",
-          "port": "10g-1"
+          "port": "sfp-1"
         }
       }
     },
@@ -201,7 +201,7 @@
             "description": "Home to the internet",
             "if": {
               "in_interface": "home",
-              "out_interface": "1g-1"
+              "out_interface": "mgmt-1"
             },
             "then": "accept"
           },
@@ -209,7 +209,7 @@
             "description": "Guests to the internet",
             "if": {
               "in_interface": "guests",
-              "out_interface": "1g-1"
+              "out_interface": "mgmt-1"
             },
             "then": "accept"
           }
@@ -221,7 +221,7 @@
         {
           "description": "Share the public address",
           "if": {
-            "out_interface": "1g-1"
+            "out_interface": "mgmt-1"
           },
           "then": "masquerade"
         }

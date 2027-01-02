@@ -78,7 +78,7 @@ test("VRP rejects, one time each, the settings of a port and of an interface tha
         switching: { ...base.switching, lldp: undefined },
         interfaces: {
             ...base.interfaces,
-            ethernet: { ...base.interfaces?.ethernet, "10g-1": { lldp: true, storm_control: { broadcast: { pps: 1000 } } } },
+            ethernet: { ...base.interfaces?.ethernet, "sfp-1": { lldp: true, storm_control: { broadcast: { pps: 1000 } } } },
             lag: { office: { mac_limit: 5, ethertypes: ["ipv4"], hardware_offload: false } },
             gre: { branch: { local_address: "2001:db8::1", remote_address: "2001:db8::2", vrf: "customers" } },
             ipsec: { "branch-2": {} },
@@ -89,8 +89,8 @@ test("VRP rejects, one time each, the settings of a port and of an interface tha
     } as unknown as Device;
 
     expect(Platforms.get("vrp").unsupported(device)).toEqual([
-        "interfaces.ethernet.10g-1.lldp true: LLDP is off on the device. Write switching.lldp, or remove lldp.",
-        "interfaces.ethernet.10g-1.storm_control in pps: Circuit writes storm control on VRP only in percent. Write percent.",
+        "interfaces.ethernet.sfp-1.lldp true: LLDP is off on the device. Write switching.lldp, or remove lldp.",
+        "interfaces.ethernet.sfp-1.storm_control in pps: Circuit writes storm control on VRP only in percent. Write percent.",
         "interfaces.lag.office.mac_limit on a LAG: This is not tested on a switch. Remove mac_limit.",
         "interfaces.lag.office.ethertypes on a LAG: This is not tested on a switch. Remove ethertypes.",
         "interfaces.lag.office.hardware_offload: The chip of the switch forwards all traffic. Remove hardware_offload.",

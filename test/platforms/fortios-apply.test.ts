@@ -89,7 +89,7 @@ test("an apply sets the device to revert, sends the plan, logs in again, and the
 test("in multi-VDOM mode, an apply saves and reverts in the global settings", async () => {
     await apply(planOf(...CHANGE), {
         ...device,
-        system: { ...device.system, vdoms: { management: { name: "mgmt", interfaces: ["1g-1"] } } },
+        system: { ...device.system, vdoms: { management: { name: "mgmt", interfaces: ["mgmt-1"] } } },
     });
 
     expect(fake.commands).toEqual([
@@ -210,10 +210,10 @@ test("Circuit reads the LLDP neighbors through SSH, in the global settings if th
         "diagnose lldprx neighbor details":
             "lldprx.neighbor.1.port.txt: port1\r\nlldprx.neighbor.1.system.name.data: core-01\r\nlldprx.neighbor.1.port.id.data: sfp28-2\r\n",
     };
-    const vdoms = { management: { name: "mgmt", interfaces: ["1g-1"] } };
+    const vdoms = { management: { name: "mgmt", interfaces: ["mgmt-1"] } };
 
     expect(await platform.neighbors({ ...device, system: { ...device.system, vdoms } })).toEqual([
-        { port: "40g-1", system: "core-01", remote_port: "sfp28-2" },
+        { port: "qsfp-1", system: "core-01", remote_port: "sfp28-2" },
     ]);
     expect(fake.commands).toEqual(["get system status", "config global", "diagnose lldprx neighbor details"]);
 }, 60_000);

@@ -141,7 +141,7 @@ test("ValidateCatch.vue shows the output of Circuit for each error", async () =>
 
 test("PlanEditor.vue shows the plan of Circuit for each set of edits", async () => {
     const original = RouterFile.of({ describe: false, removeIntern: false, dns: false, drift: false }).text;
-    const withPortOn = original.replace("        ethernet: {\n", '        ethernet: {\n            "25g-5": {},\n');
+    const withPortOn = original.replace("        ethernet: {\n", '        ethernet: {\n            "sfp-5": {},\n');
     const [router, changedByHand] = [office(original), office(withPortOn)];
     const actual: Record<string, string> = {};
 
@@ -159,16 +159,16 @@ const newPorts = [
     {
         from: "single-site",
         file: "sites/home/switch.ts",
-        after: '"10g-4"',
-        port: '"10g-5": { description: "Printer", access_vlan: "home", stp: { edge: true } },',
+        after: '"sfp-4"',
+        port: '"sfp-5": { description: "Printer", access_vlan: "home", stp: { edge: true } },',
         device: "switch",
         widgets: ["SiteCommands.vue"],
     },
     {
         from: "colocation",
         file: "tenants/terramix.ts",
-        after: '"10g-2"',
-        port: '"10g-3": { description: "terramix server 3", trunk_vlans: ["terramix-internet", "terramix-private"] },',
+        after: '"sfp-2"',
+        port: '"sfp-3": { description: "terramix server 3", trunk_vlans: ["terramix-internet", "terramix-private"] },',
         device: "tor-01",
         widgets: ["ChangeWalk.vue", "ChangeReview.vue"],
     },
@@ -203,7 +203,7 @@ const quotes: Quote[] = [
         values: [
             [/^(\s*error  )switch-[ab]/gm, "$1${end}"],
             [/but switch-[ab]/g, "but ${far}"],
-            [/(40g-1 has )VLANs? [\d, ]+ tagged, but/g, "$1${words(end)}, but"],
+            [/(qsfp-1 has )VLANs? [\d, ]+ tagged, but/g, "$1${words(end)}, but"],
             [/VLANs? [\d, ]+ tagged/g, "${words(far)}"],
         ],
     },
@@ -251,7 +251,7 @@ const quotes: Quote[] = [
                     .text.replace('name: "router"', 'name: "pe-01"')
                     .replace(
                         '192.168.10.1/24"] },',
-                        '172.16.0.1/30"] },\n "25g-2": { addresses: ["172.16.0.5/30"] },\n "25g-3": { addresses: ["172.16.0.1/30"] },\n "25g-4": { addresses: ["172.16.0.5/30"] },'
+                        '172.16.0.1/30"] },\n "sfp-2": { addresses: ["172.16.0.5/30"] },\n "sfp-3": { addresses: ["172.16.0.1/30"] },\n "sfp-4": { addresses: ["172.16.0.5/30"] },'
                     )
             ),
     },

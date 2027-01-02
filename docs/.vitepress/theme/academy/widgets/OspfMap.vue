@@ -107,7 +107,7 @@ const code = computed(() => {
     const own = links.value.filter((link) => link.a === from.value || link.b === from.value);
     const lines = own.map((link, index) => {
         const neighbor = link.a === from.value ? link.b : link.a;
-        return `                    "25g-${index + 1}": { cost: ${link.cost}, network: "point-to-point" }, // to ${neighbor}`;
+        return `                    "sfp-${index + 1}": { cost: ${link.cost}, network: "point-to-point" }, // to ${neighbor}`;
     });
 
     return [

@@ -228,7 +228,7 @@ const code = computed(() => {
         "// sw-02.ts",
         line("sw2"),
         "interfaces: {",
-        `    ethernet: { "10g-4": { description: "Laptop", access_vlan: "office", stp: { edge: true } } },`,
+        `    ethernet: { "sfp-4": { description: "Laptop", access_vlan: "office", stp: { edge: true } } },`,
         "},",
         "",
         "// sw-03.ts",

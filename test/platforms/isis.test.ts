@@ -68,7 +68,7 @@ test("RouterOS unsets a metric before it changes the link type or the passive fl
 
 test("Junos puts the NET on lo0.0 and the ISO family on each interface, and uses wide metrics only on its levels", () => {
     const junos = Platforms.get("junos");
-    const desired = junos.render(withIsis("platforms--example-aggregation-switch", core({ passive: true }, "10g-47")));
+    const desired = junos.render(withIsis("platforms--example-aggregation-switch", core({ passive: true }, "sfp-47")));
 
     for (const statement of [
         "set interfaces lo0 unit 0 family iso address 49.0001.1920.0000.2255.00",
@@ -82,7 +82,7 @@ test("Junos puts the NET on lo0.0 and the ISO family on each interface, and uses
     ])
         expect(desired).toContain(statement);
 
-    const changed = junos.render(withIsis("platforms--example-aggregation-switch", both("10g-47")));
+    const changed = junos.render(withIsis("platforms--example-aggregation-switch", both("sfp-47")));
     expect(sent("junos", changed, desired)).toEqual([
         "delete protocols isis level 1 disable",
         "delete protocols isis no-ipv6-routing",
@@ -96,7 +96,7 @@ test("Junos puts the NET on lo0.0 and the ISO family on each interface, and uses
         "set protocols isis interface xe-0/0/47.0 level 2 metric 200",
     ]);
 
-    const plain = { ...core({}, "10g-47"), interfaces: { loopback: {}, "10g-47": {} } };
+    const plain = { ...core({}, "sfp-47"), interfaces: { loopback: {}, "sfp-47": {} } };
     const withoutMetric = junos.render(withIsis("platforms--example-aggregation-switch", plain));
     expect(sent("junos", withoutMetric, changed)).toEqual(
         expect.arrayContaining([
@@ -111,7 +111,7 @@ test("Junos puts the NET on lo0.0 and the ISO family on each interface, and uses
 test("FortiOS writes the link type of a loopback as loopback, and the plan against the printed config is empty", () => {
     const fortios = Platforms.get("fortios");
     const section = /^config router isis\n[\s\S]*?^end\n/m;
-    const desired = fortios.render(withIsis("platforms--example-firewall", core({}, "10g-6"))).match(section)![0];
+    const desired = fortios.render(withIsis("platforms--example-firewall", core({}, "sfp-6"))).match(section)![0];
 
     const redistributed = ["connected", "rip", "ospf", "bgp", "static"];
     const printed = `config router isis
@@ -137,7 +137,7 @@ ${["redistribute", "redistribute6"].flatMap((list) => redistributed.map((source)
 `;
     expect(sent("fortios", desired, printed)).toEqual([]);
 
-    const changed = fortios.render(withIsis("platforms--example-firewall", both("10g-6"))).match(section)![0];
+    const changed = fortios.render(withIsis("platforms--example-firewall", both("sfp-6"))).match(section)![0];
     expect(sent("fortios", changed, printed)).toEqual([
         "config router isis",
         "set is-type level-1-2",
@@ -159,7 +159,7 @@ ${["redistribute", "redistribute6"].flatMap((list) => redistributed.map((source)
 });
 
 test("FortiOS rejects passive and a different link type on a loopback, and Raisecom ROS rejects an interface that the switch does not have", () => {
-    const fortios = withIsis("platforms--example-firewall", core({ passive: true, network: "point-to-point" }, "10g-6"));
+    const fortios = withIsis("platforms--example-firewall", core({ passive: true, network: "point-to-point" }, "sfp-6"));
     expect(Platforms.get("fortios").unsupported(fortios)).toEqual(
         expect.arrayContaining([
             "routing.isis.interfaces.loopback.passive: FortiOS has no passive interface for IS-IS. Only a loopback makes no adjacency. Remove passive.",
@@ -199,7 +199,7 @@ test("Junos signs each level with its key or with the key for all levels, and th
         1: { authentication: { algorithm: "hmac-md5", key: { secret: "ISIS_L1_KEY" } } },
         2: { authentication: md5 },
     };
-    const desired = junos.render(withIsis("platforms--example-aggregation-switch", { ...both("10g-47"), levels }));
+    const desired = junos.render(withIsis("platforms--example-aggregation-switch", { ...both("sfp-47"), levels }));
 
     for (const statement of [
         "set protocols isis level 1 authentication-key <secret:ISIS_L1_KEY>",
@@ -209,7 +209,7 @@ test("Junos signs each level with its key or with the key for all levels, and th
     ])
         expect(desired).toContain(statement);
 
-    const instance = junos.render(withIsis("platforms--example-aggregation-switch", { ...core({}, "10g-47"), authentication: md5 }));
+    const instance = junos.render(withIsis("platforms--example-aggregation-switch", { ...core({}, "sfp-47"), authentication: md5 }));
     expect(instance).toContain("set protocols isis level 2 authentication-key <secret:ISIS_KEY>");
     expect(instance).not.toContain("level 1 authentication");
 
@@ -223,7 +223,7 @@ test("FortiOS keeps the key of each level in a key chain, which MD5 needs, and u
     const fortios = Platforms.get("fortios");
     const sections = /^config router (?:key-chain|isis)\n[\s\S]*?^end\n/gm;
     const render = (isis: Isis) => fortios.render(withIsis("platforms--example-firewall", isis)).match(sections)!.join("");
-    const desired = render({ ...core({}, "10g-6"), authentication: md5 });
+    const desired = render({ ...core({}, "sfp-6"), authentication: md5 });
 
     const signed = `
             set auth-keychain-l2 "circuit-isis-l2"
@@ -264,7 +264,7 @@ end
 `;
     expect(sent("fortios", desired, printed)).toEqual([]);
 
-    const unsigned = render(core({}, "10g-6"));
+    const unsigned = render(core({}, "sfp-6"));
     const undo = ["unset auth-keychain-l2", "unset auth-mode-l2"];
     expect(sent("fortios", unsigned, printed)).toEqual([
         "config router isis",
@@ -313,7 +313,7 @@ test("the settings of a level are for a level that the device runs, and the conf
 
 test("Junos sets the overload bit, and enables BFD on an interface for each family, as the switch printed them", () => {
     const junos = Platforms.get("junos");
-    const isis: Isis = { ...both("10g-47"), overload_bit: true, interfaces: { "10g-47": { network: "point-to-point", bfd: true } } };
+    const isis: Isis = { ...both("sfp-47"), overload_bit: true, interfaces: { "sfp-47": { network: "point-to-point", bfd: true } } };
     const device = withIsis("platforms--example-aggregation-switch", isis);
     const desired = junos.render(device);
 
@@ -329,7 +329,7 @@ test("Junos sets the overload bit, and enables BFD on an interface for each fami
     expect(timed).toContain("set protocols isis interface xe-0/0/47.0 family inet bfd-liveness-detection multiplier 5");
 
     const plain = junos.render(
-        withIsis("platforms--example-aggregation-switch", { ...both("10g-47"), interfaces: { "10g-47": { network: "point-to-point" } } })
+        withIsis("platforms--example-aggregation-switch", { ...both("sfp-47"), interfaces: { "sfp-47": { network: "point-to-point" } } })
     );
     expect(sent("junos", plain, desired)).toEqual([
         "delete protocols isis overload",
@@ -365,7 +365,7 @@ test("FortiOS sets the overload bit, and rejects BFD, because its IS-IS does not
     const fortios = Platforms.get("fortios");
     const section = /^config router isis\n[\s\S]*?^end\n/m;
     const render = (isis: Isis) => fortios.render(withIsis("platforms--example-firewall", isis)).match(section)![0];
-    const desired = render({ ...core({}, "10g-6"), overload_bit: true });
+    const desired = render({ ...core({}, "sfp-6"), overload_bit: true });
 
     const printed = `config router isis
     set is-type level-2-only
@@ -390,10 +390,10 @@ test("FortiOS sets the overload bit, and rejects BFD, because its IS-IS does not
 end
 `;
     expect(sent("fortios", desired, printed)).toEqual([]);
-    expect(sent("fortios", render(core({}, "10g-6")), printed)).toEqual(["config router isis", "unset overload-bit", "end"]);
+    expect(sent("fortios", render(core({}, "sfp-6")), printed)).toEqual(["config router isis", "unset overload-bit", "end"]);
 
-    const bfd = withIsis("platforms--example-firewall", { ...core({}, "10g-6"), interfaces: { "10g-6": { bfd: true } } });
-    expect(fortios.unsupported(bfd)).toContain("routing.isis.interfaces.10g-6.bfd: FortiOS 6.2 has no BFD for IS-IS. Remove bfd.");
+    const bfd = withIsis("platforms--example-firewall", { ...core({}, "sfp-6"), interfaces: { "sfp-6": { bfd: true } } });
+    expect(fortios.unsupported(bfd)).toContain("routing.isis.interfaces.sfp-6.bfd: FortiOS 6.2 has no BFD for IS-IS. Remove bfd.");
 });
 
 function fortiosLeaking(isis: Isis): Device {
@@ -484,15 +484,15 @@ test("FortiOS sends level 2 routes into level 1 through an access list for each 
     const fortios = Platforms.get("fortios");
     const sections = /^config router (?:access-list6?|isis)\n[\s\S]*?^end\n/gm;
     const render = (isis: Isis) => fortios.render(fortiosLeaking(isis)).match(sections)!.join("");
-    const device = fortiosLeaking({ ...both("10g-6"), level2_to_level1: { import_policy: "loopbacks" } });
+    const device = fortiosLeaking({ ...both("sfp-6"), level2_to_level1: { import_policy: "loopbacks" } });
 
     expect(fortios.experimental!(device)).toContain("routing.isis.level2_to_level1");
     expect(fortios.unsupported(device).filter((gap) => gap.startsWith("routing.isis"))).toEqual([]);
-    expect(sent("fortios", render({ ...both("10g-6"), level2_to_level1: { import_policy: "loopbacks" } }), FORTIOS_LEAK_PRINTED)).toEqual(
+    expect(sent("fortios", render({ ...both("sfp-6"), level2_to_level1: { import_policy: "loopbacks" } }), FORTIOS_LEAK_PRINTED)).toEqual(
         []
     );
 
-    const ipv4: Isis = { ...both("10g-6"), address_families: ["ipv4"], level2_to_level1: { import_policy: "loopbacks" } };
+    const ipv4: Isis = { ...both("sfp-6"), address_families: ["ipv4"], level2_to_level1: { import_policy: "loopbacks" } };
     expect(sent("fortios", render(ipv4), FORTIOS_LEAK_PRINTED)).toEqual([
         "config router isis",
         "unset redistribute6-l2-list",
@@ -511,7 +511,7 @@ test("FortiOS sends level 2 routes into level 1 through an access list for each 
         "end",
     ]);
 
-    expect(sent("fortios", render(both("10g-6")), FORTIOS_LEAK_PRINTED)).toEqual([
+    expect(sent("fortios", render(both("sfp-6")), FORTIOS_LEAK_PRINTED)).toEqual([
         "config router isis",
         "unset redistribute6-l2-list",
         "unset redistribute6-l2",
@@ -528,7 +528,7 @@ test("FortiOS sends level 2 routes into level 1 through an access list for each 
 });
 
 test("FortiOS rejects a prefix length in the policy of the leak, because an access list cannot match it", () => {
-    const device = fortiosLeaking({ ...both("10g-6"), level2_to_level1: { import_policy: "loopbacks" } });
+    const device = fortiosLeaking({ ...both("sfp-6"), level2_to_level1: { import_policy: "loopbacks" } });
     const policies = {
         ...device.routing?.policies,
         loopbacks: [{ call: "short" }],
@@ -542,7 +542,7 @@ test("FortiOS rejects a prefix length in the policy of the leak, because an acce
 
 test("Junos routes IPv6 in a different topology with the same interface metric, with `--experimental`, and the printed config causes no change", () => {
     const junos = Platforms.get("junos");
-    const single: Isis = { ...core({ passive: true }, "10g-47"), address_families: ["ipv4", "ipv6"] };
+    const single: Isis = { ...core({ passive: true }, "sfp-47"), address_families: ["ipv4", "ipv6"] };
     const device = withIsis("platforms--example-aggregation-switch", { ...single, multi_topology: true });
     const desired = junos.render(device);
     expect(junos.experimental!(device)).toContain("routing.isis.multi_topology");
@@ -572,7 +572,7 @@ test("RouterOS, FortiOS, and Raisecom ROS reject multi-topology, and multi-topol
     expect(Platforms.get("routeros").unsupported(withIsis("platforms--example-router", isis))).toContain(
         "routing.isis.multi_topology: RouterOS 7.24 routes IPv6 only in the topology of IPv4. Remove multi_topology."
     );
-    const fortios = withIsis("platforms--example-firewall", { ...isis, interfaces: { "10g-6": {} } });
+    const fortios = withIsis("platforms--example-firewall", { ...isis, interfaces: { "sfp-6": {} } });
     expect(Platforms.get("fortios").unsupported(fortios)).toContain(
         "routing.isis.multi_topology: FortiOS has only one IS-IS topology for IPv4 and IPv6. Remove it."
     );
@@ -602,7 +602,7 @@ test("Junos sends level 2 routes into level 1 through an IS-IS export policy, wi
             isis,
         },
     });
-    const isis: Isis = { ...both("10g-47"), address_families: ["ipv4"] };
+    const isis: Isis = { ...both("sfp-47"), address_families: ["ipv4"] };
     const device = leaking({ ...isis, level2_to_level1: { import_policy: "loopbacks" } });
     const desired = junos.render(device);
     expect(junos.experimental!(device)).toContain("routing.isis.level2_to_level1");
@@ -638,7 +638,7 @@ const sha1 = { algorithm: "hmac-sha-1", key_id: 1, key } as const;
 test("Junos signs a level with HMAC-SHA-1 from a key chain, with `--experimental`, and the printed config causes no change", () => {
     const junos = Platforms.get("junos");
     const device = withIsis("platforms--example-aggregation-switch", {
-        ...both("10g-47"),
+        ...both("sfp-47"),
         levels: { 1: { authentication: md5 }, 2: { authentication: sha1 } },
     });
     const desired = junos.render(device);
@@ -664,7 +664,7 @@ test("Junos signs a level with HMAC-SHA-1 from a key chain, with `--experimental
 
     const changed = junos.render(
         withIsis("platforms--example-aggregation-switch", {
-            ...both("10g-47"),
+            ...both("sfp-47"),
             levels: { 1: { authentication: sha1 }, 2: { authentication: sha1 } },
         })
     );
@@ -681,7 +681,7 @@ test("Junos signs a level with HMAC-SHA-1 from a key chain, with `--experimental
 
 test("Junos 21.4 rejects HMAC-SHA2 and a key ID above 63, FortiOS 6.2 has only HMAC-MD5 for IS-IS, and a key ID has 2 bytes", () => {
     const sha256 = { algorithm: "hmac-sha-256", key_id: 64, key } as const;
-    const junos = withIsis("platforms--example-aggregation-switch", { ...core({}, "10g-47"), levels: { 2: { authentication: sha256 } } });
+    const junos = withIsis("platforms--example-aggregation-switch", { ...core({}, "sfp-47"), levels: { 2: { authentication: sha256 } } });
     expect(Platforms.get("junos").unsupported(junos)).toEqual(
         expect.arrayContaining([
             "routing.isis.levels.2.authentication.algorithm hmac-sha-256: Junos 21.4 signs IS-IS only with hmac-md5 or hmac-sha-1. Write one of them.",
@@ -689,7 +689,7 @@ test("Junos 21.4 rejects HMAC-SHA2 and a key ID above 63, FortiOS 6.2 has only H
         ])
     );
 
-    const fortios = withIsis("platforms--example-firewall", { ...core({}, "10g-6"), authentication: sha1 });
+    const fortios = withIsis("platforms--example-firewall", { ...core({}, "sfp-6"), authentication: sha1 });
     expect(Platforms.get("fortios").unsupported(fortios)).toContain(
         'routing.isis.authentication with algorithm hmac-sha-1: FortiOS 6.2 has only hmac-md5 for IS-IS. Write algorithm: "hmac-md5", and remove key_id.'
     );

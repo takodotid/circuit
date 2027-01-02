@@ -23,7 +23,7 @@ Where the far end sends some frames untagged, end the native VLAN at a VLAN inte
 ```ts
 interfaces: {
     ethernet: {
-        "1g-1": { description: "Internet provider", trunk_vlans: ["iptv"], native_vlan: "internet" },
+        "mgmt-1": { description: "Internet provider", trunk_vlans: ["iptv"], native_vlan: "internet" },
     },
     vlan_interface: {
         internet: { vlan: "internet", addresses: ["203.0.113.2/30"] },
@@ -34,7 +34,7 @@ interfaces: {
 Carrying `internet` to the switch as well stops `validate`:
 
 ```text
-  error  router: native VLAN internet is also an access or tagged VLAN on interfaces.ethernet.25g-1. Use a different VLAN for one of them.
+  error  router: native VLAN internet is also an access or tagged VLAN on interfaces.ethernet.sfp-1. Use a different VLAN for one of them.
 ```
 
 [Trunks](/academy/elementary/trunks) explains tagged and untagged frames, and [Checks](/guide/checks#built-in-checks) lists every built-in check.

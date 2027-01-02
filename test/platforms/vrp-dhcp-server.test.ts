@@ -189,7 +189,7 @@ test("a pool that changes removes each changed line before it sends the new line
 
 test("VRP rejects the settings that a pool cannot have", () => {
     const device = serving({
-        "on a port": { ...management, interface: "10g-1" },
+        "on a port": { ...management, interface: "sfp-1" },
         elsewhere: { ...management, network: "203.0.113.0/24" },
         "many-resolvers": {
             ...management,
@@ -214,7 +214,7 @@ test("VRP rejects the settings that a pool cannot have", () => {
 test("VRP rejects a DHCPv6 pool with an incorrect name, and a DHCPv6 server on a port that has no routes", () => {
     const device: Device = {
         ...switchDevice,
-        services: { dhcpv6_server: { "guest-pool": { interface: "10g-1", dns: ["2001:db8::53"] } } },
+        services: { dhcpv6_server: { "guest-pool": { interface: "sfp-1", dns: ["2001:db8::53"] } } },
     };
 
     expect(vrp.unsupported(device)).toEqual([

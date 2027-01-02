@@ -73,11 +73,11 @@ This is part of the router in Circuit's single-site example, which you build in 
 ```ts
 interfaces: {
     ethernet: {
-        "25g-1": {
+        "sfp-1": {
             description: "switch 10GE1/0/1",
             speed: "10g",
             trunk_vlans: ["mgmt", "home", "guests"],
-            link: { device: "switch", port: "10g-1" },
+            link: { device: "switch", port: "sfp-1" },
         },
     },
     // The gateway of each VLAN.

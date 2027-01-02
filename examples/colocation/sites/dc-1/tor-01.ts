@@ -20,7 +20,7 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "40g-1": { description: "edge-01 qsfp28-1-1", trunk_vlans: ["mgmt"], link: { device: "edge-01", port: "100g-1" } },
+            "qsfp-1": { description: "edge-01 qsfp28-1-1", trunk_vlans: ["mgmt"], link: { device: "edge-01", port: "qsfp-1" } },
         },
         vlan_interface: {
             mgmt: { vlan: "mgmt", addresses: [dc_1.addresses.tor_01] },

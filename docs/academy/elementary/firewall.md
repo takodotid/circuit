@@ -37,11 +37,11 @@ These rules are for traffic through the single-site router, and three things are
 The guest phone reached the printer because "Guests to anywhere" matched first. Move the drop rule before it to fix that. The stranger reached the laptop because no rule matched it, and the default was accept. With the default set to drop, the stranger is stopped. But so is the website's answer to the laptop, because no rule allows it either.
 
 <Quiz
-  question="The rules are: 1. Home to the internet (in home, out 1g-1): accept. 2. Anything from home (in home): drop. The laptop at home opens a website. What happens?"
+  question="The rules are: 1. Home to the internet (in home, out mgmt-1): accept. 2. Anything from home (in home): drop. The laptop at home opens a website. What happens?"
   :choices="['Accepted by rule 1', 'Dropped by rule 2', 'Dropped, because a drop rule always wins']"
   :answer="0"
   :why="['', 'Rule 2 is never read for this packet: rule 1 matched first and decided.', 'No kind of rule wins on its own. The first rule that matches decides, whatever its action is.']"
-  explain="The packet came in on home and leaves on 1g-1, so rule 1 matches. It is the first match, so it decides, and rule 2 is not read."
+  explain="The packet came in on home and leaves on mgmt-1, so rule 1 matches. It is the first match, so it decides, and rule 2 is not read."
 />
 
 ## Replies: established and related

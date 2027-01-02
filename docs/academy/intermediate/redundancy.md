@@ -30,8 +30,8 @@ In Circuit, a LAG is an entry in `interfaces.lag`, and each member port says whi
 ```ts
 interfaces: {
     ethernet: {
-        "10g-1": { description: "sw-02 10GE1/0/1", in_lag: "uplink", link: { device: "sw-02", port: "10g-1" } },
-        "10g-2": { description: "sw-02 10GE1/0/2", in_lag: "uplink", link: { device: "sw-02", port: "10g-2" } },
+        "sfp-1": { description: "sw-02 10GE1/0/1", in_lag: "uplink", link: { device: "sw-02", port: "sfp-1" } },
+        "sfp-2": { description: "sw-02 10GE1/0/2", in_lag: "uplink", link: { device: "sw-02", port: "sfp-2" } },
     },
     lag: {
         uplink: { trunk_vlans: ["office", "servers"] },
@@ -96,7 +96,7 @@ A port with one laptop, server, or printer behind it can never close a loop. Mar
 
 ```ts
 // In interfaces.ethernet
-"10g-3": { description: "Server", access_vlan: "servers", stp: { edge: true } },
+"sfp-3": { description: "Server", access_vlan: "servers", stp: { edge: true } },
 ```
 
 Never mark a port that faces another switch as an edge port, because that is exactly where a loop can form. A port that must take no part in spanning tree at all gets `stp: false`, such as a member's port at an internet exchange. It then sends no spanning tree messages, and ignores the ones it gets.

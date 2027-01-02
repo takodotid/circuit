@@ -122,7 +122,7 @@ add max-limit=0/150k name=hosts-rate-limit queue=hosts-rate-limit-input/hosts-ra
 });
 
 test("the other platforms reject `per_prefix`", () => {
-    for (const [platform, model, port] of [["raisecom-ros", "RAX721-C-6C48", "10g-1"]] as const) {
+    for (const [platform, model, port] of [["raisecom-ros", "RAX721-C-6C48", "sfp-1"]] as const) {
         const sample = device(platform, model, {
             ethernet: { [port]: { access_vlan: "hosts", rate_limit: { per_prefix: { ipv4: 32, ipv6: 64, output: "20M" } } } },
         });
@@ -134,16 +134,16 @@ test("the other platforms reject `per_prefix`", () => {
 
 test("VRP rejects `per_prefix`, because the CE6855 has no rate for each address", () => {
     const sample = device("vrp", "CE6855-48S6Q-HI", {
-        ethernet: { "10g-3": { access_vlan: "hosts", rate_limit: { per_prefix: { ipv4: 32, ipv6: 64, output: "20M" } } } },
+        ethernet: { "sfp-3": { access_vlan: "hosts", rate_limit: { per_prefix: { ipv4: 32, ipv6: 64, output: "20M" } } } },
     });
     expect(Platforms.get("vrp").unsupported(sample)).toContain(
-        "interfaces.ethernet.10g-3.rate_limit.per_prefix: The CE6855 has no rate for each address. Its CAR has one rate for all traffic of a port or of a traffic class. Remove per_prefix."
+        "interfaces.ethernet.sfp-3.rate_limit.per_prefix: The CE6855 has no rate for each address. Its CAR has one rate for all traffic of a port or of a traffic class. Remove per_prefix."
     );
 });
 
 test("Junos polices the input of a switched port, with the numbers that the switch prints", () => {
     const sample = device("junos", "QFX5100-48S-6Q", {
-        ethernet: { "10g-2": { access_vlan: "hosts", rate_limit: { input: { cir: "1500M", bc: 250_000 } } } },
+        ethernet: { "sfp-2": { access_vlan: "hosts", rate_limit: { input: { cir: "1500M", bc: 250_000 } } } },
     });
 
     expect(rateLimits(Platforms.get("junos").unsupported(sample))).toEqual([]);
@@ -165,8 +165,8 @@ test("Junos rejects a rate without the burst for its policer, and the limits tha
         "QFX5100-48S-6Q",
         {
             ethernet: {
-                "10g-2": { access_vlan: "hosts", ingress_acl: "edge", rate_limit: { input: "200M", output: { cir: "200M", bc: 250_000 } } },
-                "10g-3": { addresses: ["192.0.2.1/30"], rate_limit: { input: { cir: "200M", bc: 250_000 } } },
+                "sfp-2": { access_vlan: "hosts", ingress_acl: "edge", rate_limit: { input: "200M", output: { cir: "200M", bc: 250_000 } } },
+                "sfp-3": { addresses: ["192.0.2.1/30"], rate_limit: { input: { cir: "200M", bc: 250_000 } } },
             },
             vlan_interface: { hosts: { vlan: "hosts", addresses: ["198.51.100.1/30"], rate_limit: { output: "200M" } } },
         },
@@ -174,10 +174,10 @@ test("Junos rejects a rate without the burst for its policer, and the limits tha
     );
 
     expect(rateLimits(Platforms.get("junos").unsupported(sample))).toEqual([
-        "interfaces.ethernet.10g-2.rate_limit.input: The port also has ingress_acl, and Junos accepts one filter on a port. Write only one of them.",
-        'interfaces.ethernet.10g-2.rate_limit.input: The limit has no bc, and a Junos policer needs a burst. Write { cir: "200M", bc: 250000 }, which is 10 ms at the rate, or use a different burst.',
-        "interfaces.ethernet.10g-2.rate_limit.output: On a QFX5100, Junos ignores the shaping-rate of a port. Limit the traffic on its input port, or on the device at the other end.",
-        "interfaces.ethernet.10g-3.rate_limit.input: The port or LAG switches no VLAN, and Circuit does not build this there at this time. Remove it.",
+        "interfaces.ethernet.sfp-2.rate_limit.input: The port also has ingress_acl, and Junos accepts one filter on a port. Write only one of them.",
+        'interfaces.ethernet.sfp-2.rate_limit.input: The limit has no bc, and a Junos policer needs a burst. Write { cir: "200M", bc: 250000 }, which is 10 ms at the rate, or use a different burst.',
+        "interfaces.ethernet.sfp-2.rate_limit.output: On a QFX5100, Junos ignores the shaping-rate of a port. Limit the traffic on its input port, or on the device at the other end.",
+        "interfaces.ethernet.sfp-3.rate_limit.input: The port or LAG switches no VLAN, and Circuit does not build this there at this time. Remove it.",
         "interfaces.vlan_interface.hosts.rate_limit.output: On a QFX5100, Junos ignores the shaping-rate of a port. Limit the traffic on its input port, or on the device at the other end.",
         'switching.acls.edge[0].rate: The limit has no bc, and a Junos policer needs a burst. Write { cir: "1G", bc: 1250000 }, which is 10 ms at the rate, or use a different burst.',
     ]);
@@ -185,7 +185,7 @@ test("Junos rejects a rate without the burst for its policer, and the limits tha
 
 test("FortiOS shapes each interface with shared shapers and four shaping policies, as a FG-3700D printed them", () => {
     const sample = device("fortios", "FG-3700D", {
-        ethernet: { "10g-32": { addresses: ["192.0.2.1/30"], rate_limit: { input: "200M", output: "1500M" } } },
+        ethernet: { "sfp-32": { addresses: ["192.0.2.1/30"], rate_limit: { input: "200M", output: "1500M" } } },
     });
 
     expect(rateLimits(Platforms.get("fortios").unsupported(sample))).toEqual([]);
@@ -257,7 +257,7 @@ end
     next
 end
 `;
-    const without = fortios.render({ ...sample, interfaces: { ethernet: { "10g-32": { addresses: ["192.0.2.1/30"] } } } } as Device);
+    const without = fortios.render({ ...sample, interfaces: { ethernet: { "sfp-32": { addresses: ["192.0.2.1/30"] } } } } as Device);
     const removals = fortios
         .plan(without, without.replace(sections(without), printed + factory), options)
         .steps.flatMap((step) => step.send);
@@ -273,44 +273,44 @@ end
 
 test("FortiOS rejects a burst, and a rate that is not an integer in kbit/s", () => {
     const sample = device("fortios", "FG-3700D", {
-        ethernet: { "10g-32": { addresses: ["192.0.2.1/30"], rate_limit: { input: { cir: "200M", bc: 250_000 }, output: "1.5k" } } },
+        ethernet: { "sfp-32": { addresses: ["192.0.2.1/30"], rate_limit: { input: { cir: "200M", bc: 250_000 }, output: "1.5k" } } },
     });
 
     expect(rateLimits(Platforms.get("fortios").unsupported(sample))).toEqual([
-        "interfaces.ethernet.10g-32.rate_limit.input.bc: The shaper of a FortiGate has no burst setting. Write only the rate.",
-        "interfaces.ethernet.10g-32.rate_limit.output: FortiOS accepts only an integer rate in kbit/s. Write a different rate.",
+        "interfaces.ethernet.sfp-32.rate_limit.input.bc: The shaper of a FortiGate has no burst setting. Write only the rate.",
+        "interfaces.ethernet.sfp-32.rate_limit.output: FortiOS accepts only an integer rate in kbit/s. Write a different rate.",
     ]);
 });
 
 test("VRP polices a port through a CAR profile, only with `--experimental`", () => {
     const vrp = device("vrp", "CE6855-48S6Q-HI", {
-        ethernet: { "10g-3": { access_vlan: "hosts", rate_limit: { input: { cir: "200M", bc: 250_000 }, output: "1.5G" } } },
+        ethernet: { "sfp-3": { access_vlan: "hosts", rate_limit: { input: { cir: "200M", bc: 250_000 }, output: "1.5G" } } },
         vlan_interface: { hosts: { vlan: "hosts", addresses: ["198.51.100.1/30"], rate_limit: { input: "200M" } } },
     });
 
     expect(rateLimits(Platforms.get("vrp").unsupported(vrp))).toEqual([
         "interfaces.vlan_interface.hosts.rate_limit on a VLAN interface: Circuit cannot do this on VRP at this time. Remove rate_limit.",
     ]);
-    expect(Platforms.get("vrp").experimental?.(vrp)).toEqual(["interfaces.ethernet.10g-3.rate_limit"]);
+    expect(Platforms.get("vrp").experimental?.(vrp)).toEqual(["interfaces.ethernet.sfp-3.rate_limit"]);
     const text = Platforms.get("vrp").render(vrp);
-    expect(text).toContain("qos car rate-limit-10g-3 cir 200000 kbps cbs 250000 bytes");
+    expect(text).toContain("qos car rate-limit-sfp-3 cir 200000 kbps cbs 250000 bytes");
     expect(text).toContain(
-        "interface 10GE1/0/3\n port default vlan 10\n qos lr cir 1500000 kbps outbound\n qos car inbound rate-limit-10g-3\n#"
+        "interface 10GE1/0/3\n port default vlan 10\n qos lr cir 1500000 kbps outbound\n qos car inbound rate-limit-sfp-3\n#"
     );
 });
 
 test("VRP writes a burst in bytes as the switch prints it, and replaces a CAR profile without its removal", () => {
     const limited = (rateLimit: object) =>
-        Platforms.get("vrp").render(device("vrp", "CE6855-48S6Q-HI", { ethernet: { "10g-48": { rate_limit: rateLimit } } }));
+        Platforms.get("vrp").render(device("vrp", "CE6855-48S6Q-HI", { ethernet: { "sfp-48": { rate_limit: rateLimit } } }));
     const burst = limited({ input: { cir: "200M", bc: 250_000 }, output: { cir: "100M", bc: 125_000 } });
     const rate = limited({ input: "200M", output: "100M" });
 
-    expect(burst).toContain("qos car rate-limit-10g-48 cir 200000 kbps cbs 250000 bytes\n");
-    expect(burst).toContain(" qos lr cir 100000 kbps cbs 125000 bytes outbound\n qos car inbound rate-limit-10g-48\n");
-    expect(rate).toContain("qos car rate-limit-10g-48 cir 200000 kbps\n");
+    expect(burst).toContain("qos car rate-limit-sfp-48 cir 200000 kbps cbs 250000 bytes\n");
+    expect(burst).toContain(" qos lr cir 100000 kbps cbs 125000 bytes outbound\n qos car inbound rate-limit-sfp-48\n");
+    expect(rate).toContain("qos car rate-limit-sfp-48 cir 200000 kbps\n");
     const change = Platforms.get("vrp").plan(rate, burst, options).steps;
     expect(change.flatMap((step) => step.send)).toEqual([
-        "qos car rate-limit-10g-48 cir 200000 kbps",
+        "qos car rate-limit-sfp-48 cir 200000 kbps",
         "interface 10GE1/0/48",
         "undo qos lr outbound",
         "qos lr cir 100000 kbps outbound",
@@ -319,21 +319,21 @@ test("VRP writes a burst in bytes as the switch prints it, and replaces a CAR pr
 });
 
 test("VRP removes a CAR profile only after the port releases it", () => {
-    const render = (port: object) => Platforms.get("vrp").render(device("vrp", "CE6855-48S6Q-HI", { ethernet: { "10g-48": port } }));
+    const render = (port: object) => Platforms.get("vrp").render(device("vrp", "CE6855-48S6Q-HI", { ethernet: { "sfp-48": port } }));
     const steps = Platforms.get("vrp").plan(render({ description: "Spare" }), render({ rate_limit: { input: "200M" } }), options).steps;
     const titles = steps.map((step) => step.title);
 
     expect(titles.indexOf("CAR profiles no longer used")).toBeGreaterThan(titles.indexOf("interface 10GE1/0/48"));
     expect(steps.find((step) => step.title === "interface 10GE1/0/48")!.send).toContain("undo qos car inbound");
-    expect(steps.find((step) => step.title === "CAR profiles no longer used")!.send).toEqual(["undo qos car rate-limit-10g-48"]);
+    expect(steps.find((step) => step.title === "CAR profiles no longer used")!.send).toEqual(["undo qos car rate-limit-sfp-48"]);
     expect(steps.filter((step) => step.title !== "CAR profiles no longer used").flatMap((step) => step.send)).not.toContain(
-        "undo qos car rate-limit-10g-48"
+        "undo qos car rate-limit-sfp-48"
     );
 });
 
 test("Raisecom ROS writes a rate limit in kbit/s, and uses the burst of the switch when the config has none, as a RAX721 printed them", () => {
     const raisecom = device("raisecom-ros", "RAX721-C-6C48", {
-        ethernet: { "10g-1": { access_vlan: "hosts", rate_limit: { input: "200M", output: { cir: "200M", bc: 250_000 } } } },
+        ethernet: { "sfp-1": { access_vlan: "hosts", rate_limit: { input: "200M", output: { cir: "200M", bc: 250_000 } } } },
         lag: { uplink: { trunk_vlans: ["hosts"], rate_limit: { input: "1G" } } },
         vlan_interface: { hosts: { vlan: "hosts", addresses: ["198.51.100.1/30"], rate_limit: { input: "200M" } } },
     });

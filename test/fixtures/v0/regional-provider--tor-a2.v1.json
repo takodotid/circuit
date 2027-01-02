@@ -51,7 +51,7 @@
   },
   "interfaces": {
     "ethernet": {
-      "10g-1": {
+      "sfp-1": {
         "stp": {
           "edge": true
         },
@@ -63,7 +63,7 @@
         "description": "acme router, second link",
         "access_vlan": "acme"
       },
-      "10g-2": {
+      "sfp-2": {
         "stp": {
           "edge": true
         },
@@ -78,7 +78,7 @@
           "initech-private"
         ]
       },
-      "10g-3": {
+      "sfp-3": {
         "stp": {
           "edge": true
         },
@@ -93,7 +93,7 @@
           "initech-private"
         ]
       },
-      "10g-4": {
+      "sfp-4": {
         "stp": {
           "edge": true
         },
@@ -105,7 +105,7 @@
         "description": "vandelay firewall",
         "access_vlan": "vandelay"
       },
-      "10g-5": {
+      "sfp-5": {
         "stp": {
           "edge": true
         },
@@ -117,7 +117,7 @@
         "description": "wonka shop 1",
         "access_vlan": "wonka"
       },
-      "10g-6": {
+      "sfp-6": {
         "stp": {
           "edge": true
         },
@@ -129,7 +129,7 @@
         "description": "wonka shop 2",
         "access_vlan": "wonka"
       },
-      "40g-1": {
+      "qsfp-1": {
         "description": "core-a1",
         "trunk_vlans": [
           "mgmt",
@@ -144,10 +144,10 @@
         ],
         "link": {
           "device": "core-a1",
-          "port": "40g-3"
+          "port": "qsfp-3"
         }
       },
-      "40g-2": {
+      "qsfp-2": {
         "description": "core-a2",
         "trunk_vlans": [
           "mgmt",
@@ -162,7 +162,7 @@
         ],
         "link": {
           "device": "core-a2",
-          "port": "40g-3"
+          "port": "qsfp-3"
         }
       }
     },

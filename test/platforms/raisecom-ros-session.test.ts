@@ -268,7 +268,7 @@ test("Circuit reads the LLDP neighbors of the switch", async () => {
     await onSwitch(
         (command) => (command === "show lldp remote detail" ? remotes : ""),
         async (target) => {
-            expect(await platform.neighbors!(target, [target])).toEqual([{ port: "100g-4", system: "tor-1", remote_port: "520" }]);
+            expect(await platform.neighbors!(target, [target])).toEqual([{ port: "qsfp-4", system: "tor-1", remote_port: "520" }]);
         }
     );
 }, 60_000);

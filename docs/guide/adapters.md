@@ -88,7 +88,7 @@ All keys are optional in a part. If a key is mandatory, write it in the file of 
 
 `render` gets the device, and gives its full config as text. It also gets two functions:
 
-- `portName("10g-1")` gives the name of the port on the device.
+- `portName("sfp-1")` gives the name of the port on the device.
 - `secretText(password)` gives the text for a secret. Circuit does not give the value of a secret to an adapter.
 
 Circuit sends the new blocks in the sequence of `render`. Thus write a route policy before the BGP session that uses it. If a block must lose some lines too, Circuit changes the block first, and then removes the blocks that are not in the file.
@@ -96,7 +96,7 @@ Circuit sends the new blocks in the sequence of `render`. Thus write a route pol
 Read only the fields that you write in the config. If a device has a field that `render` does not read, `circuit validate` shows an error:
 
 ```
-rs-01: frr cannot use interfaces.ethernet.10g-1.mtu
+rs-01: frr cannot use interfaces.ethernet.sfp-1.mtu
 ```
 
 Thus a setting cannot be in the file and not on the device. If you read a field, but the OS cannot use its value, throw an error that tells the user how to correct it.

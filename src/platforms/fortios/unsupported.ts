@@ -331,9 +331,10 @@ export class FortiOsUnsupported {
 
         for (const [name, port] of Derive.ports(device)) {
             const where = `interfaces.ethernet.${name}`;
-            const speedClass = name.split("-")[0]!;
-            if (port.speed && !FortiOsRender.SPEEDS[speedClass]?.[port.speed])
-                found.push(`${where}.speed ${port.speed}: A ${speedClass} cage does not have this speed. Write a different speed.`);
+            const speeds = Object.keys(FortiOsRender.speeds(device, name));
+            if (port.speed && !speeds.length) found.push(`${where}.speed ${port.speed}: ${Catalog.UNKNOWN_SPEED}`);
+            if (port.speed && speeds.length && !speeds.includes(port.speed))
+                found.push(`${where}.speed ${port.speed}: This port does not have this speed. Write ${speeds.join(" or ")}.`);
             if (port.fec) found.push(`${where}.fec: Circuit does not build this on FortiOS at this time. Remove fec.`);
 
             for (const field of [

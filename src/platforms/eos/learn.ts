@@ -45,12 +45,12 @@ export class EosLearn {
             const details = line.slice(type).trim();
             if (kind === "Ma")
                 return [
-                    { ...LearnedPorts.numbered(`Management${position}`, EosLearn.copperSpeed(details)), last: true, showsMaximum: true },
+                    { ...LearnedPorts.numbered(`Management${position}`, EosLearn.copperSpeed(details)), kind: "mgmt", showsMaximum: true },
                 ];
 
             const megabits = LearnedPorts.megabitsOf(line.slice(speed, type).trim().replace(/^a-/, "")) ?? 0;
             const copper = EosLearn.copperSpeed(details);
-            if (copper) return [{ ...LearnedPorts.numbered(`Ethernet${position}`, copper), showsMaximum: true }];
+            if (copper) return [{ ...LearnedPorts.numbered(`Ethernet${position}`, copper), kind: "rj45", showsMaximum: true }];
 
             const port = LearnedPorts.numbered(`Ethernet${position}`, megabits, lane === undefined ? "" : `/${lane}`);
             return [{ ...port, showsMaximum: details.startsWith(EosLearn.NO_TRANSCEIVER), copper: EosLearn.COPPER.test(details) }];

@@ -36,18 +36,18 @@ test("RouterOS sets one mode for all of the router, and sets the default again a
 
 test("RouterOS rejects IPv6, and rejects IPv4 when some interfaces with an IPv4 address do not have the same mode", () => {
     const routeros = Platforms.get("routeros");
-    const device = checked("edge-router--edge-01", { ipv4: "strict", ipv6: "strict" }, ["1g-1"]);
+    const device = checked("edge-router--edge-01", { ipv4: "strict", ipv6: "strict" }, ["mgmt-1"]);
 
     expect(routeros.unsupported(device).filter((field) => field.includes("urpf"))).toEqual([
         "interfaces.vlan_interface.ix.urpf.ipv6: RouterOS checks only IPv4 sources. Remove urpf.ipv6.",
-        "interfaces.vlan_interface.transit.urpf.ipv4: RouterOS has one mode for the full router. Write the same mode on each interface with an IPv4 address (missing on 1g-1).",
-        "interfaces.vlan_interface.ix.urpf.ipv4: RouterOS has one mode for the full router. Write the same mode on each interface with an IPv4 address (missing on 1g-1).",
+        "interfaces.vlan_interface.transit.urpf.ipv4: RouterOS has one mode for the full router. Write the same mode on each interface with an IPv4 address (missing on mgmt-1).",
+        "interfaces.vlan_interface.ix.urpf.ipv4: RouterOS has one mode for the full router. Write the same mode on each interface with an IPv4 address (missing on mgmt-1).",
     ]);
 });
 
 test("Junos checks the sources of each family in strict mode, as the switch prints it, and rejects loose", () => {
     const junos = Platforms.get("junos");
-    const device = checked("platforms--example-aggregation-switch", { ipv4: "strict", ipv6: "strict" }, ["1g-1", "tunnel"]);
+    const device = checked("platforms--example-aggregation-switch", { ipv4: "strict", ipv6: "strict" }, ["mgmt-1", "tunnel"]);
     const desired = junos.render(device);
 
     expect(desired).toContain("set interfaces irb unit 10 family inet rpf-check");
@@ -61,13 +61,13 @@ test("Junos checks the sources of each family in strict mode, as the switch prin
         "delete interfaces irb unit 10 family inet rpf-check"
     );
 
-    const loose = checked("platforms--example-aggregation-switch", { ipv4: "loose" }, ["1g-0", "tunnel"]);
+    const loose = checked("platforms--example-aggregation-switch", { ipv4: "loose" }, ["mgmt-0", "tunnel"]);
     expect(junos.unsupported(loose)).toContain(
         "interfaces.vlan_interface.management.urpf.ipv4 loose: Juniper does not give this mode to the QFX5100. Write strict."
     );
     expect(junos.unsupported(checked("platforms--example-aggregation-switch", { ipv4: "strict" }))).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.1g-0.urpf: Circuit does not build uRPF on a management port. Remove it.",
+            "interfaces.ethernet.mgmt-0.urpf: Circuit does not build uRPF on a management port. Remove it.",
             "interfaces.gre.tunnel.urpf: Circuit does not build uRPF on a tunnel. Remove it.",
         ])
     );

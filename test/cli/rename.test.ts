@@ -14,10 +14,10 @@ function project(): string {
         "circuit.ts":
             'export const as64500 = circuit({ asn: 64500, sites: { "site-a": {} }, checks: { untrusted_vlans: { filtering_devices: ["edge-01"] } } });\n',
         "sites/site-a/tor-01.ts":
-            'import { as64500 } from "../../circuit";\n\nexport default as64500.device({\n    name: "tor-01",\n    interfaces: { ethernet: { "10g-1": { description: "edge-01 sfp28-1", link: { device: "edge-01", port: "sfp28-1" } } } },\n});\n',
+            'import { as64500 } from "../../circuit";\n\nexport default as64500.device({\n    name: "tor-01",\n    interfaces: { ethernet: { "sfp-1": { description: "edge-01 sfp28-1", link: { device: "edge-01", port: "sfp28-1" } } } },\n});\n',
         "sites/site-a/edge-01.ts":
-            'import { as64500 } from "../../circuit";\nimport { uplink } from "./tor-01";\n\nexport default as64500.device({\n    name: \'edge-01\',\n    interfaces: { ethernet: { "sfp28-1": { description: "tor-01 10GE1/0/1", link: { device: \'tor-01\', port: "10g-1" } } } },\n});\n',
-        "lib/ports.ts": 'export const ports = { [`tor-01`]: ["10g-2"] };\n',
+            'import { as64500 } from "../../circuit";\nimport { uplink } from "./tor-01";\n\nexport default as64500.device({\n    name: \'edge-01\',\n    interfaces: { ethernet: { "sfp28-1": { description: "tor-01 10GE1/0/1", link: { device: \'tor-01\', port: "sfp-1" } } } },\n});\n',
+        "lib/ports.ts": 'export const ports = { [`tor-01`]: ["sfp-2"] };\n',
         "node_modules/other/index.ts": 'export const name = "tor-01";\n',
     };
 
@@ -42,7 +42,7 @@ test("each string that is only the name gets the new name, but not in `node_modu
         ["sites/site-a/edge-01.ts", 6],
         ["sites/site-a/tor-01.ts", 4],
     ]);
-    expect(plan.changes[1]!.after).toContain("link: { device: 'rack-a-01', port: \"10g-1\" }");
+    expect(plan.changes[1]!.after).toContain("link: { device: 'rack-a-01', port: \"sfp-1\" }");
     expect(plan.changes[1]!.after).toContain('description: "tor-01 10GE1/0/1"');
     expect(plan.moves).toEqual([]);
 
@@ -93,7 +93,7 @@ test("`circuit rename` shows each changed line, and writes the files after you a
     expect(exitCode).toBe(0);
 
     expect(read(folder, "edge-01.ts")).toContain('name: "edge-01"');
-    expect(read(folder, "switch.ts")).toContain('link: { device: "edge-01", port: "25g-1" }');
+    expect(read(folder, "switch.ts")).toContain('link: { device: "edge-01", port: "sfp-1" }');
     expect(existsSync(join(folder, "sites", "home", "router.ts"))).toBe(false);
 });
 

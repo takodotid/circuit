@@ -183,10 +183,10 @@ test("RouterOS records the trust of each in-interface in the forward chain, and 
 });
 
 test("RouterOS schedules a LAG and a VLAN interface by their names", () => {
-    const sample = device("routeros", "CCR2216-1G-12XS-2XQ", "25g-1", {
+    const sample = device("routeros", "CCR2216-1G-12XS-2XQ", "sfp-1", {
         switching: { vlans: { customers: { id: 20 } } },
         interfaces: {
-            ethernet: { "25g-1": { in_lag: "core" }, "25g-2": { trunk_vlans: ["customers"] } },
+            ethernet: { "sfp-1": { in_lag: "core" }, "sfp-2": { trunk_vlans: ["customers"] } },
             lag: { core: { addresses: ["198.51.100.1/30"], scheduler: "uplink" } },
             vlan_interface: { customers: { vlan: "customers", addresses: ["192.0.2.1/26"], scheduler: "uplink" } },
         },
@@ -303,11 +303,11 @@ test("RouterOS gives a packet the class of a marking rule, with the class name a
 });
 
 test("RouterOS rejects a scheduler that it cannot build, or a scheduler with packets that bypass the queues", () => {
-    const sample = device("routeros", "CCR2216-1G-12XS-2XQ", "25g-1", {
+    const sample = device("routeros", "CCR2216-1G-12XS-2XQ", "sfp-1", {
         system: { users: {}, hardware_offload: true },
         switching: { vlans: { customers: { id: 20 } } },
         interfaces: {
-            ethernet: { "25g-1": { trunk_vlans: ["customers"], scheduler: "uplink", qos_trust: ["dscp"] } },
+            ethernet: { "sfp-1": { trunk_vlans: ["customers"], scheduler: "uplink", qos_trust: ["dscp"] } },
             vlan_interface: {
                 customers: { vlan: "customers", addresses: ["192.0.2.1/26"], hardware_offload: false, scheduler: "uplink" },
                 office: { vlan: "customers", addresses: ["192.0.2.65/26"], scheduler: "uplink" },
@@ -324,10 +324,10 @@ test("RouterOS rejects a scheduler that it cannot build, or a scheduler with pac
     expect(queues(Platforms.get("routeros").unsupported(sample))).toEqual([
         "qos.schedulers.uplink without rate: RouterOS holds packets in the queues only when the traffic is more than a rate. Write a rate that is slightly less than the speed of each interface with this scheduler.",
         "qos.schedulers.uplink.queues[0] strict without max: RouterOS sends a strict queue first only up to the rate that it keeps for the queue. Write max, the maximum rate of the class.",
-        "interfaces.ethernet.25g-1.qos_trust on a switched port or LAG: Its routed packets come through a VLAN interface. Write qos_trust on that interface.",
-        "interfaces.ethernet.25g-1.scheduler on a switched port or LAG: Its routed packets go out through a VLAN interface. Write scheduler on that interface.",
-        "interfaces.ethernet.25g-1.scheduler with a fast_path rule: The flows of that rule skip the mangle table and the queues. Remove fast_path.",
-        "interfaces.ethernet.25g-1.scheduler with system.hardware_offload: The traffic that the switch chip routes skips the queues. Write scheduler on a VLAN interface with hardware_offload: false.",
+        "interfaces.ethernet.sfp-1.qos_trust on a switched port or LAG: Its routed packets come through a VLAN interface. Write qos_trust on that interface.",
+        "interfaces.ethernet.sfp-1.scheduler on a switched port or LAG: Its routed packets go out through a VLAN interface. Write scheduler on that interface.",
+        "interfaces.ethernet.sfp-1.scheduler with a fast_path rule: The flows of that rule skip the mangle table and the queues. Remove fast_path.",
+        "interfaces.ethernet.sfp-1.scheduler with system.hardware_offload: The traffic that the switch chip routes skips the queues. Write scheduler on a VLAN interface with hardware_offload: false.",
         "interfaces.vlan_interface.customers.scheduler with a fast_path rule: The flows of that rule skip the mangle table and the queues. Remove fast_path.",
         "interfaces.vlan_interface.office.scheduler with a fast_path rule: The flows of that rule skip the mangle table and the queues. Remove fast_path.",
         "interfaces.vlan_interface.office.scheduler with system.hardware_offload: The traffic that the switch chip routes skips the queues. Write scheduler on a VLAN interface with hardware_offload: false.",
@@ -337,9 +337,9 @@ test("RouterOS rejects a scheduler that it cannot build, or a scheduler with pac
 test("Raisecom ROS builds classes and rejects schedulers, because it has no queue scheduler", () => {
     const noScheduler =
         "ROS 6.5.2 has no queue scheduler. The flow-queue profile of a port shapes each queue independently, and the switch rejects `mls qos queue`. Remove the scheduler.";
-    expect(queues(Platforms.get("raisecom-ros").unsupported(device("raisecom-ros", "RAX721-C-6C48", "10g-1")))).toEqual([
+    expect(queues(Platforms.get("raisecom-ros").unsupported(device("raisecom-ros", "RAX721-C-6C48", "sfp-1")))).toEqual([
         `qos.schedulers.uplink: ${noScheduler}`,
-        `interfaces.ethernet.10g-1.scheduler: ${noScheduler}`,
+        `interfaces.ethernet.sfp-1.scheduler: ${noScheduler}`,
     ]);
 });
 

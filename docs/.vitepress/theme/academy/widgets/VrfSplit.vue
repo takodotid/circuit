@@ -6,10 +6,10 @@ type Customer = "bank" | "school";
 type Office = { id: string; customer: Customer; label: string; port: string; lan: string; next: string; x: number; y: number };
 
 const offices: Office[] = [
-    { id: "a1", customer: "bank", label: "Bank, office 1", port: "25g-1", lan: "10.1.1.0/24", next: "172.16.0.2", x: 95, y: 75 },
-    { id: "a2", customer: "bank", label: "Bank, office 2", port: "25g-2", lan: "10.1.2.0/24", next: "172.16.0.6", x: 605, y: 75 },
-    { id: "b1", customer: "school", label: "School, office 1", port: "25g-3", lan: "10.1.1.0/24", next: "172.16.0.2", x: 95, y: 305 },
-    { id: "b2", customer: "school", label: "School, office 2", port: "25g-4", lan: "10.1.2.0/24", next: "172.16.0.6", x: 605, y: 305 },
+    { id: "a1", customer: "bank", label: "Bank, office 1", port: "sfp-1", lan: "10.1.1.0/24", next: "172.16.0.2", x: 95, y: 75 },
+    { id: "a2", customer: "bank", label: "Bank, office 2", port: "sfp-2", lan: "10.1.2.0/24", next: "172.16.0.6", x: 605, y: 75 },
+    { id: "b1", customer: "school", label: "School, office 1", port: "sfp-3", lan: "10.1.1.0/24", next: "172.16.0.2", x: 95, y: 305 },
+    { id: "b2", customer: "school", label: "School, office 2", port: "sfp-4", lan: "10.1.2.0/24", next: "172.16.0.6", x: 605, y: 305 },
 ];
 
 const PE = { x: 350, y: 190 };
@@ -18,8 +18,8 @@ const DESTINATION = "10.1.2.20";
 const VALIDATE = {
     one: [
         "$ circuit validate",
-        "  error  pe-01: 172.16.0.1 is on interfaces.ethernet.25g-1 and on interfaces.ethernet.25g-3. Give each interface a different address.",
-        "  error  pe-01: 172.16.0.5 is on interfaces.ethernet.25g-2 and on interfaces.ethernet.25g-4. Give each interface a different address.",
+        "  error  pe-01: 172.16.0.1 is on interfaces.ethernet.sfp-1 and on interfaces.ethernet.sfp-3. Give each interface a different address.",
+        "  error  pe-01: 172.16.0.5 is on interfaces.ethernet.sfp-2 and on interfaces.ethernet.sfp-4. Give each interface a different address.",
         "",
         "2 error(s).",
     ].join("\n"),

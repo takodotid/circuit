@@ -189,7 +189,7 @@ export class Versions {
             Versions.pin(root, current);
             Ui.fail(`This project did not change to Circuit ${target}. It uses Circuit ${current}.`);
         }
-        if (PortNumbering.isBefore(target)) PortNumbering.forget(root);
+        PortNumbering.restore(root, target);
         Ui.done(`This project uses Circuit ${target}. Commit ${Versions.FILE}.`);
 
         Versions.prune();

@@ -12,11 +12,11 @@ const edge = {
     switching: { vlans: { users: { id: 10 }, guests: { id: 20 } } },
     interfaces: {
         ethernet: {
-            "100g-1": { addresses: ["192.0.2.1/24", "2001:db8:10::1/64", "2001:db8:11::1/64"] },
-            "100g-2": { trunk_vlans: ["users"] },
-            "100g-3": { vrf: "customers", addresses: ["198.51.100.1/24", "2001:db8:20::1/64"] },
-            "100g-4": { addresses: ["203.0.113.1/25"] },
-            "1g-1": { addresses: ["198.51.100.129/25"] },
+            "qsfp-1": { addresses: ["192.0.2.1/24", "2001:db8:10::1/64", "2001:db8:11::1/64"] },
+            "qsfp-2": { trunk_vlans: ["users"] },
+            "qsfp-3": { vrf: "customers", addresses: ["198.51.100.1/24", "2001:db8:20::1/64"] },
+            "qsfp-4": { addresses: ["203.0.113.1/25"] },
+            "mgmt-1": { addresses: ["198.51.100.129/25"] },
         },
         lag: { uplink: { id: 1, access_vlan: "users" } },
         loopback: { lo0: { addresses: ["192.0.2.255/32"] } },
@@ -27,7 +27,7 @@ const edge = {
 const serving = (services: Device["services"]): Device => ({ ...edge, services });
 
 const terramix = {
-    interface: "100g-1",
+    interface: "qsfp-1",
     network: "192.0.2.0/24",
     gateway: "192.0.2.1",
     pool: ["192.0.2.100", "192.0.2.199"],
@@ -62,8 +62,8 @@ test("an IPv4 server is a subnet with all its settings, and its interface answer
         "      lease time 1 days 1 hours 0 minutes",
         "      default-gateway 192.0.2.1",
     ]);
-    expect(EosDhcpServer.interfaceLines(device, "100g-1")).toEqual(["dhcp server ipv4"]);
-    expect(EosDhcpServer.interfaceLines(device, "100g-4")).toEqual([]);
+    expect(EosDhcpServer.interfaceLines(device, "qsfp-1")).toEqual(["dhcp server ipv4"]);
+    expect(EosDhcpServer.interfaceLines(device, "qsfp-4")).toEqual([]);
     expect(EosDhcpServer.refused(device)).toEqual([]);
 });
 
@@ -79,7 +79,7 @@ test("a server with only the necessary keys has no reservations, DNS servers, or
 
 test("without a server, the render is empty", () => {
     expect(EosDhcpServer.lines(edge)).toEqual([]);
-    expect(EosDhcpServer.interfaceLines(edge, "100g-1")).toEqual([]);
+    expect(EosDhcpServer.interfaceLines(edge, "qsfp-1")).toEqual([]);
     expect(EosDhcpServer.refused(edge)).toEqual([]);
 });
 
@@ -99,7 +99,7 @@ test("a DHCPv6 server is the subnet of its interface that contains its pool, wit
     const device = serving({
         dhcpv6_server: {
             novaram: {
-                interface: "100g-1",
+                interface: "qsfp-1",
                 pool: ["2001:db8:11::1000", "2001:db8:11::1fff"],
                 dns: ["2001:db8:11::53", "2001:db8:11::54"],
                 lease_time: 3600,
@@ -115,7 +115,7 @@ test("a DHCPv6 server is the subnet of its interface that contains its pool, wit
         "      dns server 2001:db8:11::53 2001:db8:11::54",
         "      lease time 0 days 1 hours 0 minutes",
     ]);
-    expect(EosDhcpServer.interfaceLines(device, "100g-1")).toEqual(["dhcp server ipv6"]);
+    expect(EosDhcpServer.interfaceLines(device, "qsfp-1")).toEqual(["dhcp server ipv6"]);
     expect(EosDhcpServer.refused(device)).toEqual([]);
 });
 
@@ -133,7 +133,7 @@ test("a stateless DHCPv6 server has its DNS servers in the first IPv6 network of
 
 test("servers of the two families are in one `dhcp server` block, and an interface for the two has the two lines", () => {
     const device = serving({
-        dhcpv6_server: { aluxis6: { interface: "100g-1", dns: ["2001:db8:10::53"] } },
+        dhcpv6_server: { aluxis6: { interface: "qsfp-1", dns: ["2001:db8:10::53"] } },
         dhcp_server: {
             aluxis: { interface: "users", network: "203.0.113.128/25", gateway: "203.0.113.129", pool: ["203.0.113.200", "203.0.113.250"] },
             terramix,
@@ -146,7 +146,7 @@ test("servers of the two families are in one `dhcp server` block, and an interfa
         "   subnet 192.0.2.0/24",
         "   subnet 2001:db8:10::/64",
     ]);
-    expect(EosDhcpServer.interfaceLines(device, "100g-1")).toEqual(["dhcp server ipv4", "dhcp server ipv6"]);
+    expect(EosDhcpServer.interfaceLines(device, "qsfp-1")).toEqual(["dhcp server ipv4", "dhcp server ipv6"]);
     expect(EosDhcpServer.interfaceLines(device, "users")).toEqual(["dhcp server ipv4"]);
     expect(EosDhcpServer.refused(device)).toEqual([]);
 });
@@ -159,7 +159,7 @@ test("two servers on one interface write its line one time", () => {
         },
     });
 
-    expect(EosDhcpServer.interfaceLines(device, "100g-1")).toEqual(["dhcp server ipv4"]);
+    expect(EosDhcpServer.interfaceLines(device, "qsfp-1")).toEqual(["dhcp server ipv4"]);
 });
 
 test("Circuit rejects RADIUS, its accounting, a relay, and a delegated prefix, each with its cause", () => {
@@ -168,7 +168,7 @@ test("Circuit rejects RADIUS, its accounting, a relay, and a delegated prefix, e
         dhcp_server: { terramix: { ...terramix, radius, acct_interim_interval: 600, relay: "192.0.2.2" } },
         dhcpv6_server: {
             novaram: {
-                interface: "100g-1",
+                interface: "qsfp-1",
                 pool: ["2001:db8:11::1000", "2001:db8:11::1fff"],
                 prefix_delegation: { pool: "2001:db8:100:8000::/49", prefix_length: 56 },
                 radius,
@@ -213,7 +213,7 @@ test("a subnet has a maximum of two DNS servers, and an IPv4 server has no IPv6 
         EosDhcpServer.refused(
             serving({
                 dhcpv6_server: {
-                    novaram: { interface: "100g-1", dns: ["2001:db8::53", "2001:db8::54", "2001:db8::55"] },
+                    novaram: { interface: "qsfp-1", dns: ["2001:db8::53", "2001:db8::54", "2001:db8::55"] },
                 },
             })
         )
@@ -226,7 +226,7 @@ test("a lease must be in full minutes, from one minute to 2000 days, 23 hours, a
             serving(
                 group === "dhcp_server"
                     ? { dhcp_server: { terramix: { ...terramix, lease_time: seconds } } }
-                    : { dhcpv6_server: { novaram: { interface: "100g-1", dns: ["2001:db8:10::53"], lease_time: seconds } } }
+                    : { dhcpv6_server: { novaram: { interface: "qsfp-1", dns: ["2001:db8:10::53"], lease_time: seconds } } }
             )
         );
     const message = (group: string, name: string, seconds: number) =>
@@ -245,17 +245,17 @@ test("an interface must be a port that routes, a LAG, or a VLAN interface in the
     const at = (name: string) => `services.dhcp_server.terramix.interface ${name}`;
 
     expect(on("lo0")).toContain(`${at("lo0")}: A loopback has no clients. Write a port that routes, a LAG, or a VLAN interface.`);
-    expect(on("100g-2")).toContain(
-        `${at("100g-2")}: The port or LAG switches. Write the VLAN interface of its VLAN, or a port that routes.`
+    expect(on("qsfp-2")).toContain(
+        `${at("qsfp-2")}: The port or LAG switches. Write the VLAN interface of its VLAN, or a port that routes.`
     );
     expect(on("uplink")).toContain(
         `${at("uplink")}: The port or LAG switches. Write the VLAN interface of its VLAN, or a port that routes.`
     );
-    expect(on("1g-1")).toContain(
-        `${at("1g-1")}: EOS has no DHCP server on the management port. Write a port that routes, a LAG, or a VLAN interface.`
+    expect(on("mgmt-1")).toContain(
+        `${at("mgmt-1")}: EOS has no DHCP server on the management port. Write a port that routes, a LAG, or a VLAN interface.`
     );
-    expect(on("100g-3")).toContain(
-        `${at("100g-3")}: The interface is in a VRF. Circuit does not build a DHCP server there on EOS at this time.`
+    expect(on("qsfp-3")).toContain(
+        `${at("qsfp-3")}: The interface is in a VRF. Circuit does not build a DHCP server there on EOS at this time.`
     );
 
     const tunnel = { local_address: "192.0.2.1", remote_address: "203.0.113.20", addresses: ["192.0.2.2/24"] };
@@ -268,37 +268,37 @@ test("an interface must be a port that routes, a LAG, or a VLAN interface in the
 
     const relayed = serving({
         dhcp_server: { terramix },
-        dhcp_relay: { upstream: { interface: "100g-1", servers: ["198.51.100.5"] } },
+        dhcp_relay: { upstream: { interface: "qsfp-1", servers: ["198.51.100.5"] } },
     });
     expect(EosDhcpServer.refused(relayed)).toEqual([
-        `${at("100g-1")}: The interface also has a DHCP relay. EOS cannot run a server and a relay on one interface.`,
+        `${at("qsfp-1")}: The interface also has a DHCP relay. EOS cannot run a server and a relay on one interface.`,
     ]);
 
-    const inVrf = serving({ dhcpv6_server: { novaram: { interface: "100g-3", dns: ["2001:db8:20::53"] } } });
+    const inVrf = serving({ dhcpv6_server: { novaram: { interface: "qsfp-3", dns: ["2001:db8:20::53"] } } });
     expect(EosDhcpServer.refused(inVrf)).toEqual([
-        "services.dhcpv6_server.novaram.interface 100g-3: The interface is in a VRF. Circuit does not build a DHCP server there on EOS at this time.",
+        "services.dhcpv6_server.novaram.interface qsfp-3: The interface is in a VRF. Circuit does not build a DHCP server there on EOS at this time.",
     ]);
 });
 
 test("EOS selects an IPv4 subnet by the address of the interface, thus the interface must have one in the network", () => {
-    const device = serving({ dhcp_server: { terramix: { ...terramix, interface: "100g-4" } } });
+    const device = serving({ dhcp_server: { terramix: { ...terramix, interface: "qsfp-4" } } });
 
     expect(EosDhcpServer.refused(device)).toEqual([
-        "services.dhcp_server.terramix.interface 100g-4: The interface has no address in 192.0.2.0/24. EOS selects the subnet by the address of the interface.",
+        "services.dhcp_server.terramix.interface qsfp-4: The interface has no address in 192.0.2.0/24. EOS selects the subnet by the address of the interface.",
     ]);
 });
 
 test("a DHCPv6 server must have an IPv6 network on its interface, and that network must contain its pool", () => {
-    const noAddress = serving({ dhcpv6_server: { novaram: { interface: "100g-4", dns: ["2001:db8:10::53"] } } });
+    const noAddress = serving({ dhcpv6_server: { novaram: { interface: "qsfp-4", dns: ["2001:db8:10::53"] } } });
     const wrongNetwork = serving({
-        dhcpv6_server: { novaram: { interface: "100g-1", pool: ["2001:db8:99::1000", "2001:db8:99::1fff"] } },
+        dhcpv6_server: { novaram: { interface: "qsfp-1", pool: ["2001:db8:99::1000", "2001:db8:99::1fff"] } },
     });
 
     expect(EosDhcpServer.refused(noAddress)).toEqual([
-        "services.dhcpv6_server.novaram.interface 100g-4: The interface has no IPv6 network. EOS selects the subnet by the address of the interface.",
+        "services.dhcpv6_server.novaram.interface qsfp-4: The interface has no IPv6 network. EOS selects the subnet by the address of the interface.",
     ]);
     expect(EosDhcpServer.refused(wrongNetwork)).toEqual([
-        "services.dhcpv6_server.novaram.interface 100g-1: The interface has no IPv6 network that contains the pool. EOS selects the subnet by the address of the interface.",
+        "services.dhcpv6_server.novaram.interface qsfp-1: The interface has no IPv6 network that contains the pool. EOS selects the subnet by the address of the interface.",
     ]);
     expect(EosDhcpServer.lines(noAddress)).toEqual([]);
 });
@@ -313,12 +313,12 @@ test("Circuit rejects networks that overlap in each family, because EOS disables
 
     const sameInterface = serving({
         dhcpv6_server: {
-            novaram: { interface: "100g-1", pool: ["2001:db8:10::1000", "2001:db8:10::1fff"] },
-            aluxis: { interface: "100g-1", pool: ["2001:db8:10::2000", "2001:db8:10::2fff"] },
+            novaram: { interface: "qsfp-1", pool: ["2001:db8:10::1000", "2001:db8:10::1fff"] },
+            aluxis: { interface: "qsfp-1", pool: ["2001:db8:10::2000", "2001:db8:10::2fff"] },
         },
     });
     expect(EosDhcpServer.refused(sameInterface)).toEqual([
-        "services.dhcpv6_server.aluxis.interface 100g-1: Its network 2001:db8:10::/64 overlaps the network of services.dhcpv6_server.novaram. EOS disables the two subnets. Use networks that do not overlap.",
+        "services.dhcpv6_server.aluxis.interface qsfp-1: Its network 2001:db8:10::/64 overlaps the network of services.dhcpv6_server.novaram. EOS disables the two subnets. Use networks that do not overlap.",
     ]);
 });
 
@@ -330,7 +330,7 @@ test("Circuit rejects a network with bits after its length, and a name with a sp
         "services.dhcp_server.terramix users.network 192.0.2.5/24: The address has bits after its length. Write 192.0.2.0/24.",
     ]);
     expect(
-        EosDhcpServer.refused(serving({ dhcpv6_server: { "novaram guests": { interface: "100g-1", dns: ["2001:db8:10::53"] } } }))
+        EosDhcpServer.refused(serving({ dhcpv6_server: { "novaram guests": { interface: "qsfp-1", dns: ["2001:db8:10::53"] } } }))
     ).toEqual([
         "services.dhcpv6_server.novaram guests: The name has a space, and EOS gives a subnet a name of one word. Write a different name.",
     ]);

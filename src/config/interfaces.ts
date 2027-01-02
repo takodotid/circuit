@@ -220,7 +220,7 @@ export type Switched<Vlan extends string> = {
 export type Link = {
     /** The `name` of the device at the far end. */
     device: string;
-    /** The port on that device, such as `10g-2`. */
+    /** The port on that device, such as `sfp-2`. */
     port: string;
     /** The equipment between the two ends when the cable does not go directly to the far end. An example is the local loop or the layer 2 transport of a carrier: `"Zayo local loop"`. On such a link, LLDP finds the switches of the carrier and not the far end. Thus Circuit does not check the LLDP neighbor of this port. Write the same carrier at the two ends. */
     through?: string;
@@ -240,7 +240,7 @@ export type DhcpClient<Table extends string> = {
     default_routes?: readonly DhcpDefaultRoute<Table>[];
 };
 
-/** A port of the device. Its key is `<speed>-<number>`, such as `10g-4`. Circuit disables all ports that the device does not list. */
+/** A port of the device. Its key is `<type>-<number>`, such as `sfp-4`. Circuit disables all ports that the device does not list. */
 export type Port<
     Vlan extends string,
     Acl extends string,
@@ -685,7 +685,7 @@ export type PppoeClient<Carrier extends string, I extends string, Vrf extends st
 };
 
 /**
- * The ports and interfaces, by type. The key of each one is its name. Two interfaces cannot have the same name, and an interface cannot have the name of a port. The key of a port is `<speed>-<number>` from the model.
+ * The ports and interfaces, by type. The key of each one is its name. Two interfaces cannot have the same name, and an interface cannot have the name of a port. The key of a port is `<type>-<number>` from the model.
  *
  * The type parameters are the names that the device declares:
  *
@@ -712,7 +712,7 @@ export type Interfaces<
     I extends string = string,
     S extends string = string,
 > = {
-    /** The ports of the device. The key is `<speed>-<number>` from the model, such as `10g-4`. Circuit disables a port that is not in the list. */
+    /** The ports of the device. The key is `<type>-<number>` from the model, such as `sfp-4`. Circuit disables a port that is not in the list. */
     ethernet?: Ethernet;
     /** The link aggregations, by name. Each member port gives this name in `in_lag`. */
     lag?: Named<L, Lag<V, F, S>>;

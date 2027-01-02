@@ -40,7 +40,7 @@ let printed: ReturnType<typeof spyOn<Console, "log">>;
 const withLag = (): Device => ({
     ...device,
     interfaces: {
-        ethernet: { ...device.interfaces?.ethernet, "10g-3": { in_lag: "uplink" }, "10g-4": { in_lag: "uplink" } },
+        ethernet: { ...device.interfaces?.ethernet, "sfp-3": { in_lag: "uplink" }, "sfp-4": { in_lag: "uplink" } },
         lag: { uplink: { mode: "lacp", trunk_vlans: ["office"] } },
         vlan_interface: { "office-lan": { vlan: "office", addresses: ["198.51.100.129/30"] } },
     },
@@ -74,9 +74,11 @@ beforeAll(async () => {
         connection: { host: "127.0.0.1", port: await fake.listen(), user: "netops" },
         system: {
             users: { netops: { role: "admin", password: { secret: "EXAMPLE_NETOPS_PASSWORD" } } },
-            vdoms: { management: { name: "mgmt", interfaces: ["1g-1"], static_routes: [{ prefix: "0.0.0.0/0", next_hop: "192.0.2.1" }] } },
+            vdoms: {
+                management: { name: "mgmt", interfaces: ["mgmt-1"], static_routes: [{ prefix: "0.0.0.0/0", next_hop: "192.0.2.1" }] },
+            },
         },
-        interfaces: { ethernet: { "1g-1": { addresses: ["192.0.2.4/24"] }, "10g-1": { addresses: ["203.0.113.2/30"] } } },
+        interfaces: { ethernet: { "mgmt-1": { addresses: ["192.0.2.4/24"] }, "sfp-1": { addresses: ["203.0.113.2/30"] } } },
         routing: { static_routes: [{ prefix: "0.0.0.0/0", next_hop: "203.0.113.1" }] },
     };
 });
@@ -160,7 +162,12 @@ test("Circuit removes its changes with commands, for each setting that the devic
         ...withLag(),
         interfaces: {
             ...withLag().interfaces,
-            ethernet: { "1g-1": ports["1g-1"]!, "10g-1": ports["10g-1"]!, "10g-5": { in_lag: "uplink" }, "10g-6": { in_lag: "uplink" } },
+            ethernet: {
+                "mgmt-1": ports["mgmt-1"]!,
+                "sfp-1": ports["sfp-1"]!,
+                "sfp-5": { in_lag: "uplink" },
+                "sfp-6": { in_lag: "uplink" },
+            },
         },
     };
     const wrong: string[] = [];

@@ -6,8 +6,8 @@ import PanelFace from "../diagrams/PanelFace.vue";
 
 const lines = reactive([
     {
-        code: '"25g-2": { description: "Sirius" },',
-        part: "Port 25g-2",
+        code: '"sfp-2": { description: "Sirius" },',
+        part: "Port sfp-2",
         stays: "is on",
         gone: "is off",
         command: "~ set [ find default-name=sfp28-2 ] disabled=yes comment=",
@@ -26,7 +26,7 @@ const lines = reactive([
 
 const front = PANELS["routeros"]!["CCR2216-1G-12XS-2XQ"]!.front;
 const print = Colors.textOn(front.color);
-const up = computed(() => (lines[0]!.kept ? ["25g-1", "25g-2"] : ["25g-1"]));
+const up = computed(() => (lines[0]!.kept ? ["sfp-1", "sfp-2"] : ["sfp-1"]));
 </script>
 
 <template>

@@ -36,7 +36,7 @@ The transit is Hurricane Electric, AS6939. The exchange is DE-CIX Frankfurt, who
 
 ### The transit and the exchange
 
-`25g-1` and `25g-2` are access ports in the VLANs `transit` and `exchange`, and the router's address on each is on a VLAN interface. Both VLANs are `untrusted: true`, because traffic from outside arrives there. The check `untrusted_vlans` makes sure that only `edge-01` gives them an address. Each port runs the ACL `edge` in the switch chip.
+`sfp-1` and `sfp-2` are access ports in the VLANs `transit` and `exchange`, and the router's address on each is on a VLAN interface. Both VLANs are `untrusted: true`, because traffic from outside arrives there. The check `untrusted_vlans` makes sure that only `edge-01` gives them an address. Each port runs the ACL `edge` in the switch chip.
 
 ### Your prefixes and the BGP sessions
 

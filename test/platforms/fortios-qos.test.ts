@@ -15,15 +15,15 @@ const firewall: Device = {
     management: { allow: ["192.0.2.0/24"], ssh: {} },
     interfaces: {
         ethernet: {
-            "10g-5": { description: "Upstream", addresses: ["203.0.113.2/30"], scheduler: "wan", qos_trust: ["dscp"] },
-            "10g-6": { description: "Tenants", addresses: ["198.51.100.1/24"] },
+            "sfp-5": { description: "Upstream", addresses: ["203.0.113.2/30"], scheduler: "wan", qos_trust: ["dscp"] },
+            "sfp-6": { description: "Tenants", addresses: ["198.51.100.1/24"] },
         },
     },
     qos: {
         marking: [
             {
                 description: "Calls from the tenants",
-                if: { in_interface: "10g-6", protocol: "udp", dst_port: 5060 },
+                if: { in_interface: "sfp-6", protocol: "udp", dst_port: 5060 },
                 then: { dscp: "cs5" },
             },
             { if: { dscp: "ef" }, then: { dscp: "af41" } },
@@ -93,8 +93,8 @@ test("a DSCP gives a class only to sessions from interfaces that trust it, and C
         ...firewall,
         interfaces: {
             ethernet: {
-                "10g-5": { ...ethernet["10g-5"], qos_trust: upstream },
-                "10g-6": { ...ethernet["10g-6"], qos_trust: tenants },
+                "sfp-5": { ...ethernet["sfp-5"], qos_trust: upstream },
+                "sfp-6": { ...ethernet["sfp-6"], qos_trust: tenants },
             },
         },
     });
@@ -106,7 +106,7 @@ test("a DSCP gives a class only to sessions from interfaces that trust it, and C
     expect(none).toContain('set name "marking-3"');
 
     expect(platform.unsupported(trusting(["dscp", "pcp"], []))).toEqual([
-        "interfaces.ethernet.10g-5.qos_trust pcp: A shaping policy of FortiOS 6.2 cannot match a PCP. Trust only the DSCP.",
+        "interfaces.ethernet.sfp-5.qos_trust pcp: A shaping policy of FortiOS 6.2 cannot match a PCP. Trust only the DSCP.",
     ]);
 });
 
@@ -172,7 +172,7 @@ test("a scheduler becomes a shaping profile with queues, in integer percentages 
     );
     expect(rendered).toMatch(/edit "port5"\n(?:.*\n)*? {8}set outbandwidth 100000\n {8}set egress-shaping-profile "wan"/);
     expect(platform.unsupported(firewall)).toEqual([]);
-    expect(platform.experimental(firewall)).toEqual(["interfaces.ethernet.10g-5.qos_trust"]);
+    expect(platform.experimental(firewall)).toEqual(["interfaces.ethernet.sfp-5.qos_trust"]);
 });
 
 test("Circuit rejects QoS settings that FortiOS cannot have", () => {
@@ -223,13 +223,13 @@ test("Circuit rejects QoS settings that FortiOS cannot have", () => {
         interfaces: {
             ethernet: {
                 ...firewall.interfaces!.ethernet,
-                "10g-6": { addresses: ["198.51.100.1/24"], rate_limit: { per_prefix: { ipv4: 32, ipv6: 128, output: "10M" } } },
+                "sfp-6": { addresses: ["198.51.100.1/24"], rate_limit: { per_prefix: { ipv4: 32, ipv6: 128, output: "10M" } } },
             },
         },
     };
     expect(refused(limited)).toEqual([
-        "interfaces.ethernet.10g-6.rate_limit.per_prefix: The `per-ip-shaper` of FortiOS 6.2 counts a session for the address that started it. If the far end starts the session, the limit applies to the incorrect address. Remove this limit.",
-        "interfaces.ethernet.10g-6.rate_limit with qos.marking or qos.classes: Each of the two must have its shaping policy, but FortiOS applies only one to a session. Write the rate in a scheduler.",
+        "interfaces.ethernet.sfp-6.rate_limit.per_prefix: The `per-ip-shaper` of FortiOS 6.2 counts a session for the address that started it. If the far end starts the session, the limit applies to the incorrect address. Remove this limit.",
+        "interfaces.ethernet.sfp-6.rate_limit with qos.marking or qos.classes: Each of the two must have its shaping policy, but FortiOS applies only one to a session. Write the rate in a scheduler.",
     ]);
 });
 
@@ -238,7 +238,7 @@ test("an interface gets its shaping profile after the plan makes it, and release
     const bare = platform.render({
         ...firewall,
         qos: undefined,
-        interfaces: { ethernet: { ...firewall.interfaces!.ethernet, "10g-5": { description: "Upstream", addresses: ["203.0.113.2/30"] } } },
+        interfaces: { ethernet: { ...firewall.interfaces!.ethernet, "sfp-5": { description: "Upstream", addresses: ["203.0.113.2/30"] } } },
     });
 
     const titles = (plan: ReturnType<typeof platform.plan>) => plan.steps.map((step) => step.title);

@@ -49,13 +49,13 @@ export type Checks<D extends string> = {
     same_vlan_ids?: true;
 };
 
-/** A problem that one of your checks found. If the check knows the device and the path, Circuit also shows the file and line of that path. An example is `sites/site-a/switch-01.ts:21: tenants_dont_clash: switch-01: interfaces.ethernet.10g-2: ...`. */
+/** A problem that one of your checks found. If the check knows the device and the path, Circuit also shows the file and line of that path. An example is `sites/site-a/switch-01.ts:21: tenants_dont_clash: switch-01: interfaces.ethernet.sfp-2: ...`. */
 export type Finding = {
     /** The problem, as a sentence. */
     message: string;
     /** The name of the device that has the problem. */
     device?: string;
-    /** The path in that device, as field names. Examples are `interfaces.ethernet.10g-2` and `routing.policies.cogent-export[2]`. */
+    /** The path in that device, as field names. Examples are `interfaces.ethernet.sfp-2` and `routing.policies.cogent-export[2]`. */
     path?: string;
 };
 
@@ -168,7 +168,7 @@ export type NetworkSettings<
     sites: Sites;
     /** The checks of Circuit and your checks. To enable a check of Circuit, write its name with its settings. All other names are your checks: functions that read the network and give a list of problems (`Check`). `circuit validate` runs all the checks. You can write `untrusted: true` on a VLAN only while `untrusted_vlans` is here. */
     checks?: Own & Checks<string> & { [K in Exclude<keyof Own, keyof Checks<string>>]: Check };
-    /** The hardware models that Circuit does not have, by platform and by name: `{ routeros: { "CCR2116-12G-4S+": { ports: { "10g": 4, "1g": 13 }, spelling: { "10g": "sfp-sfpplus{n}", "1g": "ether{n}" }, switch_chip: "98DX3255" } } }`. A device then uses the name in `model`, and the editor completes its ports. The OS of the device must be a platform of Circuit. */
+    /** The hardware models that Circuit does not have, by platform and by name: `{ routeros: { "CCR2116-12G-4S+": { ports: { sfp: 4, rj45: 13 }, spelling: { sfp: "sfp-sfpplus{n}", rj45: "ether{n}" }, switch_chip: "98DX3255" } } }`. A device then uses the name in `model`, and the editor completes its ports. The OS of the device must be a platform of Circuit. */
     models?: Added & ProjectModels;
     /** The adapters of the project, for an OS that Circuit does not have: `adapters: [nxos]`. Each one comes from `adapter()`, in a file such as `adapters/nxos/index.ts`. A device then uses the name of the adapter in `platform`. */
     adapters?: Adapters;

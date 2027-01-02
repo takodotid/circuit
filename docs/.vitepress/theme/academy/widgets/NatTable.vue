@@ -209,7 +209,7 @@ const code = computed(() => {
     const lines = [
         "firewall: {",
         "    nat: {",
-        '        source: [{ description: "Share the public address", if: { out_interface: "1g-1" }, then: "masquerade" }],',
+        '        source: [{ description: "Share the public address", if: { out_interface: "mgmt-1" }, then: "masquerade" }],',
     ];
 
     if (forwardOn.value) {
@@ -217,7 +217,7 @@ const code = computed(() => {
             "        destination: [",
             "            {",
             '                description: "Camera from outside",',
-            `                if: { in_interface: "1g-1", protocol: "tcp", dst_port: ${FORWARDED_PORT} },`,
+            `                if: { in_interface: "mgmt-1", protocol: "tcp", dst_port: ${FORWARDED_PORT} },`,
             '                then: "dnat",',
             '                to_address: "192.168.20.50",',
             "                to_port: 443,",

@@ -44,7 +44,7 @@ export class RaisecomRosRender {
 
     static readonly STORM_PPS = { min: 1, max: 262_143 };
 
-    private static readonly PORT_SPEED_KBPS: Record<string, number> = { m: 1000, g: 1_000_000 };
+    private static readonly KBITS_PER_MEGABIT = 1000;
 
     private static readonly ETHERTYPES: Record<Ethertype, string> = { ipv4: "ip", arp: "arp", ipv6: "86dd ffff" };
 
@@ -54,9 +54,9 @@ export class RaisecomRosRender {
 
     private static readonly SNMP_GROUP = "circuit";
 
-    static portKbps(name: string): number | undefined {
-        const speed = /^(\d+)([mg])-/.exec(name);
-        return speed ? Number(speed[1]) * RaisecomRosRender.PORT_SPEED_KBPS[speed[2]!]! : undefined;
+    static portKbps(device: Device, port: string): number | undefined {
+        const speed = Catalog.highestSpeed(device, port);
+        return speed === undefined ? undefined : Catalog.megabits(speed) * RaisecomRosRender.KBITS_PER_MEGABIT;
     }
 
     static bpduGuard(device: Device): boolean {
@@ -126,7 +126,7 @@ export class RaisecomRosRender {
         lines.push(...RaisecomRosAcls.blocks(device));
         lines.push(...RaisecomRosServices.pools(device));
 
-        const ports = Catalog.ports(device.platform, device.model);
+        const ports = RaisecomRosRender.ports(device);
 
         ports.forEach((port, index) => {
             const ethertypes = device.interfaces?.ethernet?.[port]?.ethertypes;
@@ -258,6 +258,20 @@ export class RaisecomRosRender {
         if (typeof allow === "string")
             throw new Error(`${device.name}: \`management.allow\` is the address set ${allow}, and not the addresses of the set`);
         return allow;
+    }
+
+    /** The number of an ethertype list is the position of its port, thus the sequence must not change. */
+    private static ports(device: Device): string[] {
+        const ports = Catalog.ports(device.platform, device.model);
+        const nameOf = (port: string) => Catalog.spell(device.platform, device.model, port);
+        const sorted = Map.groupBy(ports, (port) => port.split("-")[0])
+            .values()
+            .map((group) =>
+                group.toSorted((a, b) =>
+                    nameOf(a).replace(/^\S+ /, "").localeCompare(nameOf(b).replace(/^\S+ /, ""), "en", { numeric: true })
+                )
+            );
+        return [...sorted].flat();
     }
 
     private static accessList(number: number, description: string, sources: readonly Prefix[]): string[] {

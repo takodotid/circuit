@@ -27,11 +27,11 @@ The two ends of the trunk in the [single site example](/guide/examples#a-single-
 
 <<< @/../examples/single-site/sites/home/switch.ts#trunk
 
-Each description uses the far device's own name for the port: the switch runs VRP, which prints `10g-1` as `10GE1/0/1`, and the router runs RouterOS, which prints `25g-1` as `sfp28-1`. With `guests` left off the switch's end, `validate` stops:
+Each description uses the far device's own name for the port: the switch runs VRP, which prints `sfp-1` as `10GE1/0/1`, and the router runs RouterOS, which prints `sfp-1` as `sfp28-1`. With `guests` left off the switch's end, `validate` stops:
 
 ```text
-  error  router: interfaces.ethernet.25g-1.link: interfaces.ethernet.25g-1 has VLANs 10, 20, 30 tagged, but switch interfaces.ethernet.10g-1 has VLANs 10, 20 tagged. Write the same VLANs at the two ends.
-  error  switch: interfaces.ethernet.10g-1.link: interfaces.ethernet.10g-1 has VLANs 10, 20 tagged, but router interfaces.ethernet.25g-1 has VLANs 10, 20, 30 tagged. Write the same VLANs at the two ends.
+  error  router: interfaces.ethernet.sfp-1.link: interfaces.ethernet.sfp-1 has VLANs 10, 20, 30 tagged, but switch interfaces.ethernet.sfp-1 has VLANs 10, 20 tagged. Write the same VLANs at the two ends.
+  error  switch: interfaces.ethernet.sfp-1.link: interfaces.ethernet.sfp-1 has VLANs 10, 20 tagged, but router interfaces.ethernet.sfp-1 has VLANs 10, 20, 30 tagged. Write the same VLANs at the two ends.
 ```
 
 [Trunks](/academy/elementary/trunks) and [Staying up](/academy/intermediate/redundancy) cover trunks and LAGs, and [Make a change](/guide/apply#making-the-plan) covers the LLDP check.

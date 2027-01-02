@@ -10,7 +10,7 @@ function switchWith(bgp: object, routing: object = {}): Device {
         model: "DCS-7060CX-32S",
         connection: { user: "admin" },
         interfaces: {
-            ethernet: { "100g-1": { addresses: ["192.0.2.0/31", "2001:db8::/127"] } },
+            ethernet: { "qsfp-1": { addresses: ["192.0.2.0/31", "2001:db8::/127"] } },
             loopback: { core: { addresses: ["192.0.2.1/32"] } },
         },
         routing: { bgp, ...routing },
@@ -282,12 +282,12 @@ test("Circuit rejects the settings that EOS cannot accept, and tells the user th
 
 test("Circuit rejects timers above the maximum of EOS, and a link-local address with its interface", () => {
     const timers = { keepalive: 3601, hold_time: 7201 };
-    const device = switchWith({ asn: 64500, neighbors: { terramix: { address: "fe80::1%100g-1", remote_as: 64497, ...timers } } });
+    const device = switchWith({ asn: 64500, neighbors: { terramix: { address: "fe80::1%qsfp-1", remote_as: 64497, ...timers } } });
 
     expect(EosBgp.refused(device)).toEqual([
         "routing.bgp.neighbors.terramix.keepalive 3601: EOS accepts 0 to 3600 seconds.",
         "routing.bgp.neighbors.terramix.hold_time 7201: EOS accepts 0, or 3 to 7200 seconds.",
-        "routing.bgp.neighbors.terramix.address fe80::1%100g-1: The address has a scope. EOS writes the interface differently, and Circuit does not build that at this time.",
+        "routing.bgp.neighbors.terramix.address fe80::1%qsfp-1: The address has a scope. EOS writes the interface differently, and Circuit does not build that at this time.",
     ]);
 });
 

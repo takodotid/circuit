@@ -18,8 +18,8 @@ const peer = (name: string, address: Prefix) => ({ name, public_key: "key", allo
 const edge = device("edge-01", {
     interfaces: {
         ethernet: {
-            "25g-1": { link: { device: "edge-09", port: "25g-1" } },
-            "25g-2": { addresses: ["198.51.100.1/24"], vrrp: [{ id: 7, address: "198.51.100.254" }] },
+            "sfp-1": { link: { device: "edge-09", port: "sfp-1" } },
+            "sfp-2": { addresses: ["198.51.100.1/24"], vrrp: [{ id: 7, address: "198.51.100.254" }] },
         },
         loopback: { lo: { addresses: ["10.255.0.1/32"] } },
         gre: { office: { local_address: "10.255.0.1", remote_address: "10.255.0.2" } },
@@ -42,7 +42,7 @@ const edge = device("edge-01", {
     },
 });
 const second = device("edge-02", {
-    interfaces: { ethernet: { "25g-2": { addresses: ["198.51.100.2/24"] } }, loopback: { lo: { addresses: ["10.255.0.2/32"] } } },
+    interfaces: { ethernet: { "sfp-2": { addresses: ["198.51.100.2/24"] } }, loopback: { lo: { addresses: ["10.255.0.2/32"] } } },
 });
 
 test("the graph tells which part of a connection the network does not have", () => {
@@ -65,7 +65,7 @@ test("the graph tells which part of a connection the network does not have", () 
 test("the report of the addresses tells which service uses each address", () => {
     const router = device("edge-01", {
         interfaces: {
-            ethernet: { "25g-1": { addresses: ["198.51.100.1/24"] } },
+            ethernet: { "sfp-1": { addresses: ["198.51.100.1/24"] } },
             vlan_interface: { office: { vlan: "office", addresses: ["192.0.2.1/24"], proxy_arp: ["192.0.2.200"] } },
             wireguard: {
                 vpn: {
@@ -134,7 +134,7 @@ test("the graph shows a LAG as one cable, with the VLANs of the LAG", () => {
             return {
                 switching: { vlans },
                 interfaces: {
-                    ethernet: { "25g-1": member("25g-1"), "25g-2": member("25g-2") },
+                    ethernet: { "sfp-1": member("sfp-1"), "sfp-2": member("sfp-2") },
                     lag: { core: { trunk_vlans, ...(native_vlan ? { native_vlan } : {}) } },
                 },
             };
@@ -145,7 +145,7 @@ test("the graph shows a LAG as one cable, with the VLANs of the LAG", () => {
         {
             ends: "device:r1 device:r2",
             label: "core to core, 2 cables, through panel 7",
-            detail: ["r1 25g-1 to r2 25g-1, through panel 7", "r1 25g-2 to r2 25g-2, through panel 7"],
+            detail: ["r1 sfp-1 to r2 sfp-1, through panel 7", "r1 sfp-2 to r2 sfp-2, through panel 7"],
         },
     ]);
     expect(edgesOf("l2", ...lagged(["guests", "office"], "voice"))).toEqual([
@@ -161,16 +161,16 @@ test("the graph shows a LAG as one cable, with the VLANs of the LAG", () => {
 
 test("the graph connects two routers by their point-to-point addresses, and three routers through their network", () => {
     const point = pair((n) => ({
-        interfaces: { ethernet: { "25g-1": { addresses: [{ address: `10.0.0.${n}/32`, peer_address: `10.0.0.${3 - n}` }] } } },
+        interfaces: { ethernet: { "sfp-1": { addresses: [{ address: `10.0.0.${n}/32`, peer_address: `10.0.0.${3 - n}` }] } } },
     }));
     expect(edgesOf("l3", ...point)).toEqual([
-        { ends: "device:r1 device:r2", label: "10.0.0.1 to 10.0.0.2", detail: ["r1 25g-1 10.0.0.1/32", "r2 25g-1 10.0.0.2/32"] },
+        { ends: "device:r1 device:r2", label: "10.0.0.1 to 10.0.0.2", detail: ["r1 sfp-1 10.0.0.1/32", "r2 sfp-1 10.0.0.2/32"] },
     ]);
 
     const shared = ["r1", "r2", "r3"].map((name, index) =>
-        device(name, { interfaces: { ethernet: { "25g-1": { addresses: [`192.0.2.${index + 1}/29`] } } } })
+        device(name, { interfaces: { ethernet: { "sfp-1": { addresses: [`192.0.2.${index + 1}/29`] } } } })
     );
-    const members = ["r1 25g-1 192.0.2.1/29", "r2 25g-1 192.0.2.2/29", "r3 25g-1 192.0.2.3/29"];
+    const members = ["r1 sfp-1 192.0.2.1/29", "r2 sfp-1 192.0.2.2/29", "r3 sfp-1 192.0.2.3/29"];
     expect(Topology.of(shared).nodes.at(-1)).toEqual({
         id: "segment:192.0.2.0/29",
         kind: "segment",
@@ -178,13 +178,13 @@ test("the graph connects two routers by their point-to-point addresses, and thre
         detail: members,
     });
     expect(edgesOf("l3", ...shared).map((edge) => [edge.ends, edge.label])).toEqual([
-        ["device:r1 segment:192.0.2.0/29", "25g-1 192.0.2.1"],
-        ["device:r2 segment:192.0.2.0/29", "25g-1 192.0.2.2"],
-        ["device:r3 segment:192.0.2.0/29", "25g-1 192.0.2.3"],
+        ["device:r1 segment:192.0.2.0/29", "sfp-1 192.0.2.1"],
+        ["device:r2 segment:192.0.2.0/29", "sfp-1 192.0.2.2"],
+        ["device:r3 segment:192.0.2.0/29", "sfp-1 192.0.2.3"],
     ]);
 });
 
-const link = (n: 1 | 2) => ({ ethernet: { "25g-1": { addresses: [`10.0.12.${n}/30`] as Prefix[] } } });
+const link = (n: 1 | 2) => ({ ethernet: { "sfp-1": { addresses: [`10.0.12.${n}/30`] as Prefix[] } } });
 
 test("the graph shows the two ends of a BGP session as one line, and an external AS as one node", () => {
     const [r1, r2] = pair((n) => ({
@@ -234,11 +234,11 @@ test("the graph shows OSPF between two interfaces in one area and one network, a
     const routers = (passive: boolean) =>
         pair((n) => ({
             interfaces: link(n),
-            routing: { ospf: { areas: { "0.0.0.0": { interfaces: { "25g-1": n === 1 ? { cost: 10 } : { passive } } } } } },
+            routing: { ospf: { areas: { "0.0.0.0": { interfaces: { "sfp-1": n === 1 ? { cost: 10 } : { passive } } } } } },
         }));
 
     expect(edgesOf("ospf", ...routers(false))).toEqual([
-        { ends: "device:r1 device:r2", label: "area 0.0.0.0", detail: ["r1 25g-1 10.0.12.1/30, cost 10", "r2 25g-1 10.0.12.2/30"] },
+        { ends: "device:r1 device:r2", label: "area 0.0.0.0", detail: ["r1 sfp-1 10.0.12.1/30, cost 10", "r2 sfp-1 10.0.12.2/30"] },
     ]);
     expect(edgesOf("ospf", ...routers(true))).toEqual([]);
 });

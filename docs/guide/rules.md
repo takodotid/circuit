@@ -77,7 +77,7 @@ If a protocol has a name in this list, you must write the name. For example, `ci
 | Name               | Function                                                                                                                                            |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A list in a match  | `src: ["a", "b"]` matches `a` or `b`. Circuit writes one rule for each value.                                                                       |
-| Interface sets     | A name for a group of interfaces. If you write `firewall.interface_sets.uplinks: ["25g-1", "25g-2"]`, a rule can use `in_interface_set: "uplinks"`. |
+| Interface sets     | A name for a group of interfaces. If you write `firewall.interface_sets.uplinks: ["sfp-1", "sfp-2"]`, a rule can use `in_interface_set: "uplinks"`. |
 | `bgpNeighbors()`   | An address set with the address of each BGP neighbor of the device. When you add a neighbor, Circuit adds its address to the set.                   |
 | `management.allow` | A list of prefixes, or the name of an address set.                                                                                                  |
 | `"external"`       | An address set that gets its members from an external system, such as a DDoS detector.                                                              |

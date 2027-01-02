@@ -5,9 +5,8 @@ import type { Device, Lag, Port } from "../../model";
 export class EosNames {
     static readonly INDENT = "   ";
 
-    static readonly MANAGEMENT_CLASS = "1g";
-
     private static readonly FIRST_TUNNEL = 1;
+    private static readonly MANAGEMENT = /^Management\d/;
 
     static port(device: Device, port: string): string {
         return spell(device.platform, device.model, port);
@@ -50,8 +49,8 @@ export class EosNames {
         return runs;
     }
 
-    static isManagement(port: string): boolean {
-        return port.startsWith(`${EosNames.MANAGEMENT_CLASS}-`);
+    static isManagement(device: Device, port: string): boolean {
+        return EosNames.MANAGEMENT.test(EosNames.port(device, port));
     }
 
     static runsWithoutStp(device: Device): boolean {

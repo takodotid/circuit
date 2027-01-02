@@ -82,8 +82,8 @@ lldprx.neighbor.2.system.name.data: example-router`;
 
 test("Circuit reads the LLDP neighbors from the device, and gives its port names to them", () => {
     expect(FortiOs.neighborsOf(LLDP_DETAILS, firewall)).toEqual([
-        { port: "10g-17", system: "example-router", remote_port: "sfp28-6" },
-        { port: "10g-5", system: "example-router", remote_port: "sfp28-2" },
+        { port: "sfp-17", system: "example-router", remote_port: "sfp28-6" },
+        { port: "sfp-5", system: "example-router", remote_port: "sfp28-2" },
     ]);
 });
 
@@ -97,7 +97,7 @@ const routed: Device = {
     platform: "fortios",
     model: "FG-3700D",
     connection: { host: "192.0.2.10", user: "admin" },
-    interfaces: { ethernet: { "10g-5": { addresses: ["192.0.2.2/30", "2001:db8:ffff::2/64"] } } },
+    interfaces: { ethernet: { "sfp-5": { addresses: ["192.0.2.2/30", "2001:db8:ffff::2/64"] } } },
     routing: {
         static_routes: [
             { prefix: "198.51.100.0/24", next_hop: "192.0.2.1", description: "BFD test" },

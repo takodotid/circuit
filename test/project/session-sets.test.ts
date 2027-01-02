@@ -17,11 +17,11 @@ const bng = {
     model: "CCR2216-1G-12XS-2XQ",
     connection: { host: "10.0.10.1", user: "admin" },
     system: { users: { admin: { role: "admin", password: { secret: "PASSWORD" } } } },
-    interfaces: { ethernet: { "25g-1": {}, "25g-2": {}, "25g-3": {} } },
+    interfaces: { ethernet: { "sfp-1": {}, "sfp-2": {}, "sfp-3": {} } },
     services: {
         pppoe_server: {
             "olt-1": {
-                interfaces: ["25g-3"],
+                interfaces: ["sfp-3"],
                 local_address: "100.64.0.1",
                 pool: ["100.64.0.2", "100.64.63.254"],
                 mtu: 1492,
@@ -31,7 +31,7 @@ const bng = {
         },
     },
     firewall: {
-        interface_sets: { subscribers: [], uplinks: ["25g-1", "25g-2"] },
+        interface_sets: { subscribers: [], uplinks: ["sfp-1", "sfp-2"] },
         filter: {
             input: { rules: [{ description: "No subscriber reaches the router", if: { in_interface_set: "subscribers" }, then: "drop" }] },
             forward: {
@@ -67,7 +67,7 @@ test("an interface set that the PPPoE sessions join stays a set, and a different
         { description: "No subscriber reaches the router", if: { in_interface_set: "subscribers" }, then: "drop" },
     ]);
     expect(firewall?.filter?.forward?.rules).toEqual([
-        { description: "Subscribers out", if: { in_interface_set: "subscribers", out_interface: "25g-1" }, then: "accept" },
-        { description: "Subscribers out", if: { in_interface_set: "subscribers", out_interface: "25g-2" }, then: "accept" },
+        { description: "Subscribers out", if: { in_interface_set: "subscribers", out_interface: "sfp-1" }, then: "accept" },
+        { description: "Subscribers out", if: { in_interface_set: "subscribers", out_interface: "sfp-2" }, then: "accept" },
     ]);
 });

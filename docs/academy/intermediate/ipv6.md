@@ -117,7 +117,7 @@ An IPv6 address goes in `addresses`, beside the IPv4 one:
 ```ts
 interfaces: {
     ethernet: {
-        "25g-1": { description: "Internet provider", addresses: ["203.0.113.2/30", "2001:db8:ffff:1::2/64"] },
+        "sfp-1": { description: "Internet provider", addresses: ["203.0.113.2/30", "2001:db8:ffff:1::2/64"] },
     },
     vlan_interface: {
         mgmt: { vlan: "mgmt", addresses: ["10.0.10.1/24", "2001:db8:100:10::1/64"] },

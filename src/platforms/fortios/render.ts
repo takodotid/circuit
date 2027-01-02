@@ -284,13 +284,17 @@ export class FortiOsRender {
         ],
     };
 
-    static readonly SPEEDS: Record<string, Partial<Record<string, string>>> = {
+    private static readonly SPEEDS: Record<string, Partial<Record<string, string>>> = {
         "40g": { "40g": "40000full" },
         "10g": { "10g": "10000full", "1g": "1000full" },
         "1g": { "1g": "1000full", "100m": "100full" },
     };
 
     static readonly TRANSPARENT_MANAGEIP = "169.254.0.1/255.255.255.255";
+
+    static speeds(device: Device, port: string): Partial<Record<string, string>> {
+        return FortiOsRender.SPEEDS[Catalog.highestSpeed(device, port) ?? ""] ?? {};
+    }
 
     static zoneOf(timezone = "UTC"): string | undefined {
         return Object.entries(FortiOsRender.ZONES).find(([, places]) => places.includes(timezone))?.[0];
@@ -506,7 +510,7 @@ export class FortiOsRender {
 
             if (settings.description) entry.set("description", FortiOsTree.quote(settings.description));
 
-            const speed = settings.speed && FortiOsRender.SPEEDS[port.split("-")[0]!]?.[settings.speed];
+            const speed = settings.speed && FortiOsRender.speeds(device, port)[settings.speed];
             if (speed) entry.set("speed", speed);
 
             if (settings.in_lag) continue;

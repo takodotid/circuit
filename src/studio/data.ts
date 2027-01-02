@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import { Checks } from "../checks";
-import { spell } from "../config/models";
+import { speedsOf, spell } from "../config/models";
 import { Address } from "../core/address";
 import { AddressSpace } from "../core/address-space";
 import type { OwnedPrefixes } from "../core/address-space";
@@ -73,6 +73,17 @@ export class StudioDataReader {
                             () => Catalog.devicePorts(device),
                             () => []
                         ).map((port) => [port, spell(device.platform, device.model, port)])
+                    ),
+                ])
+            ),
+            portSpeeds: Object.fromEntries(
+                devices.map((device) => [
+                    device.name,
+                    Object.fromEntries(
+                        StudioDataReader.attempt(
+                            () => Catalog.devicePorts(device),
+                            () => []
+                        ).map((port) => [port, speedsOf(device.platform, device.model, port)])
                     ),
                 ])
             ),

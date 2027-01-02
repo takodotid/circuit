@@ -26,7 +26,7 @@ describe("the data of a project", () => {
     test("a session is complete only if the other device has a session of the same family", () => {
         const router = (name: string, host: number, neighbors: object) =>
             device(name, {
-                interfaces: { ethernet: { "25g-1": { addresses: [`203.0.113.${host}/30`, `2001:db8::${host}/64`] } } },
+                interfaces: { ethernet: { "sfp-1": { addresses: [`203.0.113.${host}/30`, `2001:db8::${host}/64`] } } },
                 routing: { bgp: { asn: 64500, router_id: `203.0.113.${host}`, neighbors } },
             });
         const { sessions } = build(
@@ -52,15 +52,15 @@ describe("the data of a project", () => {
         const { cables } = build(
             network("one", {}, [
                 linked("edge-01", {
-                    "25g-1": { link: { device: "edge-02", port: "25g-1" } },
-                    "25g-2": { link: { device: "edge-02", port: "25g-2" } },
+                    "sfp-1": { link: { device: "edge-02", port: "sfp-1" } },
+                    "sfp-2": { link: { device: "edge-02", port: "sfp-2" } },
                 }),
-                linked("edge-02", { "25g-1": { link: { device: "edge-01", port: "25g-1" } } }),
+                linked("edge-02", { "sfp-1": { link: { device: "edge-01", port: "sfp-1" } } }),
             ])
         );
         expect(cables.map(({ port, farPort, oneSided }) => [port, farPort, oneSided])).toEqual([
-            ["25g-1", "25g-1", undefined],
-            ["25g-2", "25g-2", true],
+            ["sfp-1", "sfp-1", undefined],
+            ["sfp-2", "sfp-2", true],
         ]);
     });
 

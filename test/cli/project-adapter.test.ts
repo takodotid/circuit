@@ -68,6 +68,6 @@ test("Studio shows the config and the ports of a device with an adapter of the p
     const data = (await StudioDataReader.gather(copyOf("route-server"))) as StudioData;
     expect(data.findings).toEqual([]);
     expect(data.rendered["rs-01"]).toStartWith("log syslog informational\n");
-    expect(data.portNamesOnDevice["rs-01"]).toEqual({ "10g-1": "enp1s0f0", "10g-2": "enp1s0f1" });
+    expect(data.portNamesOnDevice["rs-01"]).toEqual({ "sfp-1": "enp1s0f0", "sfp-2": "enp1s0f1" });
     expect(() => JSON.stringify(data)).not.toThrow();
 });

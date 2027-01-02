@@ -1,9 +1,13 @@
-import { isPort, portsOf, specOf, spell } from "../config/models";
+import { isPort, portsOf, specOf, speedsOf, spell } from "../config/models";
 import type { ModelLimits } from "../config/models";
 import type { Device } from "../model";
 import { Derive } from "./derive";
 
 export class Catalog {
+    static readonly UNKNOWN_SPEED = "Circuit does not know the speeds of this port. Write them in the speeds of the model.";
+
+    private static readonly GIGABIT = 1000;
+
     static ports(platform: string, model: string): string[] {
         if (!specOf(platform, model)) throw new Error(`${platform} has no model ${model}.`);
         return portsOf(platform, model);
@@ -28,6 +32,16 @@ export class Catalog {
 
     static virtual(platform: string, model: string): boolean {
         return specOf(platform, model)?.virtual === true;
+    }
+
+    /** The result is `undefined` if a model of the project does not have the speeds of its ports. */
+    static highestSpeed(device: Device, port: string): string | undefined {
+        const speeds = speedsOf(device.platform, device.model, port);
+        return speeds.toSorted((a, b) => Catalog.megabits(a) - Catalog.megabits(b)).at(-1);
+    }
+
+    static megabits(speed: string): number {
+        return Number.parseFloat(speed) * (speed.endsWith("g") ? Catalog.GIGABIT : 1);
     }
 
     static spell(platform: string, model: string, port: string): string {

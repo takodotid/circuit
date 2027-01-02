@@ -81,7 +81,7 @@ test("validate shows a warning, but the exit code stays 0", async () => {
     const folder = copyOf("single-site", { [file]: text.replace('"router sfp28-1"', '"The router"') });
 
     const { output, exitCode } = await circuit(folder, ["validate"]);
-    expect(output).toContain('interfaces.ethernet.10g-1.description is "The router". Write the far end in it: router sfp28-1.');
+    expect(output).toContain('interfaces.ethernet.sfp-1.description is "The router". Write the far end in it: router sfp28-1.');
     expect(exitCode).toBe(0);
 });
 
@@ -132,10 +132,10 @@ test("diff shows a problem that Circuit cannot correct, and apply does not send 
 
 test("diff shows a link that is different from the neighbor that LLDP finds", async () => {
     deviceHas(vrp, "its file");
-    spyOn(vrp, "neighbors").mockResolvedValue([{ port: "40g-5", system: "printer", remote_port: "ether1" }]);
+    spyOn(vrp, "neighbors").mockResolvedValue([{ port: "qsfp-5", system: "printer", remote_port: "ether1" }]);
     const { output } = await circuit(copyOf("internet-exchange"), ["diff", "ix-sw-01"]);
     expect(output).toContain(
-        "ix-sw-01: port 40g-5: LLDP finds printer ether1, but link gives ix-sw-02 40g-5. Correct the cable or the link."
+        "ix-sw-01: port qsfp-5: LLDP finds printer ether1, but link gives ix-sw-02 qsfp-5. Correct the cable or the link."
     );
 });
 
@@ -144,10 +144,10 @@ test("diff shows the warnings about the modules, and continues if it cannot read
     spyOn(junos, "neighbors").mockResolvedValue([]);
     const close = mock(() => {});
     const session = spyOn(junos, "session").mockResolvedValue({ run: async () => "", close });
-    const modules = spyOn(junos, "moduleWarnings").mockResolvedValue(["port 10g-1: an example of a warning"]);
+    const modules = spyOn(junos, "moduleWarnings").mockResolvedValue(["port sfp-1: an example of a warning"]);
 
     const found = await circuit(copyOf("backbone"), ["diff", "core-01"]);
-    expect(found.output).toContain("core-01: port 10g-1: an example of a warning");
+    expect(found.output).toContain("core-01: port sfp-1: an example of a warning");
     expect(found.output).toContain("core-01 matches its config.");
     expect(found.exitCode).toBe(0);
     expect(close).toHaveBeenCalledTimes(1);

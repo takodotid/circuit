@@ -90,13 +90,13 @@ NAT is written in the router's `firewall`, under `nat`. The single-site router h
 firewall: {
     // filter: the rules of the next lesson.
     nat: {
-        source: [{ description: "Share the public address", if: { out_interface: "1g-1" }, then: "masquerade" }],
+        source: [{ description: "Share the public address", if: { out_interface: "mgmt-1" }, then: "masquerade" }],
     },
 },
 ```
 
 - `source` lists the rules that rewrite the sender, on the way out.
-- `if: { out_interface: "1g-1" }` limits the rule to packets leaving through `1g-1`, the port to the provider. Traffic between the VLANs at home keeps its own addresses.
+- `if: { out_interface: "mgmt-1" }` limits the rule to packets leaving through `mgmt-1`, the port to the provider. Traffic between the VLANs at home keeps its own addresses.
 - `then: "masquerade"` means: use the address of the port the packet leaves through, whatever it is now. If your provider changes your public address, the rule still works. With a fixed address, `then: "snat"` and `to_address: "203.0.113.2"` write it out instead.
 
 A port forward goes in `destination`, with `then: "dnat"`, `to_address`, and `to_port`. If the router's forward chain drops by default, as the single-site router's does, the forwarded connection also needs a rule there that accepts it.
@@ -107,4 +107,4 @@ Circuit turns each rule into the vendor's own command. For the single-site route
 add action=masquerade chain=srcnat comment="Share the public address" out-interface=ether1
 ```
 
-`1g-1` became `ether1`, the router's own name for its first 1G port: see [A device](/guide/project#a-device).
+`mgmt-1` became `ether1`, the router's own name for its first 1G port: see [A device](/guide/project#a-device).

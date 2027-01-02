@@ -109,8 +109,8 @@ routing: {
             "0.0.0.0": {
                 interfaces: {
                     loopback: { passive: true },
-                    "100g-1": { cost: 10, network: "point-to-point", bfd: true },
-                    "100g-2": { cost: 10, network: "point-to-point", bfd: true },
+                    "qsfp-1": { cost: 10, network: "point-to-point", bfd: true },
+                    "qsfp-2": { cost: 10, network: "point-to-point", bfd: true },
                 },
             },
         },
@@ -183,8 +183,8 @@ Raise the MTU on the links between your own routers to about 9,000 bytes, a <Ter
 `circuit validate` compares the MTU at both ends of every cable written with `link`, and stops on a mismatch:
 
 ```text
-  error  edge-01: interfaces.ethernet.100g-1.link: interfaces.ethernet.100g-1 has MTU 9000, but edge-02 interfaces.ethernet.100g-1 has 1500. Write the same mtu at the two ends.
-  error  edge-02: interfaces.ethernet.100g-1.link: interfaces.ethernet.100g-1 has MTU 1500, but edge-01 interfaces.ethernet.100g-1 has 9000. Write the same mtu at the two ends.
+  error  edge-01: interfaces.ethernet.qsfp-1.link: interfaces.ethernet.qsfp-1 has MTU 9000, but edge-02 interfaces.ethernet.qsfp-1 has 1500. Write the same mtu at the two ends.
+  error  edge-02: interfaces.ethernet.qsfp-1.link: interfaces.ethernet.qsfp-1 has MTU 1500, but edge-01 interfaces.ethernet.qsfp-1 has 9000. Write the same mtu at the two ends.
 ```
 
 ## Further reading

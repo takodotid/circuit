@@ -25,9 +25,9 @@ function tested(qos: Qos | null = CLASSES, ethernet: object = {}): Device {
         interfaces: {
             vlan_interface: core.interfaces?.vlan_interface,
             ethernet: {
-                "10g-12": { description: "ctest-trusted", access_vlan: "ctest", qos_trust: ["dscp"] },
-                "10g-11": { description: "ctest-untrusted" },
-                "10g-24": { description: "ctest-routed", addresses: ["198.51.100.1/30"], qos_trust: ["dscp", "pcp"] },
+                "sfp-12": { description: "ctest-trusted", access_vlan: "ctest", qos_trust: ["dscp"] },
+                "sfp-11": { description: "ctest-untrusted" },
+                "sfp-24": { description: "ctest-routed", addresses: ["198.51.100.1/30"], qos_trust: ["dscp", "pcp"] },
                 ...ethernet,
             },
         },
@@ -184,8 +184,8 @@ test("the configuration of classes agrees with the output of the switch, and the
     expect(platform.unsupported(tested())).toEqual([]);
     expect(platform.experimental?.(tested())).toEqual([
         "qos.classes",
-        "interfaces.ethernet.10g-12.qos_trust",
-        "interfaces.ethernet.10g-24.qos_trust",
+        "interfaces.ethernet.sfp-12.qos_trust",
+        "interfaces.ethernet.sfp-24.qos_trust",
     ]);
 
     const rendered = platform.render(tested());
@@ -228,7 +228,7 @@ test("Circuit removes a map from its port, changes the map, and binds it to the 
 test("Circuit sets a DSCP back to the queue of the switch, and a port without trust gets the other map", () => {
     const changed = tested(
         { ...CLASSES, classes: { ...CLASSES.classes, video: { dscp: ["af41", "af42", "af43", "af31"] } } },
-        { "10g-12": { description: "ctest-trusted", access_vlan: "ctest", qos_trust: ["pcp"] } }
+        { "sfp-12": { description: "ctest-trusted", access_vlan: "ctest", qos_trust: ["pcp"] } }
     );
     const steps = sent(blocks(platform.render(changed)), blocks(PRINTED));
     expect(steps).toContain("dscp 26 to local-priority 2");
@@ -271,7 +271,7 @@ test("Circuit rejects each class setting that the switch does not have, and tell
 test("Circuit rejects a rate limit with two rates, because the switch writes no DSCP on the packets above them", () => {
     const device = structuredClone(tested(CLASSES));
     const [port] = Object.keys(device.interfaces!.ethernet!);
-    device.interfaces!.ethernet![port as "10g-1"]!.rate_limit = {
+    device.interfaces!.ethernet![port as "sfp-1"]!.rate_limit = {
         input: { cir: "100 Mbps", pir: "200 Mbps", exceed: { dscp: "cs1" } },
     } as unknown as NonNullable<Port["rate_limit"]>;
 

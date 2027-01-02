@@ -1,4 +1,5 @@
 import type { Port } from "../../config/interfaces";
+import { Catalog } from "../../core/catalog";
 import { Derive } from "../../core/derive";
 import type { Device } from "../../model";
 
@@ -17,7 +18,7 @@ export class RouterOsFec {
 
     static unsupported(device: Device): string[] {
         return Derive.ports(device).flatMap(([name, { fec, speed }]) =>
-            !fec || RouterOsFec.MODES[fec].speeds.includes(speed ?? name.split("-")[0]!)
+            !fec || RouterOsFec.MODES[fec].speeds.includes(speed ?? Catalog.highestSpeed(device, name) ?? "")
                 ? []
                 : [
                       `interfaces.ethernet.${name}.fec ${fec}: RouterOS does not have this mode at the speed of the port. It has rs at 25g, 50g, and 100g, and base_r at 25g, 40g, and 50g. Write a mode that the speed has.`,

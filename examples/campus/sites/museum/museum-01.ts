@@ -15,10 +15,10 @@ export default campus.device({
 
     interfaces: {
         ethernet: {
-            "10g-1": { description: "Backbone VLAN, on the campus switches", access_vlan: "backbone" },
-            "10g-2": { description: "museum-02 ether2, the fiber to the galleries", access_vlan: "galleries" },
-            "10g-3": { description: "Entrance hall switch", access_vlan: "entrance" },
-            "10g-4": { description: "Carrier's line to the depot", access_vlan: "depot" },
+            "sfp-1": { description: "Backbone VLAN, on the campus switches", access_vlan: "backbone" },
+            "sfp-2": { description: "museum-02 ether2, the fiber to the galleries", access_vlan: "galleries" },
+            "sfp-3": { description: "Entrance hall switch", access_vlan: "entrance" },
+            "sfp-4": { description: "Carrier's line to the depot", access_vlan: "depot" },
         },
         vlan_interface: {
             backbone: { vlan: "backbone", addresses: ["10.255.1.4/24"] },

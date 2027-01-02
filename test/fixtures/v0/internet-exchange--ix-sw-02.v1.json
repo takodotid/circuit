@@ -31,7 +31,7 @@
   },
   "interfaces": {
     "ethernet": {
-      "40g-1": {
+      "qsfp-1": {
         "description": "akamai, AS20940",
         "access_vlan": "peering",
         "stp": false,
@@ -48,7 +48,7 @@
           }
         }
       },
-      "10g-1": {
+      "sfp-1": {
         "description": "acme, AS65550",
         "access_vlan": "peering",
         "stp": false,
@@ -65,7 +65,7 @@
           }
         }
       },
-      "40g-5": {
+      "qsfp-5": {
         "description": "ix-sw-01",
         "trunk_vlans": [
           "peering",
@@ -73,7 +73,7 @@
         ],
         "link": {
           "device": "ix-sw-01",
-          "port": "40g-5"
+          "port": "qsfp-5"
         }
       }
     },

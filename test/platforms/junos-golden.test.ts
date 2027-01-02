@@ -87,8 +87,8 @@ test("each path of Circuit 0.x becomes its path in version 1", () => {
     expect(
         [
             "users.root.role, root is always admin",
-            "ports.10g-0.lag, a management port only routes",
-            "ports.10g-0.ethertypes with an acl, the port takes one filter",
+            "ports.sfp-0.lag, a management port only routes",
+            "ports.sfp-0.ethertypes with an acl, the port takes one filter",
             "interfaces.management.mac, which only RouterOS sets for now",
             "interfaces.uplink.mac_limit, on a port or LAG that switches no VLAN",
             "policies.transit-in[1].match.prefix with prefix_length",
@@ -98,8 +98,8 @@ test("each path of Circuit 0.x becomes its path in version 1", () => {
         ].map((found) => v1Path(found, device))
     ).toEqual([
         "system.users.root.role, root is always admin",
-        "interfaces.ethernet.10g-0.in_lag, a management port only routes",
-        "interfaces.ethernet.10g-0.ethertypes with an ingress_acl, the port takes one filter",
+        "interfaces.ethernet.sfp-0.in_lag, a management port only routes",
+        "interfaces.ethernet.sfp-0.ethertypes with an ingress_acl, the port takes one filter",
         "interfaces.vlan_interface.management.mac, which only RouterOS sets for now",
         "interfaces.lag.uplink.mac_limit, on a port or LAG that switches no VLAN",
         "routing.policies.transit-in[1].if.prefix with prefix_length",

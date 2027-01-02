@@ -110,17 +110,17 @@ function blocks(config: string): string {
 const sent = (desired: string, current: string) => platform.plan(desired, current, options).steps.flatMap((step) => step.send);
 
 test("each port setting agrees with the output of the switch, and the next plan is empty", () => {
-    const first = device({ "10g-12": ROUND_1 }, { proof: LAG_1 });
+    const first = device({ "sfp-12": ROUND_1 }, { proof: LAG_1 });
     expect(platform.unsupported(first)).toEqual([]);
     expect(sent(blocks(platform.render(first)), PRINTED_1)).toEqual([]);
 
-    const second = device({ "10g-12": ROUND_2 }, { proof: LAG_2 });
+    const second = device({ "sfp-12": ROUND_2 }, { proof: LAG_2 });
     expect(platform.unsupported(second)).toEqual([]);
     expect(sent(blocks(platform.render(second)), PRINTED_2)).toEqual([]);
 });
 
 test("the plan adds port settings, changes them, and removes all of them", () => {
-    expect(sent(blocks(platform.render(device({ "10g-12": ROUND_1 }, { proof: LAG_1 }))), BEFORE)).toEqual([
+    expect(sent(blocks(platform.render(device({ "sfp-12": ROUND_1 }, { proof: LAG_1 }))), BEFORE)).toEqual([
         LAG,
         "rate-limit ingress cir 10000",
         "rate-limit egress cir 20000 cbs 100",
@@ -142,7 +142,7 @@ test("the plan adds port settings, changes them, and removes all of them", () =>
         "exit",
     ]);
 
-    expect(sent(blocks(platform.render(device({ "10g-12": ROUND_2 }, { proof: LAG_2 }))), PRINTED_1)).toEqual([
+    expect(sent(blocks(platform.render(device({ "sfp-12": ROUND_2 }, { proof: LAG_2 }))), PRINTED_1)).toEqual([
         LAG,
         "no rate-limit egress",
         "rate-limit ingress cir 5000",
@@ -179,19 +179,19 @@ test("the plan adds port settings, changes them, and removes all of them", () =>
 
 test("a rate is in full kbit/s to the port speed, and a burst is in full kB to 4096 kB", () => {
     const limited = device({
-        "10g-1": { access_vlan: "servers", rate_limit: { input: { cir: "1G", bc: 4_096_000 }, output: { cir: "1G", bc: 2_000_000 } } },
+        "sfp-1": { access_vlan: "servers", rate_limit: { input: { cir: "1G", bc: 4_096_000 }, output: { cir: "1G", bc: 2_000_000 } } },
     });
     expect(platform.render(limited)).toContain("rate-limit ingress cir 1000000\nrate-limit egress cir 1000000 cbs 2000\n");
 
     const wrong = device({
-        "10g-1": { access_vlan: "servers", rate_limit: { input: "1500.5k", output: "20G" } },
-        "10g-2": { access_vlan: "servers", rate_limit: { input: { cir: "1G", bc: 1500 }, output: { cir: "1G", bc: 5_000_000 } } },
+        "sfp-1": { access_vlan: "servers", rate_limit: { input: "1500.5k", output: "20G" } },
+        "sfp-2": { access_vlan: "servers", rate_limit: { input: { cir: "1G", bc: 1500 }, output: { cir: "1G", bc: 5_000_000 } } },
     });
     expect(platform.unsupported(wrong)).toEqual([
-        "interfaces.ethernet.10g-1.rate_limit.input: The rate must be an integer in kbit/s. Write a different rate.",
-        "interfaces.ethernet.10g-1.rate_limit.output 20G: The platform rejects a rate above the speed of the port. Write a lower rate.",
-        "interfaces.ethernet.10g-2.rate_limit.input.bc 1500: The burst must be in steps of 1000 bytes, from 1000 to 4096000. Write a value in this range.",
-        "interfaces.ethernet.10g-2.rate_limit.output.bc 5000000: The burst must be in steps of 1000 bytes, from 1000 to 4096000. Write a value in this range.",
+        "interfaces.ethernet.sfp-1.rate_limit.input: The rate must be an integer in kbit/s. Write a different rate.",
+        "interfaces.ethernet.sfp-1.rate_limit.output 20G: The platform rejects a rate above the speed of the port. Write a lower rate.",
+        "interfaces.ethernet.sfp-2.rate_limit.input.bc 1500: The burst must be in steps of 1000 bytes, from 1000 to 4096000. Write a value in this range.",
+        "interfaces.ethernet.sfp-2.rate_limit.output.bc 5000000: The burst must be in steps of 1000 bytes, from 1000 to 4096000. Write a value in this range.",
     ]);
 
     const onVlan = { ...coreSwitch.interfaces?.vlan_interface?.["management"], vlan: "management", rate_limit: { input: "10M" } };
@@ -203,26 +203,26 @@ test("a rate is in full kbit/s to the port speed, and a burst is in full kB to 4
 
 test("storm control accepts broadcast and unknown unicast from 1 to 262143 pps", () => {
     const stormy = device({
-        "10g-1": { access_vlan: "servers", storm_control: { broadcast: { percent: 1 }, unknown_unicast: { pps: 262_144 } } },
-        "10g-2": { access_vlan: "servers", storm_control: { multicast: { pps: 1000 } } },
+        "sfp-1": { access_vlan: "servers", storm_control: { broadcast: { percent: 1 }, unknown_unicast: { pps: 262_144 } } },
+        "sfp-2": { access_vlan: "servers", storm_control: { multicast: { pps: 1000 } } },
     });
     expect(platform.unsupported(stormy)).toEqual([
-        "interfaces.ethernet.10g-1.storm_control.broadcast.percent: The platform accepts only pps. Write pps.",
-        "interfaces.ethernet.10g-1.storm_control.unknown_unicast 262144 pps: The platform accepts 1 to 262143. Write a value in this range.",
-        "interfaces.ethernet.10g-2.storm_control.multicast: It is not known if the platform limits all multicast or only unknown groups. Remove multicast.",
+        "interfaces.ethernet.sfp-1.storm_control.broadcast.percent: The platform accepts only pps. Write pps.",
+        "interfaces.ethernet.sfp-1.storm_control.unknown_unicast 262144 pps: The platform accepts 1 to 262143. Write a value in this range.",
+        "interfaces.ethernet.sfp-2.storm_control.multicast: It is not known if the platform limits all multicast or only unknown groups. Remove multicast.",
     ]);
 });
 
 test("LLDP runs on the ports and LAGs of the list, and Circuit disables it on the other ports", () => {
     const listed = device(
         {
-            "10g-1": { access_vlan: "servers" },
-            "10g-2": { access_vlan: "servers" },
-            "25g-1": { in_lag: "uplink" },
-            "25g-2": { in_lag: "uplink", description: "second" },
+            "sfp-1": { access_vlan: "servers" },
+            "sfp-2": { access_vlan: "servers" },
+            "sfp-25": { in_lag: "uplink" },
+            "sfp-26": { in_lag: "uplink", description: "second" },
         },
         { uplink: { trunk_vlans: ["servers"] } },
-        { lldp: { interfaces: ["10g-1", "uplink"] } }
+        { lldp: { interfaces: ["sfp-1", "uplink"] } }
     );
     const rendered = platform.render(listed);
 
@@ -232,7 +232,7 @@ test("LLDP runs on the ports and LAGs of the list, and Circuit disables it on th
     expect(rendered).toContain("interface tengigabitethernet 1/3/2\nswitchport access vlan 20\nlldp disable\n!");
     expect(rendered).toContain("interface twenty-fivegige 1/2/2\ndescription second\nport-channel 1\n!");
 
-    const alone = device({ "10g-1": { access_vlan: "servers", lldp: true }, "10g-2": { access_vlan: "servers" } }, {}, { lldp: undefined });
+    const alone = device({ "sfp-1": { access_vlan: "servers", lldp: true }, "sfp-2": { access_vlan: "servers" } }, {}, { lldp: undefined });
     expect(platform.render(alone)).toContain("\nlldp enable\n");
     expect(platform.render(alone)).toContain("interface tengigabitethernet 1/3/2\nswitchport access vlan 20\nlldp disable\n!");
 
@@ -243,53 +243,53 @@ test("LLDP runs on the ports and LAGs of the list, and Circuit disables it on th
 });
 
 test("a port must have the spanning tree of the switch, and Circuit rejects its cost", () => {
-    const off = device({ "10g-1": { access_vlan: "servers", stp: { edge: true, cost: 2000 } } }, {}, { stp: undefined });
+    const off = device({ "sfp-1": { access_vlan: "servers", stp: { edge: true, cost: 2000 } } }, {}, { stp: undefined });
     expect(platform.unsupported(off)).toEqual([
-        "interfaces.ethernet.10g-1.stp without switching.stp: A port on this platform runs spanning tree only with switching.stp. Write switching.stp, or remove stp.",
-        "interfaces.ethernet.10g-1.stp.cost: The platform has one path cost in the MST region and a different one outside it. Remove cost.",
+        "interfaces.ethernet.sfp-1.stp without switching.stp: A port on this platform runs spanning tree only with switching.stp. Write switching.stp, or remove stp.",
+        "interfaces.ethernet.sfp-1.stp.cost: The platform has one path cost in the MST region and a different one outside it. Remove cost.",
     ]);
 });
 
 test("BPDU guard is one experimental setting of the switch, and each spanning tree port must have the edge field", () => {
     const guarded = device(
         {
-            "10g-1": { access_vlan: "servers", stp: { edge: true, bpdu_guard: true } },
-            "10g-2": { access_vlan: "servers", stp: { edge: false } },
-            "10g-3": { trunk_vlans: ["servers"], stp: false },
+            "sfp-1": { access_vlan: "servers", stp: { edge: true, bpdu_guard: true } },
+            "sfp-2": { access_vlan: "servers", stp: { edge: false } },
+            "sfp-3": { trunk_vlans: ["servers"], stp: false },
         },
         {},
         { stp: {} }
     );
     expect(platform.render(guarded)).toContain("spanning-tree enable\nspanning-tree bpduguard enable\n");
     expect(platform.unsupported(guarded)).toEqual([]);
-    expect(platform.experimental?.(guarded)).toEqual(["interfaces.ethernet.10g-1.stp.bpdu_guard"]);
+    expect(platform.experimental?.(guarded)).toEqual(["interfaces.ethernet.sfp-1.stp.bpdu_guard"]);
 
     const unsaid = device(
         {
-            "10g-1": { access_vlan: "servers", stp: { edge: true, bpdu_guard: true } },
-            "10g-2": { access_vlan: "servers" },
-            "10g-4": { access_vlan: "servers", stp: { edge: true } },
+            "sfp-1": { access_vlan: "servers", stp: { edge: true, bpdu_guard: true } },
+            "sfp-2": { access_vlan: "servers" },
+            "sfp-4": { access_vlan: "servers", stp: { edge: true } },
         },
         { uplink: { trunk_vlans: ["servers"] } },
         { stp: {} }
     );
     expect(platform.unsupported(unsaid)).toEqual([
-        "interfaces.ethernet.10g-2.stp with BPDU guard: BPDU guard disables each port that the switch finds to be an edge port. Write edge: true or edge: false.",
-        "interfaces.ethernet.10g-4.stp without bpdu_guard: The platform guards all edge ports or none of them. Write bpdu_guard on each edge port.",
+        "interfaces.ethernet.sfp-2.stp with BPDU guard: BPDU guard disables each port that the switch finds to be an edge port. Write edge: true or edge: false.",
+        "interfaces.ethernet.sfp-4.stp without bpdu_guard: The platform guards all edge ports or none of them. Write bpdu_guard on each edge port.",
         "interfaces.lag.uplink with BPDU guard: BPDU guard on this platform is for the full switch, and it disables each LAG that the switch finds to be an edge port. Circuit does not set edge on a LAG on Raisecom ROS at this time. Remove bpdu_guard from all ports.",
     ]);
 });
 
 test("DHCP snooping is experimental, and Circuit enables it after the trusted ports", () => {
     const snooping = device(
-        { "10g-1": { access_vlan: "servers" }, "10g-2": { trunk_vlans: ["servers"], dhcp_trusted: true } },
+        { "sfp-1": { access_vlan: "servers" }, "sfp-2": { trunk_vlans: ["servers"], dhcp_trusted: true } },
         {},
         { dhcp_snooping: true }
     );
     expect(platform.unsupported(snooping)).toEqual([]);
-    expect(platform.experimental?.(snooping)).toEqual(["switching.dhcp_snooping", "interfaces.ethernet.10g-2.dhcp_trusted"]);
+    expect(platform.experimental?.(snooping)).toEqual(["switching.dhcp_snooping", "interfaces.ethernet.sfp-2.dhcp_trusted"]);
 
-    const plain = platform.render(device({ "10g-1": { access_vlan: "servers" }, "10g-2": { trunk_vlans: ["servers"] } }));
+    const plain = platform.render(device({ "sfp-1": { access_vlan: "servers" }, "sfp-2": { trunk_vlans: ["servers"] } }));
     const steps = sent(platform.render(snooping), plain);
     expect(steps.indexOf("ip dhcp snooping")).toBeGreaterThan(steps.indexOf("ip dhcp snooping trust"));
     expect(steps.at(-1)).toBe("ip dhcp snooping");

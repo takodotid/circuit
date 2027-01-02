@@ -50,7 +50,7 @@ An interface checks sources with `urpf`, one mode for each family:
 ```ts
 interfaces: {
     ethernet: {
-        "10g-2": { description: "Novaram", addresses: ["198.51.100.129/30"], urpf: { ipv4: "strict" } },
+        "sfp-2": { description: "Novaram", addresses: ["198.51.100.129/30"], urpf: { ipv4: "strict" } },
     },
 },
 ```
@@ -62,7 +62,7 @@ You can also write the check as a list, in the router's switch chip, with an ACL
 ```ts
 interfaces: {
     ethernet: {
-        "25g-3": { description: "Terramix", access_vlan: "terramix", ingress_acl: "from-terramix" },
+        "sfp-3": { description: "Terramix", access_vlan: "terramix", ingress_acl: "from-terramix" },
     },
 },
 switching: {
@@ -87,7 +87,7 @@ The gateway's check stops sources outside a subnet. Inside it, any server can st
 
 ```ts
 // In interfaces.ethernet
-"10g-7": {
+"sfp-7": {
     description: "Customer server",
     access_vlan: "servers",
     bound_to: [

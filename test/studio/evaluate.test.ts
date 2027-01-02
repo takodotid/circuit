@@ -28,7 +28,7 @@ const router = {
             forward: {
                 rules: [
                     { if: { protocol: "tcp", tcp_flags: { set: ["fin", "syn"] } }, then: "drop" },
-                    { if: { in_interface: "25g-1", dst: "192.0.2.0/24", dst_port: { min: 80, max: 443 } }, then: "reject" },
+                    { if: { in_interface: "sfp-1", dst: "192.0.2.0/24", dst_port: { min: 80, max: 443 } }, then: "reject" },
                 ],
             },
         },
@@ -104,7 +104,7 @@ describe("a packet through a filter chain", () => {
             protocol: "udp",
             src: "198.51.100.7",
             dst: "203.0.113.5",
-            inInterface: "1g-1",
+            inInterface: "mgmt-1",
         });
         expect(result.verdict).toBe("accept");
         expect(result.by).toContain("without a default_action");
@@ -134,7 +134,7 @@ describe("a packet through a filter chain", () => {
         const range = Evaluate.firewall(router, "forward", {
             protocol: "tcp",
             flags: ["syn"],
-            inInterface: "25g-1",
+            inInterface: "sfp-1",
             dst: "192.0.2.80",
             dstPort: 443,
         });
@@ -144,11 +144,11 @@ describe("a packet through a filter chain", () => {
         const elsewhere = Evaluate.firewall(router, "forward", {
             protocol: "tcp",
             flags: ["syn"],
-            inInterface: "25g-2",
+            inInterface: "sfp-2",
             dst: "192.0.2.80",
             dstPort: 443,
         });
-        expect(elsewhere.steps[1]!.check.why).toEqual(["The input interface in the rule is 25g-1."]);
+        expect(elsewhere.steps[1]!.check.why).toEqual(["The input interface in the rule is sfp-1."]);
     });
 
     test("Studio does not know the addresses in an external set, thus it stops at the rule", () => {
@@ -166,7 +166,7 @@ describe("a packet through a filter chain", () => {
     });
 
     test("a rule with ports does not match a protocol without ports", () => {
-        const result = Evaluate.firewall(router, "forward", { protocol: "gre", dst: "192.0.2.5", inInterface: "25g-1" });
+        const result = Evaluate.firewall(router, "forward", { protocol: "gre", dst: "192.0.2.5", inInterface: "sfp-1" });
         expect(result.steps[1]!.check.why).toEqual(["The rule has ports, which only TCP and UDP have."]);
     });
 
@@ -197,12 +197,12 @@ describe("a filter rule and the values of the packet", () => {
 
     test("each value that the user did not give is in the list of missing data", () => {
         const match = { protocol: "tcp", in_interface_set: "wan", dst_port: 22, src_address_set: "office" };
-        const sets = { interface_sets: { wan: ["25g-1", "25g-2"] }, address_sets: { office: ["198.51.100.0/24"] } };
+        const sets = { interface_sets: { wan: ["sfp-1", "sfp-2"] }, address_sets: { office: ["198.51.100.0/24"] } };
         expect(checkOf(match, {}, sets)).toEqual({
             answer: "unknown",
             why: ["the protocol", "the source address", "the destination port", "the input interface"],
         });
-        expect(checkOf(match, { protocol: "tcp", src: "198.51.100.7", dstPort: 22, inInterface: "25g-2" }, sets).answer).toBe("yes");
+        expect(checkOf(match, { protocol: "tcp", src: "198.51.100.7", dstPort: 22, inInterface: "sfp-2" }, sets).answer).toBe("yes");
     });
 
     test("a rule matches a connection by its translation", () => {

@@ -37,7 +37,7 @@ export class JunosLearn {
             model,
             spec: LearnedPorts.classes([
                 ...cards,
-                ...management.map((name) => ({ ...LearnedPorts.numbered(name, LearnedPorts.GIGABIT), last: true })),
+                ...management.map((name) => ({ ...LearnedPorts.numbered(name, LearnedPorts.GIGABIT), kind: "mgmt" })),
             ]),
         };
     }

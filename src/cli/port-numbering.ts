@@ -13,16 +13,20 @@ import {
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { MODELS, portNumbers, portsOf, rangeOf, specOf, spell } from "../config/models";
+import { portNamesOf, portsOf, previousModels, specOf } from "../config/models";
 import type { Device } from "../model";
 import { Project, ProjectError } from "../project";
+import { PreviousModels } from "./previous-models";
 import { Releases } from "./releases";
 import { Rename } from "./rename";
 import type { LineChange } from "./rename";
 import { Ui } from "./ui";
 
-type Hardware = Pick<Device, "name" | "platform" | "model">;
+type Hardware = Pick<Device, "name" | "platform" | "model"> & { uses?: ReadonlySet<string> };
 type Reading = { hardware: Hardware[]; files: Record<string, string>; described: Record<string, unknown>; affected: string[] };
+type Numbering = "1.13" | "1.14" | "now";
+type OldNumbering = Exclude<Numbering, "now">;
+
 type Result = Reading | { problems: string[] };
 
 export type NumberingPlan =
@@ -31,20 +35,28 @@ export type NumberingPlan =
     | { state: "converted" }
     | { state: "change"; models: string[]; changes: LineChange[]; different: string[] };
 
-/** Changes the port names of a project from Circuit 1.13 or before to the numbers of the real devices. */
+/** Changes the port names of a previous version to the types and the numbers of the real ports. */
 export class PortNumbering {
     static readonly FILE = ".circuit/port-numbers";
-    static readonly SINCE = "1.14.0";
-    static readonly LAST_BEFORE = "1.13.1";
+    static readonly LAST_VERSION: Readonly<Record<OldNumbering, string>> = { "1.13": "1.13.1", "1.14": "1.14.1" };
 
-    private static readonly RECORD = "device\n";
+    private static readonly OLDEST_FIRST: readonly Numbering[] = ["1.13", "1.14", "now"];
+    private static readonly RECORD = "1.15\n";
+    private static readonly RECORD_OF_1_14 = "device\n";
     private static readonly SOURCE = /\.(ts|mts|cts|js|mjs|cjs|json)$/;
     private static readonly FOLDERS_TO_SKIP = new Set(["node_modules", ".git", ".circuit", "dist"]);
     private static readonly LINK_OR_PORT = /\blink:\s*\{[^{}]*\}|(["'`])([A-Za-z0-9.]+-\d+)\1/g;
+    private static readonly KEY = /(["'`]?)([\w.-]+)\1\s*:/g;
     private static readonly PORT = /(["'`])([A-Za-z0-9.]+-\d+)\1/g;
 
+    static of(root: string): Numbering {
+        const path = join(root, PortNumbering.FILE);
+        if (!existsSync(path)) return "1.13";
+        return readFileSync(path, "utf8").trim() === PortNumbering.RECORD_OF_1_14.trim() ? "1.14" : "now";
+    }
+
     static recorded(root: string): boolean {
-        return existsSync(join(root, PortNumbering.FILE));
+        return PortNumbering.of(root) === "now";
     }
 
     static record(root: string): void {
@@ -52,25 +64,20 @@ export class PortNumbering {
         writeFileSync(join(root, PortNumbering.FILE), PortNumbering.RECORD);
     }
 
-    private static moved(device: Hardware, port: string): string {
-        const [, kind = "", position = ""] = /^(.+)-(\d+)$/.exec(port) ?? [];
-        const range = specOf(device.platform, device.model)?.ports?.[kind];
-        if (range === undefined) return port;
-
-        const { first, count } = rangeOf(range);
-        const index = Number(position) - 1;
-        return index >= 0 && index < count ? `${kind}-${first + index}` : port;
+    private static renamed({ platform, model }: Hardware, numbering: OldNumbering): ReadonlyMap<string, string> {
+        return PreviousModels.renamed(platform, model, numbering);
     }
 
-    private static has(device: Hardware, port: string): boolean {
-        const kind = port.slice(0, port.lastIndexOf("-"));
-        return specOf(device.platform, device.model)?.ports?.[kind] !== undefined;
+    private static moved(device: Hardware, port: string, numbering: OldNumbering): string {
+        return PortNumbering.renamed(device, numbering).get(port) ?? port;
     }
 
     /** Replaces each port name with its name on the device, thus the old and the new names give one result. */
     private static describe(device: Device, devices: ReadonlyMap<string, Device>, used: Set<string>): unknown {
-        const namesOf = (each: Device) =>
-            new Map(portsOf(each.platform, each.model).map((port) => [port, spell(each.platform, each.model, port)]));
+        const namesOf = (each: Device) => {
+            const spec = specOf(each.platform, each.model);
+            return spec ? portNamesOf(spec) : new Map<string, string>();
+        };
         const own = namesOf(device);
 
         const walk = (value: unknown, names: ReadonlyMap<string, string>, key = ""): unknown => {
@@ -93,23 +100,26 @@ export class PortNumbering {
         return walk(JSON.parse(JSON.stringify(device)), own);
     }
 
-    /** Gives a device from Circuit 0.x, which has the old names, the numbers of the real devices. */
+    /** Gives a device from Circuit 0.x, which has the old names, the names of this version. */
     static renumbered<T extends Hardware>(device: T, devices: readonly Hardware[]): T {
         const walk = (value: unknown, owner: Hardware, key = ""): unknown => {
-            if (typeof value === "string") return key === "description" ? value : PortNumbering.moved(owner, value);
+            if (typeof value === "string") return key === "description" ? value : PortNumbering.moved(owner, value, "1.13");
             if (Array.isArray(value)) return value.map((item) => walk(item, owner));
             if (!value || typeof value !== "object") return value;
 
             const far = key === "link" ? devices.find(({ name }) => name === (value as { device?: string }).device) : undefined;
             return Object.fromEntries(
-                Object.entries(value).map(([name, item]) => [PortNumbering.moved(owner, name), walk(item, far ?? owner, name)])
+                Object.entries(value).map(([name, item]) => [PortNumbering.moved(owner, name, "1.13"), walk(item, far ?? owner, name)])
             );
         };
         return walk(device, device) as T;
     }
 
     /** Bun imports a file one time only, thus Circuit reads a copy of the project. */
-    private static async read(root: string, options: { fromOne: boolean; texts?: ReadonlyMap<string, string> }): Promise<Result> {
+    private static async read(
+        root: string,
+        options: { numbering: Numbering; as: OldNumbering; texts?: ReadonlyMap<string, string> }
+    ): Promise<Result> {
         const copy = realpathSync(mkdtempSync(join(tmpdir(), "circuit-ports-")));
         try {
             cpSync(root, copy, {
@@ -124,24 +134,26 @@ export class PortNumbering {
             const packages = join(root, "node_modules");
             if (existsSync(packages)) symlinkSync(packages, join(copy, "node_modules"), "junction");
 
-            portNumbers.from_one = options.fromOne;
+            if (options.numbering !== "now") for (const [key, spec] of PreviousModels.of(options.numbering)) previousModels.set(key, spec);
             const { networks } = await Project.read(copy);
             const devices = networks.flatMap((network) => Object.values(network.devices));
             const byName = new Map(devices.map((device) => [device.name, device]));
             const affected: string[] = [];
+            const hardware: Hardware[] = [];
             const described = devices.map((device) => {
                 const used = new Set<string>();
                 const description = PortNumbering.describe(device, byName, used);
                 const linked = Object.values(device.interfaces?.ethernet ?? {}).some(({ link }) => {
                     const far = link && byName.get(link.device);
-                    return far && PortNumbering.moved(far, link.port) !== link.port;
+                    return far && PortNumbering.moved(far, link.port, options.as) !== link.port;
                 });
-                if (linked || [...used].some((port) => PortNumbering.moved(device, port) !== port)) affected.push(device.name);
+                if (linked || [...used].some((port) => PortNumbering.moved(device, port, options.as) !== port)) affected.push(device.name);
+                hardware.push({ name: device.name, platform: device.platform, model: device.model, uses: used });
                 return [device.name, description] as const;
             });
 
             return {
-                hardware: devices.map(({ name, platform, model }) => ({ name, platform, model })),
+                hardware,
                 files: Object.assign({}, ...networks.map((network) => network.files)),
                 described: Object.fromEntries(described),
                 affected,
@@ -150,41 +162,54 @@ export class PortNumbering {
             const lines = error instanceof ProjectError ? error.lines : [error instanceof Error ? error.message : String(error)];
             return { problems: lines.map((line) => line.replaceAll(copy, root)) };
         } finally {
-            portNumbers.from_one = false;
+            previousModels.clear();
             rmSync(copy, { recursive: true, force: true });
         }
     }
 
-    private static convert(text: string, owners: readonly Hardware[], devices: readonly Hardware[]): string {
-        const renamed = (port: string, of: readonly Hardware[]): string => {
-            const names = new Set(
-                of.filter((device) => PortNumbering.has(device, port)).map((device) => PortNumbering.moved(device, port))
+    private static convert(text: string, owners: readonly Hardware[], devices: readonly Hardware[], numbering: OldNumbering): string {
+        const renamed = (port: string, of: readonly Hardware[], offset: number): string => {
+            const having = of.filter(
+                (device) => PortNumbering.renamed(device, numbering).has(port) || portsOf(device.platform, device.model).includes(port)
             );
-            return names.size === 1 ? [...names][0]! : port;
+            const using = having.filter((device) => device.uses?.has(port));
+            const namesIn = (group: readonly Hardware[]) => new Set(group.map((device) => PortNumbering.moved(device, port, numbering)));
+            const names = namesIn(using.length ? using : having);
+            if (names.size < 2) return [...names][0] ?? port;
+
+            const around = PortNumbering.deviceAround(text.slice(0, offset), having);
+            return around ? PortNumbering.moved(around, port, numbering) : port;
         };
 
-        return text.replace(PortNumbering.LINK_OR_PORT, (found, quote: string | undefined, port: string | undefined) => {
-            if (quote && port) return `${quote}${renamed(port, owners)}${quote}`;
+        return text.replace(PortNumbering.LINK_OR_PORT, (found, quote: string | undefined, port: string | undefined, offset: number) => {
+            if (quote && port) return `${quote}${renamed(port, owners, offset)}${quote}`;
 
             const far = /\bdevice:\s*(["'`])([^"'`]+)\1/.exec(found)?.[2];
             const ends = devices.filter((device) => device.name === far);
-            return found.replace(PortNumbering.PORT, (_, mark: string, name: string) => `${mark}${renamed(name, ends)}${mark}`);
+            return found.replace(PortNumbering.PORT, (_, mark: string, name: string) => `${mark}${renamed(name, ends, offset)}${mark}`);
         });
     }
 
-    private static modelText({ platform, model }: Hardware): string {
-        const ranges = Object.entries(specOf(platform, model)?.ports ?? {}).flatMap(([kind, range]) => {
-            const { first, count } = rangeOf(range);
-            const names = (from: number) => (count === 1 ? `${kind}-${from}` : `${kind}-${from} to ${kind}-${from + count - 1}`);
-            return first === 1 ? [] : [`${names(1)} → ${names(first)}`];
-        });
-        return ranges.length ? `${model}: ${ranges.join(", ")}` : "";
+    /** A file that more than one device uses can have the settings of each device below its name. */
+    private static deviceAround(before: string, devices: readonly Hardware[]): Hardware | undefined {
+        const keys = [...before.matchAll(PortNumbering.KEY)].map(([, , name]) => name);
+        const last = keys.findLast((key) => devices.some(({ name }) => name === key));
+        return devices.find(({ name }) => name === last);
     }
 
-    static async plan(root: string): Promise<NumberingPlan> {
-        const before = await PortNumbering.read(root, { fromOne: true });
+    private static modelText(device: Hardware, numbering: OldNumbering): string {
+        const kinds = Map.groupBy(PortNumbering.renamed(device, numbering), ([port]) => port.slice(0, port.lastIndexOf("-")));
+        const ranges = [...kinds.values()].map((names) => {
+            const [first, last] = [names[0]!, names.at(-1)!];
+            return names.length === 1 ? first.join(" → ") : `${first[0]} to ${last[0]} → ${first[1]} to ${last[1]}`;
+        });
+        return ranges.length ? `${device.model}: ${ranges.join(", ")}` : "";
+    }
+
+    static async plan(root: string, numbering: OldNumbering): Promise<NumberingPlan> {
+        const before = await PortNumbering.read(root, { numbering, as: numbering });
         if ("problems" in before) {
-            const now = await PortNumbering.read(root, { fromOne: false });
+            const now = await PortNumbering.read(root, { numbering: "now", as: numbering });
             if (!("problems" in now)) return { state: "converted" };
             return { state: "incorrect", problems: now.problems.length < before.problems.length ? now.problems : before.problems };
         }
@@ -200,7 +225,12 @@ export class PortNumbering {
         const texts = new Map<string, string>();
         for (const file of Rename.sources(root)) {
             const text = readFileSync(join(root, file), "utf8");
-            const converted = PortNumbering.convert(text, ownerOf.get(file.replaceAll("\\", "/")) ?? before.hardware, before.hardware);
+            const converted = PortNumbering.convert(
+                text,
+                ownerOf.get(file.replaceAll("\\", "/")) ?? before.hardware,
+                before.hardware,
+                numbering
+            );
             if (converted === text) continue;
 
             texts.set(file, converted);
@@ -209,80 +239,85 @@ export class PortNumbering {
                 if (line !== lines[index]) changes.push({ file, line: index + 1, before: line, after: lines[index]! });
         }
 
-        const after = await PortNumbering.read(root, { fromOne: false, texts });
+        const after = await PortNumbering.read(root, { numbering: "now", as: numbering, texts });
         const described = "problems" in after ? {} : after.described;
         return {
             state: "change",
-            models: [...new Set(before.hardware.map(PortNumbering.modelText).filter(Boolean))],
+            models: [...new Set(before.hardware.map((device) => PortNumbering.modelText(device, numbering)).filter(Boolean))],
             changes,
             different: Object.keys(before.described).filter((name) => !isDeepStrictEqual(before.described[name], described[name])),
         };
     }
 
-    private static readonly CAUTION = [
-        `Circuit ${PortNumbering.SINCE} and later use the port numbers that the real device shows. Thus the same name can select a different port.`,
-        `To keep the old names, run \`circuit update ${PortNumbering.LAST_BEFORE}\`.`,
-    ] as const;
+    private static readonly CAUSE =
+        "This version of Circuit names each port with its type and the number on the device, such as sfp-1, and not with its speed.";
 
-    static isBefore(version: string): boolean {
-        return Releases.compare(version, `${PortNumbering.SINCE}-rc.0`) < 0;
+    private static toStay(numbering: OldNumbering): string {
+        return `To keep the old names, run \`circuit update ${PortNumbering.LAST_VERSION[numbering]}\`.`;
     }
 
-    static forget(root: string): void {
-        rmSync(join(root, PortNumbering.FILE), { force: true });
+    private static ofVersion(version: string): Numbering {
+        if (Releases.compare(version, "1.14.0-rc.0") < 0) return "1.13";
+        return Releases.compare(version, "1.15.0-rc.0") < 0 ? "1.14" : "now";
     }
 
-    /** An older version gives a different port to the same name. */
+    private static older(root: string, version: string): OldNumbering | undefined {
+        const numbering = PortNumbering.ofVersion(version);
+        if (
+            numbering === "now" ||
+            PortNumbering.OLDEST_FIRST.indexOf(numbering) >= PortNumbering.OLDEST_FIRST.indexOf(PortNumbering.of(root))
+        )
+            return undefined;
+        return numbering;
+    }
+
+    /** An older version must find the record that it wrote itself. */
+    static restore(root: string, version: string): void {
+        const numbering = PortNumbering.older(root, version);
+        if (numbering === "1.13") rmSync(join(root, PortNumbering.FILE));
+        if (numbering === "1.14") writeFileSync(join(root, PortNumbering.FILE), PortNumbering.RECORD_OF_1_14);
+    }
+
     static async allow(root: string, target: string, confirmed: boolean): Promise<void> {
-        if (!PortNumbering.recorded(root) || !PortNumbering.isBefore(target)) return;
+        if (!PortNumbering.older(root, target)) return;
 
         Ui.warn(
-            `Circuit ${target} counts the ports of each speed from 1, and not with the numbers of the real devices. Thus the same name can select a different port. This applies to the models ${PortNumbering.models().join(", ")}.\nIf the project has one of these models, go back to the commit before \`circuit renumber\`.`
+            `Circuit ${target} has different port names for the models of Circuit. Thus it does not know the names of this project, or a name can select a different port.\nIf the project has port names, go back to the commit before \`circuit renumber\`.`
         );
         if (!confirmed && !(Ui.interactive && (await Ui.confirm(`Use Circuit ${target}?`))))
             Ui.fail("The version of the project did not change.");
     }
 
-    private static models(): string[] {
-        return Object.entries(MODELS).flatMap(([platform, models]) =>
-            Object.keys(models).filter((model) => PortNumbering.modelText({ name: "", platform, model }))
-        );
-    }
-
-    /** No command reads a project that can have the old names. */
     static async ready(root: string, { incorrect = "stop" }: { incorrect?: "stop" | "accept" } = {}): Promise<void> {
-        if (!PortNumbering.recorded(root)) await PortNumbering.run(root, { confirmed: false, keep: false, incorrect });
+        if (!PortNumbering.recorded(root)) await PortNumbering.run(root, { confirmed: false, incorrect });
     }
 
     static async run(
         root: string,
-        { confirmed, keep, incorrect = "stop" }: { confirmed: boolean; keep: boolean; incorrect?: "stop" | "accept" }
+        { confirmed, incorrect = "stop" }: { confirmed: boolean; incorrect?: "stop" | "accept" }
     ): Promise<void> {
-        if (PortNumbering.recorded(root)) {
-            Ui.done("This project has the port numbers of the real devices.");
+        const numbering = PortNumbering.of(root);
+        if (numbering === "now") {
+            Ui.done("This project has the port names of this version.");
             return;
         }
 
-        const [cause, stay] = PortNumbering.CAUTION;
-        const plan = await PortNumbering.plan(root);
-        if (plan.state === "same") {
+        const plan = await PortNumbering.plan(root, numbering);
+        if (plan.state === "same" || plan.state === "converted") {
             PortNumbering.record(root);
-            Ui.done(`The port names of this project have the numbers of the real devices. Commit ${PortNumbering.FILE}.`);
+            Ui.done(`This project has the port names of this version. Commit ${PortNumbering.FILE}.`);
             return;
         }
         if (plan.state === "incorrect") {
             if (incorrect === "accept") return;
             Ui.fail(`${plan.problems.join("\n")}\n\n${plan.problems.length} error(s).`);
         }
-        if (keep || plan.state === "converted") {
-            await PortNumbering.keep(root, keep || confirmed);
-            return;
-        }
 
-        Ui.warn(`${cause}\n${plan.models.map((model) => `  ${model}`).join("\n")}`);
+        const stay = PortNumbering.toStay(numbering);
+        Ui.warn(`${PortNumbering.CAUSE}\n${plan.models.map((model) => `  ${model}`).join("\n")}`);
         if (plan.different.length) {
             Ui.fail(
-                `Circuit cannot change all the names, because it cannot find each port name of ${plan.different.join(", ")} in the files. It did not change a file.\nChange the names manually, and then run \`circuit renumber --keep\`. ${stay}`
+                `Circuit cannot change all the names, because it cannot find each port name of ${plan.different.join(", ")} in the files. It did not change a file.\nChange the names manually, and then run \`circuit renumber\` again. ${stay}`
             );
         }
 
@@ -302,18 +337,5 @@ export class PortNumbering {
         Rename.apply(root, { changes: plan.changes, moves: [], mentions: [] });
         PortNumbering.record(root);
         Ui.done(`Circuit changed ${size}. Commit them, and also commit ${PortNumbering.FILE}.`);
-    }
-
-    private static async keep(root: string, confirmed: boolean): Promise<void> {
-        const [cause, stay] = PortNumbering.CAUTION;
-        if (!confirmed) {
-            Ui.warn(cause);
-            const stopped = `The command did not run. If each name has the number of the real device, run \`circuit renumber --keep\`. ${stay}`;
-            if (!Ui.interactive) Ui.fail(stopped);
-            if (!(await Ui.confirm("The names of this project have the new numbers. Is this correct for each port?"))) Ui.fail(stopped);
-        }
-
-        PortNumbering.record(root);
-        Ui.done(`Circuit changed no port name. Commit ${PortNumbering.FILE}.`);
     }
 }

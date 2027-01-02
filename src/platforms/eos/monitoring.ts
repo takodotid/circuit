@@ -82,7 +82,7 @@ export class EosMonitoring {
         const port = device.interfaces?.ethernet?.[name];
         if (port) {
             const covered = watched.has(name) || (port.in_lag !== undefined && watched.has(port.in_lag));
-            return covered || EosNames.isManagement(name) ? [] : ["no sflow enable"];
+            return covered || EosNames.isManagement(device, name) ? [] : ["no sflow enable"];
         }
 
         return device.interfaces?.lag?.[name] && !watched.has(name) ? ["no sflow enable"] : [];
@@ -349,7 +349,7 @@ export class EosMonitoring {
 
         for (const name of flow.interfaces ?? []) {
             const port = device.interfaces?.ethernet?.[name];
-            const sampled = (port && !EosNames.isManagement(name)) || device.interfaces?.lag?.[name];
+            const sampled = (port && !EosNames.isManagement(device, name)) || device.interfaces?.lag?.[name];
             if (!sampled)
                 found.push(
                     `monitoring.flow_export.interfaces: ${name} is not a port or LAG. EOS samples only on Ethernet ports and port channels.`

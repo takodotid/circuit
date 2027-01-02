@@ -10,7 +10,7 @@ const props = withDefaults(
     { part: "forward" }
 );
 
-type Interface = "home" | "guests" | "mgmt" | "1g-1";
+type Interface = "home" | "guests" | "mgmt" | "mgmt-1";
 type ChainName = "input" | "forward";
 type Action = "accept" | "drop";
 type State = "new" | "established" | "related";
@@ -64,21 +64,21 @@ const library: Rule[] = [
         id: "f-home-internet",
         chain: "forward",
         description: "Home to the internet",
-        match: { in_interface: "home", out_interface: "1g-1" },
+        match: { in_interface: "home", out_interface: "mgmt-1" },
         action: "accept",
     },
     {
         id: "f-guests-internet",
         chain: "forward",
         description: "Guests to the internet",
-        match: { in_interface: "guests", out_interface: "1g-1" },
+        match: { in_interface: "guests", out_interface: "mgmt-1" },
         action: "accept",
     },
     {
         id: "f-internet-anywhere",
         chain: "forward",
         description: "Anything from the internet",
-        match: { in_interface: "1g-1" },
+        match: { in_interface: "mgmt-1" },
         action: "accept",
     },
     { id: "i-replies", chain: "input", description: "Replies", match: { state: ["established", "related"] }, action: "accept" },
@@ -106,7 +106,7 @@ const allPackets: Packet[] = [
         id: "web",
         title: "The laptop opens a website",
         in: "home",
-        out: "1g-1",
+        out: "mgmt-1",
         src: "192.168.20.10",
         dst: "198.51.100.7",
         protocol: "tcp",
@@ -118,7 +118,7 @@ const allPackets: Packet[] = [
     {
         id: "web-reply",
         title: "The website answers the laptop",
-        in: "1g-1",
+        in: "mgmt-1",
         out: "home",
         src: "198.51.100.7",
         dst: "192.168.20.10",
@@ -133,7 +133,7 @@ const allPackets: Packet[] = [
         id: "guest-web",
         title: "A guest phone opens a website",
         in: "guests",
-        out: "1g-1",
+        out: "mgmt-1",
         src: "192.168.30.57",
         dst: "198.51.100.7",
         protocol: "tcp",
@@ -158,7 +158,7 @@ const allPackets: Packet[] = [
     {
         id: "stranger-laptop",
         title: "A stranger tries to log in to the laptop",
-        in: "1g-1",
+        in: "mgmt-1",
         out: "home",
         src: "192.0.2.66",
         dst: "192.168.20.10",
@@ -183,7 +183,7 @@ const allPackets: Packet[] = [
     {
         id: "stranger-ssh",
         title: "A stranger tries to log in to the router",
-        in: "1g-1",
+        in: "mgmt-1",
         src: "192.0.2.66",
         dst: "203.0.113.2",
         protocol: "tcp",
@@ -219,7 +219,7 @@ const allPackets: Packet[] = [
     {
         id: "router-dns",
         title: "An answer to the router’s own DNS question",
-        in: "1g-1",
+        in: "mgmt-1",
         src: "198.51.100.53",
         dst: "203.0.113.2",
         protocol: "udp",
@@ -275,7 +275,7 @@ function within(address: string, prefix: string): boolean {
     return Math.floor(toNumber(address) / size) === Math.floor(toNumber(network!) / size);
 }
 
-const interfaceName = (name: Interface) => (name === "1g-1" ? "1g-1, the internet" : name);
+const interfaceName = (name: Interface) => (name === "mgmt-1" ? "mgmt-1, the internet" : name);
 
 function mismatch(rule: Rule, packet: Packet): string | undefined {
     const match = rule.match;
@@ -349,10 +349,10 @@ const spots: Record<Interface | "router", Point> = {
     home: [90, 150],
     guests: [90, 245],
     router: [330, 150],
-    "1g-1": [560, 150],
+    "mgmt-1": [560, 150],
 };
 
-const sides: Interface[] = ["mgmt", "home", "guests", "1g-1"];
+const sides: Interface[] = ["mgmt", "home", "guests", "mgmt-1"];
 
 const { position, traveling, travel } = useTravel();
 const arrived = ref(false);
@@ -495,7 +495,7 @@ const code = computed(() => {
             class="ac-drawing"
             viewBox="0 0 700 300"
             role="img"
-            :aria-label="`A router with four networks: management, home, and guests on one side, and the internet on its port 1g-1 on the other.${selected ? ' Showing: ' + selected.title + '.' : ''}`"
+            :aria-label="`A router with four networks: management, home, and guests on one side, and the internet on its port mgmt-1 on the other.${selected ? ' Showing: ' + selected.title + '.' : ''}`"
         >
             <line
                 v-for="side in sides"
@@ -514,7 +514,7 @@ const code = computed(() => {
             <SvgDevice kind="desktop" :x="spots.mgmt[0]" :y="spots.mgmt[1]" label="Admin" note="mgmt" />
             <SvgDevice kind="laptop" :x="spots.home[0]" :y="spots.home[1]" label="Home" note="home" />
             <SvgDevice kind="phone" :x="spots.guests[0]" :y="spots.guests[1]" label="Guests" note="guests" />
-            <SvgDevice kind="cloud" :x="spots['1g-1'][0]" :y="spots['1g-1'][1]" label="The internet" note="1g-1" />
+            <SvgDevice kind="cloud" :x="spots['mgmt-1'][0]" :y="spots['mgmt-1'][1]" label="The internet" note="mgmt-1" />
             <SvgDevice
                 kind="router"
                 :x="spots.router[0]"

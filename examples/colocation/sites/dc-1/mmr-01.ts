@@ -25,21 +25,21 @@ export default as64500.device({
             "rack-b4": { id: 710 },
         },
         stp: {},
-        lldp: { interfaces: ["100g-1"] },
+        lldp: { interfaces: ["qsfp-1"] },
     },
 
     interfaces: {
         ethernet: {
-            "100g-1": { description: "Trunk to the tenants' racks", trunk_vlans: ["mgmt", "cogent", "hall-3", "rack-b4"] },
-            "10g-1": {
+            "qsfp-1": { description: "Trunk to the tenants' racks", trunk_vlans: ["mgmt", "cogent", "hall-3", "rack-b4"] },
+            "sfp-1": {
                 description: "Cogent AS174, a tenant's IP transit",
                 access_vlan: "cogent",
                 stp: false,
                 storm_control: { broadcast: { pps: 1000 } },
                 rate_limit: { input: "1G", output: { cir: "1G", bc: 2_000_000 } },
             },
-            "10g-2": { description: "Carrier's circuit to hall 3", qinq_vlan: "hall-3", stp: false },
-            "10g-3": { description: "Switch of a tenant in rack B4", access_vlan: "rack-b4", stp: { edge: false, guard: "root" } },
+            "sfp-2": { description: "Carrier's circuit to hall 3", qinq_vlan: "hall-3", stp: false },
+            "sfp-3": { description: "Switch of a tenant in rack B4", access_vlan: "rack-b4", stp: { edge: false, guard: "root" } },
         },
         vlan_interface: {
             mgmt: { vlan: "mgmt", addresses: [dc_1.addresses.mmr_01] },

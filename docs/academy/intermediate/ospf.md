@@ -97,8 +97,8 @@ routing: {
         areas: {
             "0.0.0.0": {
                 interfaces: {
-                    "25g-1": { cost: 10, network: "point-to-point", bfd: true },
-                    "25g-2": { cost: 10, network: "point-to-point", bfd: true },
+                    "sfp-1": { cost: 10, network: "point-to-point", bfd: true },
+                    "sfp-2": { cost: 10, network: "point-to-point", bfd: true },
                     loopback: { passive: true },
                     office: { passive: true },
                 },
@@ -132,7 +132,7 @@ routing: {
         areas: {
             "0.0.0.0": {
                 interfaces: {
-                    "25g-1": {
+                    "sfp-1": {
                         network: "point-to-point",
                         hello_interval: 10,
                         dead_interval: 40,
@@ -166,7 +166,7 @@ routing: {
     ospf: {
         areas: {
             "0.0.0.0": {
-                interfaces: { "25g-1": { priority: 0 } },
+                interfaces: { "sfp-1": { priority: 0 } },
             },
             "0.0.0.1": {
                 ranges: [
@@ -174,8 +174,8 @@ routing: {
                     { prefix: "10.1.128.0/17", advertise: false },
                 ],
                 interfaces: {
-                    "25g-2": { network: "point-to-multipoint" },
-                    "25g-3": { network: "non-broadcast", neighbors: ["10.1.3.2"] },
+                    "sfp-2": { network: "point-to-multipoint" },
+                    "sfp-3": { network: "non-broadcast", neighbors: ["10.1.3.2"] },
                 },
             },
         },
@@ -201,10 +201,10 @@ routing: {
                 virtual_links: [{ transit_area_id: "0.0.0.2", router_id: "10.255.0.4" }],
                 interfaces: {},
             },
-            "0.0.0.2": { interfaces: { "1g-2": { network: "point-to-point" } } },
+            "0.0.0.2": { interfaces: { "mgmt-2": { network: "point-to-point" } } },
             "0.0.0.3": {
                 ranges: [{ prefix: "10.4.0.0/16", advertise: true, cost: 50 }],
-                interfaces: { "1g-3": { passive: true } },
+                interfaces: { "mgmt-3": { passive: true } },
             },
         },
     },

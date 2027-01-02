@@ -215,7 +215,7 @@ export class EosDhcpServer {
         const port = device.interfaces?.ethernet?.[name] ?? device.interfaces?.lag?.[name];
         if (port && EosNames.isSwitched(port))
             found.push(`${at}: The port or LAG switches. Write the VLAN interface of its VLAN, or a port that routes.`);
-        if (device.interfaces?.ethernet?.[name] && EosNames.isManagement(name))
+        if (device.interfaces?.ethernet?.[name] && EosNames.isManagement(device, name))
             found.push(`${at}: EOS has no DHCP server on the management port. Write a port that routes, a LAG, or a VLAN interface.`);
 
         if (Derive.holders(device).find((holder) => holder.name === name)?.settings.vrf)

@@ -18,10 +18,10 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "1g-0": { description: "Management", addresses: ["10.0.1.1/24"] },
-            "40g-48": { description: "core-02 port1", addresses: ["10.0.12.1/30"], link: { device: "core-02", port: "40g-1" } },
-            "40g-49": { description: "edge-11 et-0/0/48", addresses: ["10.0.11.1/30"] },
-            "10g-0": { description: "Hurricane Electric", addresses: ["203.0.113.2/30"] },
+            "mgmt-0": { description: "Management", addresses: ["10.0.1.1/24"] },
+            "qsfp-48": { description: "core-02 port1", addresses: ["10.0.12.1/30"], link: { device: "core-02", port: "qsfp-1" } },
+            "qsfp-49": { description: "edge-11 et-0/0/48", addresses: ["10.0.11.1/30"] },
+            "sfp-0": { description: "Hurricane Electric", addresses: ["203.0.113.2/30"] },
         },
         loopback: { loopback: { addresses: ["10.255.1.1/32"] } },
     },
@@ -36,8 +36,8 @@ export default as64500.device({
             authentication: { algorithm: "hmac-md5", key: secret("ISIS_KEY") },
             interfaces: {
                 loopback: { passive: true },
-                "40g-48": { network: "point-to-point", metric: 100 },
-                "40g-49": { network: "point-to-point", metric: 100, bfd: true },
+                "qsfp-48": { network: "point-to-point", metric: 100 },
+                "qsfp-49": { network: "point-to-point", metric: 100, bfd: true },
             },
         },
         bgp: {

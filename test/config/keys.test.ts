@@ -3,12 +3,12 @@ import { closest, DEVICE, plainSecrets, unknownKeyHelp, unknownKeys } from "../.
 
 test("an unknown key in a list has the number of its item in the path", () => {
     const device = {
-        interfaces: { ethernet: { "10g-1": { addresses: [{ address: "192.0.2.1/24" }, { adress: "192.0.2.2/24" }] } } },
+        interfaces: { ethernet: { "sfp-1": { addresses: [{ address: "192.0.2.1/24" }, { adress: "192.0.2.2/24" }] } } },
         firewall: { filter: { input: { rules: [{ then: "accept" }, { if: { protocl: "tcp" }, then: "drop" }] } } },
     };
 
     expect(unknownKeys(device, DEVICE).map(({ path, key }) => [path, key])).toEqual([
-        ["interfaces.ethernet.10g-1.addresses[1]", "adress"],
+        ["interfaces.ethernet.sfp-1.addresses[1]", "adress"],
         ["firewall.filter.input.rules[1].if", "protocl"],
     ]);
 });

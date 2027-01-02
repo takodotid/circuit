@@ -37,16 +37,16 @@ const tested = {
     interfaces: {
         ...core.interfaces,
         ethernet: {
-            "10g-9": { description: "community", access_vlan: "community" },
-            "10g-10": {
+            "sfp-9": { description: "community", access_vlan: "community" },
+            "sfp-10": {
                 description: "trunk",
                 trunk_vlans: ["primary", "translated"],
                 vlan_translation: [{ from: 3995, to: "translated" }],
                 tpid: "0x88a8",
                 ingress_acl: "edge",
             },
-            "10g-11": { description: "promiscuous", access_vlan: "primary" },
-            "10g-12": { description: "isolated", access_vlan: "isolated" },
+            "sfp-11": { description: "promiscuous", access_vlan: "primary" },
+            "sfp-12": { description: "isolated", access_vlan: "isolated" },
         },
     },
 } as Device;
@@ -168,7 +168,7 @@ test("Circuit removes an ACL from its port before a change, and a host port gets
         switching: { ...tested.switching, acls: { edge: tested.switching!.acls!.edge!.filter((rule) => rule.if?.protocol !== "vrrp") } },
         interfaces: {
             ...tested.interfaces,
-            ethernet: { ...tested.interfaces!.ethernet, "10g-9": { description: "community", access_vlan: "other" } },
+            ethernet: { ...tested.interfaces!.ethernet, "sfp-9": { description: "community", access_vlan: "other" } },
         },
     } as Device;
 
@@ -210,8 +210,8 @@ test("Circuit rejects each switching field that the switch does not have, and te
             bridge: { lan: { member_interfaces: [] } },
             ethernet: {
                 ...tested.interfaces!.ethernet,
-                "10g-1": { access_vlan: "translated", bound_to: [{ mac: "02:00:00:00:00:01", addresses: ["192.0.2.10"] }] },
-                "10g-2": { ingress_acl: "edge" },
+                "sfp-1": { access_vlan: "translated", bound_to: [{ mac: "02:00:00:00:00:01", addresses: ["192.0.2.10"] }] },
+                "sfp-2": { ingress_acl: "edge" },
             },
             lag: { uplink: { trunk_vlans: ["translated"], tpid: "0x88a8", vlan_translation: [{ from: 3995, to: "translated" }] } },
             vlan_interface: { customer: { vlan: "translated", inner_vlan_id: 100 } },
@@ -222,14 +222,14 @@ test("Circuit rejects each switching field that the switch does not have, and te
     expect(platform.unsupported(device)).toEqual([
         "interfaces.bridge.lan: The switch has no bridge interface. Remove it.",
         "switching.ra_guard: ROS 6.5.2 has no RA guard. Its ND snooping checks router solicitations, not router advertisements. Remove this field.",
-        "interfaces.ethernet.10g-1.bound_to: IP source guard on this platform is one setting for all ports of the switch. It drops IP packets without a binding on each port that is not trusted, and does not check ARP. Circuit did not test it on a switch in service. Remove bound_to.",
+        "interfaces.ethernet.sfp-1.bound_to: IP source guard on this platform is one setting for all ports of the switch. It drops IP packets without a binding on each port that is not trusted, and does not check ARP. Circuit did not test it on a switch in service. Remove bound_to.",
         "interfaces.lag.uplink.vlan_translation: Circuit tested VLAN translation only on a port. Remove vlan_translation.",
         "interfaces.lag.uplink.tpid: The switch sets a TPID only on a port. Remove tpid.",
         "interfaces.vlan_interface.customer.inner_vlan_id: A VLAN interface on this platform has only one VLAN ID. Remove inner_vlan_id.",
         "switching.acls.edge[0].description: A rule on this platform has no description. Remove description.",
         "switching.acls.edge[0].if.vlan: An IP access-list of the switch cannot match a VLAN. Remove vlan.",
         "switching.acls.edge[0].if.dst_port: A rule on this platform matches one port, not a range. Write a list of the ports.",
-        "interfaces.ethernet.10g-2.ingress_acl on a port that does not switch: Circuit tested an ACL only on switched ports. Remove ingress_acl.",
+        "interfaces.ethernet.sfp-2.ingress_acl on a port that does not switch: Circuit tested an ACL only on switched ports. Remove ingress_acl.",
     ]);
 });
 
@@ -237,7 +237,7 @@ test("ARP inspection trusts the trusted ports of DHCP snooping, and Circuit enab
     const device = {
         ...core,
         switching: { ...core.switching, dhcp_snooping: true, arp_inspection: true },
-        interfaces: { ...core.interfaces, ethernet: { "10g-12": { access_vlan: "servers", dhcp_trusted: true } } },
+        interfaces: { ...core.interfaces, ethernet: { "sfp-12": { access_vlan: "servers", dhcp_trusted: true } } },
     } as Device;
 
     const rendered = platform.render(device);
@@ -253,7 +253,7 @@ test("ARP inspection trusts the trusted ports of DHCP snooping, and Circuit enab
 test("a QinQ port can have the service tag `tpid 88a8` together with `dot1q-tunnel`", () => {
     const device = {
         ...core,
-        interfaces: { ...core.interfaces, ethernet: { "10g-12": { qinq_vlan: "servers", tpid: "0x88a8" } } },
+        interfaces: { ...core.interfaces, ethernet: { "sfp-12": { qinq_vlan: "servers", tpid: "0x88a8" } } },
         routing: undefined,
     } as Device;
 
@@ -275,7 +275,7 @@ test("Circuit rejects a private VLAN on a LAG and as a native VLAN, and ARP insp
         switching: { ...tested.switching, dhcp_snooping: true, arp_inspection: true, reserved_vlans: { min: 3900, max: 3999 } },
         interfaces: {
             ...tested.interfaces,
-            ethernet: { "10g-12": { trunk_vlans: ["translated"], native_vlan: "isolated" } },
+            ethernet: { "sfp-12": { trunk_vlans: ["translated"], native_vlan: "isolated" } },
             lag: { hosts: { access_vlan: "isolated" }, uplink: { trunk_vlans: ["translated"], dhcp_trusted: true } },
         },
     } as unknown as Device;
@@ -284,7 +284,7 @@ test("Circuit rejects a private VLAN on a LAG and as a native VLAN, and ARP insp
         "switching.reserved_vlans: Raisecom ROS has no setting for them. It routes a port without reserved VLANs. Remove reserved_vlans.",
         "interfaces.lag.hosts with a private VLAN: Circuit tested private VLANs only on a port. Write the private VLAN on a port.",
         "interfaces.lag.uplink.dhcp_trusted with switching.arp_inspection: Circuit tested the trust of ARP inspection only on a port. Remove one of them.",
-        "interfaces.ethernet.10g-12.native_vlan with a private VLAN: Circuit did not test a private VLAN as a native VLAN. Write a VLAN that is not private.",
+        "interfaces.ethernet.sfp-12.native_vlan with a private VLAN: Circuit did not test a private VLAN as a native VLAN. Write a VLAN that is not private.",
     ]);
 });
 
@@ -299,13 +299,13 @@ test("Circuit rejects a trunk with two primary VLANs, and a private VLAN as a Qi
         switching: { ...tested.switching, vlans },
         interfaces: {
             ...tested.interfaces,
-            ethernet: { "10g-11": { trunk_vlans: ["primary", "second"] }, "10g-12": { qinq_vlan: "guest" } },
+            ethernet: { "sfp-11": { trunk_vlans: ["primary", "second"] }, "sfp-12": { qinq_vlan: "guest" } },
         },
     } as unknown as Device;
 
     expect(platform.unsupported(device)).toEqual([
-        "interfaces.ethernet.10g-11.trunk_vlans, 2 primary VLANs: Circuit tested a trunk with only one primary VLAN. Write only one.",
-        "interfaces.ethernet.10g-12.qinq_vlan with a private VLAN: Circuit does not build this on Raisecom ROS at this time. Write a VLAN that is not private.",
+        "interfaces.ethernet.sfp-11.trunk_vlans, 2 primary VLANs: Circuit tested a trunk with only one primary VLAN. Write only one.",
+        "interfaces.ethernet.sfp-12.qinq_vlan with a private VLAN: Circuit does not build this on Raisecom ROS at this time. Write a VLAN that is not private.",
     ]);
 });
 
@@ -320,20 +320,20 @@ test("Circuit rejects an ACL with a long name, with ports for ICMP, or together 
         interfaces: {
             ...tested.interfaces,
             ethernet: {
-                "10g-11": { in_lag: "uplink", ingress_acl: long, mac_limit: 10 },
-                "10g-12": { access_vlan: "translated", ingress_acl: long, ethertypes: ["ipv4"] },
+                "sfp-11": { in_lag: "uplink", ingress_acl: long, mac_limit: 10 },
+                "sfp-12": { access_vlan: "translated", ingress_acl: long, ethertypes: ["ipv4"] },
             },
             lag: { uplink: { trunk_vlans: ["translated"] } },
         },
     } as unknown as Device;
 
     expect(platform.unsupported(device)).toEqual([
-        "interfaces.ethernet.10g-11.mac_limit and ethertypes on a LAG member: Circuit tested them only on a port that is not in a LAG. Remove them.",
+        "interfaces.ethernet.sfp-11.mac_limit and ethertypes on a LAG member: Circuit tested them only on a port that is not in a LAG. Remove them.",
         `switching.acls.${long}: The name of an ACL on this platform has a maximum of 29 characters and no spaces, because Circuit adds -v4 or -v6 to it. Write a different name.`,
         `switching.acls.${long}[0].rate: An ACL on this platform only accepts or drops packets. Remove rate.`,
         `switching.acls.${long}[0].if, ports with protocol icmp: Only TCP and UDP have ports. Remove the ports, or write protocol tcp or udp.`,
-        "interfaces.ethernet.10g-11.ingress_acl on a LAG member: Circuit tested an ACL only on a port that is not in a LAG. Remove ingress_acl.",
-        "interfaces.ethernet.10g-12.ingress_acl with ethertypes: It is not known in which sequence the switch checks the two lists. Remove one of them.",
+        "interfaces.ethernet.sfp-11.ingress_acl on a LAG member: Circuit tested an ACL only on a port that is not in a LAG. Remove ingress_acl.",
+        "interfaces.ethernet.sfp-12.ingress_acl with ethertypes: It is not known in which sequence the switch checks the two lists. Remove one of them.",
     ]);
 });
 

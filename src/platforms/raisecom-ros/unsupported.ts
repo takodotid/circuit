@@ -76,7 +76,7 @@ export class RaisecomRosUnsupported {
 
             found.push(...RaisecomRosUnsupported.portStp(device, where, port));
             found.push(...RaisecomRosUnsupported.stormControl(where, port.storm_control));
-            found.push(...RaisecomRosUnsupported.rateLimit(where, port.rate_limit, RaisecomRosRender.portKbps(name)));
+            found.push(...RaisecomRosUnsupported.rateLimit(where, port.rate_limit, RaisecomRosRender.portKbps(device, name)));
         }
 
         for (const [name, lag] of Object.entries(device.interfaces?.lag ?? {})) {

@@ -29,7 +29,7 @@ function provider(platform: string, model: string, ports: [string, string], tpid
 }
 
 const routeros = Platforms.get("routeros");
-const ccr = (tpid?: Port["tpid"]) => provider("routeros", "CCR2216-1G-12XS-2XQ", ["25g-3", "25g-4"], tpid);
+const ccr = (tpid?: Port["tpid"]) => provider("routeros", "CCR2216-1G-12XS-2XQ", ["sfp-3", "sfp-4"], tpid);
 
 const sent = (desired: string, current: string) => routeros.plan(desired, current, options).steps.flatMap((step) => step.send);
 
@@ -83,14 +83,14 @@ add interface=hall-2 name=cust-1001 vlan-id=1001
 
 test("RouterOS accepts one TPID on all switched ports, and rejects the settings that are not tested on an 802.1ad bridge", () => {
     const mixed = ccr();
-    mixed.interfaces!.ethernet!["25g-5"] = { access_vlan: "servers", stp: false };
+    mixed.interfaces!.ethernet!["sfp-5"] = { access_vlan: "servers", stp: false };
     mixed.switching!.dhcp_snooping = true;
 
     expect(routeros.unsupported(mixed)).toEqual(
         expect.arrayContaining([
-            'interfaces.ethernet.25g-5 without tpid 0x88a8: RouterOS has one TPID for all switched ports and LAGs, the ether-type of its bridge, and interfaces.ethernet.25g-3 has 0x88a8. Write tpid: "0x88a8" here also.',
+            'interfaces.ethernet.sfp-5 without tpid 0x88a8: RouterOS has one TPID for all switched ports and LAGs, the ether-type of its bridge, and interfaces.ethernet.sfp-3 has 0x88a8. Write tpid: "0x88a8" here also.',
             "switching.dhcp_snooping: This was not tested on a bridge with tpid 0x88a8. Remove this key, or remove the tpid.",
-            "interfaces.ethernet.25g-5.stp false: This was not tested on a bridge with tpid 0x88a8. Remove this key, or remove the tpid.",
+            "interfaces.ethernet.sfp-5.stp false: This was not tested on a bridge with tpid 0x88a8. Remove this key, or remove the tpid.",
         ])
     );
 });
@@ -107,8 +107,8 @@ test("RouterOS rejects an inner VLAN interface with a MAC, and a VLAN with the n
 
     const own = ccr("0x8100");
     own.switching!.vlans = { lo: { id: 600 }, servers: { id: 100 } };
-    own.interfaces!.ethernet!["25g-3"] = { qinq_vlan: "lo" };
-    own.interfaces!.ethernet!["25g-4"] = { trunk_vlans: ["lo", "servers"] };
+    own.interfaces!.ethernet!["sfp-3"] = { qinq_vlan: "lo" };
+    own.interfaces!.ethernet!["sfp-4"] = { trunk_vlans: ["lo", "servers"] };
     own.interfaces!.vlan_interface!["cust-1001"]!.vlan = "lo";
     expect(routeros.unsupported(own)).toEqual([
         "switching.vlans.lo: The VLAN interface of its outer tag gets the name of the VLAN, and the loopback of RouterOS has that name. Rename one, or write a plain VLAN interface on lo.",
@@ -116,45 +116,45 @@ test("RouterOS rejects an inner VLAN interface with a MAC, and a VLAN with the n
 });
 
 test("Junos and FortiOS reject the TPID, VRP rejects it on a QinQ port, and all platforms other than RouterOS reject an inner VLAN", () => {
-    const junos = provider("junos", "QFX5100-48S-6Q", ["10g-1", "10g-2"]);
+    const junos = provider("junos", "QFX5100-48S-6Q", ["sfp-1", "sfp-2"]);
     expect(Platforms.get("junos").unsupported(junos)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-1.tpid 0x88a8: Junos 21.4 cannot set this on a QFX5100. Juniper gives it from 22.4R1. Remove it.",
+            "interfaces.ethernet.sfp-1.tpid 0x88a8: Junos 21.4 cannot set this on a QFX5100. Juniper gives it from 22.4R1. Remove it.",
             "interfaces.vlan_interface.cust-1001.inner_vlan_id: A QFX5100 does not route it. Juniper gives two tags with family inet to no QFX5000 switch. Remove it.",
         ])
     );
-    expect(Platforms.get("vrp").unsupported(provider("vrp", "CE6855-48S6Q-HI", ["10g-1", "10g-2"]))).toEqual(
+    expect(Platforms.get("vrp").unsupported(provider("vrp", "CE6855-48S6Q-HI", ["sfp-1", "sfp-2"]))).toEqual(
         expect.arrayContaining([
-            'interfaces.ethernet.10g-1.tpid on a QinQ port: The switch rejects a TPID there with "the type of the port is dot1q-tunnel". Remove tpid.',
+            'interfaces.ethernet.sfp-1.tpid on a QinQ port: The switch rejects a TPID there with "the type of the port is dot1q-tunnel". Remove tpid.',
             "interfaces.vlan_interface.cust-1001.inner_vlan_id: A VLAN interface on V200R005 cannot terminate an inner VLAN, and Circuit cannot write a sub-interface of a routed port at this time. Remove inner_vlan_id.",
         ])
     );
-    expect(Platforms.get("fortios").unsupported(provider("fortios", "FG-3700D", ["10g-1", "10g-2"]))).toEqual(
+    expect(Platforms.get("fortios").unsupported(provider("fortios", "FG-3700D", ["sfp-1", "sfp-2"]))).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-2.tpid: Circuit builds this only on RouterOS at this time. Remove it.",
+            "interfaces.ethernet.sfp-2.tpid: Circuit builds this only on RouterOS at this time. Remove it.",
             "interfaces.vlan_interface.cust-1001.inner_vlan_id: Circuit builds this only on RouterOS at this time. Remove it.",
         ])
     );
-    expect(Platforms.get("raisecom-ros").unsupported(provider("raisecom-ros", "RAX721-C-6C48", ["10g-1", "10g-2"]))).toEqual([
+    expect(Platforms.get("raisecom-ros").unsupported(provider("raisecom-ros", "RAX721-C-6C48", ["sfp-1", "sfp-2"]))).toEqual([
         "interfaces.vlan_interface.cust-1001.inner_vlan_id: A VLAN interface on this platform has only one VLAN ID. Remove inner_vlan_id.",
     ]);
-    expect(Platforms.get("junos").unsupported(provider("junos", "QFX5100-48S-6Q", ["10g-1", "10g-2"], "0x8100"))).not.toContainEqual(
-        expect.stringContaining("interfaces.ethernet.10g-1.tpid")
+    expect(Platforms.get("junos").unsupported(provider("junos", "QFX5100-48S-6Q", ["sfp-1", "sfp-2"], "0x8100"))).not.toContainEqual(
+        expect.stringContaining("interfaces.ethernet.sfp-1.tpid")
     );
 });
 
 test("validate accepts a TPID only on switched ports, and one VLAN interface for each inner VLAN", () => {
     const device = ccr();
-    device.interfaces!.ethernet!["25g-5"] = { addresses: ["192.0.2.9/30"], tpid: "0x88a8" };
-    device.interfaces!.ethernet!["25g-6"] = { in_lag: "uplink", tpid: "0x88a8" };
+    device.interfaces!.ethernet!["sfp-5"] = { addresses: ["192.0.2.9/30"], tpid: "0x88a8" };
+    device.interfaces!.ethernet!["sfp-6"] = { in_lag: "uplink", tpid: "0x88a8" };
     device.interfaces!.lag = { uplink: { trunk_vlans: ["servers"], tpid: "0x88a8" } };
     device.interfaces!.vlan_interface!.again = { vlan: "hall-2", inner_vlan_id: 1001 };
     device.interfaces!.vlan_interface!.huge = { vlan: "hall-2", inner_vlan_id: 4095 };
 
     expect(messages([device])).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.25g-5.tpid is on a port that has no VLAN. Write access_vlan, trunk_vlans, or qinq_vlan, or remove tpid.",
-            "interfaces.ethernet.25g-6.tpid is on a member of uplink. Write it on the LAG.",
+            "interfaces.ethernet.sfp-5.tpid is on a port that has no VLAN. Write access_vlan, trunk_vlans, or qinq_vlan, or remove tpid.",
+            "interfaces.ethernet.sfp-6.tpid is on a member of uplink. Write it on the LAG.",
             "interfaces.vlan_interface.again has inner VLAN 1001 of hall-2, and interfaces.vlan_interface.cust-1001 has the same. Remove one of them.",
             "interfaces.vlan_interface.huge.inner_vlan_id 4095 is not an integer from 1 to 4094.",
         ])
@@ -166,12 +166,12 @@ test("validate accepts only the same TPID at the two ends of a link", () => {
     const near = ccr();
     const far = ccr("0x8100");
     far.name = "sw-02";
-    near.interfaces!.ethernet!["25g-4"]!.link = { device: "sw-02", port: "25g-4" };
-    far.interfaces!.ethernet!["25g-4"]!.link = { device: "sw-01", port: "25g-4" };
-    near.interfaces!.ethernet!["25g-4"]!.description = "sw-02 sfp28-4";
-    far.interfaces!.ethernet!["25g-4"]!.description = "sw-01 sfp28-4";
+    near.interfaces!.ethernet!["sfp-4"]!.link = { device: "sw-02", port: "sfp-4" };
+    far.interfaces!.ethernet!["sfp-4"]!.link = { device: "sw-01", port: "sfp-4" };
+    near.interfaces!.ethernet!["sfp-4"]!.description = "sw-02 sfp28-4";
+    far.interfaces!.ethernet!["sfp-4"]!.description = "sw-01 sfp28-4";
 
     expect(messages([near, far])).toContain(
-        "interfaces.ethernet.25g-4.link: interfaces.ethernet.25g-4 has TPID 0x88a8, but sw-02 interfaces.ethernet.25g-4 has 0x8100. Write the same tpid at the two ends."
+        "interfaces.ethernet.sfp-4.link: interfaces.ethernet.sfp-4 has TPID 0x88a8, but sw-02 interfaces.ethernet.sfp-4 has 0x8100. Write the same tpid at the two ends."
     );
 });

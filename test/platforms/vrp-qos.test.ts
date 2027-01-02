@@ -51,7 +51,7 @@ function queued(qos: Qos | undefined, trust: readonly QosTrust[] = ["dscp", "pcp
         ...base,
         interfaces: {
             ...base.interfaces,
-            ethernet: { "10g-48": { access_vlan: "home", scheduler: qos ? "uplink" : undefined, qos_trust: trust } },
+            ethernet: { "sfp-48": { access_vlan: "home", scheduler: qos ? "uplink" : undefined, qos_trust: trust } },
         },
         qos,
     };
@@ -114,7 +114,7 @@ test("VRP sorts classes by PCP in a domain and puts them in queues, and the outp
         "qos.marking[1].then.class",
         "qos.marking[2].then.class",
         "qos.marking[3].then.class",
-        "interfaces.ethernet.10g-48.qos_trust",
+        "interfaces.ethernet.sfp-48.qos_trust",
     ]);
 });
 
