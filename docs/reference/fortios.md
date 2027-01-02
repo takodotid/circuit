@@ -43,6 +43,8 @@ The management VDOM contains only its interfaces, its static routes, and the rul
 
 Ports and LAGs route, and do not switch. Circuit rejects `access_vlan`, `native_vlan`, and spanning tree on this platform. For each VLAN interface, write its VLAN in the `trunk_vlans` of one port or LAG, and only one.
 
+The switch at the other end of a `link` can have a `native_vlan`, if no other port, LAG, or interface of that switch uses this VLAN. The tagged VLANs must be the same at the two ends.
+
 The name of an interface has a maximum of 15 characters.
 
 ### Bridges

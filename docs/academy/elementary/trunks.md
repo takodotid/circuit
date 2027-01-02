@@ -147,7 +147,7 @@ This is the most common trunk mistake: someone adds a new VLAN to the trunk at o
 Without `link`, Circuit cannot know which ports face each other, so it cannot check them. Write it on both ends of every cable between two of your devices. [Circuit Studio](/studio/#the-graph) draws your cables from the same links.
 
 ::: tip A native VLAN in Circuit
-`native_vlan` says which VLAN the untagged frames on a trunk go into: `{ trunk_vlans: ["guests", "home"], native_vlan: "mgmt" }`. `link` checks that both ends agree on it, as it does for the tagged VLANs.
+`native_vlan` says which VLAN the untagged frames on a trunk go into: `{ trunk_vlans: ["guests", "home"], native_vlan: "mgmt" }`. `link` checks that both ends agree on it, as it does for the tagged VLANs. A firewall that only routes, such as a FortiGate, has no native VLAN. Then the switch can have one that [goes nowhere else](/academy/practices/native-vlans).
 :::
 
 ## A trunk to the router

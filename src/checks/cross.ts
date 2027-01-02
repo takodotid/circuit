@@ -1,4 +1,5 @@
 import { X509Certificate } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { Address } from "../core/address";
 import type {
     Device,
@@ -15,11 +16,18 @@ import type {
 } from "../model";
 import { Derive } from "../core/derive";
 import { Utils } from "../core/utils";
+import { Platforms } from "../platforms";
 import { DeviceChecks } from "./device";
 import { Topology } from "../core/topology";
 import type { Holder } from "../core/topology";
 
-type Carrier = { where: string; settings: Routed & Switched & { mtu?: number } };
+type Carrier = {
+    device: Device;
+    kind: "ethernet" | "lag";
+    name: string;
+    where: string;
+    settings: Routed & Switched & { mtu?: number };
+};
 
 type TunnelEnd = { device: Device; where: string; kind: "gre" | "vxlan" | "ipsec"; tunnel: Gre | Vxlan | IpsecTunnel };
 
@@ -117,6 +125,46 @@ export class CrossChecks {
         return parts.length ? parts.join(" and ") : "no VLANs";
     }
 
+    private static vlanProblem(near: Carrier, away: Carrier): string | undefined {
+        const here = CrossChecks.carried(near.device, near.settings);
+        const there = CrossChecks.carried(away.device, away.settings);
+        if (isDeepStrictEqual(here, there) || CrossChecks.isAccessToRouted(near, away) || CrossChecks.isAccessToRouted(away, near))
+            return undefined;
+
+        const difference = `${near.where} has ${CrossChecks.describeCarried(here)}, but ${away.device.name} ${away.where} has ${CrossChecks.describeCarried(there)}.`;
+        const [trunk, other] = near.settings.native_vlan ? [near, away] : [away, near];
+        const vlan = trunk.settings.native_vlan;
+        const onlyNativeIsDifferent = isDeepStrictEqual({ ...here, native: undefined }, { ...there, native: undefined });
+        if (!vlan || !onlyNativeIsDifferent || CrossChecks.canHaveNativeVlan(other))
+            return `${difference} Write the same VLANs at the two ends.`;
+
+        if (CrossChecks.isDeadEnd(trunk.device, vlan)) return undefined;
+        return `${difference} ${other.device.name} cannot have a native VLAN there, thus it discards the untagged frames of VLAN ${here.native ?? there.native}. On ${trunk.device.name}, write a native_vlan that no other port, LAG, or interface uses, or remove native_vlan.`;
+    }
+
+    /** An access port and a port with an address send only untagged frames. */
+    private static isAccessToRouted({ settings: access }: Carrier, { device, settings: routed }: Carrier): boolean {
+        const isAccess = access.access_vlan !== undefined && !access.trunk_vlans && !access.native_vlan;
+        return isAccess && Boolean(routed.addresses?.length) && !CrossChecks.vlanNames(device, routed).size;
+    }
+
+    private static isDeadEnd(device: Device, vlan: string): boolean {
+        const interfaces = Object.values(device.interfaces ?? {}).flatMap((kind) => Object.values(kind ?? {})) as (Switched & {
+            vlan?: string;
+        })[];
+        const users = interfaces.filter((settings) =>
+            [settings.access_vlan, settings.native_vlan, settings.qinq_vlan, settings.vlan, ...(settings.trunk_vlans ?? [])].includes(vlan)
+        );
+        return users.length === 1 && !device.switching?.vlans?.[vlan]?.vpls;
+    }
+
+    private static canHaveNativeVlan({ device, kind, name, where, settings }: Carrier): boolean {
+        const changed = { ...settings, native_vlan: settings.native_vlan ?? settings.trunk_vlans?.[0] };
+        const interfaces = { ...device.interfaces, [kind]: { ...device.interfaces?.[kind], [name]: changed } };
+        const rejected = Platforms.find(device.platform)?.unsupported({ ...device, interfaces } as Device) ?? [];
+        return !rejected.some((field) => field.startsWith(`${where}.native_vlan`));
+    }
+
     private static vlanNames(device: Device, settings: Switched): Map<number, string> {
         const names = [settings.access_vlan, settings.native_vlan, ...(settings.trunk_vlans ?? [])].filter((name) => name !== undefined);
 
@@ -131,9 +179,9 @@ export class CrossChecks {
     private static carrierOf(device: Device, portName: string): Carrier {
         const port = device.interfaces!.ethernet![portName]!;
         const lag = port.in_lag ? device.interfaces?.lag?.[port.in_lag] : undefined;
-        if (port.in_lag && lag) return { where: `interfaces.lag.${port.in_lag}`, settings: lag };
+        if (port.in_lag && lag) return { device, kind: "lag", name: port.in_lag, where: `interfaces.lag.${port.in_lag}`, settings: lag };
 
-        return { where: `interfaces.ethernet.${portName}`, settings: port };
+        return { device, kind: "ethernet", name: portName, where: `interfaces.ethernet.${portName}`, settings: port };
     }
 
     private static plainAddresses(settings: Routed, family: string): string[] {
@@ -195,14 +243,9 @@ export class CrossChecks {
                     );
                 }
 
-                const here = CrossChecks.carried(device, near.settings);
-                const there = CrossChecks.carried(far, away.settings);
                 const qinq = near.settings.qinq_vlan || away.settings.qinq_vlan;
-                if (!qinq && JSON.stringify(here) !== JSON.stringify(there)) {
-                    report(
-                        `${near.where} has ${CrossChecks.describeCarried(here)}, but ${link.device} ${away.where} has ${CrossChecks.describeCarried(there)}. Write the same VLANs at the two ends.`
-                    );
-                }
+                const vlanProblem = qinq ? undefined : CrossChecks.vlanProblem(near, away);
+                if (vlanProblem) report(vlanProblem);
 
                 const tpid = near.settings.tpid ?? CrossChecks.TPID;
                 const farTpid = away.settings.tpid ?? CrossChecks.TPID;

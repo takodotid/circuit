@@ -84,7 +84,7 @@ If you want to use an experimental feature, add `--experimental` to the command.
 
 `circuit validate` also compares the devices with each other. It stops if two devices do not agree. It compares these items:
 
-- the two ends of a link: their VLANs, LAG, MTU, speed, and addresses
+- the two ends of a link: their VLANs, LAG, MTU, speed, and addresses. If one end cannot have a `native_vlan`, such as a FortiGate, the other end can have one that no other port, LAG, or interface of its device uses.
 - the addresses in each VRF, because two devices cannot have the same address
 - the two ends of a BGP session, a tunnel, a pseudowire, a targeted LDP session, or an OSPF virtual link
 - the VRRP groups on one segment
