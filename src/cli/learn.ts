@@ -2,7 +2,6 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { join } from "node:path";
 import { MODELS, portsOf, spell } from "../config/models";
-import type { ProjectModel } from "../config/models";
 import { ProjectModelList } from "../core/project-model-list";
 import type { Console } from "../model";
 import { DeviceHardware } from "../platforms/device-hardware";
@@ -104,7 +103,7 @@ export class Learn {
         line(
             "ports",
             Object.keys(spec.ports)
-                .map((kind) => Learn.ports(platform, model, spec, kind))
+                .map((kind) => Learn.ports(platform, model, kind))
                 .join(", ")
         );
         if (platform !== Learn.ROUTEROS) return;
@@ -112,12 +111,12 @@ export class Learn {
         line("serial console", spec.serial_console === false ? "no" : "yes");
     }
 
-    private static ports(platform: string, model: string, spec: ProjectModel, kind: string): string {
+    private static ports(platform: string, model: string, kind: string): string {
         const names = portsOf(platform, model)
             .filter((port) => port.startsWith(`${kind}-`))
             .map((port) => spell(platform, model, port));
         const range = names.length > 1 ? `${names[0]} to ${names.at(-1)}` : names[0];
-        return `${kind}: ${spec.ports[kind]} (${range})`;
+        return `${kind}: ${names.length} (${range})`;
     }
 
     private static async write(root: string, added: AddedModel): Promise<void> {

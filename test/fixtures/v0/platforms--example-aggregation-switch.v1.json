@@ -98,28 +98,28 @@
       ],
       "sampling": 4096,
       "interfaces": [
-        "10g-1",
+        "10g-0",
         "uplink"
       ]
     }
   },
   "interfaces": {
     "ethernet": {
-      "1g-1": {
+      "1g-0": {
         "description": "Out-of-band",
         "addresses": [
           "203.0.113.130/26"
         ]
       },
-      "40g-1": {
+      "40g-48": {
         "description": "Router",
         "in_lag": "uplink"
       },
-      "40g-2": {
+      "40g-49": {
         "description": "Router",
         "in_lag": "uplink"
       },
-      "10g-1": {
+      "10g-0": {
         "description": "Host",
         "access_vlan": "servers",
         "mtu": 9000,
@@ -136,7 +136,7 @@
         },
         "ingress_acl": "host-in"
       },
-      "10g-2": {
+      "10g-1": {
         "description": "Host on a 1G optic",
         "access_vlan": "servers",
         "speed": "1g",
@@ -148,7 +148,7 @@
           "arp"
         ]
       },
-      "10g-3": {
+      "10g-2": {
         "description": "Lab switch",
         "trunk_vlans": [
           "guests"
@@ -156,7 +156,7 @@
         "native_vlan": "native",
         "stp": false
       },
-      "10g-48": {
+      "10g-47": {
         "description": "Transit",
         "addresses": [
           "198.51.100.5/31",
@@ -401,7 +401,7 @@
             "loopback": {
               "passive": true
             },
-            "10g-48": {
+            "10g-47": {
               "network": "point-to-point"
             }
           }

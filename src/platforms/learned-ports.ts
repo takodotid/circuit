@@ -47,22 +47,18 @@ export class LearnedPorts {
 
                 const gap = ports.find((port, index) => port.position !== first.position + index);
                 if (gap) throw LearnedPorts.stop(`The ${name} ports of the device are not in sequence at ${gap.name}.`);
-                return { name, first, count: ports.length };
+                return { name, first, last: first.position + ports.length - 1 };
             });
 
         return {
-            ports: Object.fromEntries(classes.map(({ name, count }) => [name, count])),
-            spelling: Object.fromEntries(classes.map(({ name, first }) => [name, LearnedPorts.spelling(first)])),
+            ports: Object.fromEntries(
+                classes.map(({ name, first, last }) => [name, first.position === 1 ? last : { from: first.position, to: last }])
+            ),
+            spelling: Object.fromEntries(classes.map(({ name, first }) => [name, first.pattern])),
         };
     }
 
     private static speedName(megabits: number): string {
         return megabits >= LearnedPorts.GIGABIT ? `${megabits / LearnedPorts.GIGABIT}g` : `${megabits}m`;
-    }
-
-    private static spelling({ pattern, position }: FoundPort): string {
-        const offset = position - 1;
-        if (!offset) return pattern;
-        return pattern.replace("{n}", offset > 0 ? `{n+${offset}}` : `{n${offset}}`);
     }
 }

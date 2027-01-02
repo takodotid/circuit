@@ -61,13 +61,13 @@ test("Junos checks the sources of each family in strict mode, as the switch prin
         "delete interfaces irb unit 10 family inet rpf-check"
     );
 
-    const loose = checked("platforms--example-aggregation-switch", { ipv4: "loose" }, ["1g-1", "tunnel"]);
+    const loose = checked("platforms--example-aggregation-switch", { ipv4: "loose" }, ["1g-0", "tunnel"]);
     expect(junos.unsupported(loose)).toContain(
         "interfaces.vlan_interface.management.urpf.ipv4 loose: Juniper does not give this mode to the QFX5100. Write strict."
     );
     expect(junos.unsupported(checked("platforms--example-aggregation-switch", { ipv4: "strict" }))).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.1g-1.urpf: Circuit does not build uRPF on a management port. Remove it.",
+            "interfaces.ethernet.1g-0.urpf: Circuit does not build uRPF on a management port. Remove it.",
             "interfaces.gre.tunnel.urpf: Circuit does not build uRPF on a tunnel. Remove it.",
         ])
     );

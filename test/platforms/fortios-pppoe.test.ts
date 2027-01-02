@@ -6,7 +6,7 @@ const platform = new FortiOs();
 const options = { secrets: false, rollback: 10 };
 
 const INTERNET: PppoeClient = {
-    interface: "10g-1",
+    interface: "10g-5",
     description: "Hurricane Electric",
     user: "branch-1",
     password: { secret: "ISP_PASSWORD" },
@@ -27,8 +27,8 @@ function firewall(clients: Record<string, PppoeClient>, management = false): Dev
         interfaces: {
             ethernet: {
                 "1g-1": { description: "Out-of-band", addresses: ["192.0.2.4/24"] },
-                "10g-1": { description: "ONT" },
-                "10g-2": { description: "Office", addresses: ["198.51.100.1/24"] },
+                "10g-5": { description: "ONT" },
+                "10g-6": { description: "Office", addresses: ["198.51.100.1/24"] },
             },
             pppoe_client: clients,
         },
@@ -122,7 +122,7 @@ test("to disable IPv6 on a session, the plan changes only the entry, because the
 test("Circuit rejects each PPPoE setting that FortiOS cannot have", () => {
     const device = firewall(
         {
-            internet: { ...INTERNET, mtu: 1492, prefix_delegation: { interfaces: { "10g-2": "::1" } } },
+            internet: { ...INTERNET, mtu: 1492, prefix_delegation: { interfaces: { "10g-6": "::1" } } },
             "hurricane-electric": INTERNET,
             oob: { ...INTERNET, interface: "1g-1" },
         },

@@ -34,7 +34,7 @@ export default as64500.device({
     interfaces: {
         ethernet: {
             "1g-1": { description: "Management", addresses: [dc_1.addresses.tor_03] },
-            "10g-1": {
+            "10g-33": {
                 description: "edge-01 sfp28-8",
                 addresses: ["198.51.100.113/31", "2001:db8:100:4::2/64"],
                 link: { device: "edge-01", port: "25g-8" },

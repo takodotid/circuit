@@ -90,7 +90,7 @@ test("RouterOS removes a port from spanning tree as an edge port, and removes th
 
 test("Junos puts the guards on each port and VLAN, and writes the DHCP trust of all ports, as the switch prints them", () => {
     const junos = Platforms.get("junos");
-    const device = guarded("junos", "QFX5100-48S-6Q", "10g-37", "10g-38");
+    const device = guarded("junos", "QFX5100-48S-6Q", "10g-36", "10g-37");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
     const desired = junos.render(device);
 
@@ -160,35 +160,35 @@ test("Raisecom ROS sets root guard on the port, sets BPDU guard and DHCP snoopin
 });
 
 test("FortiOS rejects the guards", () => {
-    expect(Platforms.get("fortios").unsupported(guarded("fortios", "FG-3700D", "10g-1", "10g-2"))).toEqual(
+    expect(Platforms.get("fortios").unsupported(guarded("fortios", "FG-3700D", "10g-5", "10g-6"))).toEqual(
         expect.arrayContaining([
             "switching.dhcp_snooping: FortiOS routes all ports, and does not switch. Remove it.",
-            "interfaces.ethernet.10g-2.ra_trusted: FortiOS routes all ports, and does not switch. Remove it.",
+            "interfaces.ethernet.10g-6.ra_trusted: FortiOS routes all ports, and does not switch. Remove it.",
         ])
     );
 });
 
 test("validate shows the settings that each guard needs", () => {
-    const device = guarded("junos", "QFX5100-48S-6Q", "10g-37", "10g-38");
+    const device = guarded("junos", "QFX5100-48S-6Q", "10g-36", "10g-37");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
     device.switching = { vlans: device.switching!.vlans };
-    device.interfaces!.ethernet!["10g-37"] = { access_vlan: "servers", stp: { bpdu_guard: true } };
-    device.interfaces!.ethernet!["10g-39"] = { in_lag: "uplink", dhcp_trusted: true };
+    device.interfaces!.ethernet!["10g-36"] = { access_vlan: "servers", stp: { bpdu_guard: true } };
+    device.interfaces!.ethernet!["10g-38"] = { in_lag: "uplink", dhcp_trusted: true };
     device.interfaces!.lag = { uplink: { trunk_vlans: ["servers"] } };
 
     expect(messages(device)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-37.stp.bpdu_guard is only for a port that connects to hosts. Write edge: true in stp.",
-            "interfaces.ethernet.10g-37.stp has a guard, but the device does not run spanning tree. Write switching.stp.",
-            "interfaces.ethernet.10g-38.dhcp_trusted has no effect without DHCP snooping. Write dhcp_snooping: true in switching.",
-            "interfaces.ethernet.10g-38.ra_trusted has no effect without RA guard. Write ra_guard: true in switching.",
-            "interfaces.ethernet.10g-39.dhcp_trusted is on a member of uplink. Write it on the LAG.",
+            "interfaces.ethernet.10g-36.stp.bpdu_guard is only for a port that connects to hosts. Write edge: true in stp.",
+            "interfaces.ethernet.10g-36.stp has a guard, but the device does not run spanning tree. Write switching.stp.",
+            "interfaces.ethernet.10g-37.dhcp_trusted has no effect without DHCP snooping. Write dhcp_snooping: true in switching.",
+            "interfaces.ethernet.10g-37.ra_trusted has no effect without RA guard. Write ra_guard: true in switching.",
+            "interfaces.ethernet.10g-38.dhcp_trusted is on a member of uplink. Write it on the LAG.",
         ])
     );
 });
 
 test("ARP inspection runs on all VLANs on Junos, needs DHCP snooping, is experimental on Raisecom ROS, and is an error on RouterOS and FortiOS", () => {
-    const device = guarded("junos", "QFX5100-48S-6Q", "10g-37", "10g-38");
+    const device = guarded("junos", "QFX5100-48S-6Q", "10g-36", "10g-37");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
     device.switching!.arp_inspection = true;
     const desired = Platforms.get("junos").render(device);

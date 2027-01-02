@@ -139,7 +139,7 @@ export default as64500.device({
 | `connection`     | The `host` and the `user` that Circuit uses to log in. You can also write a `port`, and a `console` for a serial console.                                                             |
 | the other fields | `system`, `management`, `monitoring`, `interfaces`, `switching`, `services`, `routing`, `firewall`, and `qos`. To read the description of a field, point to the field in your editor. |
 
-- **The name of a port** is `<speed>-<position>`, such as `25g-1`. Circuit writes the name in the format of the vendor, such as `sfp28-1` on RouterOS or `10GE1/0/1` on VRP. If the model does not have the port, `circuit validate` shows an error.
+- **The name of a port** is `<speed>-<number>`, such as `25g-1`. The number is the number that the real device shows at the port. For example, the first 10G port of a QFX5100 is `10g-0`. Circuit writes the name in the format of the vendor, such as `sfp28-1` on RouterOS or `10GE1/0/1` on VRP. If the model does not have the port, `circuit validate` shows an error.
 - **A link has two ends.** Write `link` on the port at each end. Also write the device and the port of the other end in the `description`, such as `switch-01 10GE1/0/1`. If the description does not contain the other end, Circuit shows a warning, but does not change the description.
 
 The router also has BGP with one transit, a firewall, and NAT:
@@ -267,12 +267,12 @@ Circuit has the models on which it was tested. The page of each [platform](/refe
 
 A device then uses the name in `model`, such as `model: "RB760iGS"`. The editor completes its ports, and `circuit validate` checks them.
 
-| Field            | Function                                                                                                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ports`          | The number of ports in each class. The name of a class is usually a speed. With `"1g": 5`, the ports are `1g-1` to `1g-5`.                                                                       |
-| `spelling`       | The port name on the device. `{n}` is the position of the port. If the device counts from 0, write <code v-pre>{n-1}</code>. A class with one port can have a name without `{n}`, such as `dmz`. |
-| `switch_chip`    | The switch chip. On RouterOS, Circuit uses it to find the [functions of the hardware](/reference/routeros#switch-chips). If the model has no switch chip, do not write this field.               |
-| `serial_console` | Write `false` if the device has no serial console.                                                                                                                                               |
+| Field            | Function                                                                                                                                                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ports`          | The ports in each class, with the numbers that the real device shows. The name of a class is usually a speed. With `"1g": 5`, the ports are `1g-1` to `1g-5`. With `"10g": { from: 0, to: 47 }`, the ports are `10g-0` to `10g-47`. |
+| `spelling`       | The port name on the device. `{n}` is the number of the port. If the name on the device has a different number, write for example <code v-pre>{n-1}</code>. A class with one port can have a name without `{n}`, such as `dmz`.     |
+| `switch_chip`    | The switch chip. On RouterOS, Circuit uses it to find the [functions of the hardware](/reference/routeros#switch-chips). If the model has no switch chip, do not write this field.                                                  |
+| `serial_console` | Write `false` if the device has no serial console.                                                                                                                                                                                  |
 
 Before the first apply:
 

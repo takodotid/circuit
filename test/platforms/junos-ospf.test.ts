@@ -17,7 +17,7 @@ const designed: Ospf = {
     areas: {
         "0.0.0.0": {
             virtual_links: [{ transit_area_id: "0.0.0.1", router_id: "192.0.2.1" }],
-            interfaces: { "10g-48": { network: "non-broadcast", priority: 0, neighbors: ["198.51.100.4"] } },
+            interfaces: { "10g-47": { network: "non-broadcast", priority: 0, neighbors: ["198.51.100.4"] } },
         },
         "0.0.0.1": {
             ranges: [
@@ -58,9 +58,9 @@ test("ranges, priorities, link types, and a virtual link are experimental on Jun
     expect(junos.experimental!(device)).toEqual(
         expect.arrayContaining([
             "routing.ospf.areas.0.0.0.0.virtual_links",
-            "routing.ospf.areas.0.0.0.0.interfaces.10g-48.priority",
-            "routing.ospf.areas.0.0.0.0.interfaces.10g-48.network non-broadcast",
-            "routing.ospf.areas.0.0.0.0.interfaces.10g-48.neighbors",
+            "routing.ospf.areas.0.0.0.0.interfaces.10g-47.priority",
+            "routing.ospf.areas.0.0.0.0.interfaces.10g-47.network non-broadcast",
+            "routing.ospf.areas.0.0.0.0.interfaces.10g-47.neighbors",
             "routing.ospf.areas.0.0.0.1.ranges",
             "routing.ospf.areas.0.0.0.1.interfaces.management.priority",
             "routing.ospf.areas.0.0.0.1.interfaces.tunnel.network point-to-multipoint",
@@ -73,7 +73,7 @@ test("Junos deletes a virtual link by all its key words and a range by its prefi
         areas: {
             "0.0.0.0": {
                 virtual_links: [{ transit_area_id: "0.0.0.1", router_id: "192.0.2.2" }],
-                interfaces: { "10g-48": { network: "point-to-multipoint", neighbors: ["198.51.100.4"] } },
+                interfaces: { "10g-47": { network: "point-to-multipoint", neighbors: ["198.51.100.4"] } },
             },
             "0.0.0.1": {
                 ranges: [

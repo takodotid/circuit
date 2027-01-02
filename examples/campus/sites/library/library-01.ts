@@ -22,14 +22,14 @@ export default campus.device({
                 addresses: ["10.255.1.2/24", "2001:db8:10:ff01::2/64"],
                 qos_trust: ["dscp"],
             },
-            "1g-1": {
+            "1g-2": {
                 description: "field-01 ether2",
                 addresses: ["10.1.3.1/30"],
-                link: { device: "field-01", port: "1g-1" },
+                link: { device: "field-01", port: "1g-2" },
                 qos_trust: ["dscp"],
             },
             // #endregion trust
-            "1g-2": { description: "Library switch", trunk_vlans: ["reading-rooms", "archive", "guests"] },
+            "1g-3": { description: "Library switch", trunk_vlans: ["reading-rooms", "archive", "guests"] },
         },
         vlan_interface: {
             "reading-rooms": {
@@ -78,7 +78,7 @@ export default campus.device({
                         "reading-rooms": { passive: true },
                         archive: { passive: true },
                         guests: { passive: true },
-                        "1g-1": { network: "point-to-point" },
+                        "1g-2": { network: "point-to-point" },
                     },
                 },
             },

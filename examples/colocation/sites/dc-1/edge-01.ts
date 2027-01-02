@@ -63,13 +63,13 @@ export default as64500.device({
                 description: "tor-02 xe-0/0/47",
                 speed: "10g",
                 trunk_vlans: ["mgmt", "shared"],
-                link: { device: "tor-02", port: "10g-48" },
+                link: { device: "tor-02", port: "10g-47" },
             },
             "25g-8": {
                 description: "tor-03 Ethernet33",
                 speed: "10g",
                 addresses: ["198.51.100.112/31", "2001:db8:100:4::1/64"],
-                link: { device: "tor-03", port: "10g-1" },
+                link: { device: "tor-03", port: "10g-33" },
             },
             "25g-6": {
                 description: "Server of a small tenant",

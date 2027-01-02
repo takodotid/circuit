@@ -6,9 +6,9 @@ import { Fixtures } from "../fixtures";
 const platform = Platforms.get("junos");
 const aggregationSwitch = Fixtures.device("platforms--example-aggregation-switch");
 
-const MANAGEMENT_PORT = "1g-1";
-const SWITCHED_PORT = "10g-1";
-const SPARE_PORT = "10g-2";
+const MANAGEMENT_PORT = "1g-0";
+const SWITCHED_PORT = "10g-0";
+const SPARE_PORT = "10g-1";
 const SECURITY_KEY = "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29t netops@example";
 
 const OPERATOR = { role: "operator", password: { secret: "OPERATOR_PASSWORD" } } as const;
@@ -202,30 +202,30 @@ const GAPS: Readonly<Record<string, readonly [edit: (device: Device) => void, ke
         (device) => {
             device.switching!.vlans!.transport = { id: 2100 };
             device.interfaces!.ethernet![SPARE_PORT] = { qinq_vlan: "transport" };
-            device.interfaces!.ethernet!["10g-3"] = { access_vlan: "transport" };
-            device.interfaces!.ethernet!["10g-4"] = { trunk_vlans: ["servers"], native_vlan: "transport" };
+            device.interfaces!.ethernet!["10g-2"] = { access_vlan: "transport" };
+            device.interfaces!.ethernet!["10g-3"] = { trunk_vlans: ["servers"], native_vlan: "transport" };
         },
-        ["interfaces.ethernet.10g-3.access_vlan transport", "interfaces.ethernet.10g-4.native_vlan transport"],
+        ["interfaces.ethernet.10g-2.access_vlan transport", "interfaces.ethernet.10g-3.native_vlan transport"],
     ],
     "an ACL on a trunk with a QinQ VLAN": [
         (device) => {
             device.switching!.vlans!.transport = { id: 2100 };
             device.interfaces!.ethernet![SPARE_PORT] = { qinq_vlan: "transport" };
-            device.interfaces!.ethernet!["10g-3"] = { trunk_vlans: ["servers", "transport"], ingress_acl: "host-in" };
+            device.interfaces!.ethernet!["10g-2"] = { trunk_vlans: ["servers", "transport"], ingress_acl: "host-in" };
         },
-        ["interfaces.ethernet.10g-3.ingress_acl"],
+        ["interfaces.ethernet.10g-2.ingress_acl"],
     ],
     "a rate limit on a port with ethertypes or bound hosts": [
         (device) => {
             const rate_limit = { input: { cir: "10M", bc: 12_500 } } as const;
             device.interfaces!.ethernet![SPARE_PORT] = { access_vlan: "servers", ethertypes: ["ipv4"], rate_limit };
-            device.interfaces!.ethernet!["10g-3"] = {
+            device.interfaces!.ethernet!["10g-2"] = {
                 access_vlan: "servers",
                 bound_to: [{ mac: "00:00:5e:00:53:01", addresses: ["192.0.2.50"] }],
                 rate_limit,
             } as Port;
         },
-        [`interfaces.ethernet.${SPARE_PORT}.rate_limit.input`, "interfaces.ethernet.10g-3.rate_limit.input"],
+        [`interfaces.ethernet.${SPARE_PORT}.rate_limit.input`, "interfaces.ethernet.10g-2.rate_limit.input"],
     ],
     "a rate limit without a burst in an ACL rule": [
         (device) => (device.switching!.acls!["host-in"]![1]!.rate = "10M"),

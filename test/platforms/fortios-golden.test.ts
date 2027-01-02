@@ -94,7 +94,7 @@ describe("the FortiOS devices of Circuit 0.x", () => {
 });
 
 test("a path of Circuit 0.x changes to its v1 path", () => {
-    expect(v1Path("ports.10g-1.speed 40g")).toBe("interfaces.ethernet.10g-1.speed 40g");
+    expect(v1Path("ports.10g-5.speed 40g")).toBe("interfaces.ethernet.10g-5.speed 40g");
     expect(v1Path("system.ip.syn_cookies")).toBe("system.ip_stack.syn_cookies");
     expect(v1Path("routing.static 0.0.0.0/0.bfd")).toBe("routing.static_routes 0.0.0.0/0.bfd");
     expect(v1Path("routing.router_id")).toBe("routing.router_id");

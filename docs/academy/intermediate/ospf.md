@@ -201,10 +201,10 @@ routing: {
                 virtual_links: [{ transit_area_id: "0.0.0.2", router_id: "10.255.0.4" }],
                 interfaces: {},
             },
-            "0.0.0.2": { interfaces: { "1g-1": { network: "point-to-point" } } },
+            "0.0.0.2": { interfaces: { "1g-2": { network: "point-to-point" } } },
             "0.0.0.3": {
                 ranges: [{ prefix: "10.4.0.0/16", advertise: true, cost: 50 }],
-                interfaces: { "1g-2": { passive: true } },
+                interfaces: { "1g-3": { passive: true } },
             },
         },
     },

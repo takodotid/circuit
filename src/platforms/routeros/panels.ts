@@ -41,8 +41,8 @@ export const panels: Record<string, PanelSpec> = {
             sockets: [
                 { speed: "10g", label: "SFP+", from: 1, to: 1, cage: "sfp", x: 35.9, w: 16.2, h: 11, step: 0, rows: [3.3] },
                 { speed: "2.5g", label: "2.5G", from: 1, to: 1, cage: "rj45", x: 72.7, w: 14.3, h: 12.8, step: 0, rows: [0.6] },
-                { speed: "1g", label: "{n+1}", from: 1, to: 3, cage: "rj45", x: 88.7, w: 14.3, h: 12.8, step: 16, rows: [0.6] },
-                { speed: "1g", label: "{n+1}", from: 4, to: 7, cage: "rj45", x: 139.1, w: 14.3, h: 12.8, step: 16, rows: [0.6] },
+                { speed: "1g", label: "{n}", from: 2, to: 4, cage: "rj45", x: 88.7, w: 14.3, h: 12.8, step: 16, rows: [0.6] },
+                { speed: "1g", label: "{n}", from: 5, to: 8, cage: "rj45", x: 139.1, w: 14.3, h: 12.8, step: 16, rows: [0.6] },
             ],
             parts: [
                 { kind: "plate", x: 13.5, y: 0, w: 193.3, h: 18 },

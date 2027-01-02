@@ -6,8 +6,8 @@ export const models = {
         switch_chip: "98DX8525",
     },
     "RB5009UG+S+": {
-        ports: { "10g": 1, "2.5g": 1, "1g": 7 },
-        spelling: { "10g": "sfp-sfpplus{n}", "2.5g": "ether{n}", "1g": "ether{n+1}" },
+        ports: { "10g": 1, "2.5g": 1, "1g": { from: 2, to: 8 } },
+        spelling: { "10g": "sfp-sfpplus{n}", "2.5g": "ether{n}", "1g": "ether{n}" },
         serial_console: false,
         switch_chip: "88E6393X",
     },

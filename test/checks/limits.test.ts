@@ -82,5 +82,5 @@ test("the ports of an RB5009 have the names that RouterOS prints", () => {
         "ether7",
         "ether8",
     ]);
-    expect(ports.slice(0, 3)).toEqual(["10g-1", "2.5g-1", "1g-1"]);
+    expect(ports.slice(0, 3)).toEqual(["10g-1", "2.5g-1", "1g-2"]);
 });

@@ -37,7 +37,7 @@ const sent = (platform: string, desired: string, current: string) =>
 const messages = (device: Device) => Checks.run([device], undefined, { experimental: true }).map((finding) => finding.message);
 
 test("Junos writes the type of each secondary VLAN, and writes the names of the secondary VLANs in the primary VLAN", () => {
-    const device = shared("junos", "QFX5100-48S-6Q", "10g-33", "10g-34", "10g-35");
+    const device = shared("junos", "QFX5100-48S-6Q", "10g-32", "10g-33", "10g-34");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
     const desired = Platforms.get("junos").render(device);
 
@@ -84,7 +84,7 @@ test("FortiOS rejects private VLANs, VRP rejects a trunk with one, and Raisecom 
     for (const [platform, model, refusal] of [
         ["fortios", "FG-3700D", ": FortiOS routes all ports, and does not switch. Remove it."],
     ] as const) {
-        const device = shared(platform, model, "10g-1", "10g-2", "10g-3");
+        const device = shared(platform, model, "10g-5", "10g-6", "10g-7");
         expect(Platforms.get(platform).unsupported(device)).toContain(`switching.vlans.shared-isolated.private_vlan${refusal}`);
     }
 
@@ -94,18 +94,18 @@ test("FortiOS rejects private VLANs, VRP rejects a trunk with one, and Raisecom 
 });
 
 test("validate accepts a secondary VLAN only on access ports and in a primary VLAN with a maximum of one isolated VLAN", () => {
-    const device = shared("junos", "QFX5100-48S-6Q", "10g-33", "10g-34", "10g-35");
+    const device = shared("junos", "QFX5100-48S-6Q", "10g-32", "10g-33", "10g-34");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
     device.switching!.vlans!.more = { id: 503, private_vlan: { primary: "shared", type: "isolated" } };
     device.switching!.vlans!.nested = { id: 504, private_vlan: { primary: "elemech", type: "community" } };
-    device.interfaces!.ethernet!["10g-35"] = { trunk_vlans: ["shared", "elemech"] };
+    device.interfaces!.ethernet!["10g-34"] = { trunk_vlans: ["shared", "elemech"] };
     device.interfaces!.vlan_interface = { gateway: { vlan: "shared-isolated", addresses: ["198.51.100.1/24"] } };
 
     expect(messages(device)).toEqual(
         expect.arrayContaining([
             "switching.vlans.more.private_vlan: shared-isolated is also an isolated VLAN of shared. A primary VLAN can have only one. Remove one of them.",
             "switching.vlans.nested.private_vlan.primary elemech is also a secondary VLAN. Write its primary VLAN.",
-            "interfaces.ethernet.10g-35 is a trunk with elemech, which is a secondary VLAN. Write its primary VLAN shared.",
+            "interfaces.ethernet.10g-34 is a trunk with elemech, which is a secondary VLAN. Write its primary VLAN shared.",
             "interfaces.vlan_interface.gateway is on shared-isolated, which is a secondary VLAN. Write its primary VLAN shared.",
         ])
     );

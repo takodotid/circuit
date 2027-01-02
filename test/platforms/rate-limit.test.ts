@@ -143,7 +143,7 @@ test("VRP rejects `per_prefix`, because the CE6855 has no rate for each address"
 
 test("Junos polices the input of a switched port, with the numbers that the switch prints", () => {
     const sample = device("junos", "QFX5100-48S-6Q", {
-        ethernet: { "10g-3": { access_vlan: "hosts", rate_limit: { input: { cir: "1500M", bc: 250_000 } } } },
+        ethernet: { "10g-2": { access_vlan: "hosts", rate_limit: { input: { cir: "1500M", bc: 250_000 } } } },
     });
 
     expect(rateLimits(Platforms.get("junos").unsupported(sample))).toEqual([]);
@@ -165,8 +165,8 @@ test("Junos rejects a rate without the burst for its policer, and the limits tha
         "QFX5100-48S-6Q",
         {
             ethernet: {
-                "10g-3": { access_vlan: "hosts", ingress_acl: "edge", rate_limit: { input: "200M", output: { cir: "200M", bc: 250_000 } } },
-                "10g-4": { addresses: ["192.0.2.1/30"], rate_limit: { input: { cir: "200M", bc: 250_000 } } },
+                "10g-2": { access_vlan: "hosts", ingress_acl: "edge", rate_limit: { input: "200M", output: { cir: "200M", bc: 250_000 } } },
+                "10g-3": { addresses: ["192.0.2.1/30"], rate_limit: { input: { cir: "200M", bc: 250_000 } } },
             },
             vlan_interface: { hosts: { vlan: "hosts", addresses: ["198.51.100.1/30"], rate_limit: { output: "200M" } } },
         },
@@ -174,10 +174,10 @@ test("Junos rejects a rate without the burst for its policer, and the limits tha
     );
 
     expect(rateLimits(Platforms.get("junos").unsupported(sample))).toEqual([
-        "interfaces.ethernet.10g-3.rate_limit.input: The port also has ingress_acl, and Junos accepts one filter on a port. Write only one of them.",
-        'interfaces.ethernet.10g-3.rate_limit.input: The limit has no bc, and a Junos policer needs a burst. Write { cir: "200M", bc: 250000 }, which is 10 ms at the rate, or use a different burst.',
-        "interfaces.ethernet.10g-3.rate_limit.output: On a QFX5100, Junos ignores the shaping-rate of a port. Limit the traffic on its input port, or on the device at the other end.",
-        "interfaces.ethernet.10g-4.rate_limit.input: The port or LAG switches no VLAN, and Circuit does not build this there at this time. Remove it.",
+        "interfaces.ethernet.10g-2.rate_limit.input: The port also has ingress_acl, and Junos accepts one filter on a port. Write only one of them.",
+        'interfaces.ethernet.10g-2.rate_limit.input: The limit has no bc, and a Junos policer needs a burst. Write { cir: "200M", bc: 250000 }, which is 10 ms at the rate, or use a different burst.',
+        "interfaces.ethernet.10g-2.rate_limit.output: On a QFX5100, Junos ignores the shaping-rate of a port. Limit the traffic on its input port, or on the device at the other end.",
+        "interfaces.ethernet.10g-3.rate_limit.input: The port or LAG switches no VLAN, and Circuit does not build this there at this time. Remove it.",
         "interfaces.vlan_interface.hosts.rate_limit.output: On a QFX5100, Junos ignores the shaping-rate of a port. Limit the traffic on its input port, or on the device at the other end.",
         'switching.acls.edge[0].rate: The limit has no bc, and a Junos policer needs a burst. Write { cir: "1G", bc: 1250000 }, which is 10 ms at the rate, or use a different burst.',
     ]);
@@ -185,7 +185,7 @@ test("Junos rejects a rate without the burst for its policer, and the limits tha
 
 test("FortiOS shapes each interface with shared shapers and four shaping policies, as a FG-3700D printed them", () => {
     const sample = device("fortios", "FG-3700D", {
-        ethernet: { "10g-28": { addresses: ["192.0.2.1/30"], rate_limit: { input: "200M", output: "1500M" } } },
+        ethernet: { "10g-32": { addresses: ["192.0.2.1/30"], rate_limit: { input: "200M", output: "1500M" } } },
     });
 
     expect(rateLimits(Platforms.get("fortios").unsupported(sample))).toEqual([]);
@@ -257,7 +257,7 @@ end
     next
 end
 `;
-    const without = fortios.render({ ...sample, interfaces: { ethernet: { "10g-28": { addresses: ["192.0.2.1/30"] } } } } as Device);
+    const without = fortios.render({ ...sample, interfaces: { ethernet: { "10g-32": { addresses: ["192.0.2.1/30"] } } } } as Device);
     const removals = fortios
         .plan(without, without.replace(sections(without), printed + factory), options)
         .steps.flatMap((step) => step.send);
@@ -273,12 +273,12 @@ end
 
 test("FortiOS rejects a burst, and a rate that is not an integer in kbit/s", () => {
     const sample = device("fortios", "FG-3700D", {
-        ethernet: { "10g-28": { addresses: ["192.0.2.1/30"], rate_limit: { input: { cir: "200M", bc: 250_000 }, output: "1.5k" } } },
+        ethernet: { "10g-32": { addresses: ["192.0.2.1/30"], rate_limit: { input: { cir: "200M", bc: 250_000 }, output: "1.5k" } } },
     });
 
     expect(rateLimits(Platforms.get("fortios").unsupported(sample))).toEqual([
-        "interfaces.ethernet.10g-28.rate_limit.input.bc: The shaper of a FortiGate has no burst setting. Write only the rate.",
-        "interfaces.ethernet.10g-28.rate_limit.output: FortiOS accepts only an integer rate in kbit/s. Write a different rate.",
+        "interfaces.ethernet.10g-32.rate_limit.input.bc: The shaper of a FortiGate has no burst setting. Write only the rate.",
+        "interfaces.ethernet.10g-32.rate_limit.output: FortiOS accepts only an integer rate in kbit/s. Write a different rate.",
     ]);
 });
 

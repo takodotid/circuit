@@ -16,13 +16,13 @@ const router: Device = {
     switching: { vlans: { lan: { id: 77 } } },
     interfaces: {
         ethernet: {
-            "1g-1": {
+            "1g-2": {
                 description: "Uplink",
                 dhcp_client: { default_routes: [{ routing_table: "wan1", distance: 1 }, { distance: 200 }] },
                 shaping: { algorithm: "cake", mbps: 90 },
             },
-            "1g-3": { access_vlan: "lan" },
             "1g-4": { access_vlan: "lan" },
+            "1g-5": { access_vlan: "lan" },
         },
         vlan_interface: { lan: { vlan: "lan", addresses: ["192.168.77.1/24", "2001:db8:1::1/64"], ipv6_ra: true } },
         loopback: { public: { addresses: ["203.0.113.81/32"] } },
@@ -127,7 +127,7 @@ test("The plan changes a manual DHCP client and does not remove it, because the 
 test("An empty list of default routes adds no default routes", () => {
     const none: Device = {
         ...router,
-        interfaces: { ...router.interfaces, ethernet: { ...router.interfaces?.ethernet, "1g-1": { dhcp_client: { default_routes: [] } } } },
+        interfaces: { ...router.interfaces, ethernet: { ...router.interfaces?.ethernet, "1g-2": { dhcp_client: { default_routes: [] } } } },
     };
     expect(adapter.render(none)).toContain("add add-default-route=no interface=ether2 name=ether2 use-peer-dns=no use-peer-ntp=no");
 });
@@ -135,8 +135,8 @@ test("An empty list of default routes adds no default routes", () => {
 test("A platform that cannot build a new field rejects it with its name", () => {
     expect(Derive.unbuilt(router)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.1g-1.dhcp_client: Circuit does not have this for this platform. Remove it.",
-            "interfaces.ethernet.1g-1.shaping: Circuit does not have this for this platform. Remove it.",
+            "interfaces.ethernet.1g-2.dhcp_client: Circuit does not have this for this platform. Remove it.",
+            "interfaces.ethernet.1g-2.shaping: Circuit does not have this for this platform. Remove it.",
             "interfaces.lag.lag1.mac: Circuit does not have this for this platform. Remove it.",
             "interfaces.wireguard.wg1.routing_table: Circuit does not have this for this platform. Remove it.",
             "services.upnp: Circuit does not have this for this platform. Remove it.",

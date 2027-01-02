@@ -35,8 +35,8 @@ const firewall: Device = {
     management: { allow: ["192.0.2.0/24"], ssh: {} },
     interfaces: {
         ethernet: {
-            "10g-1": { description: "Upstream", addresses: ["203.0.113.2/30"] },
-            "10g-2": { description: "Office", addresses: ["198.51.100.1/26"] },
+            "10g-5": { description: "Upstream", addresses: ["203.0.113.2/30"] },
+            "10g-6": { description: "Office", addresses: ["198.51.100.1/26"] },
         },
     },
     services: { ipsec_remote_access: { laptops: access } },

@@ -36,6 +36,12 @@ export const as64500 = circuit({
                 serial_console: false,
             },
         },
+        junos: {
+            "QFX5200-32C": {
+                ports: { "100g": { from: 0, to: 31 } },
+                spelling: { "100g": "et-0/0/{n}" },
+            },
+        },
     },
     // #endregion models
     checks: {
