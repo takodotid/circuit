@@ -191,6 +191,58 @@ describe("a project with the port names of Circuit 1.14", () => {
     });
 });
 
+describe("a project that imports a file from the folder around it", () => {
+    const sharing = (
+        library: Readonly<Record<string, string>>,
+        specifier = "../../../lib/labels",
+        ethernet = '"10g-1": { description: label }'
+    ) => {
+        const folder = newFolder({
+            ...library,
+            "shop/circuit.ts": FILES["circuit.ts"],
+            "shop/sites/site-a/sw-01.ts": `import { label } from "${specifier}";\n${device("sw-01", "vrp", "CE6855-48S6Q-HI", `            ${ethernet},`)}`,
+        });
+        return join(folder, "shop");
+    };
+    const LABELS = { "lib/labels.ts": 'import { company } from "./names/company";\nexport const label = `Server of ${company}`;\n' };
+    const COMPANY = { "lib/names/company.ts": 'export const company = "Aluxis";\n' };
+
+    test("`circuit renumber` and `circuit validate` read the file and its imports", async () => {
+        const root = sharing({ ...LABELS, ...COMPANY });
+
+        const stopped = await circuit(root, ["validate"]);
+        expect(stopped.exitCode).toBe(1);
+        expect(stopped.output).toContain("add `--confirm`");
+
+        expect((await circuit(root, ["renumber", "--confirm"])).exitCode).toBe(0);
+        expect(textOf(root, "sw-01")).toContain('"sfp-1": { description: label }');
+        expect((await circuit(root, ["validate"])).exitCode).toBe(0);
+    });
+
+    test("the import can have an extension, and a package can be in the folder around the project", async () => {
+        const root = sharing(
+            {
+                "lib/labels.ts": 'import { company } from "company";\nexport const label = `Server of ${company}`;\n',
+                "node_modules/company/package.json": '{ "name": "company", "main": "index.js" }\n',
+                "node_modules/company/index.js": 'export const company = "Aluxis";\n',
+            },
+            "../../../lib/labels.ts"
+        );
+        expect((await circuit(root, ["renumber", "--confirm"])).exitCode).toBe(0);
+    });
+
+    test("a file without an import that Circuit can find shows how to change the names manually", async () => {
+        const root = sharing({ ...LABELS, ...COMPANY }, "../../../lib/missing");
+        const { output, exitCode } = await circuit(root, ["renumber", "--confirm"]);
+
+        expect(exitCode).toBe(1);
+        expect(output).toContain("Cannot find module");
+        expect(output).toContain("Circuit reads a copy of the project");
+        expect(output).toContain("write 1.15 in .circuit/port-numbers");
+        expect(output).not.toContain("circuit-ports-");
+    });
+});
+
 describe("a project without an old port name", () => {
     const withoutRecord = (ethernet: string, model = "CE6855-48S6Q-HI", platform = "vrp") =>
         newFolder({ "circuit.ts": FILES["circuit.ts"], "sites/site-a/sw-01.ts": device("sw-01", platform, model, ethernet) });
