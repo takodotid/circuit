@@ -27,7 +27,7 @@ const device: Device = {
 };
 const withVdoms: Device = {
     ...device,
-    system: { ...device.system, vdoms: { management: { name: "mgmt", interfaces: ["1g-1"] } } },
+    system: { ...device.system, vdoms: { management: { name: "mgmt", interfaces: ["mgmt-1"] } } },
 };
 
 let answers: Record<string, string> = {};

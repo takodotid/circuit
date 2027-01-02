@@ -102,7 +102,7 @@ A busy router can't afford to look at every packet, so it usually <Term means="L
 
 ```ts
 // In monitoring: one packet in 1,000 on the two ports to the outside, as IPFIX records to the collector.
-flow_export: { protocol: "ipfix", collectors: [{ address: "10.0.0.20" }], sampling: 1000, interfaces: ["25g-1", "25g-2"] },
+flow_export: { protocol: "ipfix", collectors: [{ address: "10.0.0.20" }], sampling: 1000, interfaces: ["sfp-1", "sfp-2"] },
 ```
 
 The switch runs VRP, which exports sFlow and samples one packet in 4,096 at most:

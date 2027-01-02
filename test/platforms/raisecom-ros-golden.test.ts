@@ -95,9 +95,9 @@ test("Circuit rejects a v1 field that Circuit 0.x did not have, and uses v1 path
     expect(unsupported({ firewall: { address_sets: { admins: ["192.0.2.0/24"] } } })).toEqual([]);
     expect(unsupported({ firewall: { filter: { input: { default_action: "drop" } } } })).toEqual(["firewall"]);
 
-    const ports = { ...device.interfaces?.ethernet, "10g-1": { ingress_acl: "guests" } };
+    const ports = { ...device.interfaces?.ethernet, "sfp-1": { ingress_acl: "guests" } };
     expect(unsupported({ interfaces: { ...device.interfaces, ethernet: ports } })).toEqual([
-        "interfaces.ethernet.10g-1.ingress_acl on a port that does not switch: Circuit tested an ACL only on switched ports. Remove ingress_acl.",
+        "interfaces.ethernet.sfp-1.ingress_acl on a port that does not switch: Circuit tested an ACL only on switched ports. Remove ingress_acl.",
     ]);
 });
 

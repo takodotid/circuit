@@ -184,7 +184,7 @@ test("FortiOS sends IPv6 through a second phase 2 when the tunnel has an IPv6 ad
 function withCertificates(ipsec: Record<string, Ipsec>, vdoms = false): Device {
     const device = withTunnels("platforms--example-firewall", ipsec);
     const certificates = { ...device.system?.certificates, "branch-ca": { certificate_file: "platforms--example-firewall.web.pem" } };
-    const management = vdoms ? { vdoms: { management: { name: "mgmt", interfaces: ["1g-1"] } } } : {};
+    const management = vdoms ? { vdoms: { management: { name: "mgmt", interfaces: ["mgmt-1"] } } } : {};
     return { ...device, system: { ...device.system, certificates, ...management } };
 }
 
@@ -274,7 +274,7 @@ test("FortiOS rejects an identity from the alternative names of a certificate, a
 
 test("in multi-VDOM mode, phase 1 in root makes the tunnel interface before the global steps configure it", () => {
     const device = withTunnels("platforms--example-firewall", {});
-    const vdoms = { ...device, system: { ...device.system, vdoms: { management: { name: "mgmt", interfaces: ["1g-1"] } } } };
+    const vdoms = { ...device, system: { ...device.system, vdoms: { management: { name: "mgmt", interfaces: ["mgmt-1"] } } } };
     const current = fortios.render(vdoms);
     const desired = fortios.render({ ...vdoms, interfaces: { ...vdoms.interfaces, ipsec: { "ipsec-branch-1": TUNNEL } } });
 

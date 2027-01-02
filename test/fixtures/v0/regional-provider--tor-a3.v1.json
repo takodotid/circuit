@@ -57,7 +57,7 @@
   },
   "interfaces": {
     "ethernet": {
-      "25g-1": {
+      "sfp-25": {
         "storm_control": {
           "broadcast": {
             "pps": 2000
@@ -66,7 +66,7 @@
         "description": "globex web 2",
         "access_vlan": "globex"
       },
-      "25g-2": {
+      "sfp-26": {
         "storm_control": {
           "broadcast": {
             "pps": 2000
@@ -75,7 +75,7 @@
         "description": "vandelay backup",
         "access_vlan": "vandelay"
       },
-      "25g-3": {
+      "sfp-27": {
         "storm_control": {
           "broadcast": {
             "pps": 2000
@@ -87,7 +87,7 @@
           "soylent-private"
         ]
       },
-      "25g-4": {
+      "sfp-28": {
         "storm_control": {
           "broadcast": {
             "pps": 2000
@@ -99,7 +99,7 @@
           "soylent-private"
         ]
       },
-      "25g-5": {
+      "sfp-29": {
         "storm_control": {
           "broadcast": {
             "pps": 2000
@@ -108,35 +108,35 @@
         "description": "cyberdyne router",
         "access_vlan": "cyberdyne"
       },
-      "10g-21": {
+      "sfp-21": {
         "description": "core-a2, first cable",
         "link": {
           "device": "core-a2",
-          "port": "10g-47"
+          "port": "sfp-47"
         },
         "in_lag": "core-a2"
       },
-      "10g-22": {
+      "sfp-22": {
         "description": "core-a2, second cable",
         "link": {
           "device": "core-a2",
-          "port": "10g-48"
+          "port": "sfp-48"
         },
         "in_lag": "core-a2"
       },
-      "10g-23": {
+      "sfp-23": {
         "description": "core-a1, first cable",
         "link": {
           "device": "core-a1",
-          "port": "10g-47"
+          "port": "sfp-47"
         },
         "in_lag": "core-a1"
       },
-      "10g-24": {
+      "sfp-24": {
         "description": "core-a1, second cable",
         "link": {
           "device": "core-a1",
-          "port": "10g-48"
+          "port": "sfp-48"
         },
         "in_lag": "core-a1"
       }

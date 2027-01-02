@@ -18,18 +18,18 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "2.5g-1": { description: "ONT" },
-            "1g-2": { description: "Office", addresses: ["192.168.10.1/24"], ipv6_ra: true },
+            "rj45-1": { description: "ONT" },
+            "rj45-2": { description: "Office", addresses: ["192.168.10.1/24"], ipv6_ra: true },
         },
         pppoe_client: {
             internet: {
-                interface: "2.5g-1",
+                interface: "rj45-1",
                 description: "bng-01",
                 user: "office-1",
                 password: secret("CPE_01_PPPOE_PASSWORD"),
                 service_name: "as64500",
                 mtu: 1492,
-                prefix_delegation: { prefix: "2001:db8:100:4100::/56", interfaces: { "1g-2": "::1" } },
+                prefix_delegation: { prefix: "2001:db8:100:4100::/56", interfaces: { "rj45-2": "::1" } },
                 slaac: true,
             },
         },
@@ -45,7 +45,7 @@ export default as64500.device({
         dns_server: true,
         dhcp_server: {
             office: {
-                interface: "1g-2",
+                interface: "rj45-2",
                 network: "192.168.10.0/24",
                 gateway: "192.168.10.1",
                 dns: ["192.168.10.1"],
@@ -69,7 +69,7 @@ export default as64500.device({
                     { description: "Management", if: { src: "192.168.10.0/24" }, then: "accept" },
                     {
                         description: "DNS from the office",
-                        if: { in_interface: "1g-2", protocol: "udp", dst_port: presets.ports.dns },
+                        if: { in_interface: "rj45-2", protocol: "udp", dst_port: presets.ports.dns },
                         then: "accept",
                     },
                 ],
@@ -78,7 +78,11 @@ export default as64500.device({
                 default_action: "drop",
                 rules: [
                     { description: "Replies", if: { connection_state: ["established", "related"] }, then: "accept", fast_path: true },
-                    { description: "The office to the internet", if: { in_interface: "1g-2", out_interface: "internet" }, then: "accept" },
+                    {
+                        description: "The office to the internet",
+                        if: { in_interface: "rj45-2", out_interface: "internet" },
+                        then: "accept",
+                    },
                 ],
             },
         },

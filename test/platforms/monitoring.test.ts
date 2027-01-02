@@ -316,7 +316,7 @@ test("VRP exports NetFlow v9 of the two families from the ports in the config, a
         protocol: "netflow-v9",
         collectors: [{ address: "192.0.2.30" }, { address: "192.0.2.31", port: 9995 }],
         sampling: 4096,
-        interfaces: ["10g-1"],
+        interfaces: ["sfp-1"],
         active_timeout: 600,
         idle_timeout: 60,
     };

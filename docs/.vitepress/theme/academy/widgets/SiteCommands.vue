@@ -40,10 +40,10 @@ const steps: Step[] = [
     },
     {
         title: "Later: a port for a printer",
-        text: "A new printer goes on port 10g-5. You add one line to switch.ts, validate, and diff shows the plan: the port stops being shut down and joins VLAN 20.",
+        text: "A new printer goes on port sfp-5. You add one line to switch.ts, validate, and diff shows the plan: the port stops being shut down and joins VLAN 20.",
         lang: "shell",
         code: [
-            '# switch.ts: "10g-5": { description: "Printer", access_vlan: "home", stp: { edge: true } },',
+            '# switch.ts: "sfp-5": { description: "Printer", access_vlan: "home", stp: { edge: true } },',
             "$ circuit diff switch",
             "switch: 6 command(s) in 1 step(s)",
             "  interface 10GE1/0/5",

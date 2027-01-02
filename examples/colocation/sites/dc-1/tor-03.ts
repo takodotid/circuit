@@ -33,19 +33,19 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "1g-1": { description: "Management", addresses: [dc_1.addresses.tor_03] },
-            "10g-33": {
+            "mgmt-1": { description: "Management", addresses: [dc_1.addresses.tor_03] },
+            "sfp-33": {
                 description: "edge-01 sfp28-8",
                 addresses: ["198.51.100.113/31", "2001:db8:100:4::2/64"],
-                link: { device: "edge-01", port: "25g-8" },
+                link: { device: "edge-01", port: "sfp-8" },
             },
-            "100g-1": {
+            "qsfp-1": {
                 description: "Server of a routed tenant",
                 addresses: ["198.51.100.96/31", "2001:db8:100:10::1/64"],
                 ipv6_ra: true,
                 rate_limit: { input: { cir: "1G", bc: 1_250_000, pir: "2G", be: 2_500_000, exceed: { dscp: "af12" } } },
             },
-            "100g-2": { description: "Server of a routed tenant", addresses: ["198.51.100.98/31", "2001:db8:100:11::1/64"], ipv6_ra: true },
+            "qsfp-2": { description: "Server of a routed tenant", addresses: ["198.51.100.98/31", "2001:db8:100:11::1/64"], ipv6_ra: true },
         },
     },
     switching: { lldp: true },

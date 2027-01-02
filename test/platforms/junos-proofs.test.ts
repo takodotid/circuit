@@ -37,7 +37,7 @@ const LLDP_DETAIL = `<rpc-reply xmlns:junos="http://xml.juniper.net/junos/21.4R0
 
 test("Circuit reads the LLDP neighbors from the detail XML, with the port names of Circuit", () => {
     expect(Junos.neighborsOf(aggregationSwitch, LLDP_DETAIL)).toEqual([
-        { port: "40g-52", system: "Raisecom", remote_port: "hundredgige1/1/4" },
+        { port: "qsfp-52", system: "Raisecom", remote_port: "hundredgige1/1/4" },
     ]);
 });
 
@@ -45,7 +45,7 @@ test("a neighbor on a 1G optic has the port of its 10G cage, and a neighbor with
     const xml = LLDP_DETAIL.replace("et-0/0/52", "ge-0/0/1").replace("<lldp-remote-system-name>Raisecom</lldp-remote-system-name>", "");
 
     expect(Junos.neighborsOf(aggregationSwitch, xml)).toEqual([
-        { port: "10g-1", system: "02:00:00:00:00:01", remote_port: "hundredgige1/1/4" },
+        { port: "sfp-1", system: "02:00:00:00:00:01", remote_port: "hundredgige1/1/4" },
     ]);
 });
 
@@ -125,7 +125,7 @@ const unfiltered: Device = {
     ...aggregationSwitch,
     interfaces: {
         ...aggregationSwitch.interfaces,
-        ethernet: { ...ports, "10g-1": { description: "Host on a 1G optic", access_vlan: "servers", speed: "1g", lldp: false } },
+        ethernet: { ...ports, "sfp-1": { description: "Host on a 1G optic", access_vlan: "servers", speed: "1g", lldp: false } },
     },
 };
 
@@ -133,7 +133,7 @@ const withFilters: Device = {
     ...unfiltered,
     interfaces: {
         ...unfiltered.interfaces,
-        ethernet: { ...unfiltered.interfaces!.ethernet, "10g-2": { ...ports["10g-2"], ...filtered } },
+        ethernet: { ...unfiltered.interfaces!.ethernet, "sfp-2": { ...ports["sfp-2"], ...filtered } },
         lag: { ...aggregationSwitch.interfaces!.lag, uplink: { ...aggregationSwitch.interfaces!.lag!.uplink!, ...filtered } },
     },
 };
@@ -164,18 +164,18 @@ test("Junos rejects a MAC limit or an ethertype filter on a port that has no swi
             ...aggregationSwitch.interfaces,
             ethernet: {
                 ...ports,
-                "10g-0": { ...ports["10g-0"], ethertypes: ["ipv4"] },
-                "10g-47": { ...ports["10g-47"], mac_limit: 1 },
-                "40g-48": { ...ports["40g-48"], mac_limit: 1 },
+                "sfp-0": { ...ports["sfp-0"], ethertypes: ["ipv4"] },
+                "sfp-47": { ...ports["sfp-47"], mac_limit: 1 },
+                "qsfp-48": { ...ports["qsfp-48"], mac_limit: 1 },
             },
         },
     };
 
     expect(platform.unsupported(device)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-0.ethertypes: The port also has ingress_acl, and Junos accepts one filter on a port. Write only one of them.",
-            "interfaces.ethernet.10g-47.mac_limit: The port or LAG switches no VLAN. Remove it, or write a VLAN.",
-            "interfaces.ethernet.40g-48.mac_limit: The port is in a LAG. Write it on the LAG.",
+            "interfaces.ethernet.sfp-0.ethertypes: The port also has ingress_acl, and Junos accepts one filter on a port. Write only one of them.",
+            "interfaces.ethernet.sfp-47.mac_limit: The port or LAG switches no VLAN. Remove it, or write a VLAN.",
+            "interfaces.ethernet.qsfp-48.mac_limit: The port is in a LAG. Write it on the LAG.",
         ])
     );
 });
@@ -216,7 +216,7 @@ const bound: Device = {
         ...aggregationSwitch.interfaces,
         ethernet: {
             ...ports,
-            "10g-3": {
+            "sfp-3": {
                 access_vlan: "servers",
                 bound_to: [
                     { mac: "02:00:00:00:00:01", addresses: ["192.0.2.10", "2001:DB8:0::10"] },
@@ -235,7 +235,7 @@ test("the filter of bound_to renders as the device prints it, and Circuit delete
 
     const unbound: Device = {
         ...bound,
-        interfaces: { ...bound.interfaces, ethernet: { ...bound.interfaces!.ethernet, "10g-3": { access_vlan: "servers" } } },
+        interfaces: { ...bound.interfaces, ethernet: { ...bound.interfaces!.ethernet, "sfp-3": { access_vlan: "servers" } } },
     };
     const sent = platform.plan(platform.render(unbound), rendered, { secrets: false, rollback: 10 }).steps.flatMap((step) => step.send);
 
@@ -255,18 +255,18 @@ test("Junos rejects bound_to on a port that has a different filter, and on a mem
             ...aggregationSwitch.interfaces,
             ethernet: {
                 ...ports,
-                "10g-0": { ...ports["10g-0"], bound_to: host },
-                "10g-1": { ...ports["10g-1"], bound_to: host },
-                "40g-48": { ...ports["40g-48"], bound_to: host },
+                "sfp-0": { ...ports["sfp-0"], bound_to: host },
+                "sfp-1": { ...ports["sfp-1"], bound_to: host },
+                "qsfp-48": { ...ports["qsfp-48"], bound_to: host },
             },
         },
     };
 
     expect(platform.unsupported(device)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-0.bound_to: The port also has ingress_acl, and Junos accepts one filter on a port. Write only one of them.",
-            "interfaces.ethernet.10g-1.bound_to: The port also has ethertypes, and Junos accepts one filter on a port. Write only one of them.",
-            "interfaces.ethernet.40g-48.bound_to: The port is in a LAG. Write it on the LAG.",
+            "interfaces.ethernet.sfp-0.bound_to: The port also has ingress_acl, and Junos accepts one filter on a port. Write only one of them.",
+            "interfaces.ethernet.sfp-1.bound_to: The port also has ethertypes, and Junos accepts one filter on a port. Write only one of them.",
+            "interfaces.ethernet.qsfp-48.bound_to: The port is in a LAG. Write it on the LAG.",
         ])
     );
 });
@@ -278,7 +278,7 @@ test("a device with LLDP sends the name of each port as its port ID, and a devic
     const withoutLldp: Device = { ...aggregationSwitch, switching };
     const onOnePort: Device = {
         ...withoutLldp,
-        interfaces: { ...withoutLldp.interfaces, ethernet: { ...ports, "10g-2": { ...ports["10g-2"], lldp: true } } },
+        interfaces: { ...withoutLldp.interfaces, ethernet: { ...ports, "sfp-2": { ...ports["sfp-2"], lldp: true } } },
     };
 
     expect(platform.render(aggregationSwitch).split("\n")).toContain(PORT_ID_BY_NAME);

@@ -146,12 +146,13 @@ export class NetworkFile {
     }
 
     private static literal(value: unknown, depth: number): string {
+        if (Array.isArray(value)) return `[${value.map((item) => JSON.stringify(item)).join(", ")}]`;
         if (typeof value !== "object" || value === null) return JSON.stringify(value);
 
-        const nested = Object.values(value).some((inner) => typeof inner === "object");
+        const nested = Object.values(value).some((inner) => typeof inner === "object" && !Array.isArray(inner));
         if (nested) return `{\n${NetworkFile.entries(value, depth + 1)}\n${NetworkFile.margin(depth)}}`;
         return `{ ${Object.entries(value)
-            .map(([key, inner]) => `${NetworkFile.key(key)}: ${JSON.stringify(inner)}`)
+            .map(([key, inner]) => `${NetworkFile.key(key)}: ${NetworkFile.literal(inner, depth)}`)
             .join(", ")} }`;
     }
 

@@ -12,11 +12,11 @@ const core = {
     connection: { user: "admin", console: { port: "/dev/cu.usbserial-1110", baud: 9600 } },
     interfaces: {
         ethernet: {
-            "100g-1": { addresses: ["198.51.100.1/31"] },
-            "100g-2": { in_lag: "uplink" },
-            "100g-3": { addresses: ["203.0.113.1/31"], vrf: "customers" },
-            "100g-4": { addresses: ["192.0.2.65/31"] },
-            "1g-1": { addresses: ["192.0.2.1/24"] },
+            "qsfp-1": { addresses: ["198.51.100.1/31"] },
+            "qsfp-2": { in_lag: "uplink" },
+            "qsfp-3": { addresses: ["203.0.113.1/31"], vrf: "customers" },
+            "qsfp-4": { addresses: ["192.0.2.65/31"] },
+            "mgmt-1": { addresses: ["192.0.2.1/24"] },
         },
         lag: { uplink: { addresses: ["192.0.2.33/31"] } },
         loopback: { lo0: { addresses: ["192.0.2.255/32", "2001:db8::1/128"] } },
@@ -35,7 +35,7 @@ const PRIVACY_KEY = { secret: "TERRAMIX_SNMP_PRIVACY" };
 
 test("a device without these keys sends no ICMP redirects, and has no other lines", () => {
     expect(EosMonitoring.lines(core)).toEqual([QUIET]);
-    expect(EosMonitoring.interfaceLines(core, "100g-1")).toEqual([]);
+    expect(EosMonitoring.interfaceLines(core, "qsfp-1")).toEqual([]);
     expect(EosMonitoring.refused(core)).toEqual([]);
 });
 
@@ -265,7 +265,7 @@ test("sFlow has its rate, each collector, and a line to run it, and the default 
         "sflow run",
         QUIET,
     ]);
-    expect(EosMonitoring.interfaceLines(sflow, "100g-1")).toEqual([]);
+    expect(EosMonitoring.interfaceLines(sflow, "qsfp-1")).toEqual([]);
 });
 
 test("a rate below 16384 must have the keyword that EOS uses for it", () => {
@@ -280,18 +280,18 @@ test("without a rate, EOS keeps its default rate", () => {
 
 test("sFlow samples all ports and LAGs by default, thus each one that is not in the list gets a line", () => {
     const watching = withMonitoring({
-        flow_export: { protocol: "sflow", collectors: [{ address: "192.0.2.30" }], interfaces: ["100g-1", "uplink"] },
+        flow_export: { protocol: "sflow", collectors: [{ address: "192.0.2.30" }], interfaces: ["qsfp-1", "uplink"] },
     });
-    expect(EosMonitoring.interfaceLines(watching, "100g-1")).toEqual([]);
-    expect(EosMonitoring.interfaceLines(watching, "100g-3")).toEqual(["no sflow enable"]);
-    expect(EosMonitoring.interfaceLines(watching, "100g-2")).toEqual([]);
+    expect(EosMonitoring.interfaceLines(watching, "qsfp-1")).toEqual([]);
+    expect(EosMonitoring.interfaceLines(watching, "qsfp-3")).toEqual(["no sflow enable"]);
+    expect(EosMonitoring.interfaceLines(watching, "qsfp-2")).toEqual([]);
     expect(EosMonitoring.interfaceLines(watching, "uplink")).toEqual([]);
     expect(EosMonitoring.interfaceLines(watching, "lo0")).toEqual([]);
-    expect(EosMonitoring.interfaceLines(watching, "1g-1")).toEqual([]);
+    expect(EosMonitoring.interfaceLines(watching, "mgmt-1")).toEqual([]);
 
-    const lagless = withMonitoring({ flow_export: { protocol: "sflow", collectors: [], interfaces: ["100g-2"] } });
+    const lagless = withMonitoring({ flow_export: { protocol: "sflow", collectors: [], interfaces: ["qsfp-2"] } });
     expect(EosMonitoring.interfaceLines(lagless, "uplink")).toEqual(["no sflow enable"]);
-    expect(EosMonitoring.interfaceLines(lagless, "100g-2")).toEqual([]);
+    expect(EosMonitoring.interfaceLines(lagless, "qsfp-2")).toEqual([]);
 });
 
 test("Circuit rejects other flow protocols, a rate that EOS cannot use, timeouts, and incorrect interfaces", () => {
@@ -308,7 +308,7 @@ test("Circuit rejects other flow protocols, a rate that EOS cannot use, timeouts
             sampling: 20_000_000,
             active_timeout: 60,
             idle_timeout: 15,
-            interfaces: ["lo0", "1g-1", "100g-1"],
+            interfaces: ["lo0", "mgmt-1", "qsfp-1"],
         },
     });
     expect(EosMonitoring.refused(rejected)).toEqual([
@@ -316,7 +316,7 @@ test("Circuit rejects other flow protocols, a rate that EOS cannot use, timeouts
         "monitoring.flow_export.active_timeout: sFlow sends packet samples and has no flow timeouts. Remove it.",
         "monitoring.flow_export.idle_timeout: sFlow sends packet samples and has no flow timeouts. Remove it.",
         "monitoring.flow_export.interfaces: lo0 is not a port or LAG. EOS samples only on Ethernet ports and port channels.",
-        "monitoring.flow_export.interfaces: 1g-1 is not a port or LAG. EOS samples only on Ethernet ports and port channels.",
+        "monitoring.flow_export.interfaces: mgmt-1 is not a port or LAG. EOS samples only on Ethernet ports and port channels.",
     ]);
 });
 

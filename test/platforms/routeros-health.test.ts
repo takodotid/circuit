@@ -19,7 +19,7 @@ const withPort = (device: Device, name: string, port: Port): Device => ({
 });
 
 const desired: Device = { ...edge, connection: { host: "127.0.0.1", user: "operator" } };
-const before: Device = withPort(desired, "25g-2", { description: "SGIX", access_vlan: "ix" });
+const before: Device = withPort(desired, "sfp-2", { description: "SGIX", access_vlan: "ix" });
 
 let running: string;
 let invalid: string;
@@ -111,7 +111,7 @@ test("A session that comes back in time is not a problem, and the check gives th
 });
 
 test("The check does not wait for a session that was down before the apply, and does not count switch rules without a change to them", async () => {
-    running = platform.render(withPort(desired, "25g-1", { ...desired.interfaces!.ethernet!["25g-1"]!, description: "Old" }));
+    running = platform.render(withPort(desired, "sfp-1", { ...desired.interfaces!.ethernet!["sfp-1"]!, description: "Old" }));
     sessionReads = [SGIX_DOWN];
     const count = fake.commands.length;
 
@@ -167,7 +167,7 @@ test("The check does not wait for an announcement that the config stops, but it 
 });
 
 test("If the plan changes no switch rule and no BGP session was up, the check reads nothing, and its output tells that", async () => {
-    running = platform.render(withPort(desired, "25g-1", { ...desired.interfaces!.ethernet!["25g-1"]!, description: "Old" }));
+    running = platform.render(withPort(desired, "sfp-1", { ...desired.interfaces!.ethernet!["sfp-1"]!, description: "Old" }));
     sessionReads = [[]];
     const plan = platform.plan(platform.render(device), await platform.read(device, [device]), options);
     const health = await platform.health!(device, plan, quick);

@@ -99,7 +99,11 @@ test("a blackhole route has no `next_hop` and no interface", () => {
     };
     const firewall = Fixtures.device("platforms--example-firewall");
     const management: NonNullable<Device["system"]>["vdoms"] = {
-        management: { name: "mgmt", interfaces: ["1g-1"], static_routes: [{ prefix: "0.0.0.0/0", blackhole: true, interface: "1g-1" }] },
+        management: {
+            name: "mgmt",
+            interfaces: ["mgmt-1"],
+            static_routes: [{ prefix: "0.0.0.0/0", blackhole: true, interface: "mgmt-1" }],
+        },
     };
 
     const found = [
@@ -323,7 +327,7 @@ test("validate checks OSPF ranges, priorities, and neighbors", () => {
                         interfaces: {
                             uplink: { network: "point-to-point", priority: 1 },
                             management: { network: "non-broadcast", priority: 256 },
-                            "1g-1": {
+                            "mgmt-1": {
                                 network: "point-to-multipoint",
                                 neighbors: ["198.51.100.2", "198.51.100.9", "198.51.100.1", "198.51.100.1"],
                             },
@@ -347,9 +351,9 @@ test("validate checks OSPF ranges, priorities, and neighbors", () => {
         "error: routing.ospf.areas.0.0.0.0.interfaces.uplink.priority has no effect, because a point-to-point link has no designated router. Remove priority.",
         "error: routing.ospf.areas.0.0.0.0.interfaces.management.priority 256 is not an integer from 0 to 255.",
         "error: routing.ospf.areas.0.0.0.0.interfaces.management: a non-broadcast link has no multicast, thus the device cannot find its neighbors automatically. Write the address of each neighbor in neighbors.",
-        "error: routing.ospf.areas.0.0.0.0.interfaces.1g-1.neighbors[0] 198.51.100.2 is the address of 1g-1. Write the address of the neighbor.",
-        "error: routing.ospf.areas.0.0.0.0.interfaces.1g-1.neighbors[1] 198.51.100.9 is not in an IPv4 network of 1g-1. Write the address of the neighbor on this link.",
-        "error: routing.ospf.areas.0.0.0.0.interfaces.1g-1.neighbors[3]: 198.51.100.1 is in neighbors two times. Remove one of them.",
+        "error: routing.ospf.areas.0.0.0.0.interfaces.mgmt-1.neighbors[0] 198.51.100.2 is the address of mgmt-1. Write the address of the neighbor.",
+        "error: routing.ospf.areas.0.0.0.0.interfaces.mgmt-1.neighbors[1] 198.51.100.9 is not in an IPv4 network of mgmt-1. Write the address of the neighbor on this link.",
+        "error: routing.ospf.areas.0.0.0.0.interfaces.mgmt-1.neighbors[3]: 198.51.100.1 is in neighbors two times. Remove one of them.",
         "error: routing.ospf.areas.0.0.0.1.ranges[0].prefix 198.51.100.64/24 has bits after its length. Write 198.51.100.0/24.",
         "error: routing.ospf.areas.0.0.0.1.ranges[1].prefix 2001:db8:20::/48 is ipv6, but OSPF does not route this family. Add ipv6 to routing.ospf.address_families, or remove the range.",
         "error: routing.ospf.areas.0.0.0.1.ranges[2].prefix: 198.51.100.0/24 is in routing.ospf.areas.0.0.0.1.ranges two times. Remove one of them.",
@@ -365,7 +369,7 @@ test("validate checks OSPF ranges, priorities, and neighbors", () => {
                 areas: {
                     "0.0.0.1": {
                         ranges: [{ prefix: "198.51.100.0/24", advertise: true }],
-                        interfaces: { "1g-1": { network: "point-to-multipoint" } },
+                        interfaces: { "mgmt-1": { network: "point-to-multipoint" } },
                     },
                 },
             },
@@ -373,7 +377,7 @@ test("validate checks OSPF ranges, priorities, and neighbors", () => {
     };
     expect(messages(inOneArea).filter((message) => message.startsWith("routing.ospf"))).toEqual([
         "routing.ospf.areas.0.0.0.1.ranges: example-router is in only one area, thus it is not a border router and announces no summary. Remove ranges, or write them on the border router.",
-        "routing.ospf.areas.0.0.0.1.interfaces.1g-1.network point-to-multipoint is only for OSPFv2 in Circuit. Write a different network, or remove ipv6 from routing.ospf.address_families.",
+        "routing.ospf.areas.0.0.0.1.interfaces.mgmt-1.network point-to-multipoint is only for OSPFv2 in Circuit. Write a different network, or remove ipv6 from routing.ospf.address_families.",
     ]);
 });
 

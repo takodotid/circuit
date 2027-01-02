@@ -1,4 +1,5 @@
 import { Address } from "../../core/address";
+import { Catalog } from "../../core/catalog";
 import { Derive } from "../../core/derive";
 import { DEVICE } from "../../config/keys";
 import type { Shape } from "../../config/keys";
@@ -219,9 +220,9 @@ export class EosUnsupported {
 
         for (const [name, port] of Derive.ports(device)) {
             const where = `interfaces.ethernet.${name}`;
-            const kind = name.split("-")[0]!;
+            const speeds = EosUnsupported.SPEEDS[Catalog.highestSpeed(device, name) ?? ""] ?? [];
 
-            if (EosNames.isManagement(name)) {
+            if (EosNames.isManagement(device, name)) {
                 for (const key of [
                     "mtu",
                     "speed",
@@ -235,10 +236,9 @@ export class EosUnsupported {
                 ] as const)
                     if (port[key] !== undefined) found.push(`${where}.${key}: The management port only routes packets. Remove it.`);
             } else {
-                if (port.speed && !EosUnsupported.SPEEDS[kind]?.includes(port.speed))
-                    found.push(
-                        `${where}.speed ${port.speed}: This port runs ${EosUnsupported.SPEEDS[kind]!.join(" or ")} without a breakout.`
-                    );
+                if (port.speed && !speeds.length) found.push(`${where}.speed ${port.speed}: ${Catalog.UNKNOWN_SPEED}`);
+                if (port.speed && speeds.length && !speeds.includes(port.speed))
+                    found.push(`${where}.speed ${port.speed}: This port runs ${speeds.join(" or ")} without a breakout.`);
                 if (port.mtu !== undefined && EosNames.isSwitched(port))
                     found.push(`${where}.mtu: This is an IP MTU, and a port that switches has none. Remove it.`);
             }

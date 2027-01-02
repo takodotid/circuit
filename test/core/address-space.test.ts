@@ -132,7 +132,7 @@ test("the report gives a loopback, a virtual address, a remote network, and each
         connection: { host: `192.0.2.${n}`, user: "admin" },
         ...more,
         interfaces: {
-            ethernet: { "25g-1": { addresses: [`192.0.2.${n}/29`], vrrp: [{ id: 5, address: "192.0.2.6" }] } },
+            ethernet: { "sfp-1": { addresses: [`192.0.2.${n}/29`], vrrp: [{ id: 5, address: "192.0.2.6" }] } },
             ...more.interfaces,
         },
     });
@@ -151,7 +151,7 @@ test("the report gives a loopback, a virtual address, a remote network, and each
             static_routes: [
                 { prefix: "10.40.0.0/16", blackhole: true },
                 { prefix: "10.50.0.0/16", next_hop: "192.0.2.3" },
-                { prefix: "10.60.0.0/16", interface: "25g-1" },
+                { prefix: "10.60.0.0/16", interface: "sfp-1" },
             ],
         },
     });
@@ -161,8 +161,8 @@ test("the report gives a loopback, a virtual address, a remote network, and each
         {
             prefix: "192.0.2.0/29",
             uses: [
-                { address: "192.0.2.1", what: "edge-01 25g-1" },
-                { address: "192.0.2.2", what: "edge-02 25g-1" },
+                { address: "192.0.2.1", what: "edge-01 sfp-1" },
+                { address: "192.0.2.2", what: "edge-02 sfp-1" },
                 { address: "192.0.2.3", what: "next hop for 10.50.0.0/16 on edge-01" },
                 { address: "192.0.2.6", what: "VRRP 5 on edge-01, edge-02" },
             ],
@@ -174,7 +174,7 @@ test("the report gives a loopback, a virtual address, a remote network, and each
         { prefix: "10.30.0.0/24", what: "WireGuard peer branch on edge-01 vpn" },
         { prefix: "10.40.0.0/16", what: "blackhole on edge-01" },
         { prefix: "10.50.0.0/16", what: "route to 192.0.2.3 on edge-01" },
-        { prefix: "10.60.0.0/16", what: "route through 25g-1 on edge-01" },
+        { prefix: "10.60.0.0/16", what: "route through sfp-1 on edge-01" },
         { prefix: "10.255.0.1/32", what: "edge-01 lo" },
     ]);
 });

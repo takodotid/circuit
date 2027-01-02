@@ -46,20 +46,20 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "1g-1": { description: "Management", addresses: ["10.0.0.2/24"], vrf: "management" },
-            "25g-1": { description: "edge-01", addresses: ["198.51.100.2/30", "2001:db8:100:ffff::2/64"] },
-            "25g-2": { description: "OLT", trunk_vlans: ["olt-1", "olt-2", "olt-3"], tpid: "0x88a8" },
-            "25g-3": { description: "Broadband line of a local provider" },
-            "25g-4": { description: "acc-01", addresses: ["198.51.100.109/30"] },
+            "mgmt-1": { description: "Management", addresses: ["10.0.0.2/24"], vrf: "management" },
+            "sfp-1": { description: "edge-01", addresses: ["198.51.100.2/30", "2001:db8:100:ffff::2/64"] },
+            "sfp-2": { description: "OLT", trunk_vlans: ["olt-1", "olt-2", "olt-3"], tpid: "0x88a8" },
+            "sfp-3": { description: "Broadband line of a local provider" },
+            "sfp-4": { description: "acc-01", addresses: ["198.51.100.109/30"] },
         },
         pppoe_client: {
             oob: {
-                interface: "25g-3",
+                interface: "sfp-3",
                 description: "Out of band",
                 user: "bng-01-oob",
                 password: secret("BNG_01_OOB_PASSWORD"),
                 mtu: 1492,
-                prefix_delegation: { prefix_length: 60, interfaces: { "1g-1": "::1" } },
+                prefix_delegation: { prefix_length: 60, interfaces: { "mgmt-1": "::1" } },
                 vrf: "management",
             },
         },
@@ -94,7 +94,7 @@ export default as64500.device({
                 acct_interim_interval: 300,
             },
             "block-a": {
-                interface: "25g-4",
+                interface: "sfp-4",
                 relay: "100.64.128.1",
                 network: "100.64.128.0/24",
                 gateway: "100.64.128.1",
@@ -177,7 +177,7 @@ export default as64500.device({
             source: [
                 {
                     description: "Homes to the internet",
-                    if: { src: ["100.64.0.0/17", "100.64.128.0/24"], out_interface: "25g-1" },
+                    if: { src: ["100.64.0.0/17", "100.64.128.0/24"], out_interface: "sfp-1" },
                     then: "masquerade",
                 },
             ],

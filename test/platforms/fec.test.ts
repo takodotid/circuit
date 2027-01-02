@@ -32,13 +32,13 @@ const printed = (fec: string) =>
 test("RouterOS writes each FEC mode with its name on the router, and the plan for a port with that mode is empty", () => {
     const names: Record<Fec, string> = { rs: "fec91", base_r: "fec74", off: "off" };
     for (const [fec, name] of Object.entries(names) as [Fec, string][])
-        expect(Platforms.get("routeros").render(ccr("25g-1", { fec }))).toContain(`set [ find default-name=sfp28-1 ] fec-mode=${name}\n`);
+        expect(Platforms.get("routeros").render(ccr("sfp-1", { fec }))).toContain(`set [ find default-name=sfp28-1 ] fec-mode=${name}\n`);
 
-    expect(sent(ccr("100g-2", { speed: "100g", fec: "rs" }), printed("fec-mode=fec91 "))).toEqual([]);
+    expect(sent(ccr("qsfp-2", { speed: "100g", fec: "rs" }), printed("fec-mode=fec91 "))).toEqual([]);
 });
 
 test("RouterOS resets a manual FEC setting on a port to auto, and auto on a port is no change", () => {
-    const device = ccr("100g-2", { speed: "100g" });
+    const device = ccr("qsfp-2", { speed: "100g" });
 
     expect(sent(device, printed("fec-mode=fec91 "))).toEqual(["/interface ethernet set [ find default-name=qsfp28-2-1 ] fec-mode=auto"]);
     expect(sent(device, printed("fec-mode=auto "))).toEqual([]);
@@ -51,23 +51,23 @@ test("RouterOS rejects a FEC mode that is not available at the speed of the port
             .unsupported(ccr(port, settings))
             .filter((message) => message.includes(".fec"));
 
-    expect(refused("100g-2", { fec: "base_r" })).toEqual([
-        "interfaces.ethernet.100g-2.fec base_r: RouterOS does not have this mode at the speed of the port. It has rs at 25g, 50g, and 100g, and base_r at 25g, 40g, and 50g. Write a mode that the speed has.",
+    expect(refused("qsfp-2", { fec: "base_r" })).toEqual([
+        "interfaces.ethernet.qsfp-2.fec base_r: RouterOS does not have this mode at the speed of the port. It has rs at 25g, 50g, and 100g, and base_r at 25g, 40g, and 50g. Write a mode that the speed has.",
     ]);
-    expect(refused("100g-2", { speed: "40g", fec: "rs" })).toHaveLength(1);
-    expect(refused("25g-1", { speed: "10g", fec: "rs" })).toHaveLength(1);
-    expect(refused("1g-1", { fec: "off" })).toHaveLength(1);
-    expect(refused("100g-2", { speed: "40g", fec: "base_r" })).toEqual([]);
-    expect(refused("100g-2", { fec: "rs" })).toEqual([]);
+    expect(refused("qsfp-2", { speed: "40g", fec: "rs" })).toHaveLength(1);
+    expect(refused("sfp-1", { speed: "10g", fec: "rs" })).toHaveLength(1);
+    expect(refused("mgmt-1", { fec: "off" })).toHaveLength(1);
+    expect(refused("qsfp-2", { speed: "40g", fec: "base_r" })).toEqual([]);
+    expect(refused("qsfp-2", { fec: "rs" })).toEqual([]);
 });
 
 test("all other platforms reject FEC", () => {
     const others = [
-        ["vrp", "CE6855-48S6Q-HI", "40g-1"],
-        ["raisecom-ros", "RAX721-C-6C48", "100g-1"],
-        ["junos", "QFX5100-48S-6Q", "40g-1"],
-        ["fortios", "FG-3700D", "40g-1"],
-        ["eos", "DCS-7060CX-32S", "100g-1"],
+        ["vrp", "CE6855-48S6Q-HI", "qsfp-1"],
+        ["raisecom-ros", "RAX721-C-6C48", "qsfp-1"],
+        ["junos", "QFX5100-48S-6Q", "qsfp-1"],
+        ["fortios", "FG-3700D", "qsfp-1"],
+        ["eos", "DCS-7060CX-32S", "qsfp-1"],
     ] as const;
 
     for (const [platform, model, port] of others)

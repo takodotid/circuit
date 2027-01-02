@@ -33,9 +33,9 @@ function device(more: object = {}, qos: object = {}): Device {
         switching: { vlans: { hosts: { id: 10 } } },
         interfaces: {
             ethernet: {
-                "10g-0": { trunk_vlans: ["hosts"], scheduler: "uplink", qos_trust: ["dscp", "pcp"] },
-                "10g-1": { access_vlan: "hosts", qos_trust: ["dscp", "pcp"] },
-                "10g-2": { addresses: ["203.0.113.1/24", "2001:db8:3::1/64"], qos_trust: ["dscp", "pcp"] },
+                "sfp-0": { trunk_vlans: ["hosts"], scheduler: "uplink", qos_trust: ["dscp", "pcp"] },
+                "sfp-1": { access_vlan: "hosts", qos_trust: ["dscp", "pcp"] },
+                "sfp-2": { addresses: ["203.0.113.1/24", "2001:db8:3::1/64"], qos_trust: ["dscp", "pcp"] },
             },
             vlan_interface: { hosts: { vlan: "hosts", addresses: ["198.51.100.1/24", "2001:db8:10::1/64"] } },
         },
@@ -97,9 +97,9 @@ test("if a Junos port does not trust the DSCP or the PCP, its classifiers put ea
     const ports = (dscp: readonly string[], pcp: readonly string[]) => ({
         interfaces: {
             ethernet: {
-                "10g-0": { trunk_vlans: ["hosts"], qos_trust: dscp },
-                "10g-1": { access_vlan: "hosts", qos_trust: pcp },
-                "10g-2": { addresses: ["203.0.113.1/24"] },
+                "sfp-0": { trunk_vlans: ["hosts"], qos_trust: dscp },
+                "sfp-1": { access_vlan: "hosts", qos_trust: pcp },
+                "sfp-2": { addresses: ["203.0.113.1/24"] },
             },
         },
     });
@@ -135,14 +135,14 @@ test("if a Junos port does not trust the DSCP or the PCP, its classifiers put ea
 test("Junos rejects qos_trust on a VLAN interface, and trust on a port is experimental", () => {
     const sample = device({
         interfaces: {
-            ethernet: { "10g-0": { trunk_vlans: ["hosts"], qos_trust: ["dscp"] } },
+            ethernet: { "sfp-0": { trunk_vlans: ["hosts"], qos_trust: ["dscp"] } },
             vlan_interface: { hosts: { vlan: "hosts", addresses: ["198.51.100.1/24"], qos_trust: ["dscp"] } },
         },
     });
     expect(platform.unsupported(sample).filter((field) => field.includes("qos_trust"))).toEqual([
         "interfaces.vlan_interface.hosts.qos_trust on a VLAN interface: A QFX5100 classifies a packet on its input port, and an IRB interface accepts no classifier. Write it on the ports of the VLAN.",
     ]);
-    expect(platform.experimental?.(sample)).toContain("interfaces.ethernet.10g-0.qos_trust");
+    expect(platform.experimental?.(sample)).toContain("interfaces.ethernet.sfp-0.qos_trust");
 });
 
 test("Junos rejects the classes and the schedulers that a QFX5100 cannot use", () => {
@@ -151,7 +151,7 @@ test("Junos rejects the classes and the schedulers that a QFX5100 cannot use", (
         {
             switching: { vlans: { hosts: { id: 10 }, carrier: { id: 20 } } },
             interfaces: {
-                ethernet: { "10g-0": { in_lag: "uplink" }, "10g-1": { in_lag: "uplink" }, "10g-3": { qinq_vlan: "carrier" } },
+                ethernet: { "sfp-0": { in_lag: "uplink" }, "sfp-1": { in_lag: "uplink" }, "sfp-3": { qinq_vlan: "carrier" } },
                 lag: { uplink: { trunk_vlans: ["hosts"], scheduler: "uplink" } },
                 vlan_interface: { hosts: { vlan: "hosts", addresses: ["198.51.100.1/24"], scheduler: "uplink" } },
             },
@@ -201,7 +201,7 @@ test("Junos shows a warning that a QFX5100 sends flooded and multicast frames fr
                 "qos.schedulers: A QFX5100 sends broadcast, multicast, and flooded frames from a different queue, mcast. No class of a scheduler has this queue.",
         },
     ]);
-    const unscheduled = device({ interfaces: { ethernet: { "10g-1": { access_vlan: "hosts" } } } }, { schedulers: undefined });
+    const unscheduled = device({ interfaces: { ethernet: { "sfp-1": { access_vlan: "hosts" } } } }, { schedulers: undefined });
     expect(platform.checks!(unscheduled)).toEqual([]);
 });
 
@@ -307,7 +307,7 @@ test("Junos rejects the rules that the marking filter of a QFX5100 cannot use", 
         {
             switching: { vlans: { hosts: { id: 10 } }, acls: { edge: [{ then: "accept" }] } },
             interfaces: {
-                ethernet: { "10g-2": { addresses: ["203.0.113.1/24"], ingress_acl: "edge" } },
+                ethernet: { "sfp-2": { addresses: ["203.0.113.1/24"], ingress_acl: "edge" } },
                 vlan_interface: { hosts: { vlan: "hosts", addresses: ["198.51.100.1/24"] } },
             },
         },
@@ -326,22 +326,22 @@ test("Junos rejects the rules that the marking filter of a QFX5100 cannot use", 
         "qos.marking[1].if.in_interface: Circuit does not build this on Junos at this time. Remove it.",
         "qos.marking[2].if.out_interface: The filter examines a packet before the switch routes it, thus it cannot match the output interface. Remove it.",
         "qos.marking[3].if: Only TCP and UDP have ports, and the protocol is icmp. Remove the ports, or write tcp or udp.",
-        "interfaces.ethernet.10g-2.ingress_acl: The device also has qos.marking, and a port that routes accepts one filter of each family. Write only one of them.",
+        "interfaces.ethernet.sfp-2.ingress_acl: The device also has qos.marking, and a port that routes accepts one filter of each family. Write only one of them.",
     ]);
 });
 
 test("Junos rejects a rate for each prefix, because a QFX5100 ignores it", () => {
     const sample = device({
-        interfaces: { ethernet: { "10g-1": { access_vlan: "hosts", rate_limit: { per_prefix: { ipv4: 32, ipv6: 64, output: "20M" } } } } },
+        interfaces: { ethernet: { "sfp-1": { access_vlan: "hosts", rate_limit: { per_prefix: { ipv4: 32, ipv6: 64, output: "20M" } } } } },
     });
     expect(platform.unsupported(sample)).toContain(
-        "interfaces.ethernet.10g-1.rate_limit.per_prefix: On a QFX5100, Junos ignores prefix-action, which is its policer for each prefix. Remove it."
+        "interfaces.ethernet.sfp-1.rate_limit.per_prefix: On a QFX5100, Junos ignores prefix-action, which is its policer for each prefix. Remove it."
     );
 });
 
 test("each QoS key of Junos is experimental, because Circuit tested the keys only with commit check", () => {
     const sample = device({}, { marking: [{ then: { dscp: "ef" } }] });
     expect(platform.experimental!(sample)).toEqual(
-        expect.arrayContaining(["qos.classes", "qos.default_class", "qos.schedulers", "interfaces.ethernet.10g-0.scheduler", "qos.marking"])
+        expect.arrayContaining(["qos.classes", "qos.default_class", "qos.schedulers", "interfaces.ethernet.sfp-0.scheduler", "qos.marking"])
     );
 });

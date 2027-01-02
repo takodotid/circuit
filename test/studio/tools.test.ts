@@ -9,7 +9,7 @@ const project = (devices: object[], more: object = {}) =>
 const router = (routing: object, more: object = {}) => ({
     name: "edge-01",
     interfaces: {
-        ethernet: { "1g-1": { addresses: ["192.0.2.1/24"] } },
+        ethernet: { "mgmt-1": { addresses: ["192.0.2.1/24"] } },
         loopback: { lo0: { addresses: [{ address: "198.51.100.1", peer_address: "198.51.100.2" }] } },
     },
     routing,
@@ -125,30 +125,30 @@ describe("the path of a VLAN", () => {
     };
     const data = project(
         [
-            device("core-01", { "10g-1": trunk, "10g-2": trunk, "10g-3": trunk }),
-            device("agg-01", { "10g-1": trunk, "10g-2": trunk }),
-            device("acc-01", { "10g-1": { in_lag: "up" }, "10g-2": trunk, "10g-3": {} }, { up: trunk }),
+            device("core-01", { "sfp-1": trunk, "sfp-2": trunk, "sfp-3": trunk }),
+            device("agg-01", { "sfp-1": trunk, "sfp-2": trunk }),
+            device("acc-01", { "sfp-1": { in_lag: "up" }, "sfp-2": trunk, "sfp-3": {} }, { up: trunk }),
         ],
         {
             cables: [
-                cable("core-01 10g-1", "agg-01 10g-1"),
-                cable("agg-01 10g-2", "acc-01 10g-2"),
-                cable("acc-01 10g-1", "core-01 10g-2"),
-                cable("core-01 10g-3", "acc-01 10g-3"),
+                cable("core-01 sfp-1", "agg-01 sfp-1"),
+                cable("agg-01 sfp-2", "acc-01 sfp-2"),
+                cable("acc-01 sfp-1", "core-01 sfp-2"),
+                cable("core-01 sfp-3", "acc-01 sfp-3"),
             ],
         }
     );
 
     test("the path has the smallest number of cables, and a port transmits the VLANs of its LAG", () => {
         expect(Tools.vlanPath(data, "users", "core-01", "acc-01")).toEqual([
-            { device: "core-01", port: "10g-2", farDevice: "acc-01", farPort: "10g-1" },
+            { device: "core-01", port: "sfp-2", farDevice: "acc-01", farPort: "sfp-1" },
         ]);
     });
 
     test("there is no path if one end of the cable does not transmit the VLAN", () => {
         expect(Tools.vlanPath(data, "servers", "core-01", "acc-01")).toBeUndefined();
-        const oneEnd = project([device("core-01", { "10g-3": trunk }), device("acc-01", { "10g-3": {} })], {
-            cables: [cable("core-01 10g-3", "acc-01 10g-3")],
+        const oneEnd = project([device("core-01", { "sfp-3": trunk }), device("acc-01", { "sfp-3": {} })], {
+            cables: [cable("core-01 sfp-3", "acc-01 sfp-3")],
         });
         expect(Tools.vlanPath(oneEnd, "users", "core-01", "acc-01")).toBeUndefined();
     });

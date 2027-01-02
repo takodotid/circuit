@@ -65,7 +65,7 @@ test("RouterOS changes a flag, unsets a default cost before the area gets the de
 
 test("Junos writes the area type and the timers and key of the interface, and the plan against the printed config is empty", () => {
     const junos = Platforms.get("junos");
-    const device = withOspf("platforms--example-aggregation-switch", abr("10g-47", "loopback"));
+    const device = withOspf("platforms--example-aggregation-switch", abr("sfp-47", "loopback"));
     const desired = junos.render(device);
 
     for (const statement of [
@@ -92,8 +92,8 @@ test("Junos writes the area type and the timers and key of the interface, and th
 test("Junos and FortiOS reject HMAC-SHA, and FortiOS and VRP reject a key ID of 0", () => {
     const sha = (fixture: string, backbone: string, other: string) => withOspf(fixture, abr(backbone, other, "hmac-sha-256"));
 
-    expect(Platforms.get("junos").unsupported(sha("platforms--example-aggregation-switch", "10g-47", "loopback"))).toContain(
-        "routing.ospf.areas.0.0.0.0.interfaces.10g-47.authentication.algorithm hmac-sha-256: Junos 21 signs OSPF only with md5. Write md5."
+    expect(Platforms.get("junos").unsupported(sha("platforms--example-aggregation-switch", "sfp-47", "loopback"))).toContain(
+        "routing.ospf.areas.0.0.0.0.interfaces.sfp-47.authentication.algorithm hmac-sha-256: Junos 21 signs OSPF only with md5. Write md5."
     );
     expect(Platforms.get("fortios").unsupported(sha("platforms--example-firewall", "management", "loopback"))).toContain(
         "routing.ospf.areas.0.0.0.0.interfaces.management.authentication.algorithm hmac-sha-256: FortiOS 6.2 has only md5 for OSPF. Write md5."
@@ -190,7 +190,7 @@ const designed: Ospf = {
         "0.0.0.0": {
             interfaces: {
                 uplink: { network: "point-to-multipoint", neighbors: ["203.0.113.1"] },
-                "1g-1": { network: "non-broadcast", priority: 0, neighbors: ["198.51.100.1"] },
+                "mgmt-1": { network: "non-broadcast", priority: 0, neighbors: ["198.51.100.1"] },
             },
         },
         "0.0.0.1": {
@@ -240,7 +240,7 @@ test("RouterOS writes ranges, priorities, and point-to-multipoint and NBMA links
 test("RouterOS sets the default advertise, priority, and type because it rejects unset for them, and it removes a static neighbor", () => {
     const plain: Ospf = {
         areas: {
-            "0.0.0.0": { interfaces: { uplink: {}, "1g-1": {} } },
+            "0.0.0.0": { interfaces: { uplink: {}, "mgmt-1": {} } },
             "0.0.0.1": {
                 ranges: [
                     { prefix: "198.51.100.64/26", advertise: true },

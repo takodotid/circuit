@@ -11,14 +11,14 @@ description: Add a device to Circuit - a new operating system (a platform adapte
 ## Get this data first, in one message
 
 1. The vendor, the OS, the accurate version, and the hardware model.
-2. The ports: the quantity of each speed, their names in the OS, and the first number (0 or 1).
+2. The ports: the quantity of each type (`rj45`, `sfp`, `qsfp`, `mgmt`), all speeds of each port, their names in the OS, and the first number (0 or 1).
 3. The connection to the device in the lab: its SSH address and user, or its serial console and baud rate.
 4. The limits of a test: if you can stop or reset the device, and which port is not in use.
 5. The features that are necessary first. All other features go in `unsupported()`.
 
 ## New model
 
-1. Add the model to `src/platforms/<platform>/models.ts`. Copy the shape of a model that is there. In `ports`, write the numbers that the real device shows, such as `{ from: 0, to: 47 }`. If a real device showed a limit below the limit of the datasheet, add it to `limits`.
+1. Add the model to `src/platforms/<platform>/models.ts`. Copy the shape of a model that is there. In `ports`, write the numbers that the real device shows, such as `{ from: 0, to: 47 }`. In `speeds`, write only the speeds that a source shows, and write the source in `TRAPS.md`. If a real device showed a limit below the limit of the datasheet, add it to `limits`.
 2. Run `bun run typecheck`. If a device uses a port that the model does not have, the editor must show an error.
 3. Add its panel to `src/platforms/<platform>/panels.ts`: its dimensions and the position of each socket, in millimeters. Add the color of the metal in the photo. If the side has a logo, add the logo and its position. The vendor files are in `src/platforms/logos.ts`.
     - Write the text that the device shows at each socket in `label`, such as `C{n}`. `{n}` is the number in the port name.

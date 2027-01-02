@@ -8,8 +8,8 @@ type DecisionId = "asn" | "port";
 type Decision = { id: DecisionId; question: string; choices: Choice[] };
 
 const MEMBERS = [
-    { member: "Cloudflare", asn: "AS13335", port: "ix-sw-01 40g-1" },
-    { member: "Google", asn: "AS15169", port: "ix-sw-02 40g-1" },
+    { member: "Cloudflare", asn: "AS13335", port: "ix-sw-01 qsfp-1" },
+    { member: "Google", asn: "AS15169", port: "ix-sw-02 qsfp-1" },
 ];
 
 const decisions: Decision[] = [
@@ -35,16 +35,16 @@ const decisions: Decision[] = [
         id: "port",
         question: "2. Its port on ix-sw-02",
         choices: [
-            { id: "10g-2", label: "10g-2", verdict: "good", text: "Free: no member's file and no line in ix-sw-02.ts uses it." },
+            { id: "sfp-2", label: "sfp-2", verdict: "good", text: "Free: no member's file and no line in ix-sw-02.ts uses it." },
             {
-                id: "40g-1",
-                label: "40g-1",
+                id: "qsfp-1",
+                label: "qsfp-1",
                 verdict: "bad",
                 text: "The port of Google. Two members can't share one port: the newcomer's router would have nowhere to plug in.",
             },
             {
-                id: "40g-5",
-                label: "40g-5",
+                id: "qsfp-5",
+                label: "qsfp-5",
                 verdict: "bad",
                 text: "The trunk to ix-sw-01, which carries the whole peering LAN between the two switches.",
             },
@@ -67,7 +67,7 @@ const decidedCount = computed(() => decisions.filter((decision) => picked.value[
 
 const chosen = computed(() => ({
     asn: picked.value.asn ?? "54113",
-    port: picked.value.port ?? "10g-2",
+    port: picked.value.port ?? "sfp-2",
 }));
 
 const file = computed(() =>
@@ -130,7 +130,7 @@ const outcome = computed(() => {
                 </tbody>
             </table>
         </div>
-        <p class="note">On ix-sw-02, 40g-5 is the trunk to ix-sw-01.</p>
+        <p class="note">On ix-sw-02, qsfp-5 is the trunk to ix-sw-01.</p>
 
         <p class="progress">{{ decidedCount }} of {{ decisions.length }} decided</p>
 

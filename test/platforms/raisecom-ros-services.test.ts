@@ -173,7 +173,7 @@ test("Circuit rejects each service that the switch does not have or that was not
             dhcp_server: {
                 "guests-of-the-hall": {
                     ...served.services!.dhcp_server!.guests!,
-                    interface: "10g-1",
+                    interface: "sfp-1",
                     dns: ["192.0.2.1", "192.0.2.2", "192.0.2.3"],
                     lease_time: 1000,
                     relay: "198.51.100.2",
@@ -192,7 +192,7 @@ test("Circuit rejects each service that the switch does not have or that was not
             "services.dhcp_server.guests-of-the-hall.dns: A pool gives a maximum of 2 DNS servers. Remove the others.",
             "services.dhcp_server.guests-of-the-hall.relay: Circuit did not test a DHCP server for the clients of a relay. Remove relay.",
             "services.dhcp_server.guests-of-the-hall.lease_time 1000: The lease must be full minutes, from 1800 to 604800 seconds. Write a value in this range.",
-            "services.dhcp_server.guests-of-the-hall.interface 10g-1: Circuit tested a DHCP server only on a VLAN interface. Write a VLAN interface.",
+            "services.dhcp_server.guests-of-the-hall.interface sfp-1: Circuit tested a DHCP server only on a VLAN interface. Write a VLAN interface.",
             "services.dhcp_relay.guests.servers 2001:db8::67: Circuit writes only IPv4 servers on Raisecom ROS. Remove this server.",
             "services.dhcpv6_server.guests: Circuit writes only IPv4 addresses on the interfaces of Raisecom ROS. Remove this server.",
             "management.http: ROS 6.5.2 has no web interface. Remove management.http.",
@@ -222,7 +222,7 @@ test("Circuit rejects a DHCP service in a VRF or on a port, and a DHCP server th
             dhcp_server: { guests: { ...served.services!.dhcp_server!.guests!, radius: true } },
             dhcp_relay: {
                 offices: { interface: "guests", servers: ["192.0.2.67"] },
-                printers: { interface: "10g-1", servers: ["192.0.2.67"] },
+                printers: { interface: "sfp-1", servers: ["192.0.2.67"] },
             },
         },
     } as unknown as Device;
@@ -231,7 +231,7 @@ test("Circuit rejects a DHCP service in a VRF or on a port, and a DHCP server th
         "services.dhcp_server.guests.radius: The DHCP server of the switch sends no request to a RADIUS server. Remove radius and acct_interim_interval.",
         "services.dhcp_server.guests.interface guests in a VRF: Circuit did not test a DHCP server in a VRF. Write an interface that is not in a VRF.",
         "services.dhcp_relay.offices.interface guests in a VRF: Circuit did not test a DHCP relay in a VRF. Write an interface that is not in a VRF.",
-        "services.dhcp_relay.printers.interface 10g-1: Circuit tested a DHCP relay only on a VLAN interface. Write a VLAN interface.",
+        "services.dhcp_relay.printers.interface sfp-1: Circuit tested a DHCP relay only on a VLAN interface. Write a VLAN interface.",
     ]);
 });
 

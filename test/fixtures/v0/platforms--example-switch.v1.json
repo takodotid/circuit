@@ -74,21 +74,21 @@
       ],
       "sampling": 4096,
       "interfaces": [
-        "10g-1"
+        "sfp-1"
       ]
     }
   },
   "interfaces": {
     "ethernet": {
-      "40g-1": {
+      "qsfp-1": {
         "description": "Router",
         "in_lag": "uplink"
       },
-      "40g-2": {
+      "qsfp-2": {
         "description": "Router",
         "in_lag": "uplink"
       },
-      "10g-1": {
+      "sfp-1": {
         "description": "Host",
         "access_vlan": "servers",
         "stp": {
@@ -100,7 +100,7 @@
           }
         }
       },
-      "10g-2": {
+      "sfp-2": {
         "description": "Host without LLDP",
         "access_vlan": "servers",
         "lldp": false,
@@ -111,7 +111,7 @@
           "arp"
         ]
       },
-      "10g-3": {
+      "sfp-3": {
         "description": "Lab switch",
         "access_vlan": "guests",
         "stp": false

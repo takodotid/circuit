@@ -102,11 +102,11 @@ A new member, Fastly, sent its request to join, with AS54113 and a port on `ix-s
 A member's addresses on the peering LAN are for the route servers, so they aren't in the switches' files. Keep them in the route servers' config, and check them there.
 
 <Quiz
-  question="The new member is given 40g-1 on ix-sw-02, the port of Google. What does circuit validate say, and why?"
-  :choices="['Nothing: 40g-1 is a real port of the switch', 'It stops: two files write port 40g-1 with two descriptions, and it names both', 'It warns, and the newer file wins']"
+  question="The new member is given qsfp-1 on ix-sw-02, the port of Google. What does circuit validate say, and why?"
+  :choices="['Nothing: qsfp-1 is a real port of the switch', 'It stops: two files write port qsfp-1 with two descriptions, and it names both', 'It warns, and the newer file wins']"
   :answer="1"
   :why="['The port exists, but two members write it. Circuit reads every member together.', '', 'Circuit never lets one file quietly win over another. Two values for one field stop it.']"
-  explain="Circuit merges every member's part for ix-sw-02, finds 40g-1 written twice with two values, and stops, naming both files. Nothing reaches the switch until one of them changes."
+  explain="Circuit merges every member's part for ix-sw-02, finds qsfp-1 written twice with two values, and stops, naming both files. Nothing reaches the switch until one of them changes."
 />
 
 ## The route servers

@@ -29,7 +29,7 @@ function leaf(interfaces: object, rest: object = {}): Device {
         connection: { user: "admin" },
         switching: { vlans: { terramix: { id: 200 }, novaram: { id: 100 } } },
         interfaces: {
-            ethernet: { "100g-1": { addresses: ["198.51.100.1/31"] } },
+            ethernet: { "qsfp-1": { addresses: ["198.51.100.1/31"] } },
             loopback: { vtep: { addresses: ["192.0.2.1/32", "192.0.2.5/32"] } },
             ...interfaces,
         },
@@ -145,7 +145,7 @@ test("a GRE tunnel is a numbered interface, in the sequence of the config, with 
         "   tunnel destination 203.0.113.20",
     ]);
     expect(EosNames.gre(device, "novaram-office")).toBe("Tunnel2");
-    expect(EosTunnels.interfaceLines(device, "100g-1")).toEqual([]);
+    expect(EosTunnels.interfaceLines(device, "qsfp-1")).toEqual([]);
     expect(EosTunnels.refused(device)).toEqual([]);
 });
 

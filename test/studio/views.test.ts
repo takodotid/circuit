@@ -76,7 +76,7 @@ test("a VLAN shows its gateways and its ports, and the ports of a LAG count as o
         switching: { vlans: { users: { id: 10 } } },
         interfaces: {
             vlan_interface: { "vlan-10": { vlan: "users", addresses: ["192.0.2.1/24"] } },
-            ethernet: { "10g-1": { in_lag: "core" }, "10g-2": { in_lag: "core" }, "10g-3": { access_vlan: "users" } },
+            ethernet: { "sfp-1": { in_lag: "core" }, "sfp-2": { in_lag: "core" }, "sfp-3": { access_vlan: "users" } },
             lag: { core: { trunk_vlans: ["users"] } },
         },
     };
@@ -87,7 +87,7 @@ test("a VLAN shows its gateways and its ports, and the ports of a LAG count as o
 test("an address that two interfaces have in one VRF is a duplicate", async () => {
     const row = (device: string, address: string, vrf?: string) => ({
         device,
-        holder: "1g-1",
+        holder: "mgmt-1",
         address,
         prefix: "192.0.2.0/24",
         family: "ipv4",

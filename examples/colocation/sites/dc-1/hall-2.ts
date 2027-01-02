@@ -17,8 +17,8 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "40g-1": { description: "edge-01, routers of halls 2 and 3", access_vlan: "core" },
-            "10g-1": { description: "Aluxis, AS402237", access_vlan: "aluxis", ingress_acl: "aluxis-in" },
+            "qsfp-1": { description: "edge-01, routers of halls 2 and 3", access_vlan: "core" },
+            "sfp-1": { description: "Aluxis, AS402237", access_vlan: "aluxis", ingress_acl: "aluxis-in" },
         },
         vlan_interface: {
             core: { vlan: "core", addresses: ["10.0.1.2/29"] },

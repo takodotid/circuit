@@ -156,9 +156,9 @@ test("the sync adds all objects to an empty NetBox with the tag circuit, and the
 
     const router = fake.find("dcim/devices", (o) => o.name === "edge-01")!;
     const uplink = fake.find("dcim/interfaces", (o) => o.name === "qsfp28-1-1")!;
-    expect(uplink.label).toBe("100g-1");
+    expect(uplink.label).toBe("qsfp-1");
     expect(uplink.mode).toBe("tagged");
-    expect(fake.find("dcim/interfaces", (o) => o.device === router.id && o.label === "25g-4")!.enabled).toBe(false);
+    expect(fake.find("dcim/interfaces", (o) => o.device === router.id && o.label === "sfp-4")!.enabled).toBe(false);
 
     expect(fake.find("dcim/sites", (o) => o.name === "dc-1")!.description).toBe("The data center");
     expect(fake.find("dcim/device-roles", (o) => o.id === router.role)!.name).toBe("Edge router");
@@ -251,14 +251,14 @@ test("the sync shows the data that NetBox cannot have: BGP sessions, and a link 
             ...edge.interfaces,
             ethernet: {
                 ...edge.interfaces?.ethernet,
-                "25g-1": { description: "isp-router", link: { device: "isp-router", port: "1g-1" } },
+                "sfp-1": { description: "isp-router", link: { device: "isp-router", port: "rj45-1" } },
             },
         },
     };
     const plan = await new NetBox([network([linked, tor])]).plan();
 
     expect(plan.leftAlone).toContain(
-        "edge-01 25g-1: Circuit does not add a cable, because isp-router is not in the networks that use this NetBox."
+        "edge-01 sfp-1: Circuit does not add a cable, because isp-router is not in the networks that use this NetBox."
     );
     expect(plan.leftAlone).toContain("BGP sessions (3): NetBox cannot contain them without a plugin.");
 });
@@ -349,7 +349,7 @@ const cpe: Device = {
     model: "RB5009UG+S+",
     connection: { host: "192.0.2.1", user: "netops" },
     interfaces: {
-        ethernet: { "2.5g-1": { access_vlan: "office" }, "1g-2": { in_lag: "bond1" }, "1g-3": { in_lag: "bond1" } },
+        ethernet: { "rj45-1": { access_vlan: "office" }, "rj45-2": { in_lag: "bond1" }, "rj45-3": { in_lag: "bond1" } },
         lag: { bond1: { trunk_vlans: ["office", "phones"], native_vlan: "phones" } },
         bridge: { "bridge-lan": { member_interfaces: ["eoip1"] } },
         eoip: { eoip1: { remote_address: "203.0.113.9", tunnel_id: 7 } },
@@ -362,9 +362,9 @@ test("a port gets its VLANs, its LAG, and its bridge in NetBox", async () => {
     const vlan = (vid: number) => fake.find("ipam/vlans", (o) => o.vid === vid)!.id;
     const port = (label: string) => fake.find("dcim/interfaces", (o) => o.label === label || o.name === label)!;
 
-    expect(port("2.5g-1")).toMatchObject({ mode: "access", untagged_vlan: vlan(20), tagged_vlans: [] });
+    expect(port("rj45-1")).toMatchObject({ mode: "access", untagged_vlan: vlan(20), tagged_vlans: [] });
     expect(port("bond1")).toMatchObject({ mode: "tagged", untagged_vlan: vlan(30), tagged_vlans: [vlan(20)], type: "lag" });
-    expect(port("1g-2")).toMatchObject({ mode: null, lag: port("bond1").id });
+    expect(port("rj45-2")).toMatchObject({ mode: null, lag: port("bond1").id });
     expect(port("eoip1")).toMatchObject({ bridge: port("bridge-lan").id, type: "virtual" });
 });
 
@@ -375,10 +375,10 @@ test("the sync tells you which devices, links, and prefixes it does not add", as
         interfaces: { ...cpe.interfaces, eoip: { eoip1: { in_lag: "bond1" } } },
         routing: { static_routes: [{ prefix: "198.18.5.0/24", next_hop: "192.0.2.254" }] },
     } as unknown as Device;
-    const link = { device: "tor-01", port: "10g-7", through: "a carrier" };
+    const link = { device: "tor-01", port: "sfp-7", through: "a carrier" };
     const far = {
         ...edge,
-        interfaces: { ...edge.interfaces, ethernet: { ...edge.interfaces?.ethernet, "25g-12": { link } } },
+        interfaces: { ...edge.interfaces, ethernet: { ...edge.interfaces?.ethernet, "sfp-12": { link } } },
     } as unknown as Device;
 
     const devices = [{ ...withoutRole, name: "no-role" }, { ...cpe, name: "no-model", model: "RB1" }, eoipInLag, far, tor];

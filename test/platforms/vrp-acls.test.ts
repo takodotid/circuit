@@ -16,7 +16,7 @@ const withAcl = (rules: AclRule[], port: Record<string, unknown> = {}): Device =
         ...switchDevice.interfaces,
         ethernet: {
             ...switchDevice.interfaces!.ethernet,
-            "10g-1": { ...switchDevice.interfaces!.ethernet!["10g-1"], ingress_acl: "ctest-acl", ...port },
+            "sfp-1": { ...switchDevice.interfaces!.ethernet!["sfp-1"], ingress_acl: "ctest-acl", ...port },
         },
     },
 });
@@ -212,7 +212,7 @@ test("VRP rejects the settings that a traffic filter cannot have", () => {
         "switching.acls.ctest-acl[0].if.vlan: An IP ACL on the switch cannot match a VLAN. Remove vlan.",
         "switching.acls.ctest-acl[1].rate: A traffic filter on the switch only accepts or drops packets. Remove rate.",
         "switching.acls.ctest-acl[2].if, ports with protocol icmp: Only TCP and UDP have ports. Remove the ports, or write tcp or udp.",
-        "interfaces.ethernet.10g-1.ingress_acl with ethertypes: The switch filters ethertypes with a different ACL, of layer 2. Remove one of the two.",
+        "interfaces.ethernet.sfp-1.ingress_acl with ethertypes: The switch filters ethertypes with a different ACL, of layer 2. Remove one of the two.",
     ]);
 });
 
@@ -223,13 +223,13 @@ test("VRP rejects an ACL on a LAG member, and an ACL name that the switch reject
         switching: { ...device.switching, acls: { "123": [{ then: "drop" }], "ctest-acl": [{ then: "drop" }] } },
         interfaces: {
             ...device.interfaces,
-            ethernet: { ...device.interfaces!.ethernet, "40g-1": { ...device.interfaces!.ethernet!["40g-1"], ingress_acl: "ctest-acl" } },
+            ethernet: { ...device.interfaces!.ethernet, "qsfp-1": { ...device.interfaces!.ethernet!["qsfp-1"], ingress_acl: "ctest-acl" } },
         },
     };
 
     expect(vrp.unsupported(member)).toEqual([
         "switching.acls.123: The switch does not accept this name. Write a maximum of 32 characters, with a letter or a digit first, and not only digits.",
-        "interfaces.ethernet.40g-1.ingress_acl on a LAG member: The switch does not filter the ports of a LAG. Remove ingress_acl.",
+        "interfaces.ethernet.qsfp-1.ingress_acl on a LAG member: The switch does not filter the ports of a LAG. Remove ingress_acl.",
     ]);
 });
 

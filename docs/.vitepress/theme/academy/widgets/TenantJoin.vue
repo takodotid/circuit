@@ -51,12 +51,12 @@ const decisions: Decision[] = [
         id: "port",
         question: "3. Its port on tor-01",
         choices: [
-            { id: "10g-3", label: "10g-3", verdict: "good", text: "No tenant's file lists 10g-3, so it is free." },
+            { id: "sfp-3", label: "sfp-3", verdict: "good", text: "No tenant's file lists sfp-3, so it is free." },
             {
-                id: "10g-1",
-                label: "10g-1",
+                id: "sfp-1",
+                label: "sfp-1",
                 verdict: "bad",
-                text: "The file of Terramix already gives 10g-1 to its server 1. Circuit stops when two files write one port with two values.",
+                text: "The file of Terramix already gives sfp-1 to its server 1. Circuit stops when two files write one port with two values.",
             },
         ],
     },
@@ -101,7 +101,7 @@ const decidedCount = computed(() => decisions.filter((decision) => picked.value[
 const chosen = computed(() => ({
     vlan: (picked.value.vlan ?? "1002") as keyof typeof VLANS,
     block: (picked.value.block ?? "free") as keyof typeof GATEWAYS,
-    port: picked.value.port ?? "10g-3",
+    port: picked.value.port ?? "sfp-3",
     networks: picked.value.networks ?? "internet",
 }));
 
@@ -121,7 +121,7 @@ const file = computed(() => {
         '        "edge-01": part("device", {',
         '            switching: { vlans: { "elemech-internet": vlans["elemech-internet"] } },',
         "            interfaces: {",
-        '                ethernet: { "100g-1": { trunk_vlans: ["elemech-internet"] } },',
+        '                ethernet: { "qsfp-1": { trunk_vlans: ["elemech-internet"] } },',
         "                vlan_interface: {",
         `                    "elemech-internet": { vlan: "elemech-internet", description: "Tenant elemech", addresses: ["${GATEWAYS[chosen.value.block]}", "2001:db8:100:3::1/64"] },`,
         "                },",
@@ -131,7 +131,7 @@ const file = computed(() => {
         `            switching: { vlans: ${both ? "vlans" : '{ "elemech-internet": vlans["elemech-internet"] }'} },`,
         "            interfaces: {",
         "                ethernet: {",
-        '                    "40g-1": { trunk_vlans: ["elemech-internet"] },',
+        '                    "qsfp-1": { trunk_vlans: ["elemech-internet"] },',
         `                    "${chosen.value.port}": { description: "elemech server 1", ${carries} },`,
         "                },",
         "            },",

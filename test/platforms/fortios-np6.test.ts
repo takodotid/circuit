@@ -16,7 +16,7 @@ const firewall: Device = {
     model: "FG-3700D",
     connection: { host: "127.0.0.1", user: "netops" },
     system: { users: { netops: { role: "admin", password: { secret: "EXAMPLE_NETOPS_PASSWORD" } } } },
-    interfaces: { ethernet: { "10g-1": { description: "Upstream", addresses: ["203.0.113.2/30"] } } },
+    interfaces: { ethernet: { "sfp-1": { description: "Upstream", addresses: ["203.0.113.2/30"] } } },
 };
 
 function running(np6 = FACTORY): string {

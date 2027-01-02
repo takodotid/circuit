@@ -139,25 +139,25 @@
   },
   "interfaces": {
     "ethernet": {
-      "1g-1": {
+      "mgmt-1": {
         "description": "Out-of-band switch",
         "vrf": "oob",
         "addresses": [
           "10.9.0.1/24"
         ]
       },
-      "100g-1": {
+      "qsfp-1": {
         "description": "edge-a2",
         "mtu": 9000,
         "link": {
           "device": "edge-a2",
-          "port": "100g-1"
+          "port": "qsfp-1"
         },
         "addresses": [
           "10.254.0.0/31"
         ]
       },
-      "100g-2": {
+      "qsfp-2": {
         "description": "core-a1",
         "speed": "40g",
         "trunk_vlans": [
@@ -177,17 +177,17 @@
         },
         "link": {
           "device": "core-a1",
-          "port": "40g-1"
+          "port": "qsfp-1"
         }
       },
-      "25g-1": {
+      "sfp-1": {
         "description": "Transit A",
         "access_vlan": "transit-a",
         "lldp": false,
         "stp": false,
         "ingress_acl": "edge"
       },
-      "25g-2": {
+      "sfp-2": {
         "description": "Example IX",
         "access_vlan": "ix",
         "lldp": false,
@@ -535,8 +535,8 @@
     },
     "lldp": {
       "interfaces": [
-        "100g-1",
-        "100g-2",
+        "qsfp-1",
+        "qsfp-2",
         "mgmt"
       ]
     },
@@ -1162,7 +1162,7 @@
             "mgmt": {
               "passive": true
             },
-            "100g-1": {
+            "qsfp-1": {
               "cost": 10,
               "network": "point-to-point",
               "bfd": true

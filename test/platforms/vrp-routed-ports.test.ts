@@ -18,7 +18,7 @@ function routed(port: Record<string, unknown> = {}, reserved: { min: number; max
             ...base.interfaces,
             ethernet: {
                 ...base.interfaces!.ethernet,
-                "10g-48": {
+                "sfp-48": {
                     description: "ctest routed port",
                     addresses: ["192.0.2.1/29", "2001:db8:3950::1/64"],
                     vrrp: [{ id: 1, address: "192.0.2.6", priority: 120 }],
@@ -28,7 +28,7 @@ function routed(port: Record<string, unknown> = {}, reserved: { min: number; max
                 },
             },
         },
-        routing: { ...base.routing, ospf: { areas: { "0.0.0.0": { interfaces: { "10g-48": { cost: 10 } } } } } },
+        routing: { ...base.routing, ospf: { areas: { "0.0.0.0": { interfaces: { "sfp-48": { cost: 10 } } } } } },
     };
 }
 
@@ -114,7 +114,7 @@ test("a BGP session or a static route can go through a routed port, by its name 
         routing: {
             ...routed().routing,
             router_id: "192.0.2.254",
-            static_routes: [{ prefix: "198.51.100.0/24", next_hop: "192.0.2.2", interface: "10g-48" }],
+            static_routes: [{ prefix: "198.51.100.0/24", next_hop: "192.0.2.2", interface: "sfp-48" }],
             bgp: { asn: 64500, neighbors: { ctest: { address: "192.0.2.2", remote_as: 64501, local_address: "192.0.2.1" } } },
         },
     };
@@ -127,7 +127,7 @@ test("a BGP session or a static route can go through a routed port, by its name 
 
 test("VRP rejects a routed port without the range, an incorrect range, too many routed ports, and layer 2 on a routed port", () => {
     expect(vrp.unsupported(routed({}, null))).toEqual([
-        "interfaces.ethernet.10g-48.addresses, a routed port: The switch must have a range of VLANs that only routed ports use. The range must not contain a VLAN of the switch. Write switching.reserved_vlans, such as { min: 4000, max: 4063 }.",
+        "interfaces.ethernet.sfp-48.addresses, a routed port: The switch must have a range of VLANs that only routed ports use. The range must not contain a VLAN of the switch. Write switching.reserved_vlans, such as { min: 4000, max: 4063 }.",
     ]);
     expect(vrp.unsupported(routed({}, { min: 1, max: 4094 }))).toEqual([
         "switching.reserved_vlans: The switch accepts 2 to 4063. VLAN 1 is the default VLAN of the switch, and the services of the switch use 4064 to 4094. Write VLANs in that range.",
@@ -137,15 +137,15 @@ test("VRP rejects a routed port without the range, an incorrect range, too many 
     ]);
 
     const two: Device = routed({ stp: false, storm_control: { broadcast: { percent: 1 } } }, { min: 3950, max: 3951 });
-    two.interfaces!.ethernet!["10g-47"] = { addresses: ["192.0.2.9/30"] };
-    two.interfaces!.ethernet!["10g-46"] = { addresses: ["192.0.2.13/30"] };
-    two.interfaces!.ethernet!["10g-45"] = { vrf: "ctest" };
+    two.interfaces!.ethernet!["sfp-47"] = { addresses: ["192.0.2.9/30"] };
+    two.interfaces!.ethernet!["sfp-46"] = { addresses: ["192.0.2.13/30"] };
+    two.interfaces!.ethernet!["sfp-45"] = { vrf: "ctest" };
     two.routing = { ...two.routing, vrfs: { ctest: {} } };
     expect(vrp.unsupported(two)).toEqual([
         "switching.reserved_vlans, 2 VLANs for 3 routed ports: The switch uses one VLAN of the range for each routed port. Make the range larger.",
-        "interfaces.ethernet.10g-48.stp on a routed port: A routed port does not switch frames. Remove stp.",
-        "interfaces.ethernet.10g-48.storm_control on a routed port: A routed port does not switch frames. Remove storm_control.",
-        "interfaces.ethernet.10g-45.vrf on a port without addresses: A port routes only when it has addresses. Write addresses, or remove vrf.",
+        "interfaces.ethernet.sfp-48.stp on a routed port: A routed port does not switch frames. Remove stp.",
+        "interfaces.ethernet.sfp-48.storm_control on a routed port: A routed port does not switch frames. Remove storm_control.",
+        "interfaces.ethernet.sfp-45.vrf on a port without addresses: A port routes only when it has addresses. Write addresses, or remove vrf.",
     ]);
 });
 

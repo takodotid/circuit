@@ -75,6 +75,7 @@ export type StudioData = {
     files: Record<string, string>;
     ports: Record<string, string[]>;
     portNamesOnDevice: Record<string, Record<string, string>>;
+    portSpeeds: Record<string, Record<string, readonly string[]>>;
     /** The config of each device, or the cause if Circuit cannot render it. */
     rendered: Record<string, string>;
     findings: Finding[];

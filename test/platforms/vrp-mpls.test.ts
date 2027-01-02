@@ -177,7 +177,7 @@ test("VRP rejects LDP for IPv6, a policy for received labels, a policy for all n
     const refused = routed({
         ldp: {
             ...LDP.ldp,
-            interfaces: ["core", "10g-2"],
+            interfaces: ["core", "sfp-2"],
             address_families: ["ipv4", "ipv6"],
             ipv6_transport_address: "2001:db8:ffff::255",
             import_policy: "labels",
@@ -186,7 +186,7 @@ test("VRP rejects LDP for IPv6, a policy for received labels, a policy for all n
     });
 
     expect(vrp.unsupported(refused)).toEqual([
-        "routing.mpls.ldp.interfaces 10g-2: On VRP, Circuit writes LDP only on a VLAN interface or a routed port. Write one of these.",
+        "routing.mpls.ldp.interfaces sfp-2: On VRP, Circuit writes LDP only on a VLAN interface or a routed port. Write one of these.",
         "routing.mpls.ldp.address_families ipv6: V200R005 has no LDP for IPv6. `ipv6-family` is not a command in its `mpls ldp` view, and a VLAN interface rejects `mpls ldp ipv6`. Remove it.",
         "routing.mpls.ldp.ipv6_transport_address: V200R005 has no LDP for IPv6. `ipv6-family` is not a command in its `mpls ldp` view, and a VLAN interface rejects `mpls ldp ipv6`. Remove it.",
         "routing.mpls.ldp.import_policy: V200R005 has no policy for the labels that LDP receives. `inbound peer` is not a command in its `mpls ldp` view. Remove import_policy.",

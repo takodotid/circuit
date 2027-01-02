@@ -18,7 +18,7 @@ const core = {
     system: { users: { admin: ADMIN } },
     interfaces: {
         loopback: { lo0: { addresses: ["192.0.2.1/32", "2001:db8::1/128"] } },
-        ethernet: { "1g-1": { vrf: "oob", addresses: ["198.51.100.2/24"] } },
+        ethernet: { "mgmt-1": { vrf: "oob", addresses: ["198.51.100.2/24"] } },
     },
     routing: { vrfs: { oob: {} } },
 } as Device;
@@ -424,9 +424,9 @@ test("EOS has no web interface, FTP server, native protocol, console password, o
         http: {},
         https: { certificate: "web" },
         ftp: {},
-        native_protocol: { interfaces: ["100g-1"] },
+        native_protocol: { interfaces: ["qsfp-1"] },
         console: { password: { secret: "TERRAMIX_CONSOLE_PASSWORD" } },
-        interfaces: ["1g-1"],
+        interfaces: ["mgmt-1"],
     });
 
     expect(EosAccess.refused(device)).toEqual([

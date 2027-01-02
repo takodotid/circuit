@@ -569,13 +569,13 @@ test("Circuit rejects the IS-IS settings that the switch does not have", () => {
         multi_topology: true,
         levels: { "level-2": { authentication: { algorithm: "hmac-md5", key: secret("ISIS_KEY") } } },
         authentication: { algorithm: "hmac-sha-256", key: secret("ISIS_KEY") },
-        interfaces: { "10g-1": {} },
+        interfaces: { "sfp-1": {} },
     };
 
     expect(platform.unsupported(device({ isis }))).toEqual([
         "routing.isis.multi_topology: ROS 6.5.2 has no multi-topology IS-IS. Remove multi_topology.",
         "routing.isis.levels: The switch signs the hellos of an interface with one key for the two levels. Write routing.isis.authentication.",
         "routing.isis.authentication with hmac-sha-256: The switch signs IS-IS only with HMAC-MD5. Write algorithm hmac-md5.",
-        "routing.isis.interfaces.10g-1: IS-IS runs only on routed ports, loopbacks, and VLAN interfaces on this platform. Remove this interface.",
+        "routing.isis.interfaces.sfp-1: IS-IS runs only on routed ports, loopbacks, and VLAN interfaces on this platform. Remove this interface.",
     ]);
 });

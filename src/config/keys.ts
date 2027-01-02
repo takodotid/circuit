@@ -685,7 +685,13 @@ export const CHECKS = {
 } as const satisfies ShapeOf<Checks<string>>;
 
 const MODEL_SPECS = {
-    "*": { ports: { "*": { from: 0, to: 0 } }, spelling: { "*": 0 }, serial_console: 0, switch_chip: 0 },
+    "*": {
+        ports: { "*": { from: 0, to: 0 } },
+        spelling: { "*": { "*": 0 } },
+        speeds: { "*": { "*": 0 } },
+        serial_console: 0,
+        switch_chip: 0,
+    },
 } as const satisfies ShapeOf<Readonly<Record<string, ProjectModel>>>;
 
 /** All keys of `circuit()`. Circuit checks the keys in `checks` independently, because a project can add names there. */

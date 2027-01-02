@@ -15,9 +15,9 @@ export default campus.device({
 
     interfaces: {
         ethernet: {
-            "1g-1": { description: "Management", addresses: ["10.0.0.1/24"] },
-            "25g-1": { description: "Backbone VLAN, on the campus switches", addresses: ["10.255.1.1/24", "2001:db8:10:ff01::1/64"] },
-            "25g-2": { description: "Servers", addresses: ["10.2.0.1/24", "2001:db8:10:200::1/64"] },
+            "mgmt-1": { description: "Management", addresses: ["10.0.0.1/24"] },
+            "sfp-1": { description: "Backbone VLAN, on the campus switches", addresses: ["10.255.1.1/24", "2001:db8:10:ff01::1/64"] },
+            "sfp-2": { description: "Servers", addresses: ["10.2.0.1/24", "2001:db8:10:200::1/64"] },
         },
         loopback: { loopback: { addresses: ["10.255.0.1/32", "2001:db8:10:ffff::1/128"] } },
     },
@@ -31,9 +31,9 @@ export default campus.device({
             areas: {
                 "0.0.0.0": {
                     interfaces: {
-                        "25g-1": { priority: 255, cost: 10, bfd: true },
-                        "25g-2": { passive: true },
-                        "1g-1": { passive: true },
+                        "sfp-1": { priority: 255, cost: 10, bfd: true },
+                        "sfp-2": { passive: true },
+                        "mgmt-1": { passive: true },
                         loopback: { passive: true },
                     },
                 },

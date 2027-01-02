@@ -108,7 +108,7 @@ Circuit makes the connected routes from the `addresses` of ports and interfaces,
 ```ts
 interfaces: {
     ethernet: {
-        "25g-1": { description: "Internet provider", addresses: ["203.0.113.2/30"] },
+        "sfp-1": { description: "Internet provider", addresses: ["203.0.113.2/30"] },
     },
     vlan_interface: {
         office: { vlan: "office", addresses: ["10.0.10.1/24"] },

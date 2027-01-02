@@ -11,9 +11,9 @@ const edge = {
     switching: { vlans: { servers: { id: 10 } } },
     interfaces: {
         ethernet: {
-            "100g-1": { access_vlan: "servers" },
-            "100g-2": { addresses: ["198.51.100.1/31"], mtu: 1400 },
-            "100g-3": { trunk_vlans: ["servers"] },
+            "qsfp-1": { access_vlan: "servers" },
+            "qsfp-2": { addresses: ["198.51.100.1/31"], mtu: 1400 },
+            "qsfp-3": { trunk_vlans: ["servers"] },
         },
         vlan_interface: { servers: { vlan: "servers", addresses: ["192.0.2.1/24"] } },
     },
@@ -36,7 +36,7 @@ const acls = {
     ],
 } as const;
 
-const filtered = withPort("100g-1", {
+const filtered = withPort("qsfp-1", {
     access_vlan: "servers",
     ingress_acl: "terramix-edge",
     ethertypes: ["ipv4", "arp", "ipv6"],
@@ -66,7 +66,7 @@ test("a list has one EOS list for each family with a rule, numbered in steps of 
 });
 
 test("a port gets its MAC list and a list for each family in its rules, if it switches or routes", () => {
-    expect(EosAcls.interfaceLines(switched, "100g-1")).toEqual([
+    expect(EosAcls.interfaceLines(switched, "qsfp-1")).toEqual([
         "mac access-group circuit-ethertypes-arp-ipv4-ipv6 in",
         "ip access-group terramix-edge in",
         "ipv6 access-group terramix-edge in",
@@ -76,10 +76,10 @@ test("a port gets its MAC list and a list for each family in its rules, if it sw
         ...switched,
         interfaces: {
             ...switched.interfaces,
-            ethernet: { ...switched.interfaces!.ethernet, "100g-2": { addresses: ["198.51.100.1/31"], ingress_acl: "terramix-edge" } },
+            ethernet: { ...switched.interfaces!.ethernet, "qsfp-2": { addresses: ["198.51.100.1/31"], ingress_acl: "terramix-edge" } },
         },
     } as Partial<Device>);
-    expect(EosAcls.interfaceLines(routed, "100g-2")).toEqual(["ip access-group terramix-edge in", "ipv6 access-group terramix-edge in"]);
+    expect(EosAcls.interfaceLines(routed, "qsfp-2")).toEqual(["ip access-group terramix-edge in", "ipv6 access-group terramix-edge in"]);
 });
 
 test("a list for one family puts no list on the packets of the other family", () => {
@@ -201,42 +201,42 @@ test("the maximum TCP MSS is on the interface that transmits the SYN, and `path_
     const clamped = withKeys({
         firewall: {
             tcp_mss: [
-                { if: { out_interface: "100g-2" }, mss: "path_mtu" },
+                { if: { out_interface: "qsfp-2" }, mss: "path_mtu" },
                 { if: { out_interface: "servers", family: "ipv4" }, mss: 1360 },
             ],
         },
     } as Partial<Device>);
 
-    expect(EosAcls.interfaceLines(clamped, "100g-2")).toEqual(["tcp mss ceiling ipv4 1360 ipv6 1340 egress"]);
+    expect(EosAcls.interfaceLines(clamped, "qsfp-2")).toEqual(["tcp mss ceiling ipv4 1360 ipv6 1340 egress"]);
     expect(EosAcls.interfaceLines(clamped, "servers")).toEqual(["tcp mss ceiling ipv4 1360 egress"]);
-    expect(EosAcls.interfaceLines(clamped, "100g-1")).toEqual([]);
+    expect(EosAcls.interfaceLines(clamped, "qsfp-1")).toEqual([]);
     expect(EosAcls.refused(clamped)).toEqual([]);
 });
 
 test("a clamp for all SYN packets is on each interface that routes, and not on the interfaces that switch", () => {
     const everywhere = withKeys({ firewall: { tcp_mss: [{ mss: 1400 }] } } as Partial<Device>);
 
-    expect(EosAcls.interfaceLines(everywhere, "100g-2")).toEqual(["tcp mss ceiling ipv4 1400 ipv6 1400 egress"]);
+    expect(EosAcls.interfaceLines(everywhere, "qsfp-2")).toEqual(["tcp mss ceiling ipv4 1400 ipv6 1400 egress"]);
     expect(EosAcls.interfaceLines(everywhere, "servers")).toEqual(["tcp mss ceiling ipv4 1400 ipv6 1400 egress"]);
-    expect(EosAcls.interfaceLines(everywhere, "100g-1")).toEqual([]);
+    expect(EosAcls.interfaceLines(everywhere, "qsfp-1")).toEqual([]);
 });
 
 test("Circuit rejects a clamp that EOS cannot apply, and tells the user the correction", () => {
     const wrong = withKeys({
         firewall: {
             tcp_mss: [
-                { if: { out_interface: "100g-1" }, mss: 1400 },
-                { if: { src: "192.0.2.0/24", out_interface: "100g-2" }, mss: 1400 },
-                { if: { out_interface: "100g-2", family: "ipv4" }, mss: 1300 },
+                { if: { out_interface: "qsfp-1" }, mss: 1400 },
+                { if: { src: "192.0.2.0/24", out_interface: "qsfp-2" }, mss: 1400 },
+                { if: { out_interface: "qsfp-2", family: "ipv4" }, mss: 1300 },
                 { if: { out_interface: "servers" }, mss: 60 },
             ],
         },
     } as Partial<Device>);
 
     expect(EosAcls.refused(wrong)).toEqual([
-        "firewall.tcp_mss[0]: 100g-1 does not route. EOS sets the MSS only on ports, LAGs, and VLAN interfaces that route.",
+        "firewall.tcp_mss[0]: qsfp-1 does not route. EOS sets the MSS only on ports, LAGs, and VLAN interfaces that route.",
         "firewall.tcp_mss[1].if.src: EOS sets the MSS on the interface that transmits the SYN. Write out_interface.",
-        "firewall.tcp_mss[2]: 100g-2 has a clamp for ipv4 before this rule. EOS keeps one on an interface. Remove one of them.",
+        "firewall.tcp_mss[2]: qsfp-2 has a clamp for ipv4 before this rule. EOS keeps one on an interface. Remove one of them.",
         "firewall.tcp_mss[3].mss: The MSS on servers for ipv4 is 60 bytes. EOS accepts 64 to 65515.",
         "firewall.tcp_mss[3].mss: The MSS on servers for ipv6 is 60 bytes. EOS accepts 64 to 65495.",
     ]);
@@ -297,7 +297,7 @@ test("Circuit rejects an input rule with a match that the control plane list doe
                     rules: [
                         { if: { connection_state: ["established"] }, then: "accept" },
                         { if: { connection_nat_state: ["dstnat"] }, then: "accept" },
-                        { if: { in_interface: "100g-1" }, then: "drop", fast_path: true },
+                        { if: { in_interface: "qsfp-1" }, then: "drop", fast_path: true },
                         { if: { src_address_set: "aluxis-feed", src: "192.0.2.0/24" }, then: "reject" },
                         { if: { protocol: "tcp", tcp_flags: { unset: ["ack"] } }, then: "accept" },
                     ],
@@ -332,21 +332,21 @@ test("Circuit rejects a list with a name that the EOS CLI cannot read", () => {
 });
 
 test("Circuit rejects a list, an ethertype filter, and a CPU limit that EOS cannot apply", () => {
-    const member = withPort("100g-1", { in_lag: "uplink", ingress_acl: "terramix-edge", ethertypes: ["ipv4"] });
-    const routedPort = withPort("100g-4", { addresses: ["203.0.113.1/31"], ethertypes: ["arp"] });
-    const managed = withPort("1g-1", { addresses: ["192.0.2.9/24"], ingress_acl: "terramix-edge", ethertypes: ["arp"] });
+    const member = withPort("qsfp-1", { in_lag: "uplink", ingress_acl: "terramix-edge", ethertypes: ["ipv4"] });
+    const routedPort = withPort("qsfp-4", { addresses: ["203.0.113.1/31"], ethertypes: ["arp"] });
+    const managed = withPort("mgmt-1", { addresses: ["192.0.2.9/24"], ingress_acl: "terramix-edge", ethertypes: ["arp"] });
     const limited = withKeys({ system: { cpu_protection: { arp: { pps: 500 }, udp: { pps: 100 } } } } as Partial<Device>);
 
     expect(EosAcls.refused(member).filter((line) => line.startsWith("interfaces"))).toEqual([
-        "interfaces.ethernet.100g-1.ingress_acl: The port is in a LAG. EOS has a list for each interface, and a LAG has no ingress_acl. Remove it.",
-        "interfaces.ethernet.100g-1.ethertypes: The port is in a LAG. Write it on the LAG.",
+        "interfaces.ethernet.qsfp-1.ingress_acl: The port is in a LAG. EOS has a list for each interface, and a LAG has no ingress_acl. Remove it.",
+        "interfaces.ethernet.qsfp-1.ethertypes: The port is in a LAG. Write it on the LAG.",
     ]);
     expect(EosAcls.refused(routedPort)).toEqual([
-        "interfaces.ethernet.100g-4.ethertypes: The port does not switch. The EOS manual gives MAC lists only to ports that switch. Remove it.",
+        "interfaces.ethernet.qsfp-4.ethertypes: The port does not switch. The EOS manual gives MAC lists only to ports that switch. Remove it.",
     ]);
     expect(EosAcls.refused(managed)).toEqual([
-        "interfaces.ethernet.1g-1.ingress_acl: The management port accepts no list. Use firewall.filter.input.",
-        "interfaces.ethernet.1g-1.ethertypes: The management port only routes packets. Remove it.",
+        "interfaces.ethernet.mgmt-1.ingress_acl: The management port accepts no list. Use firewall.filter.input.",
+        "interfaces.ethernet.mgmt-1.ethertypes: The management port only routes packets. Remove it.",
     ]);
     expect(EosAcls.refused(limited)).toEqual([
         "system.cpu_protection.udp: EOS limits the packets to the CPU by function (copp-system-*), not by protocol. Drop the packets that you do not want in firewall.filter.input.",

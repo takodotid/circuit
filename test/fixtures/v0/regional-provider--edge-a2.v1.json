@@ -134,62 +134,62 @@
   },
   "interfaces": {
     "ethernet": {
-      "1g-1": {
+      "mgmt-1": {
         "description": "Out-of-band switch",
         "vrf": "oob",
         "addresses": [
           "10.9.0.2/24"
         ]
       },
-      "100g-1": {
+      "qsfp-1": {
         "description": "edge-a1",
         "mtu": 9000,
         "link": {
           "device": "edge-a1",
-          "port": "100g-1"
+          "port": "qsfp-1"
         },
         "addresses": [
           "10.254.0.1/31"
         ]
       },
-      "25g-1": {
+      "sfp-1": {
         "description": "Transit B",
         "access_vlan": "transit-b",
         "lldp": false,
         "stp": false,
         "ingress_acl": "edge"
       },
-      "25g-2": {
+      "sfp-2": {
         "description": "Example IX",
         "access_vlan": "ix",
         "lldp": false,
         "stp": false,
         "ingress_acl": "edge"
       },
-      "25g-3": {
+      "sfp-3": {
         "description": "core-a2, first cable",
         "speed": "10g",
         "link": {
           "device": "core-a2",
-          "port": "10g-1"
+          "port": "sfp-1"
         },
         "in_lag": "core"
       },
-      "25g-4": {
+      "sfp-4": {
         "description": "core-a2, second cable",
         "speed": "10g",
         "link": {
           "device": "core-a2",
-          "port": "10g-2"
+          "port": "sfp-2"
         },
         "in_lag": "core"
       },
-      "25g-12": {
+      "sfp-12": {
         "description": "Leased wave to edge-b1",
         "mtu": 9000,
         "link": {
           "device": "edge-b1",
-          "port": "25g-12"
+          "port": "sfp-12"
         },
         "addresses": [
           "10.254.0.2/31"
@@ -496,10 +496,10 @@
     },
     "lldp": {
       "interfaces": [
-        "100g-1",
-        "25g-3",
-        "25g-4",
-        "25g-12",
+        "qsfp-1",
+        "sfp-3",
+        "sfp-4",
+        "sfp-12",
         "mgmt"
       ]
     },
@@ -1131,7 +1131,7 @@
             "mgmt": {
               "passive": true
             },
-            "100g-1": {
+            "qsfp-1": {
               "cost": 10,
               "network": "point-to-point",
               "bfd": true
@@ -1140,7 +1140,7 @@
               "cost": 10,
               "bfd": true
             },
-            "25g-12": {
+            "sfp-12": {
               "cost": 100,
               "network": "point-to-point",
               "bfd": true

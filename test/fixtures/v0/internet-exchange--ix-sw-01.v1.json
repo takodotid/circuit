@@ -31,7 +31,7 @@
   },
   "interfaces": {
     "ethernet": {
-      "40g-1": {
+      "qsfp-1": {
         "description": "cloudflare, AS13335",
         "access_vlan": "peering",
         "stp": false,
@@ -48,17 +48,17 @@
           }
         }
       },
-      "10g-47": {
+      "sfp-47": {
         "description": "Route server rs1",
         "access_vlan": "peering",
         "stp": false
       },
-      "10g-48": {
+      "sfp-48": {
         "description": "Route server rs2",
         "access_vlan": "peering",
         "stp": false
       },
-      "40g-5": {
+      "qsfp-5": {
         "description": "ix-sw-02",
         "trunk_vlans": [
           "peering",
@@ -66,10 +66,10 @@
         ],
         "link": {
           "device": "ix-sw-02",
-          "port": "40g-5"
+          "port": "qsfp-5"
         }
       },
-      "40g-6": {
+      "qsfp-6": {
         "description": "Management network",
         "access_vlan": "mgmt"
       }

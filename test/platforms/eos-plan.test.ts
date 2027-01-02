@@ -19,8 +19,8 @@ const lab = {
     switching: { vlans: { default: { id: 1 }, servers: { id: 10 } }, stp: {}, lldp: true },
     interfaces: {
         ethernet: {
-            "100g-1": { description: "uplink", addresses: ["198.51.100.1/31"] },
-            "100g-2": { trunk_vlans: ["default", "servers"] },
+            "qsfp-1": { description: "uplink", addresses: ["198.51.100.1/31"] },
+            "qsfp-2": { trunk_vlans: ["default", "servers"] },
         },
     },
 } as Device;
@@ -47,7 +47,7 @@ test("text that contains the words password, key, or secret stays as the switch 
         system: { ...lab.system, banner: "Lab switch\nYour password and activity are logged" },
         monitoring: { ...lab.monitoring, snmp: { ...lab.monitoring!.snmp, location: "Rack 4, key room" } },
         interfaces: {
-            ethernet: { ...lab.interfaces!.ethernet, "100g-1": { description: "to the key server", addresses: ["198.51.100.1/31"] } },
+            ethernet: { ...lab.interfaces!.ethernet, "qsfp-1": { description: "to the key server", addresses: ["198.51.100.1/31"] } },
         },
     } as Device;
 
@@ -60,7 +60,7 @@ test("a change shows only the lines that are different, and sends the full confi
     const changed = {
         ...lab,
         interfaces: {
-            ethernet: { ...lab.interfaces!.ethernet, "100g-1": { description: "core-01 Ethernet1/1", addresses: ["198.51.100.1/31"] } },
+            ethernet: { ...lab.interfaces!.ethernet, "qsfp-1": { description: "core-01 Ethernet1/1", addresses: ["198.51.100.1/31"] } },
         },
     } as Device;
     const desired = adapter.render(changed);
@@ -137,8 +137,8 @@ const trunks = {
     },
     interfaces: {
         ethernet: {
-            "100g-1": { in_lag: "core" },
-            "100g-2": { trunk_vlans: ["b", "a", "sync", "transit", "prov", "mgmt"] },
+            "qsfp-1": { in_lag: "core" },
+            "qsfp-2": { trunk_vlans: ["b", "a", "sync", "transit", "prov", "mgmt"] },
         },
         lag: { core: { id: 7, trunk_vlans: ["mgmt", "transit", "sync"] } },
     },
@@ -166,9 +166,9 @@ const withLag = {
     switching: { ...lab.switching, lldp: { interfaces: ["core"] } },
     interfaces: {
         ethernet: {
-            "100g-1": { in_lag: "core" },
-            "100g-2": { in_lag: "core" },
-            "100g-3": { access_vlan: "servers", mac_limit: 2, storm_control: { broadcast: { percent: 100 }, multicast: { pps: 500 } } },
+            "qsfp-1": { in_lag: "core" },
+            "qsfp-2": { in_lag: "core" },
+            "qsfp-3": { access_vlan: "servers", mac_limit: 2, storm_control: { broadcast: { percent: 100 }, multicast: { pps: 500 } } },
         },
         lag: { core: { id: 7, trunk_vlans: ["servers"] } },
     },
@@ -201,12 +201,12 @@ test("Circuit rejects a storm-control percent that EOS rounds, and tells the use
         ...withLag,
         interfaces: {
             ...withLag.interfaces,
-            ethernet: { "100g-3": { access_vlan: "servers", storm_control: { broadcast: { percent: 0.125 } } } },
+            ethernet: { "qsfp-3": { access_vlan: "servers", storm_control: { broadcast: { percent: 0.125 } } } },
         },
     } as Device;
 
     expect(adapter.unsupported(rounded)).toContain(
-        "interfaces.ethernet.100g-3.storm_control.broadcast 0.125: EOS keeps 2 decimals of a percent. Write 0.13."
+        "interfaces.ethernet.qsfp-3.storm_control.broadcast 0.125: EOS keeps 2 decimals of a percent. Write 0.13."
     );
     expect(adapter.unsupported(withLag)).toEqual([]);
 });
@@ -236,14 +236,14 @@ test('Circuit rejects a "?" or a line break in text, because a "?" opens the hel
         },
         monitoring: { ...lab.monitoring, snmp: { ...lab.monitoring!.snmp, contact: "NOC\nfloor 2", location: "Rack 4?" } },
         interfaces: {
-            ethernet: { ...lab.interfaces!.ethernet, "100g-1": { description: "Uplink to core?", addresses: ["198.51.100.1/31"] } },
+            ethernet: { ...lab.interfaces!.ethernet, "qsfp-1": { description: "Uplink to core?", addresses: ["198.51.100.1/31"] } },
         },
     } as Device;
     const refused = (where: string) =>
         `${where}: The EOS CLI reads a "?" as help, and a line break as the end of the line. Write it on one line without "?".`;
 
     expect(adapter.unsupported(asked)).toEqual([
-        refused("interfaces.ethernet.100g-1.description"),
+        refused("interfaces.ethernet.qsfp-1.description"),
         refused("routing.vrfs.novaram.description"),
         refused("routing.static_routes[0].description"),
         refused("monitoring.snmp.contact"),
@@ -259,8 +259,8 @@ test("a LAG member has only its description, speed, LLDP, and LAG, thus Circuit 
         interfaces: {
             ...withLag.interfaces,
             ethernet: {
-                "100g-1": { in_lag: "core", mtu: 9000, stp: { edge: true }, storm_control: { broadcast: { percent: 5 } }, mac_limit: 2 },
-                "100g-2": { in_lag: "core", vrf: "novaram", urpf: { ipv4: "loose" }, ipv6_ra: true, stp: false },
+                "qsfp-1": { in_lag: "core", mtu: 9000, stp: { edge: true }, storm_control: { broadcast: { percent: 5 } }, mac_limit: 2 },
+                "qsfp-2": { in_lag: "core", vrf: "novaram", urpf: { ipv4: "loose" }, ipv6_ra: true, stp: false },
             },
         },
     } as Device;
@@ -268,8 +268,8 @@ test("a LAG member has only its description, speed, LLDP, and LAG, thus Circuit 
         `interfaces.ethernet.${port}.${key}: ${port} is in LAG core, and on EOS the LAG has this setting. Write it on the LAG.`;
 
     expect(adapter.unsupported(member)).toEqual([
-        ...["mtu", "stp", "storm_control", "mac_limit"].map((key) => refused("100g-1", key)),
-        ...["stp", "vrf", "urpf", "ipv6_ra"].map((key) => refused("100g-2", key)),
+        ...["mtu", "stp", "storm_control", "mac_limit"].map((key) => refused("qsfp-1", key)),
+        ...["stp", "vrf", "urpf", "ipv6_ra"].map((key) => refused("qsfp-2", key)),
     ]);
 });
 
@@ -278,19 +278,19 @@ test("Circuit rejects a DHCP relay on a LAG member or on a GRE tunnel", () => {
         ...withLag,
         interfaces: {
             ...withLag.interfaces,
-            ethernet: { ...withLag.interfaces!.ethernet, "100g-4": { addresses: ["198.51.100.1/31"] } },
+            ethernet: { ...withLag.interfaces!.ethernet, "qsfp-4": { addresses: ["198.51.100.1/31"] } },
             gre: { "novaram-office": { local_address: "198.51.100.1", remote_address: "203.0.113.20", addresses: ["198.51.100.9/30"] } },
         },
         services: {
             dhcp_relay: {
-                member: { interface: "100g-1", servers: ["192.0.2.53"] },
+                member: { interface: "qsfp-1", servers: ["192.0.2.53"] },
                 office: { interface: "novaram-office", servers: ["192.0.2.53"] },
             },
         },
     } as Device;
 
     expect(adapter.unsupported(relayed)).toEqual([
-        "services.dhcp_relay.member.interface: 100g-1 is in LAG core, and the LAG routes for it. Write core.",
+        "services.dhcp_relay.member.interface: qsfp-1 is in LAG core, and the LAG routes for it. Write core.",
         "services.dhcp_relay.office.interface: novaram-office is a GRE tunnel, and Circuit does not build a relay there on EOS at this time. Write a port that routes, a LAG, or a VLAN interface.",
     ]);
 });
@@ -299,12 +299,12 @@ const routed = {
     ...lab,
     routing: {
         vrfs: { novaram: {} },
-        static_routes: [{ prefix: "2001:db8:ff::/48", interface: "100g-1", next_hop: "fe80::1", vrf: "novaram" }],
+        static_routes: [{ prefix: "2001:db8:ff::/48", interface: "qsfp-1", next_hop: "fe80::1", vrf: "novaram" }],
     },
     interfaces: {
         ethernet: {
-            "100g-1": { addresses: ["2001:db8:1::1/64"], vrf: "novaram" },
-            "100g-2": { addresses: ["2001:db8:2::1/64"], ipv6_ra: { interval: 30, prefixes: [{ prefix: "2001:db8:2::/64" }] } },
+            "qsfp-1": { addresses: ["2001:db8:1::1/64"], vrf: "novaram" },
+            "qsfp-2": { addresses: ["2001:db8:2::1/64"], ipv6_ra: { interval: 30, prefixes: [{ prefix: "2001:db8:2::/64" }] } },
         },
     },
 } as Device;
@@ -370,7 +370,7 @@ test("a DHCP relay has its servers on the interface, by family, and Option 82 is
 });
 
 const withPort = (port: object, rest: object = {}) =>
-    ({ ...lab, ...rest, interfaces: { ethernet: { "100g-1": port } } }) as unknown as Device;
+    ({ ...lab, ...rest, interfaces: { ethernet: { "qsfp-1": port } } }) as unknown as Device;
 
 test("a port that routes has its MTU, its addresses with IPv4 first, and uRPF for each family", () => {
     const port = {
@@ -453,7 +453,7 @@ test("LLDP is off on the full switch when no port runs it", () => {
 });
 
 test("an address on only the management port does not start IP routing", () => {
-    const managed = { ...lab, interfaces: { ethernet: { "1g-1": { addresses: ["192.0.2.60/24"] } } } } as unknown as Device;
+    const managed = { ...lab, interfaces: { ethernet: { "mgmt-1": { addresses: ["192.0.2.60/24"] } } } } as unknown as Device;
 
     expect(adapter.render(managed)).not.toContain("ip routing");
     expect(adapter.render(lab)).toContain("\nip routing\n");
@@ -478,9 +478,9 @@ test("Circuit rejects values that EOS cannot use on a port, a LAG, a banner, and
         routing: { static_routes: [{ prefix: "2001:db8:ff::/48", next_hop: "fe80::1", description: "to novaram" }] },
         interfaces: {
             ethernet: {
-                "100g-1": { speed: "10g", mtu: 9000, access_vlan: "servers" },
-                "100g-2": { addresses: ["2001:db8:1::1/64"], ipv6_ra: { prefixes: [{ prefix: "2001:db8:1::/64", valid_lifetime: 600 }] } },
-                "1g-1": { mtu: 9000 },
+                "qsfp-1": { speed: "10g", mtu: 9000, access_vlan: "servers" },
+                "qsfp-2": { addresses: ["2001:db8:1::1/64"], ipv6_ra: { prefixes: [{ prefix: "2001:db8:1::/64", valid_lifetime: 600 }] } },
+                "mgmt-1": { mtu: 9000 },
             },
             lag: { core: { id: 7, mode: "round_robin", mtu: 9000, trunk_vlans: ["servers"] } },
         },
@@ -492,10 +492,10 @@ test("Circuit rejects values that EOS cannot use on a port, a LAG, a banner, and
         "switching.lldp.interfaces",
         "interfaces.lag.core.mode round_robin",
         "interfaces.lag.core.mtu",
-        "interfaces.ethernet.100g-1.speed 10g",
-        "interfaces.ethernet.100g-1.mtu",
-        "interfaces.ethernet.1g-1.mtu",
-        "interfaces.ethernet.100g-2.ipv6_ra.prefixes[0]",
+        "interfaces.ethernet.qsfp-1.speed 10g",
+        "interfaces.ethernet.qsfp-1.mtu",
+        "interfaces.ethernet.mgmt-1.mtu",
+        "interfaces.ethernet.qsfp-2.ipv6_ra.prefixes[0]",
         "routing.static_routes[0].next_hop",
         "routing.static_routes[0].description",
     ]);

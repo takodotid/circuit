@@ -49,34 +49,34 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "1g-1": { description: "Management", addresses: ["10.0.0.1/24"], vrf: "management" },
-            "25g-1": { description: "Hurricane Electric", access_vlan: "transit", ingress_acl: "edge" },
-            "25g-2": { description: "DE-CIX", access_vlan: "exchange", ingress_acl: "edge" },
-            "100g-1": {
+            "mgmt-1": { description: "Management", addresses: ["10.0.0.1/24"], vrf: "management" },
+            "sfp-1": { description: "Hurricane Electric", access_vlan: "transit", ingress_acl: "edge" },
+            "sfp-2": { description: "DE-CIX", access_vlan: "exchange", ingress_acl: "edge" },
+            "qsfp-1": {
                 description: "tor-01 40GE1/0/1",
                 speed: "40g",
                 trunk_vlans: ["mgmt"],
-                link: { device: "tor-01", port: "40g-1" },
+                link: { device: "tor-01", port: "qsfp-1" },
             },
-            "100g-2": { description: "Routers of halls 2 and 3", addresses: ["10.0.1.1/29"] },
-            "25g-3": {
+            "qsfp-2": { description: "Routers of halls 2 and 3", addresses: ["10.0.1.1/29"] },
+            "sfp-3": {
                 description: "tor-02 xe-0/0/47",
                 speed: "10g",
                 trunk_vlans: ["mgmt", "shared"],
-                link: { device: "tor-02", port: "10g-47" },
+                link: { device: "tor-02", port: "sfp-47" },
             },
-            "25g-8": {
+            "sfp-8": {
                 description: "tor-03 Ethernet33",
                 speed: "10g",
                 addresses: ["198.51.100.112/31", "2001:db8:100:4::1/64"],
-                link: { device: "tor-03", port: "10g-33" },
+                link: { device: "tor-03", port: "sfp-33" },
             },
-            "25g-6": {
+            "sfp-6": {
                 description: "Server of a small tenant",
                 access_vlan: "shared",
                 bound_to: [{ mac: "02:00:00:00:00:44", addresses: ["198.51.100.68", "2001:db8:100:2::68"] }],
             },
-            "25g-5": { description: "Monitoring servers", fec: "rs", addresses: ["10.0.5.1/24"], vrf: "services" },
+            "sfp-5": { description: "Monitoring servers", fec: "rs", addresses: ["10.0.5.1/24"], vrf: "services" },
         },
         vlan_interface: {
             mgmt: { vlan: "mgmt", addresses: [dc_1.addresses.router_on_switches], vrf: "management" },

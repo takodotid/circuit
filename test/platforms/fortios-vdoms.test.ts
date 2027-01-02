@@ -22,7 +22,7 @@ const firewall: Device = {
         vdoms: {
             management: {
                 name: "mgmt",
-                interfaces: ["1g-1"],
+                interfaces: ["mgmt-1"],
                 static_routes: [{ prefix: "0.0.0.0/0", next_hop: "192.0.2.1", description: "The firewall's own traffic out" }],
             },
         },
@@ -30,9 +30,9 @@ const firewall: Device = {
     management: { allow: ["192.0.2.0/24"], ssh: {}, https: {} },
     interfaces: {
         ethernet: {
-            "1g-1": { description: "Out-of-band", addresses: ["192.0.2.4/24"] },
-            "10g-5": { description: "Upstream", addresses: ["203.0.113.2/30"] },
-            "10g-6": { description: "Tenants", addresses: ["198.51.100.1/24"] },
+            "mgmt-1": { description: "Out-of-band", addresses: ["192.0.2.4/24"] },
+            "sfp-5": { description: "Upstream", addresses: ["203.0.113.2/30"] },
+            "sfp-6": { description: "Tenants", addresses: ["198.51.100.1/24"] },
         },
     },
     routing: { static_routes: [{ prefix: "0.0.0.0/0", next_hop: "203.0.113.1", description: "Routed traffic out" }] },
@@ -46,12 +46,12 @@ test("the management VDOM must not be root, and must have correct interfaces and
         ...firewall,
         system: {
             ...firewall.system,
-            vdoms: { management: { name: "root", interfaces: ["1g-1"], static_routes: [{ prefix: "10.0.0.0/8", interface: "10g-5" }] } },
+            vdoms: { management: { name: "root", interfaces: ["mgmt-1"], static_routes: [{ prefix: "10.0.0.0/8", interface: "sfp-5" }] } },
         },
     };
     expect(platform.checks(wrong).map((finding) => `${finding.level} ${finding.device}: ${finding.message}`)).toEqual([
         "error fw-01: system.vdoms.management.name: The name is root, but root is the VDOM of all the other configuration. Write a different name.",
-        "error fw-01: system.vdoms.management.static_routes 10.0.0.0/8: This route goes through 10g-5, but that interface is not in this VDOM. Write an interface of the VDOM.",
+        "error fw-01: system.vdoms.management.static_routes 10.0.0.0/8: This route goes through sfp-5, but that interface is not in this VDOM. Write an interface of the VDOM.",
     ]);
 });
 
@@ -60,13 +60,13 @@ test("the management VDOM contains the LAG and not its port, and each of its rou
         ...firewall,
         system: {
             ...firewall.system,
-            vdoms: { management: { name: "mgmt", interfaces: ["1g-1"], static_routes: [{ prefix: "10.0.0.0/8" }] } },
+            vdoms: { management: { name: "mgmt", interfaces: ["mgmt-1"], static_routes: [{ prefix: "10.0.0.0/8" }] } },
         },
-        interfaces: { ethernet: { ...firewall.interfaces?.ethernet, "1g-1": { in_lag: "office" } }, lag: { office: {} } },
+        interfaces: { ethernet: { ...firewall.interfaces?.ethernet, "mgmt-1": { in_lag: "office" } }, lag: { office: {} } },
     } as unknown as Device;
 
     expect(platform.checks(wrong).map((finding) => finding.message)).toEqual([
-        "system.vdoms.management.interfaces 1g-1: This port is in LAG office. Write the name of the LAG, not of the port.",
+        "system.vdoms.management.interfaces mgmt-1: This port is in LAG office. Write the name of the LAG, not of the port.",
         "system.vdoms.management.static_routes 10.0.0.0/8: This route has no next hop. Write next_hop, interface, or blackhole.",
     ]);
 });
@@ -118,7 +118,7 @@ test("the plan changes the ports of a deleted LAG only after it deletes the LAG"
     const withLag: Device = {
         ...firewall,
         interfaces: {
-            ethernet: { ...firewall.interfaces?.ethernet, "10g-7": { in_lag: "uplink" }, "10g-8": { in_lag: "uplink" } },
+            ethernet: { ...firewall.interfaces?.ethernet, "sfp-7": { in_lag: "uplink" }, "sfp-8": { in_lag: "uplink" } },
             lag: { uplink: { mode: "lacp", trunk_vlans: ["office"] } },
             vlan_interface: { "office-lan": { vlan: "office", addresses: ["198.51.100.129/30"] } },
         },
@@ -180,12 +180,12 @@ test("with a management VDOM, Circuit rejects tunnels, bridges, and other routes
     const device: Device = {
         ...firewall,
         interfaces: { ...firewall.interfaces, gre: { tunnel: { local_address: "203.0.113.2", remote_address: "198.51.100.200" } } },
-        routing: { static_routes: [{ prefix: "10.0.0.0/8", interface: "1g-1" }] },
+        routing: { static_routes: [{ prefix: "10.0.0.0/8", interface: "mgmt-1" }] },
     };
 
     expect(FortiOsVdoms.gaps(device)).toEqual([
         "system.vdoms with GRE or VXLAN tunnels (tunnel): FortiOS keeps these tunnels in a VDOM, and Circuit does not build that at this time. Remove the tunnels.",
-        "routing.static_routes 10.0.0.0/8 through 1g-1, in system.vdoms.management: Write this route in system.vdoms.management.static_routes.",
+        "routing.static_routes 10.0.0.0/8 through mgmt-1, in system.vdoms.management: Write this route in system.vdoms.management.static_routes.",
     ]);
 });
 
@@ -193,16 +193,16 @@ test("Circuit rejects a rule with an interface of the management VDOM, because a
     const device: Device = {
         ...firewall,
         firewall: {
-            filter: { forward: { rules: [{ if: { in_interface: "1g-1" }, then: "drop" }] } },
-            flood_limits: [{ if: { in_interface: "1g-1" }, limits: { icmp: { pps: 1000, then: "drop" } } }],
+            filter: { forward: { rules: [{ if: { in_interface: "mgmt-1" }, then: "drop" }] } },
+            flood_limits: [{ if: { in_interface: "mgmt-1" }, limits: { icmp: { pps: 1000, then: "drop" } } }],
         },
-        routing: { policy_routing: [{ match: { in_interface: "1g-1" }, routing_table: "main" }] },
+        routing: { policy_routing: [{ match: { in_interface: "mgmt-1" }, routing_table: "main" }] },
     };
 
     expect(FortiOsVdoms.gaps(device)).toEqual([
-        "firewall.filter.forward.rules[0].if.in_interface 1g-1, in system.vdoms.management: Circuit writes this rule in root. Write an interface of root.",
-        "firewall.flood_limits[0].if.in_interface 1g-1, in system.vdoms.management: Circuit writes this rule in root. Write an interface of root.",
-        "routing.policy_routing[0].match.in_interface 1g-1, in system.vdoms.management: Circuit writes this rule in root. Write an interface of root.",
+        "firewall.filter.forward.rules[0].if.in_interface mgmt-1, in system.vdoms.management: Circuit writes this rule in root. Write an interface of root.",
+        "firewall.flood_limits[0].if.in_interface mgmt-1, in system.vdoms.management: Circuit writes this rule in root. Write an interface of root.",
+        "routing.policy_routing[0].match.in_interface mgmt-1, in system.vdoms.management: Circuit writes this rule in root. Write an interface of root.",
     ]);
 });
 

@@ -40,9 +40,9 @@ const withPorts = (ethernet: object, extra: Partial<Device> = {}): Device =>
 const range = (first: number, last: number): number[] => Array.from({ length: last - first + 1 }, (_, at) => first + at);
 
 test("a device without QoS has no line, no interface line, and no error", () => {
-    const plain = withPorts({ "100g-1": { addresses: ["198.51.100.1/31"] } }, { qos: undefined });
+    const plain = withPorts({ "qsfp-1": { addresses: ["198.51.100.1/31"] } }, { qos: undefined });
     expect(EosQos.lines(plain)).toEqual([]);
-    expect(EosQos.interfaceLines(plain, "100g-1")).toEqual([]);
+    expect(EosQos.interfaceLines(plain, "qsfp-1")).toEqual([]);
     expect(EosQos.refused(plain)).toEqual([]);
 });
 
@@ -68,9 +68,9 @@ test("a code point without a class goes to the default class, thus classes with 
 test("a port trusts the CoS, the DSCP, or none, and its default CoS or DSCP is in the default class", () => {
     const device = withPorts(
         {
-            "100g-1": { addresses: ["198.51.100.1/31"], qos_trust: ["dscp"] },
-            "100g-2": { addresses: ["203.0.113.1/31"], qos_trust: ["pcp"] },
-            "100g-3": { addresses: ["192.0.2.1/31"] },
+            "qsfp-1": { addresses: ["198.51.100.1/31"], qos_trust: ["dscp"] },
+            "qsfp-2": { addresses: ["203.0.113.1/31"], qos_trust: ["pcp"] },
+            "qsfp-3": { addresses: ["192.0.2.1/31"] },
         },
         {
             qos: {
@@ -80,38 +80,38 @@ test("a port trusts the CoS, the DSCP, or none, and its default CoS or DSCP is i
         } as Partial<Device>
     );
 
-    expect(EosQos.interfaceLines(device, "100g-1")).toEqual(["qos trust dscp", "qos dscp 1"]);
-    expect(EosQos.interfaceLines(device, "100g-2")).toEqual(["qos trust cos"]);
-    expect(EosQos.interfaceLines(device, "100g-3")).toEqual(["no qos trust", "qos cos 1"]);
+    expect(EosQos.interfaceLines(device, "qsfp-1")).toEqual(["qos trust dscp", "qos dscp 1"]);
+    expect(EosQos.interfaceLines(device, "qsfp-2")).toEqual(["qos trust cos"]);
+    expect(EosQos.interfaceLines(device, "qsfp-3")).toEqual(["no qos trust", "qos cos 1"]);
     expect(EosQos.refused(device)).toEqual([]);
 });
 
 test("if the port default of 0 is in the default class, the port has no line for it", () => {
-    const lines = EosQos.interfaceLines(withPorts({ "100g-1": { addresses: ["198.51.100.1/31"] } }), "100g-1");
+    const lines = EosQos.interfaceLines(withPorts({ "qsfp-1": { addresses: ["198.51.100.1/31"] } }), "qsfp-1");
     expect(lines).toEqual(["no qos trust"]);
 });
 
 test("EOS writes a new CoS when the port does not trust the CoS, thus the render sets this to off", () => {
-    const trusting = (trust: object) => withPorts({ "100g-1": { addresses: ["198.51.100.1/31"], ...trust } });
+    const trusting = (trust: object) => withPorts({ "qsfp-1": { addresses: ["198.51.100.1/31"], ...trust } });
     expect(EosQos.lines(trusting({ qos_trust: ["dscp"] }))).toContain("no qos rewrite cos");
     expect(EosQos.lines(trusting({}))).toContain("no qos rewrite cos");
     expect(EosQos.lines(trusting({ qos_trust: ["pcp"] }))).not.toContain("no qos rewrite cos");
 });
 
 test("a LAG has its trust, and a port in the LAG has none", () => {
-    const lag = withPorts({ "100g-1": { in_lag: "to-novaram" } }, {
+    const lag = withPorts({ "qsfp-1": { in_lag: "to-novaram" } }, {
         interfaces: {
-            ethernet: { "100g-1": { in_lag: "to-novaram" } },
+            ethernet: { "qsfp-1": { in_lag: "to-novaram" } },
             lag: { "to-novaram": { id: 1, mode: "lacp", qos_trust: ["pcp"] } },
         },
     } as Partial<Device>);
     expect(EosQos.interfaceLines(lag, "to-novaram")).toEqual(["qos trust cos"]);
-    expect(EosQos.interfaceLines(lag, "100g-1")).toEqual([]);
+    expect(EosQos.interfaceLines(lag, "qsfp-1")).toEqual([]);
 });
 
 test("a scheduler has a queue for each class, with the strict queue at the top and weights for the other queues", () => {
-    const device = withPorts({ "100g-1": { addresses: ["198.51.100.1/31"], scheduler: "uplink", qos_trust: ["dscp"] } });
-    expect(EosQos.interfaceLines(device, "100g-1")).toEqual([
+    const device = withPorts({ "qsfp-1": { addresses: ["198.51.100.1/31"], scheduler: "uplink", qos_trust: ["dscp"] } });
+    expect(EosQos.interfaceLines(device, "qsfp-1")).toEqual([
         "qos trust dscp",
         "shape rate 10000000",
         "tx-queue 0",
@@ -128,7 +128,7 @@ test("a scheduler has a queue for each class, with the strict queue at the top a
 });
 
 test("a strict queue without max has no block, and a scheduler without a rate has no port shape rate", () => {
-    const loose = withPorts({ "100g-1": { addresses: ["198.51.100.1/31"], scheduler: "uplink", qos_trust: ["dscp"] } }, {
+    const loose = withPorts({ "qsfp-1": { addresses: ["198.51.100.1/31"], scheduler: "uplink", qos_trust: ["dscp"] } }, {
         qos: {
             ...qos,
             schedulers: {
@@ -143,7 +143,7 @@ test("a strict queue without max has no block, and a scheduler without a rate ha
             },
         },
     } as Partial<Device>);
-    expect(EosQos.interfaceLines(loose, "100g-1")).toEqual([
+    expect(EosQos.interfaceLines(loose, "qsfp-1")).toEqual([
         "qos trust dscp",
         "tx-queue 0",
         "   bandwidth percent 100",
@@ -156,8 +156,8 @@ test("a strict queue without max has no block, and a scheduler without a rate ha
 });
 
 test("an output rate limit is the shape rate of the port", () => {
-    const device = withPorts({ "100g-1": { addresses: ["198.51.100.1/31"], qos_trust: ["dscp"], rate_limit: { output: "500M" } } });
-    expect(EosQos.interfaceLines(device, "100g-1")).toEqual(["qos trust dscp", "shape rate 500000"]);
+    const device = withPorts({ "qsfp-1": { addresses: ["198.51.100.1/31"], qos_trust: ["dscp"], rate_limit: { output: "500M" } } });
+    expect(EosQos.interfaceLines(device, "qsfp-1")).toEqual(["qos trust dscp", "shape rate 500000"]);
     expect(EosQos.refused(device)).toEqual([]);
 });
 
@@ -165,9 +165,9 @@ const limited = (input: object): Device =>
     device({
         interfaces: {
             ethernet: {
-                "100g-1": { addresses: ["198.51.100.1/31"], rate_limit: { input } },
-                "100g-2": { trunk_vlans: ["servers"], rate_limit: { input } },
-                "100g-3": { addresses: ["203.0.113.1/31"], rate_limit: { input: { cir: "50M", bc: 62_500 } } },
+                "qsfp-1": { addresses: ["198.51.100.1/31"], rate_limit: { input } },
+                "qsfp-2": { trunk_vlans: ["servers"], rate_limit: { input } },
+                "qsfp-3": { addresses: ["203.0.113.1/31"], rate_limit: { input: { cir: "50M", bc: 62_500 } } },
             },
         },
     } as Partial<Device>);
@@ -182,9 +182,9 @@ test("an input rate limit is a policer in the one class of a policy, and interfa
         "   class class-default",
         "      police rate 50000000 bps burst-size 62500 bytes",
     ]);
-    expect(EosQos.interfaceLines(device, "100g-1")).toEqual(["service-policy type qos input circuit-input-1"]);
-    expect(EosQos.interfaceLines(device, "100g-2")).toEqual(["service-policy type qos input circuit-input-1"]);
-    expect(EosQos.interfaceLines(device, "100g-3")).toEqual(["service-policy type qos input circuit-input-2"]);
+    expect(EosQos.interfaceLines(device, "qsfp-1")).toEqual(["service-policy type qos input circuit-input-1"]);
+    expect(EosQos.interfaceLines(device, "qsfp-2")).toEqual(["service-policy type qos input circuit-input-1"]);
+    expect(EosQos.interfaceLines(device, "qsfp-3")).toEqual(["service-policy type qos input circuit-input-2"]);
     expect(EosQos.refused(device)).toEqual([]);
 });
 
@@ -247,20 +247,20 @@ test("Circuit rejects the classes, schedulers, limits, and rules that EOS cannot
 });
 
 test("a port cannot trust the two marks, and there must be a default mark in the default class", () => {
-    const both = withPorts({ "100g-1": { addresses: ["198.51.100.1/31"], qos_trust: ["dscp", "pcp"] } });
+    const both = withPorts({ "qsfp-1": { addresses: ["198.51.100.1/31"], qos_trust: ["dscp", "pcp"] } });
     expect(EosQos.refused(both)).toEqual([
-        "interfaces.ethernet.100g-1.qos_trust dscp and pcp: EOS trusts the DSCP or the CoS of a port. If a port trusts the DSCP, a packet without one gets the default DSCP of the port. Write one of them.",
+        "interfaces.ethernet.qsfp-1.qos_trust dscp and pcp: EOS trusts the DSCP or the CoS of a port. If a port trusts the DSCP, a packet without one gets the default DSCP of the port. Write one of them.",
     ]);
-    expect(EosQos.interfaceLines(both, "100g-1")).toEqual([]);
+    expect(EosQos.interfaceLines(both, "qsfp-1")).toEqual([]);
 
-    const full = withPorts({ "100g-1": { addresses: ["198.51.100.1/31"] } }, {
+    const full = withPorts({ "qsfp-1": { addresses: ["198.51.100.1/31"] } }, {
         qos: {
             default_class: "best-effort",
             classes: { "best-effort": {}, all: { pcp: range(0, 7), dscp: range(0, 63).map(() => "cs0") } },
         },
     } as unknown as Partial<Device>);
     expect(EosQos.refused(full)).toEqual([
-        "interfaces.ethernet.100g-1: If a port has no trust, each packet gets the class of the default CoS. But each PCP is in a class other than best-effort. Remove one PCP from the classes.",
+        "interfaces.ethernet.qsfp-1: If a port has no trust, each packet gets the class of the default CoS. But each PCP is in a class other than best-effort. Remove one PCP from the classes.",
     ]);
 });
 
@@ -287,55 +287,55 @@ test("the management port and a port in a LAG have no QoS", () => {
         qos,
         interfaces: {
             ethernet: {
-                "1g-1": { addresses: ["192.0.2.2/24"], qos_trust: ["dscp"], rate_limit: { input: { cir: "10M", bc: 12_500 } } },
-                "100g-1": { in_lag: "to-novaram", scheduler: "uplink", qos_trust: ["pcp"] },
+                "mgmt-1": { addresses: ["192.0.2.2/24"], qos_trust: ["dscp"], rate_limit: { input: { cir: "10M", bc: 12_500 } } },
+                "qsfp-1": { in_lag: "to-novaram", scheduler: "uplink", qos_trust: ["pcp"] },
             },
             lag: { "to-novaram": { id: 1, mode: "lacp" } },
         },
     } as Partial<Device>);
     expect(EosQos.refused(wired)).toEqual([
-        "interfaces.ethernet.1g-1.qos_trust: The management port only routes packets. Remove it.",
-        "interfaces.ethernet.1g-1.rate_limit: The management port only routes packets. Remove it.",
-        "interfaces.ethernet.100g-1.scheduler: The LAG has this setting. Write it on the LAG.",
-        "interfaces.ethernet.100g-1.qos_trust: The LAG has this setting. Write it on the LAG.",
+        "interfaces.ethernet.mgmt-1.qos_trust: The management port only routes packets. Remove it.",
+        "interfaces.ethernet.mgmt-1.rate_limit: The management port only routes packets. Remove it.",
+        "interfaces.ethernet.qsfp-1.scheduler: The LAG has this setting. Write it on the LAG.",
+        "interfaces.ethernet.qsfp-1.qos_trust: The LAG has this setting. Write it on the LAG.",
     ]);
 });
 
 test("Circuit rejects CAKE, and an output limit together with the rate of the scheduler", () => {
     const device = withPorts({
-        "100g-1": { addresses: ["198.51.100.1/31"], shaping: { algorithm: "cake", mbps: 500 } },
-        "100g-2": { addresses: ["203.0.113.1/31"], scheduler: "uplink", rate_limit: { output: "1G" } },
+        "qsfp-1": { addresses: ["198.51.100.1/31"], shaping: { algorithm: "cake", mbps: 500 } },
+        "qsfp-2": { addresses: ["203.0.113.1/31"], scheduler: "uplink", rate_limit: { output: "1G" } },
     });
     expect(EosQos.refused(device)).toEqual([
-        "interfaces.ethernet.100g-2.rate_limit.output with the rate of the scheduler: EOS has one shape rate for a port. Write one of the two.",
-        "interfaces.ethernet.100g-1.shaping.algorithm cake: EOS has no CAKE. Shape the rate with rate_limit.output, which uses the queues.",
+        "interfaces.ethernet.qsfp-2.rate_limit.output with the rate of the scheduler: EOS has one shape rate for a port. Write one of the two.",
+        "interfaces.ethernet.qsfp-1.shaping.algorithm cake: EOS has no CAKE. Shape the rate with rate_limit.output, which uses the queues.",
     ]);
 });
 
 test("Circuit rejects a policer without a burst, a shaper with a burst or a second rate, and a rate for each prefix", () => {
     const device = withPorts({
-        "100g-1": { addresses: ["198.51.100.1/31"], rate_limit: { input: "200M", output: { cir: "1G", bc: 125_000 } } },
-        "100g-2": {
+        "qsfp-1": { addresses: ["198.51.100.1/31"], rate_limit: { input: "200M", output: { cir: "1G", bc: 125_000 } } },
+        "qsfp-2": {
             addresses: ["203.0.113.1/31"],
             rate_limit: { output: { cir: "1G", bc: 1, pir: "2G", be: 1, exceed: { dscp: "af12" } } },
         },
-        "100g-3": {
+        "qsfp-3": {
             addresses: ["192.0.2.1/31"],
             rate_limit: { input: "10M", output: "4k", per_prefix: { ipv4: 32, ipv6: 64, input: "5M" } },
         },
     });
     expect(EosQos.refused(device)).toEqual([
-        `interfaces.ethernet.100g-1.rate_limit.input 200M: The police command of EOS needs a burst with the rate. Write { cir: "200M", bc: 250000 }, which is 10 ms at the rate, or use a different burst.`,
-        `interfaces.ethernet.100g-1.rate_limit.output: The limit has a burst, and shape rate accepts none. Write only the rate, "1G".`,
-        "interfaces.ethernet.100g-2.rate_limit.output: The limit has two rates. EOS shapes to one rate, without a second rate or a burst. Write one rate.",
-        "interfaces.ethernet.100g-3.rate_limit.per_prefix: EOS has no rate for each prefix. A policer is a class of an ACL, thus each customer needs one. Write rate_limit on the interface of each customer.",
-        `interfaces.ethernet.100g-3.rate_limit.input 10M: The police command of EOS needs a burst with the rate. Write { cir: "10M", bc: 12500 }, which is 10 ms at the rate, or use a different burst.`,
-        "interfaces.ethernet.100g-3.rate_limit.output 4k: EOS shapes from 8k to 40G. Write a rate in that range.",
+        `interfaces.ethernet.qsfp-1.rate_limit.input 200M: The police command of EOS needs a burst with the rate. Write { cir: "200M", bc: 250000 }, which is 10 ms at the rate, or use a different burst.`,
+        `interfaces.ethernet.qsfp-1.rate_limit.output: The limit has a burst, and shape rate accepts none. Write only the rate, "1G".`,
+        "interfaces.ethernet.qsfp-2.rate_limit.output: The limit has two rates. EOS shapes to one rate, without a second rate or a burst. Write one rate.",
+        "interfaces.ethernet.qsfp-3.rate_limit.per_prefix: EOS has no rate for each prefix. A policer is a class of an ACL, thus each customer needs one. Write rate_limit on the interface of each customer.",
+        `interfaces.ethernet.qsfp-3.rate_limit.input 10M: The police command of EOS needs a burst with the rate. Write { cir: "10M", bc: 12500 }, which is 10 ms at the rate, or use a different burst.`,
+        "interfaces.ethernet.qsfp-3.rate_limit.output 4k: EOS shapes from 8k to 40G. Write a rate in that range.",
     ]);
 });
 
 test("Circuit rejects a policer with a part of 1 bit/s, and renders no line for it", () => {
-    const where = "interfaces.ethernet.100g-1.rate_limit.input";
+    const where = "interfaces.ethernet.qsfp-1.rate_limit.input";
     const committed = limited({ cir: "1.0005k", bc: 1500 });
     const peak = limited({ cir: "1k", bc: 1500, pir: "2.0005k", be: 1500, exceed: { dscp: "af12" } });
 
@@ -350,12 +350,12 @@ test("Circuit rejects a policer with a part of 1 bit/s, and renders no line for 
 test("Circuit rejects two rates when the peak rate is below the committed rate", () => {
     const device = limited({ cir: "200M", bc: 1, pir: "100M", be: 1, exceed: { dscp: "af12" } });
     expect(EosQos.refused(device).slice(0, 1)).toEqual([
-        "interfaces.ethernet.100g-1.rate_limit.input: The pir 100M is below the cir 200M. Write a pir that is equal to the cir or more.",
+        "interfaces.ethernet.qsfp-1.rate_limit.input: The pir 100M is below the cir 200M. Write a pir that is equal to the cir or more.",
     ]);
 });
 
 test("Circuit rejects marking and renders no line for it, because the TCAM of the switch has no space", () => {
-    const device = withPorts({ "100g-1": { addresses: ["198.51.100.1/31"] } }, {
+    const device = withPorts({ "qsfp-1": { addresses: ["198.51.100.1/31"] } }, {
         qos: { ...qos, marking: [{ if: { protocol: "udp", dst_port: 5060 }, then: { dscp: "ef" } }] },
     } as Partial<Device>);
 

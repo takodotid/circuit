@@ -87,7 +87,7 @@ const members = [
             :aria-label="`Two exchange switches joined by a trunk, with a route server and three members: Cloudflare, Google, and AS64511. ${spreading ? 'The trouble from AS64511 is spreading across the exchange.' : 'The exchange is unaffected.'}`"
         >
             <line class="cable" :class="{ harm: spreading }" :x1="sw1.x" :y1="sw1.y" :x2="sw2.x" :y2="sw2.y" />
-            <text class="cable-label" :x="(sw1.x + sw2.x) / 2" :y="sw1.y - 10" text-anchor="middle">trunk, 40g-5</text>
+            <text class="cable-label" :x="(sw1.x + sw2.x) / 2" :y="sw1.y - 10" text-anchor="middle">trunk, qsfp-5</text>
 
             <line
                 v-for="member in members"

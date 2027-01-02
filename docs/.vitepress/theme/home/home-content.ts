@@ -19,7 +19,7 @@ export class HomeContent {
             title: "Change the file.",
             text: "You write VLANs, ports, routing, and firewall rules with the same words for all vendors. Your editor checks each name while you type.",
             command: "git diff --unified=0 tor-b1.ts",
-            output: [{ text: '+    "10g-7": { description: "Sirius", access_vlan: "sirius" },', mark: "added" }],
+            output: [{ text: '+    "sfp-7": { description: "Sirius", access_vlan: "sirius" },', mark: "added" }],
         },
         {
             title: "Check the file.",

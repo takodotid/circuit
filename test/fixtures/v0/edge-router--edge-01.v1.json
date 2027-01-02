@@ -31,18 +31,18 @@
   },
   "interfaces": {
     "ethernet": {
-      "1g-1": {
+      "mgmt-1": {
         "description": "Management",
         "addresses": [
           "10.0.0.1/24"
         ]
       },
-      "25g-1": {
+      "sfp-1": {
         "description": "Hurricane Electric",
         "access_vlan": "transit",
         "ingress_acl": "edge"
       },
-      "25g-2": {
+      "sfp-2": {
         "description": "SGIX",
         "access_vlan": "ix",
         "ingress_acl": "edge"

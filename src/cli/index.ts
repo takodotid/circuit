@@ -442,11 +442,10 @@ class Cli {
 
         program
             .command("renumber")
-            .description("Change the port names of the project to the port numbers of the real devices.")
+            .description("Change the port names of the project to the types and the numbers of the real ports.")
             .option("--confirm", "Change the files without a question.")
-            .option("--keep", "Change no file, because each name has the number of the real device.")
-            .action(async (flags: { confirm?: true; keep?: true }) =>
-                PortNumbering.run(ProjectCommands.findOrFail(), { confirmed: flags.confirm ?? false, keep: flags.keep ?? false })
+            .action(async (flags: { confirm?: true }) =>
+                PortNumbering.run(ProjectCommands.findOrFail(), { confirmed: flags.confirm ?? false })
             );
 
         program

@@ -135,7 +135,7 @@ export class EosAcls {
     static interfaceLines(device: Device, name: string): string[] {
         const port = device.interfaces?.ethernet?.[name];
         const lag = device.interfaces?.lag?.[name];
-        if (port?.in_lag || (port && EosNames.isManagement(name))) return [];
+        if (port?.in_lag || (port && EosNames.isManagement(device, name))) return [];
 
         const lines: string[] = [];
         const settings = port ?? lag;
@@ -188,7 +188,7 @@ export class EosAcls {
 
     private static switchedHolders(device: Device): (Port | Lag)[] {
         const ports = Derive.ports(device)
-            .filter(([name, port]) => !port.in_lag && !EosNames.isManagement(name))
+            .filter(([name, port]) => !port.in_lag && !EosNames.isManagement(device, name))
             .map(([, port]) => port);
         return [...ports, ...Object.values(device.interfaces?.lag ?? {})].flatMap((settings) =>
             settings && EosNames.isSwitched(settings) ? [settings] : []
@@ -344,7 +344,7 @@ export class EosAcls {
 
     private static routedInterfaces(device: Device): string[] {
         const ports = Derive.ports(device)
-            .filter(([name, port]) => !port.in_lag && !EosNames.isManagement(name) && !EosNames.isSwitched(port))
+            .filter(([name, port]) => !port.in_lag && !EosNames.isManagement(device, name) && !EosNames.isSwitched(port))
             .map(([name]) => name);
         const lags = Object.entries(device.interfaces?.lag ?? {}).flatMap(([name, lag]) =>
             lag && !EosNames.isSwitched(lag) ? [name] : []
@@ -496,7 +496,7 @@ export class EosAcls {
 
         for (const [name, port] of Derive.ports(device)) {
             const where = `interfaces.ethernet.${name}`;
-            const managed = EosNames.isManagement(name);
+            const managed = EosNames.isManagement(device, name);
 
             if (port.ingress_acl !== undefined) {
                 if (port.in_lag)

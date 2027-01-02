@@ -110,11 +110,11 @@ Every clash stops `validate`, and each message says where it is:
 The port matters most: without the stop, one tenant would silently take the other's port.
 
 <Quiz
-  question="Elemech is given 10g-1, which Terramix already uses. Which step of the workflow catches it?"
+  question="Elemech is given sfp-1, which Terramix already uses. Which step of the workflow catches it?"
   :choices="['Your editor, with a red line', 'circuit validate, with an error', 'Reading the plan from circuit diff, where 10GE1/0/1 loses the VLANs of Terramix']"
   :answer="1"
-  :why="['10g-1 is a valid port name in each file, so the types are happy. It takes Circuit reading both files together.', '', 'There is no plan to read: diff reads the files first, and stops at the error.']"
-  explain="Circuit merges every tenant's parts, sees 10g-1 written twice with two descriptions, and names both files. An error stops diff and apply, so the port never changes hands."
+  :why="['sfp-1 is a valid port name in each file, so the types are happy. It takes Circuit reading both files together.', '', 'There is no plan to read: diff reads the files first, and stops at the error.']"
+  explain="Circuit merges every tenant's parts, sees sfp-1 written twice with two descriptions, and names both files. An error stops diff and apply, so the port never changes hands."
 />
 
 ## When a tenant leaves

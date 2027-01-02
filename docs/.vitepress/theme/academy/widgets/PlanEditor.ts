@@ -32,13 +32,13 @@ export class RouterFile {
             { text: "" },
             { text: "    interfaces: {" },
             { text: "        ethernet: {" },
-            { text: '            "1g-1": { description: "Internet provider", addresses: ["203.0.113.2/30"] },' }
+            { text: '            "mgmt-1": { description: "Internet provider", addresses: ["203.0.113.2/30"] },' }
         );
 
         lines.push(
             edits.describe
-                ? { text: '            "25g-1": { description: "Office", addresses: ["192.168.10.1/24"] },', changed: true }
-                : { text: '            "25g-1": { addresses: ["192.168.10.1/24"] },' }
+                ? { text: '            "sfp-1": { description: "Office", addresses: ["192.168.10.1/24"] },', changed: true }
+                : { text: '            "sfp-1": { addresses: ["192.168.10.1/24"] },' }
         );
 
         lines.push(

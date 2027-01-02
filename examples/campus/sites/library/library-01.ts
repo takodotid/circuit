@@ -15,21 +15,21 @@ export default campus.device({
 
     interfaces: {
         ethernet: {
-            "2.5g-1": { description: "Management", addresses: ["10.0.0.2/24"] },
+            "rj45-1": { description: "Management", addresses: ["10.0.0.2/24"] },
             // #region trust
-            "10g-1": {
+            "sfp-1": {
                 description: "Backbone VLAN, on the campus switches",
                 addresses: ["10.255.1.2/24", "2001:db8:10:ff01::2/64"],
                 qos_trust: ["dscp"],
             },
-            "1g-2": {
+            "rj45-2": {
                 description: "field-01 ether2",
                 addresses: ["10.1.3.1/30"],
-                link: { device: "field-01", port: "1g-2" },
+                link: { device: "field-01", port: "rj45-2" },
                 qos_trust: ["dscp"],
             },
             // #endregion trust
-            "1g-3": { description: "Library switch", trunk_vlans: ["reading-rooms", "archive", "guests"] },
+            "rj45-3": { description: "Library switch", trunk_vlans: ["reading-rooms", "archive", "guests"] },
         },
         vlan_interface: {
             "reading-rooms": {
@@ -64,7 +64,7 @@ export default campus.device({
         ospf: {
             address_families: ["ipv4", "ipv6"],
             areas: {
-                "0.0.0.0": { interfaces: { "10g-1": { priority: 0, cost: 10, bfd: true }, loopback: { passive: true } } },
+                "0.0.0.0": { interfaces: { "sfp-1": { priority: 0, cost: 10, bfd: true }, loopback: { passive: true } } },
                 "0.0.0.1": {
                     type: "stub",
                     no_summaries: true,
@@ -78,7 +78,7 @@ export default campus.device({
                         "reading-rooms": { passive: true },
                         archive: { passive: true },
                         guests: { passive: true },
-                        "1g-2": { network: "point-to-point" },
+                        "rj45-2": { network: "point-to-point" },
                     },
                 },
             },

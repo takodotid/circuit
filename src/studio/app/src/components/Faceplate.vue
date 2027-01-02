@@ -6,7 +6,12 @@ import { Panel } from "../../../../platforms/panel";
 import { PANELS } from "../../../../platforms/panels";
 import { PortRow } from "../lib/port-row";
 
-const props = defineProps<{ device: Device; ports: string[]; portNames: Record<string, string> }>();
+const props = defineProps<{
+    device: Device;
+    ports: string[];
+    portNames: Record<string, string>;
+    portSpeeds: Record<string, readonly string[]>;
+}>();
 
 type Use = "shut" | "lag" | "access" | "trunk" | "routed" | "plain";
 
@@ -46,7 +51,6 @@ const placed = (face: { width: number; height: number }, rect: { x: number; y: n
     width: percent.format(rect.w / face.width),
     height: percent.format(rect.h / face.height),
 });
-const LETTER_WIDTH = 4;
 
 const sides = computed(() =>
     (panel.value ? Panel.sides(panel.value) : []).map(({ name, face }) => ({
@@ -61,10 +65,9 @@ const sides = computed(() =>
             port: place.port && props.ports.includes(place.port) ? portOf(place.port, place.label) : undefined,
         })),
         parts: Panel.parts(face).map((part) => ({ kind: part.kind, text: Panel.LABELS[part.kind], style: placed(face, part) })),
-        spans: Panel.spans(face).map((span) => {
-            const range = span.first === span.last ? span.first : `${span.first} to ${span.last}`;
+        spans: Panel.spans(face, (port) => props.portSpeeds[port] ?? []).map((span) => {
             const { left, width } = placed(face, { ...span, y: 0, h: 0 });
-            return { text: range.length * LETTER_WIDTH > span.w ? span.speed : range, style: { left, width } };
+            return { key: span.first, ...Panel.caption(span), style: { left, width } };
         }),
     }))
 );
@@ -73,8 +76,8 @@ const numbered = computed(() => sides.value.some((side) => side.sockets.some((so
 const others = computed(() => {
     const groups = new Map<string, ReturnType<typeof portOf>[]>();
     for (const name of Panel.unplaced(panel.value, props.ports)) {
-        const speed = name.split("-")[0] ?? name;
-        groups.set(speed, [...(groups.get(speed) ?? []), portOf(name)]);
+        const kind = name.split("-")[0] ?? name;
+        groups.set(kind, [...(groups.get(kind) ?? []), portOf(name)]);
     }
     return [...groups];
 });
@@ -120,14 +123,17 @@ const others = computed(() => {
                     </template>
                 </div>
                 <div class="spans" aria-hidden="true">
-                    <span v-for="span in side.spans" :key="span.text" :style="span.style">{{ span.text }}</span>
+                    <span v-for="span in side.spans" :key="span.key" :style="span.style">
+                        <b v-for="name in span.names" :key="name">{{ name }}</b>
+                        <i v-for="speed in span.speeds" :key="speed">{{ speed }}</i>
+                    </span>
                 </div>
             </figure>
 
             <template v-if="others.length">
                 <p v-if="panel" class="unplaced">No source shows which socket each of these ports is.</p>
-                <div v-for="[speed, squares] in others" :key="speed" class="speed">
-                    <span class="speed-name">{{ speed }}</span>
+                <div v-for="[kind, squares] in others" :key="kind" class="kind">
+                    <span class="kind-name">{{ kind }}</span>
                     <div class="ports">
                         <button
                             v-for="square in squares"
@@ -149,8 +155,8 @@ const others = computed(() => {
             <li><span class="port plain linked"></span>connected to a different device</li>
         </ul>
         <p v-if="numbered" class="printed">
-            The number in a socket is the number on the real device. The names below the drawing are the names in Circuit. Point to a socket
-            to see the two names of its port.
+            The number in a socket is the number on the real device. Below the drawing are the names in Circuit and all speeds of the ports.
+            Point to a socket to see the two names of its port.
         </p>
         <p v-if="marked" class="trademark">The logo is a trademark of its vendor. The vendor does not sponsor or endorse Circuit.</p>
     </div>

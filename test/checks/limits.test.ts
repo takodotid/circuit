@@ -52,11 +52,11 @@ test("the check counts switch rules as the render makes them, and shows a warnin
     const rules = Array.from({ length: 25 }, (_, n) => rule(n + 1));
     const warnings = (device: Device) => findings(device).filter((finding) => finding.startsWith("warning"));
 
-    expect(warnings(withRules(rules, ["100g-1", "25g-3", "25g-4"]))).toEqual([]);
+    expect(warnings(withRules(rules, ["qsfp-1", "sfp-3", "sfp-4"]))).toEqual([]);
 
     const ranges = [1, 2, 3, 4, 5, 6].map((n) => ({ min: n * 100, max: n * 100 + 9 }));
     const listed: AclRule = { description: "Listed", if: { protocol: "udp", dst_port: [53, ...ranges] }, then: "drop" };
-    const device = withRules([listed, listed], ["100g-1"]);
+    const device = withRules([listed, listed], ["qsfp-1"]);
 
     expect(Platforms.get("routeros").switchRules?.(device)).toEqual({ count: 14, ranges: 6 });
     expect(
@@ -82,5 +82,5 @@ test("the ports of an RB5009 have the names that RouterOS prints", () => {
         "ether7",
         "ether8",
     ]);
-    expect(ports.slice(0, 3)).toEqual(["10g-1", "2.5g-1", "1g-2"]);
+    expect(ports.slice(0, 3)).toEqual(["sfp-1", "rj45-1", "rj45-2"]);
 });

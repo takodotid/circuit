@@ -32,7 +32,7 @@ test("a list without rules keeps one of two equal items", () => {
 
 test("merge does not make one value from a part of two values", () => {
     const values: [string, object, object][] = [
-        ["link", { device: "switch-01", port: "10g-1" }, { device: "switch-01", through: "Zayo local loop" }],
+        ["link", { device: "switch-01", port: "sfp-1" }, { device: "switch-01", through: "Zayo local loop" }],
         ["broadcast", { pps: 100 }, { percent: 1 }],
         ["password", { secret: "A" }, { secret_file: "a.pem" }],
         ["dst_port", { min: 1, max: 2 }, { min: 1, max: 3 }],

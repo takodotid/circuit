@@ -104,9 +104,9 @@ describe("circuit() shows a problem in an adapter", () => {
         ["a rollback that cannot stop", "disarm: [", "// disarm: [", "adapters.frr.apply.rollback.disarm: Write a list of commands."],
         [
             "a model without port names",
-            'spelling: { "10g": "enp1s0f{n-1}" }',
+            'spelling: { sfp: "enp1s0f{n-1}" }',
             "spelling: {}",
-            "adapters.frr.models.Linux server.ports.10g: spelling does not have this class. Write the port name of the platform there.",
+            "adapters.frr.models.Linux server.ports.sfp: spelling does not have this type. Write the port name of the platform there.",
         ],
     ])("%s", async (_, from, to, line) => {
         expect(await inAdapter(from, to)).toEqual([expect.stringMatching(/^circuit\.ts:\d+: /)]);
@@ -226,7 +226,7 @@ describe("circuit validate runs render, and shows", () => {
                 ["bgp: {},", "bgp: { aggregates: [{ prefix: presets.default_routes.ipv4 }] },"],
             ],
         });
-        expect(found).toEqual(["frr cannot use interfaces.ethernet.10g-1.mtu", "frr cannot use routing.bgp.aggregates[0].prefix"]);
+        expect(found).toEqual(["frr cannot use interfaces.ethernet.sfp-1.mtu", "frr cannot use routing.bgp.aggregates[0].prefix"]);
     });
 
     test("the error of render", async () => {

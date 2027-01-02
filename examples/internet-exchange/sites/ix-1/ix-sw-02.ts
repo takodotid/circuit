@@ -20,7 +20,7 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "40g-5": { description: "ix-sw-01 40GE1/0/5", trunk_vlans: ["peering", "mgmt"], link: { device: "ix-sw-01", port: "40g-5" } },
+            "qsfp-5": { description: "ix-sw-01 40GE1/0/5", trunk_vlans: ["peering", "mgmt"], link: { device: "ix-sw-01", port: "qsfp-5" } },
         },
         vlan_interface: {
             mgmt: { vlan: "mgmt", addresses: ["10.0.0.3/24"] },

@@ -9,7 +9,7 @@ export type StaticRoute<I extends string, F extends string, T extends string> = 
     prefix: Prefix;
     /** The next-hop address, with or without its length. A link-local next hop, in `fe80::/10`, also needs `interface`. */
     next_hop?: HostAddress;
-    /** The port or interface that the traffic goes out through. For a link without a next-hop address, write only this field. With `next_hop`, it is the interface that connects to the next hop, such as `{ next_hop: "fe80::1", interface: "10g-1" }`. Some platforms reject a route with the two fields. The feature matrix in the platforms reference shows these platforms. */
+    /** The port or interface that the traffic goes out through. For a link without a next-hop address, write only this field. With `next_hop`, it is the interface that connects to the next hop, such as `{ next_hop: "fe80::1", interface: "sfp-1" }`. Some platforms reject a route with the two fields. The feature matrix in the platforms reference shows these platforms. */
     interface?: I;
     /** Discard the traffic. This is the usual method to originate an aggregate in BGP. Do not write it together with `next_hop` or `interface`. */
     blackhole?: true;
@@ -446,7 +446,7 @@ export type RsvpTeTunnel<A extends string = string> = TunnelPath<A> & {
 export type RsvpTe<I extends string, A extends string = string> = {
     /** The admin groups, by name, such as `{ red: 0, blue: 1 }`. Each value is a bit, from 0 to 31, of the Administrative Group of RFC 3630. A link is in some of the groups. The path of a tunnel uses only the links of some groups, or does not use them. Write the same bit for a name on all routers. */
     admin_groups?: Named<A, number>;
-    /** The ports and interfaces that run RSVP-TE, each to a different RSVP-TE router. Each one has the bandwidth that tunnels can reserve on it, such as `{ "100g-1": { bandwidth: "40G" } }`. Each one must have an IPv4 address, and it must route in the main routing table. Write the links of a tunnel on all routers of its path, and also on the last router. */
+    /** The ports and interfaces that run RSVP-TE, each to a different RSVP-TE router. Each one has the bandwidth that tunnels can reserve on it, such as `{ "qsfp-1": { bandwidth: "40G" } }`. Each one must have an IPv4 address, and it must route in the main routing table. Write the links of a tunnel on all routers of its path, and also on the last router. */
     interfaces: Named<I, RsvpTeInterface<NoInfer<A>>>;
     /** The tunnels that start at this router, by name, such as `{ "pe-03": { destination: "10.255.0.3", bandwidth: "1G", cspf: true } }`. Each pseudowire to the `destination` of a tunnel goes across the core in that tunnel. */
     tunnels?: Readonly<Record<string, RsvpTeTunnel<NoInfer<A>>>>;
@@ -768,7 +768,7 @@ export type Routing<
     ospf?: Ospf<I, NoInfer<F>>;
     /** IS-IS, in the main routing table only. */
     isis?: Isis<I, NoInfer<P>>;
-    /** MPLS, in the main routing table only, such as `{ ldp: { lsr_id: "192.0.2.1", interfaces: ["100g-1", "100g-2"] } }`. */
+    /** MPLS, in the main routing table only, such as `{ ldp: { lsr_id: "192.0.2.1", interfaces: ["qsfp-1", "qsfp-2"] } }`. */
     mpls?: Mpls<I, NoInfer<P>, A>;
     /** The BFD timers for all BFD sessions on the device: BGP, OSPF, IS-IS, and static routes. Use the same timers at the two ends of a link. The default is the default of the platform. Junos has no default, and thus Circuit writes 300 ms there. */
     bfd?: Bfd;

@@ -347,7 +347,7 @@ test("a tunnel between two devices has the same selectors at the far end, with t
     const far: Device = {
         ...Fixtures.device("platforms--example-router"),
         name: "branch-01",
-        interfaces: { ethernet: { "1g-1": { addresses: ["192.0.2.30/30"] } } },
+        interfaces: { ethernet: { "mgmt-1": { addresses: ["192.0.2.30/30"] } } },
         firewall: {
             ipsec: {
                 hq: {

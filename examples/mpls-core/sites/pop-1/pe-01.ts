@@ -15,20 +15,20 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "1g-1": { description: "Management", addresses: ["10.0.1.1/24"] },
-            "25g-1": {
+            "mgmt-1": { description: "Management", addresses: ["10.0.1.1/24"] },
+            "sfp-1": {
                 description: "Bank, office 1",
                 vrf: "bank",
                 addresses: ["172.16.1.1/30", "2001:db8:b1:ff01::1/64"],
             },
-            "25g-2": { description: "Clinic, site 1", access_vlan: "clinic" },
-            "25g-3": { description: "Museum, site 1", access_vlan: "museum" },
-            "25g-4": { description: "Library, branch 1", access_vlan: "library" },
-            "25g-5": { description: "ISP, handoff 1", qinq_vlan: "isp" },
-            "100g-1": {
+            "sfp-2": { description: "Clinic, site 1", access_vlan: "clinic" },
+            "sfp-3": { description: "Museum, site 1", access_vlan: "museum" },
+            "sfp-4": { description: "Library, branch 1", access_vlan: "library" },
+            "sfp-5": { description: "ISP, handoff 1", qinq_vlan: "isp" },
+            "qsfp-1": {
                 description: "pe-02 qsfp28-1-1",
                 addresses: ["10.0.12.1/30", "2001:db8:100:12::1/64"],
-                link: { device: "pe-02", port: "100g-1" },
+                link: { device: "pe-02", port: "qsfp-1" },
             },
         },
         loopback: { loopback: { addresses: ["10.255.0.1/32", "2001:db8:100:ffff::1/128"] } },
@@ -87,7 +87,7 @@ export default as64500.device({
             address_families: ["ipv4", "ipv6"],
             interfaces: {
                 loopback: { passive: true },
-                "100g-1": { network: "point-to-point", metric: 10 },
+                "qsfp-1": { network: "point-to-point", metric: 10 },
             },
         },
         mpls: {
@@ -96,7 +96,7 @@ export default as64500.device({
                 address_families: ["ipv4", "ipv6"],
                 ipv6_transport_address: "2001:db8:100:ffff::1",
                 prefer_ipv4_transport: true,
-                interfaces: ["100g-1"],
+                interfaces: ["qsfp-1"],
                 targets: ["10.255.0.3"],
                 import_policy: "loopbacks",
                 export_policy: "loopbacks",

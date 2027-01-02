@@ -98,6 +98,7 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
     };
 
     private static readonly PORT_TYPES: Record<string, string> = {
+        "200g": "200gbase-x-qsfp56",
         "100g": "100gbase-x-qsfp28",
         "50g": "50gbase-x-sfp56",
         "40g": "40gbase-x-qsfpp",
@@ -106,6 +107,13 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         "2.5g": "2.5gbase-t",
         "1g": "1000base-t",
         "100m": "100base-tx",
+    };
+
+    private static readonly PORT_TYPES_BY_CAGE: Record<string, Record<string, string>> = {
+        rj45: { "10g": "10gbase-t" },
+        sfp: { "1g": "1000base-x-sfp" },
+        qsfpdd: { "200g": "200gbase-x-qsfpdd", "400g": "400gbase-x-qsfpdd", "800g": "800gbase-x-qsfpdd" },
+        osfp: { "400g": "400gbase-x-osfp", "800g": "800gbase-x-osfp" },
     };
 
     private static readonly INTERFACE_TYPES: Record<InterfaceKind, string> = {
@@ -121,6 +129,11 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         pseudowire: "virtual",
         pppoe_client: "virtual",
     };
+
+    private static portType(device: Device, port: string): string {
+        const speed = Catalog.highestSpeed(device, port) ?? "";
+        return NetBox.PORT_TYPES_BY_CAGE[port.split("-")[0]!]?.[speed] ?? NetBox.PORT_TYPES[speed] ?? "other";
+    }
 
     private static readonly SPEEDS: Record<NonNullable<Port["speed"]>, number> = {
         "100m": 100_000,
@@ -397,7 +410,7 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
                 device: ref("device", device.name),
                 name: named(portName),
                 label: portName,
-                type: NetBox.PORT_TYPES[portName.split("-")[0]!] ?? "other",
+                type: NetBox.portType(device, portName),
                 enabled: Boolean(port),
                 description: port?.description ?? "",
                 mtu: port?.mtu ?? null,

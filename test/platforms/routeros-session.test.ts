@@ -14,7 +14,7 @@ const desired: Device = { ...router, connection: { host: "127.0.0.1", user: "ope
 const ethernet = desired.interfaces!.ethernet!;
 const before: Device = {
     ...desired,
-    interfaces: { ...desired.interfaces, ethernet: { ...ethernet, "25g-1": { ...ethernet["25g-1"]!, description: "Old switch" } } },
+    interfaces: { ...desired.interfaces, ethernet: { ...ethernet, "sfp-1": { ...ethernet["sfp-1"]!, description: "Old switch" } } },
 };
 
 let version = "7.23.5";

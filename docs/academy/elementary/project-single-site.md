@@ -11,7 +11,7 @@ You build a router and a switch for a home or a small office. You start from Cir
 
 - **Three VLANs**: `mgmt` (10) for logging in to the devices, `home` (20) for your own devices, and `guests` (30) for visitors, kept off the other two.
 - **The switch** has a port for each device on the site, each in its VLAN, and a trunk to the router that carries all three.
-- **The router** has the internet connection on its port `1g-1`. For each VLAN it is the gateway and the DHCP server. Its firewall keeps guests in their place, and NAT shares its one public address.
+- **The router** has the internet connection on its port `mgmt-1`. For each VLAN it is the gateway and the DHCP server. Its firewall keeps guests in their place, and NAT shares its one public address.
 
 The switch only moves frames inside each VLAN. Everything that crosses from one VLAN to another, or to the internet, goes through the router. So the addresses, the firewall, and NAT are on the router. That is [Layers](/academy/elementary/layers) at work: the switch works at layer 2, the router at layer 3.
 
@@ -41,8 +41,8 @@ The VLANs are written once, by name, and both devices take the same ones, so the
 
 <<< @/../examples/single-site/sites/home/switch.ts
 
-- `10g-1` is the trunk to the router. It carries all three VLANs, and `link` says which port is at the other end of the cable. So `validate` can check that both ends carry the same ones ([Trunks](/academy/elementary/trunks)). Its description gives the far end as the router prints it.
-- `10g-2` to `10g-4` are access ports, each in one VLAN. A device plugged into one of them does not know VLANs exist.
+- `sfp-1` is the trunk to the router. It carries all three VLANs, and `link` says which port is at the other end of the cable. So `validate` can check that both ends carry the same ones ([Trunks](/academy/elementary/trunks)). Its description gives the far end as the router prints it.
+- `sfp-2` to `sfp-4` are access ports, each in one VLAN. A device plugged into one of them does not know VLANs exist.
 - The switch has one address of its own, on `mgmt`, so you can log in to it, and a default route to the router, its gateway.
 - `lldp: true` lets the switch tell its neighbors who it is. `stp: { edge: true }` marks a port with a single device on it, so the port comes up at once instead of waiting. [Staying up](/academy/intermediate/redundancy) explains why a switch waits.
 
@@ -50,9 +50,9 @@ The VLANs are written once, by name, and both devices take the same ones, so the
 
 <<< @/../examples/single-site/sites/home/router.ts
 
-- **`25g-1`** is the other end of the trunk, with the same three VLANs and a `link` back ([Trunks](/academy/elementary/trunks)).
+- **`sfp-1`** is the other end of the trunk, with the same three VLANs and a `link` back ([Trunks](/academy/elementary/trunks)).
 - **`vlan_interface`** gives the router an address on each VLAN, the gateway for that VLAN. **`dhcp_server`** hands out addresses, the gateway, and the DNS server to every device that joins ([DHCP](/academy/elementary/dhcp)).
-- **`1g-1`** has the public address from your provider, and the static route sends everything that is not at home to the provider. Change both to what your provider gave you.
+- **`mgmt-1`** has the public address from your provider, and the static route sends everything that is not at home to the provider. Change both to what your provider gave you.
 - **`dns_server: true`** lets the router answer DNS questions, which is why the input firewall accepts DNS from home and guests.
 - **`firewall.filter`** decides what may pass, to the router and through it ([firewall](/academy/elementary/firewall)). **`firewall.nat`** shares the public address ([NAT](/academy/elementary/nat)).
 - **`system.users`**, **`management`**, and **`secret`** keep the keys ([Keeping the keys](/academy/elementary/management)).

@@ -57,13 +57,13 @@
       ],
       "sampling": 4096,
       "interfaces": [
-        "40g-1"
+        "qsfp-1"
       ]
     }
   },
   "interfaces": {
     "ethernet": {
-      "10g-1": {
+      "sfp-1": {
         "stp": {
           "edge": true
         },
@@ -75,7 +75,7 @@
         "description": "oscorp router",
         "access_vlan": "oscorp"
       },
-      "10g-2": {
+      "sfp-2": {
         "stp": {
           "edge": true
         },
@@ -87,7 +87,7 @@
         "description": "dunder file server",
         "access_vlan": "dunder"
       },
-      "10g-3": {
+      "sfp-3": {
         "stp": {
           "edge": true
         },
@@ -99,7 +99,7 @@
         "description": "dunder mail",
         "access_vlan": "dunder"
       },
-      "10g-4": {
+      "sfp-4": {
         "stp": {
           "edge": true
         },
@@ -114,7 +114,7 @@
           "sirius-private"
         ]
       },
-      "10g-5": {
+      "sfp-5": {
         "stp": {
           "edge": true
         },
@@ -129,7 +129,7 @@
           "sirius-private"
         ]
       },
-      "40g-1": {
+      "qsfp-1": {
         "description": "agg-b1",
         "trunk_vlans": [
           "mgmt",
@@ -142,10 +142,10 @@
         ],
         "link": {
           "device": "agg-b1",
-          "port": "100g-2"
+          "port": "qsfp-2"
         }
       },
-      "10g-41": {
+      "sfp-41": {
         "stp": {
           "edge": true
         },
@@ -157,7 +157,7 @@
         "description": "Office, desk 1",
         "access_vlan": "office"
       },
-      "10g-42": {
+      "sfp-42": {
         "stp": {
           "edge": true
         },
@@ -169,7 +169,7 @@
         "description": "Office, desk 2",
         "access_vlan": "office"
       },
-      "10g-43": {
+      "sfp-43": {
         "stp": {
           "edge": true
         },
@@ -181,7 +181,7 @@
         "description": "Office, desk 3",
         "access_vlan": "office"
       },
-      "10g-44": {
+      "sfp-44": {
         "stp": {
           "edge": true
         },
@@ -193,7 +193,7 @@
         "description": "Office, desk 4",
         "access_vlan": "office"
       },
-      "10g-45": {
+      "sfp-45": {
         "stp": {
           "edge": true
         },
@@ -205,7 +205,7 @@
         "description": "Office, desk 5",
         "access_vlan": "office"
       },
-      "10g-46": {
+      "sfp-46": {
         "stp": {
           "edge": true
         },

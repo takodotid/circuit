@@ -224,13 +224,15 @@ Circuit reads the ports of each platform from these commands:
 | VRP          | `display interface brief`                                         | Only CloudEngine switches (CE), without a stack. If a port is divided into more than one port, Circuit stops.                                          |
 | Raisecom ROS | `show interface brief`                                            | Only ports with the types `100GE`, `25GE`, and `TGE`.                                                                                                  |
 | Junos        | `show chassis hardware`, `show interfaces terse`                  | Only one FPC, with a PIC that shows its ports as `48x10G-6x40G`.                                                                                       |
-| FortiOS      | `get system interface physical`, `diagnose npu np6 port-list`     | Only firewalls with NP6 chips. The firewall does not show the speed of its management ports, thus their class has their name, such as `mgmt`.          |
+| FortiOS      | `get system interface physical`, `diagnose npu np6 port-list`     | Only firewalls with NP6 chips. The firewall does not show the speed of its management ports, thus the model has no speeds for them.                    |
 | EOS          | `show inventory`, `show interfaces status`                        | A port with a transceiver shows the speed of the transceiver. Thus Circuit must see empty ports of the same type, or you must remove the transceivers. |
 
 We tested this command on the models in [platforms](/reference/platforms).
 
 - On the console, Circuit first closes a session that is open, and logs out at the end. If the router asks for a new password, Circuit does not set one.
-- The class of a port is its maximum speed. If a port has a different name on the device, Circuit uses its default name.
+- On RouterOS, the name of a port gives its type. The other systems show only the maximum speed. From 40G, Circuit uses `qsfp`, and from 10G, it uses `sfp`. Below 10G, it uses `rj45`. This can be incorrect, for example for a 10G port that is RJ45.
+- Compare the types, the numbers, and the speeds with the front of the device, and correct them in `circuit.ts`. If two speeds have the same type and the same numbers, Circuit continues the numbers.
+- If a port has a different name on the device, Circuit uses its default name.
 - Circuit writes the file only after you agree. The command must run in a terminal.
 - If the command cannot read the ports, write the model manually. Refer to [A new model](/guide/project#a-new-model).
 
@@ -401,7 +403,7 @@ After the rename, run `circuit validate`, and then `circuit apply edge-02`. The 
 
 ### `renumber`
 
-Circuit 1.14 uses the port numbers that the real device shows. Before this version, the first port of each speed had the number 1. This command changes the port names in the files of a project from before version 1.14:
+From version 1.15, the name of a port has its type and the number that the real device shows, such as `sfp-25`. This command changes the port names in the files of a project from before version 1.15:
 
 ```sh
 circuit renumber
@@ -409,8 +411,8 @@ circuit renumber
 
 ```
 sites/pop-2/edge-02.ts:21
-  - "10g-1": { description: "Hurricane Electric" },
-  + "10g-0": { description: "Hurricane Electric" },
+  - "25g-1": { description: "Hurricane Electric" },
+  + "sfp-1": { description: "Hurricane Electric" },
 Change 12 line(s) in 3 file(s)? Each name then selects the same port as before. (y/N)
 ```
 
@@ -418,12 +420,11 @@ Change 12 line(s) in 3 file(s)? Each name then selects the same port as before. 
 2. Circuit shows each line, and writes the files after you agree.
 3. Circuit writes `.circuit/port-numbers`, which records that the project has the new names. Commit this file with the other changes.
 
-| Option      | Function                                                                                                        |
-| ----------- | --------------------------------------------------------------------------------------------------------------- |
-| `--confirm` | Write the changes without a question.                                                                           |
-| `--keep`    | Change no port name. Use this option only if you changed all the names manually. Circuit records the new names. |
+| Option      | Function                              |
+| ----------- | ------------------------------------- |
+| `--confirm` | Write the changes without a question. |
 
-Refer to [The port numbers of version 1.14](/guide/install#port-numbers).
+Refer to [The port names of version 1.15](/guide/install#port-names).
 
 ### `fmt`
 

@@ -71,7 +71,7 @@ export class EosQos {
 
     private static holders(device: Device): Holder[] {
         const ports = Derive.ports(device)
-            .filter(([name, port]) => !port.in_lag && !EosNames.isManagement(name))
+            .filter(([name, port]) => !port.in_lag && !EosNames.isManagement(device, name))
             .map(([name, settings]): Holder => ({ where: `interfaces.ethernet.${name}`, kind: "ethernet", name, settings }));
         const lags = Object.entries(device.interfaces?.lag ?? {}).flatMap(([name, settings]): Holder[] =>
             settings ? [{ where: `interfaces.lag.${name}`, kind: "lag", name, settings }] : []
@@ -320,7 +320,7 @@ export class EosQos {
 
         for (const [name, port] of Derive.ports(device)) {
             const where = `interfaces.ethernet.${name}`;
-            const reason = EosNames.isManagement(name)
+            const reason = EosNames.isManagement(device, name)
                 ? "The management port only routes packets. Remove it."
                 : port.in_lag
                   ? "The LAG has this setting. Write it on the LAG."
@@ -352,7 +352,7 @@ export class EosQos {
         for (const { where, kind, name, rateLimit } of Derive.rateLimited(device)) {
             const direction = (side: "input" | "output") => `${where}.rate_limit.${side}`;
             const port = kind === "ethernet" ? device.interfaces?.ethernet?.[name] : undefined;
-            if (kind !== "vlan_interface" && (port?.in_lag || (port && EosNames.isManagement(name)))) continue;
+            if (kind !== "vlan_interface" && (port?.in_lag || (port && EosNames.isManagement(device, name)))) continue;
 
             if (rateLimit.per_prefix)
                 found.push(

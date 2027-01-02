@@ -60,7 +60,7 @@ test("`untrusted_vlans` lets a link between two switches extend a site, with tru
         guestsUntrusted({
             ...switchDevice,
             name,
-            interfaces: { ethernet: { "10g-1": { trunk_vlans: ["guests", "management"], link: { device: far, port: "10g-1" } } } },
+            interfaces: { ethernet: { "sfp-1": { trunk_vlans: ["guests", "management"], link: { device: far, port: "sfp-1" } } } },
         });
     const devices = [extension("near", "far"), extension("far", "near")];
 
@@ -76,24 +76,24 @@ test("`native_vlans_are_dead_ends` keeps a native VLAN on one trunk and off all 
     });
     const run = (device: Device) => BuiltInChecks.run([device], { native_vlans_are_dead_ends: true });
 
-    const alone = withPorts({ "10g-1": { trunk_vlans: ["servers"], native_vlan: "guests" }, "10g-2": { access_vlan: "servers" } });
+    const alone = withPorts({ "sfp-1": { trunk_vlans: ["servers"], native_vlan: "guests" }, "sfp-2": { access_vlan: "servers" } });
     expect(run(alone)).toEqual([]);
 
     const shared = withPorts(
-        { "10g-1": { trunk_vlans: ["servers"], native_vlan: "guests" }, "10g-2": { in_lag: "uplink" } },
+        { "sfp-1": { trunk_vlans: ["servers"], native_vlan: "guests" }, "sfp-2": { in_lag: "uplink" } },
         { uplink: { mode: "lacp", trunk_vlans: ["servers"], native_vlan: "guests" } }
     );
     expect(run(shared).map((finding) => finding.message)).toEqual([
-        "native VLAN guests is native on interfaces.ethernet.10g-1, interfaces.lag.uplink. Give each trunk a different native VLAN.",
+        "native VLAN guests is native on interfaces.ethernet.sfp-1, interfaces.lag.uplink. Give each trunk a different native VLAN.",
     ]);
 
     const member = withPorts({
-        "10g-1": { trunk_vlans: ["servers", "guests"], native_vlan: "guests" },
-        "10g-2": { access_vlan: "guests" },
+        "sfp-1": { trunk_vlans: ["servers", "guests"], native_vlan: "guests" },
+        "sfp-2": { access_vlan: "guests" },
     });
     expect(run(member).map((finding) => finding.message)).toEqual([
-        "native VLAN guests is also an access or tagged VLAN on interfaces.ethernet.10g-1. Use a different VLAN for one of them.",
-        "native VLAN guests is also an access or tagged VLAN on interfaces.ethernet.10g-2. Use a different VLAN for one of them.",
+        "native VLAN guests is also an access or tagged VLAN on interfaces.ethernet.sfp-1. Use a different VLAN for one of them.",
+        "native VLAN guests is also an access or tagged VLAN on interfaces.ethernet.sfp-2. Use a different VLAN for one of them.",
     ]);
 });
 

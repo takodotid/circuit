@@ -5,7 +5,7 @@ import { COMING_SOON } from "../docs/.vitepress/theme/home/coming-soon";
 import { ProjectMaps } from "../docs/.vitepress/theme/diagrams/project-maps";
 import { HomeDrawing } from "../docs/.vitepress/theme/home/home-drawing";
 import type { HomeContent } from "../docs/.vitepress/theme/home/home-content";
-import { MODELS, portsOf, spell } from "../src/config/models";
+import { MODELS, portsOf, speedsOf, spell } from "../src/config/models";
 import type { Device, StaticRoute } from "../src/model";
 import { Platforms } from "../src/platforms";
 import { Colors } from "../src/platforms/colors";
@@ -46,6 +46,13 @@ describe("the panel of a model on its platform page", () => {
             ).toEqual(placed.map((port) => `${port}, ${spell(platform, model, port)}`).toSorted());
             expect(drawn.all("rect", "socket")).toHaveLength(Panel.sides(panel).flatMap(({ face }) => Panel.places(face)).length);
             expect(drawn.content.includes("No source shows which port each socket is")).toBe(placed.length === 0);
+        });
+
+        test(`${model}: below the panel are all speeds of the ports`, async () => {
+            const drawn = await BrowserCode.render(`${theme}/diagrams/DevicePanel.vue`, { platform, model });
+            const shown = drawn.all("text", "speed").flatMap((line) => line.content.split(" / "));
+            const speeds = new Set(portsOf(platform, model).flatMap((port) => speedsOf(platform, model, port)));
+            expect(new Set(shown.map((speed) => speed.replace(" /", "").trim().toLowerCase()))).toEqual(speeds as Set<string>);
         });
 
         test(`${model}: the panel has the colors and the logo of the device, and tells who has the trademark`, async () => {
@@ -204,7 +211,7 @@ describe("the home page", () => {
         expect(drawn.all("rect", "lit")).toHaveLength(1);
         drawn
             .all("button")
-            .find((button) => button.content.includes("25g-2"))!
+            .find((button) => button.content.includes("sfp-2"))!
             .click();
         await Bun.sleep(0);
         expect(drawn.all("rect", "lit")).toHaveLength(2);
@@ -237,11 +244,11 @@ describe("the text of the home page", () => {
     const addSirius: Edit = (device) => void (device.switching!.vlans!["sirius"] = { id: 1012 });
     const openPort: Edit = (device) => {
         addSirius(device);
-        device.interfaces!.ethernet!["10g-7"] = { description: "Sirius", access_vlan: "sirius" };
+        device.interfaces!.ethernet!["sfp-7"] = { description: "Sirius", access_vlan: "sirius" };
     };
     const closePort: Edit = (device) => {
         addSirius(device);
-        delete device.interfaces!.ethernet!["10g-7"];
+        delete device.interfaces!.ethernet!["sfp-7"];
     };
 
     test("the plan that adds a VLAN is the plan of the RouterOS adapter", async () => {
@@ -281,7 +288,7 @@ describe("the text of the home page", () => {
 
     test("each command for a removed line of the file is a command of the RouterOS adapter", async () => {
         const { router } = await Fixtures.example("single-site");
-        const port: Edit = (device) => void (device.interfaces!.ethernet!["25g-2"] = { description: "Sirius" });
+        const port: Edit = (device) => void (device.interfaces!.ethernet!["sfp-2"] = { description: "Sirius" });
         const user: Edit = (device) => void (device.system!.users!["noc"] = { role: "read-only", password: { secret: "NOC" } });
         const ntp: Edit = (device) => delete device.services!.ntp_server;
         const [offPort, offUser, offNtp] = [

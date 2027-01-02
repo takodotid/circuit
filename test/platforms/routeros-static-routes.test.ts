@@ -84,7 +84,7 @@ test("When the gateway of a route changes, the plan adds the new route before it
 });
 
 test("The name of the interface identifies a route through it, and an IPv6 gateway in a different format is the same route", () => {
-    const throughPort = withRoutes([{ prefix: "192.0.2.0/24", interface: "25g-1" }]);
+    const throughPort = withRoutes([{ prefix: "192.0.2.0/24", interface: "sfp-1" }]);
     expect(throughPort).toContain("\nadd dst-address=192.0.2.0/24 gateway=sfp28-1\n");
     expect(routerOsSends(withRoutes([]), throughPort)).toEqual([`/ip route remove ${mainRoute("192.0.2.0/24", "gateway=sfp28-1")}`]);
 
@@ -115,8 +115,8 @@ test("The destination of a route in a different format is the same route", () =>
 
 test("A next hop with its interface is one gateway on RouterOS", () => {
     const routes: StaticRoute[] = [
-        { prefix: "::/0", next_hop: "FE80:0::1", interface: "25g-1" },
-        { prefix: "192.0.2.0/24", next_hop: "198.51.100.1", interface: "25g-2", distance: 2 },
+        { prefix: "::/0", next_hop: "FE80:0::1", interface: "sfp-1" },
+        { prefix: "192.0.2.0/24", next_hop: "198.51.100.1", interface: "sfp-2", distance: 2 },
     ];
     const written = withRoutes(routes);
     expect(written).toContain('\nadd dst-address=::/0 gateway="FE80:0::1%sfp28-1"\n');
@@ -129,7 +129,7 @@ test("A next hop with its interface is one gateway on RouterOS", () => {
         `/ip route remove ${mainRoute("192.0.2.0/24", 'gateway="198.51.100.1%sfp28-2"')}`,
     ]);
 
-    const moved = withRoutes([{ prefix: "::/0", next_hop: "fe80::1", interface: "25g-2" }]);
+    const moved = withRoutes([{ prefix: "::/0", next_hop: "fe80::1", interface: "sfp-2" }]);
     expect(routerOsSends(moved, withRoutes([routes[0]!]))).toEqual([
         '/ipv6 route add dst-address=::/0 gateway="fe80::1%sfp28-2"',
         `/ipv6 route remove ${mainRoute("::/0", 'gateway="fe80::1%sfp28-1"')}`,
@@ -143,7 +143,7 @@ test("A next hop with its interface is one gateway on RouterOS", () => {
 test("A route in a VRF has the VRF at the end of its gateway, and replaces a route on the device without the VRF", () => {
     const written = withRoutes([
         { prefix: "0.0.0.0/0", next_hop: "198.51.100.130", vrf: "guests" },
-        { prefix: "192.0.2.0/24", interface: "25g-1", vrf: "guests" },
+        { prefix: "192.0.2.0/24", interface: "sfp-1", vrf: "guests" },
         { prefix: "192.0.2.0/24", next_hop: "198.51.100.131", interface: "guests", vrf: "guests" },
         { prefix: "::/0", next_hop: "2001:DB8:0::1", vrf: "guests" },
         { prefix: "2001:db8:1::/48", next_hop: "fe80::1", interface: "guests", vrf: "guests" },
@@ -188,9 +188,9 @@ test("RouterOS rejects two routes to one prefix through one gateway in one table
         { prefix: "198.51.100.0/24", blackhole: true, distance: 254 },
         { prefix: "2001:db8::/32", next_hop: "2001:db8:1::1" },
         { prefix: "2001:DB8::/32", next_hop: "2001:db8:1:0::1" },
-        { prefix: "::/0", next_hop: "fe80::1", interface: "25g-1" },
-        { prefix: "::/0", next_hop: "fe80::1", interface: "25g-2" },
-        { prefix: "::/0", next_hop: "FE80::1", interface: "25g-1", distance: 2 },
+        { prefix: "::/0", next_hop: "fe80::1", interface: "sfp-1" },
+        { prefix: "::/0", next_hop: "fe80::1", interface: "sfp-2" },
+        { prefix: "::/0", next_hop: "FE80::1", interface: "sfp-1", distance: 2 },
     ];
     const found = Platforms.get("routeros").unsupported({ ...router, routing: { ...router.routing, static_routes: routes } });
 

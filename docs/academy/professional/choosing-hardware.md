@@ -102,22 +102,22 @@ The kind of device follows from two things: whether the work per packet fits in 
 
 ## Ports in Circuit
 
-In Circuit, a port's name is its speed class and the number printed on the device. So `25g-1` is the 25G port with the number 1. Most devices count from 1, but not all: the first 10G port of the QFX5100 is `10g-0`, and the first one of the FortiGate is `10g-5`. Each platform's `models.ts` lists how many ports of each speed a model has, and how the platform spells them. On the QFX5100 and the FortiGate, the two 1G ports are the out-of-band management ports. On the DCS-7060CX-32S, the one 1G port is.
+In Circuit, a port's name is its type and the number printed on the device. So `sfp-1` is the SFP port with the number 1. The type is the shape of the socket (`rj45`, `sfp`, or `qsfp`), because one socket can run at more than one speed: an SFP28 port of the CCR2216 takes 10G and 25G optics. Most devices count from 1, but not all: the first SFP+ port of the QFX5100 is `sfp-0`, and the first one of the FortiGate is `sfp-5`. The out-of-band management ports have the type `mgmt`. Each platform's `models.ts` lists how many ports of each type a model has, their speeds, and how the platform spells them.
 
-| Platform       | Model               | Ports                        | `100g-1` on the device          |
-| -------------- | ------------------- | ---------------------------- | ------------------------------- |
-| `routeros`     | CCR2216-1G-12XS-2XQ | 2 x 100G, 12 x 25G, 1 x 1G   | `qsfp28-1-1`                    |
-| `routeros`     | RB5009UG+S+         | 1 x 10G, 1 x 2.5G, 7 x 1G    | none; `10g-1` is `sfp-sfpplus1` |
-| `vrp`          | CE6855-48S6Q-HI     | 6 x 40G, 48 x 10G            | none; `40g-1` is `40GE1/0/1`    |
-| `raisecom-ros` | RAX721-C-6C48       | 6 x 100G, 24 x 25G, 24 x 10G | `hundredgige 1/1/1`             |
-| `junos`        | QFX5100-48S-6Q      | 6 x 40G, 48 x 10G, 2 x 1G    | none; `40g-48` is `et-0/0/48`   |
-| `fortios`      | FG-3700D            | 4 x 40G, 28 x 10G, 2 x 1G    | none; `40g-1` is `port1`        |
-| `eos`          | DCS-7060CX-32S      | 32 x 100G, 2 x 10G, 1 x 1G   | `Ethernet1/1`                   |
+| Platform       | Model               | Ports                            | `qsfp-1` on the device          |
+| -------------- | ------------------- | -------------------------------- | ------------------------------- |
+| `routeros`     | CCR2216-1G-12XS-2XQ | 2 QSFP28, 12 SFP28, 1 management | `qsfp28-1-1`                    |
+| `routeros`     | RB5009UG+S+         | 1 SFP+, 8 RJ45                   | none; `sfp-1` is `sfp-sfpplus1` |
+| `vrp`          | CE6855-48S6Q-HI     | 6 QSFP+, 48 SFP+                 | none; `qsfp-1` is `40GE1/0/1`   |
+| `raisecom-ros` | RAX721-C-6C48       | 6 QSFP28, 48 SFP+ and SFP28      | `hundredgige 1/1/1`             |
+| `junos`        | QFX5100-48S-6Q      | 6 QSFP+, 48 SFP+, 2 management   | none; `qsfp-48` is `et-0/0/48`  |
+| `fortios`      | FG-3700D            | 4 QSFP+, 28 SFP+, 2 management   | none; `qsfp-1` is `port1`       |
+| `eos`          | DCS-7060CX-32S      | 32 QSFP100, 2 SFP+, 1 management | `Ethernet1/1`                   |
 
 Circuit catches a port that doesn't exist before anything is sent. The editor marks it in the file, and `circuit validate` stops:
 
 ```text
-sites/pop-1/edge-01.ts:31: edge-01: interfaces.ethernet.25g-13: CCR2216-1G-12XS-2XQ has no port 25g-13.
+sites/pop-1/edge-01.ts:31: edge-01: interfaces.ethernet.sfp-13: CCR2216-1G-12XS-2XQ has no port sfp-13.
 ```
 
 ## Optics: the plug and the fiber
@@ -169,8 +169,8 @@ A link comes up only when four things hold:
 When an optic is slower than its cage, Circuit's `speed` says so. If both ends of a cable set `speed`, `circuit validate` stops when they differ:
 
 ```text
-  error  edge-01: interfaces.ethernet.100g-1.link: the speed is 40g, but edge-02 interfaces.ethernet.100g-1 has 100g. Write the same speed at the two ends.
-  error  edge-02: interfaces.ethernet.100g-1.link: the speed is 100g, but edge-01 interfaces.ethernet.100g-1 has 40g. Write the same speed at the two ends.
+  error  edge-01: interfaces.ethernet.qsfp-1.link: the speed is 40g, but edge-02 interfaces.ethernet.qsfp-1 has 100g. Write the same speed at the two ends.
+  error  edge-02: interfaces.ethernet.qsfp-1.link: the speed is 100g, but edge-01 interfaces.ethernet.qsfp-1 has 40g. Write the same speed at the two ends.
 ```
 
 On Raisecom switches, `monitoring.transceivers` turns on reading each optic's temperature, power, and voltage, so you can watch its light levels. RouterOS, Junos, FortiOS, and EOS always read them.

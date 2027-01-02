@@ -133,7 +133,7 @@ test("a console session gives the output of a command, and logs out when Circuit
 
 test("Circuit reads the LLDP neighbors through the console", async () => {
     expect(await platform.neighbors(device, [device], { console: true })).toEqual([
-        { port: "10g-1", system: "office-router", remote_port: "ether1" },
+        { port: "sfp-1", system: "office-router", remote_port: "ether1" },
     ]);
     expect(fake.closed).toBe(1);
 });

@@ -16,9 +16,9 @@ const mistakes: Mistake[] = [
     {
         id: "port",
         label: "A port it lacks",
-        from: '"25g-1": {',
-        to: '"25g-13": {',
-        error: "sites/office/router.ts:20: router: interfaces.ethernet.25g-13: CCR2216-1G-12XS-2XQ has no port 25g-13.",
+        from: '"sfp-1": {',
+        to: '"sfp-13": {',
+        error: "sites/office/router.ts:20: router: interfaces.ethernet.sfp-13: CCR2216-1G-12XS-2XQ has no port sfp-13.",
         typed: true,
         explain:
             "This model has twelve 25G ports. Circuit knows every model's ports, so a port that is not there is an error, not a command the router refuses halfway through a change.",
@@ -38,7 +38,7 @@ const mistakes: Mistake[] = [
         label: "No prefix length",
         from: '["192.168.10.1/24"]',
         to: '["192.168.10.1"]',
-        error: "  error  router: interfaces.ethernet.25g-1: '192.168.10.1' is not an address with a length.",
+        error: "  error  router: interfaces.ethernet.sfp-1: '192.168.10.1' is not an address with a length.",
         typed: true,
         explain: "A port's address needs its prefix length, such as /24, so the router knows which addresses are on that network.",
     },

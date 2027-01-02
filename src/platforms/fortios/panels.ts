@@ -15,12 +15,12 @@ export const panels: Record<string, PanelSpec> = {
             prints: [{ path: "M2.3 118.5H95.5Q112 89.8 154.8 75.6H434.7V128.6H2.3z", color: "#c0c3ac" }],
             logo: { image: LOGOS.fortinet, x: 21.3, y: 79, w: 48, color: "#000000" },
             sockets: [
-                { speed: "1g", label: "MGMT {n}", from: 1, to: 2, cage: "rj45", x: 68.1, w: 15.5, h: 13.2, step: 0, rows: [92.7, 106.6] },
-                { speed: "40g", label: "{n}", from: 1, to: 4, cage: "qsfp", x: 87.6, w: 19.3, h: 10.3, step: 22.6, rows: [109.8] },
-                { speed: "10g", label: "{n}", from: 5, to: 8, cage: "sfp", x: 205.7, w: 14.8, h: 10.5, step: 15.4, rows: [91.7, 108.6] },
-                { speed: "10g", label: "{n}", from: 9, to: 16, cage: "sfp", x: 239.7, w: 14.8, h: 10.5, step: 15.4, rows: [91.7, 108.6] },
+                { kind: "mgmt", label: "MGMT {n}", from: 1, to: 2, cage: "rj45", x: 68.1, w: 15.5, h: 13.2, step: 0, rows: [92.7, 106.6] },
+                { kind: "qsfp", label: "{n}", from: 1, to: 4, cage: "qsfp", x: 87.6, w: 19.3, h: 10.3, step: 22.6, rows: [109.8] },
+                { kind: "sfp", label: "{n}", from: 5, to: 8, cage: "sfp", x: 205.7, w: 14.8, h: 10.5, step: 15.4, rows: [91.7, 108.6] },
+                { kind: "sfp", label: "{n}", from: 9, to: 16, cage: "sfp", x: 239.7, w: 14.8, h: 10.5, step: 15.4, rows: [91.7, 108.6] },
                 {
-                    speed: "10g",
+                    kind: "sfp",
                     label: "{n}",
                     from: 17,
                     to: 24,
@@ -32,7 +32,7 @@ export const panels: Record<string, PanelSpec> = {
                     rows: [91.7, 108.6],
                 },
                 {
-                    speed: "10g",
+                    kind: "sfp",
                     label: "{n}",
                     from: 25,
                     to: 32,

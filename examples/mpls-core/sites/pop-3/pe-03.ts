@@ -15,14 +15,14 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "1g-1": { description: "Management", addresses: ["10.0.3.1/24"] },
-            "25g-1": { description: "School, campus 3", access_vlan: "school" },
-            "25g-2": { description: "Library, branch 2", access_vlan: "library" },
-            "25g-3": { description: "TV station, site 2", trunk_vlans: ["tv-studio", "tv-news"] },
-            "100g-1": {
+            "mgmt-1": { description: "Management", addresses: ["10.0.3.1/24"] },
+            "sfp-1": { description: "School, campus 3", access_vlan: "school" },
+            "sfp-2": { description: "Library, branch 2", access_vlan: "library" },
+            "sfp-3": { description: "TV station, site 2", trunk_vlans: ["tv-studio", "tv-news"] },
+            "qsfp-1": {
                 description: "pe-02 qsfp28-2-1",
                 addresses: ["10.0.23.2/30", "2001:db8:100:23::2/64"],
-                link: { device: "pe-02", port: "100g-2" },
+                link: { device: "pe-02", port: "qsfp-2" },
             },
         },
         loopback: { loopback: { addresses: ["10.255.0.3/32", "2001:db8:100:ffff::3/128"] } },
@@ -73,7 +73,7 @@ export default as64500.device({
             address_families: ["ipv4", "ipv6"],
             interfaces: {
                 loopback: { passive: true },
-                "100g-1": { network: "point-to-point", metric: 10 },
+                "qsfp-1": { network: "point-to-point", metric: 10 },
             },
         },
         mpls: {
@@ -82,7 +82,7 @@ export default as64500.device({
                 address_families: ["ipv4", "ipv6"],
                 ipv6_transport_address: "2001:db8:100:ffff::3",
                 prefer_ipv4_transport: true,
-                interfaces: ["100g-1"],
+                interfaces: ["qsfp-1"],
                 targets: ["10.255.0.1"],
                 import_policy: "loopbacks",
                 export_policy: "loopbacks",

@@ -74,7 +74,7 @@ test("the plan shows each change with a sign, then the totals, and then the item
     const lines = SyncCommand.text("NetBox", {
         changes: [
             { sign: "+", what: "dcim/devices edge-02", details: [] },
-            { sign: "~", what: "dcim/interfaces edge-01/sfp28-2", details: ['description: null to "edge-02 25g-1"'] },
+            { sign: "~", what: "dcim/interfaces edge-01/sfp28-2", details: ['description: null to "edge-02 sfp-1"'] },
             { sign: "-", what: "dcim/devices edge-old", details: [] },
         ],
         summary: ["dcim/devices: 1 to add, 0 to change, 1 to delete"],
@@ -86,7 +86,7 @@ test("the plan shows each change with a sign, then the totals, and then the item
             "NetBox: 3 change(s)",
             "  + dcim/devices edge-02",
             "  ~ dcim/interfaces edge-01/sfp28-2",
-            '      description: null to "edge-02 25g-1"',
+            '      description: null to "edge-02 sfp-1"',
             "  - dcim/devices edge-old",
             "",
             "  dcim/devices: 1 to add, 0 to change, 1 to delete",
@@ -135,10 +135,10 @@ export default as64500.device({
     model: "FG-3700D",
     connection: { host: "10.0.0.1", user: "netops" },
     system: { users: { netops: { role: "admin", password: secret("FW_01_NETOPS_PASSWORD") } } },
-    interfaces: { ethernet: { "10g-5": { description: "Upstream", addresses: ["203.0.113.2/30"] } } },
+    interfaces: { ethernet: { "sfp-5": { description: "Upstream", addresses: ["203.0.113.2/30"] } } },
     firewall: {
         flood_limits: [
-            { if: { in_interface: "10g-5", dst: "198.51.100.0/24" }, limits: { tcp_syn: { pps: 2000, then: "syn_proxy" } } },
+            { if: { in_interface: "sfp-5", dst: "198.51.100.0/24" }, limits: { tcp_syn: { pps: 2000, then: "syn_proxy" } } },
         ],
     },
     monitoring: { snmp: { community: secret("FW_01_SNMP_COMMUNITY") } },

@@ -62,7 +62,7 @@ Your editor finds most errors while you type. `circuit validate` finds the other
 
 ```
 sites/site-a/switch-01.ts:30: switch-01: switching.stp.mod: Circuit has no field with this name. The nearest name is mode.
-tenants/terramix.ts:21: switch-01: interfaces.ethernet.10g-5.descripton: Circuit has no field with this name. The nearest name is description.
+tenants/terramix.ts:21: switch-01: interfaces.ethernet.sfp-5.descripton: Circuit has no field with this name. The nearest name is description.
 ```
 
 `circuit validate` **stops** if it finds one of these errors:

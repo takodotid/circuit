@@ -5,7 +5,7 @@ export const frr = adapter({
     name: "frr",
     os: "FRRouting 8.4",
     models: {
-        "Linux server": { ports: { "10g": 2 }, spelling: { "10g": "enp1s0f{n-1}" } },
+        "Linux server": { ports: { sfp: 2 }, spelling: { sfp: "enp1s0f{n-1}" } },
     },
     keys: {
         "route_server_clients?": ["string"],

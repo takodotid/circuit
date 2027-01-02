@@ -120,12 +120,12 @@ const code = computed(() => {
 });
 
 const switchCode = computed(
-    () => `"10g-4": { description: "Guest access point", access_vlan: "${wallPortVlan.value}", stp: { edge: true } },`
+    () => `"sfp-4": { description: "Guest access point", access_vlan: "${wallPortVlan.value}", stp: { edge: true } },`
 );
 
 const VALIDATE_MGMT_PORT = [
     "$ circuit validate",
-    "sites/home/switch.ts:30: management_stays_on_trunks: switch: interfaces.ethernet.10g-4: gives management to each device that a person connects. Put the port in a different VLAN.",
+    "sites/home/switch.ts:30: management_stays_on_trunks: switch: interfaces.ethernet.sfp-4: gives management to each device that a person connects. Put the port in a different VLAN.",
     "",
     "1 error(s).",
 ].join("\n");
@@ -169,7 +169,7 @@ const lockedOut = computed(() => !sshOn.value);
             </fieldset>
 
             <label class="ac-field group">
-                <span>Switch port 10g-4, the guest access point, is in VLAN</span>
+                <span>Switch port sfp-4, the guest access point, is in VLAN</span>
                 <select v-model="wallPortVlan" class="ac-select">
                     <option value="guests">guests</option>
                     <option value="mgmt">mgmt</option>

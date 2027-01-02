@@ -81,8 +81,8 @@ const y = (cable: number) => 120 + (cable - (count.value + 1) / 2) * 22;
 const code = computed(() => {
     const ports = cables.value.map((cable) =>
         mode.value === "lag"
-            ? `        "10g-${cable}": { description: "sw-02 10GE1/0/${cable}", in_lag: "uplink", link: { device: "sw-02", port: "10g-${cable}" } },`
-            : `        "10g-${cable}": { description: "sw-02 10GE1/0/${cable}", trunk_vlans: ["office", "servers"], link: { device: "sw-02", port: "10g-${cable}" } },`
+            ? `        "sfp-${cable}": { description: "sw-02 10GE1/0/${cable}", in_lag: "uplink", link: { device: "sw-02", port: "sfp-${cable}" } },`
+            : `        "sfp-${cable}": { description: "sw-02 10GE1/0/${cable}", trunk_vlans: ["office", "servers"], link: { device: "sw-02", port: "sfp-${cable}" } },`
     );
 
     return [

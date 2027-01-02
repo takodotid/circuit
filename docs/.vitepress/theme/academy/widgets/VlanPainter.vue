@@ -21,12 +21,12 @@ const vlans: { name: VlanName; id: number; description: string }[] = [
 ];
 
 const ports: Port[] = [
-    { port: "10g-1", kind: "laptop", label: "Laptop", description: "Laptop", x: 60 },
-    { port: "10g-2", kind: "desktop", label: "Desktop", description: "Desktop", x: 170 },
-    { port: "10g-3", kind: "printer", label: "Printer", description: "Printer", x: 280 },
-    { port: "10g-4", kind: "access-point", label: "Guest Wi-Fi", description: "Guest access point", x: 390 },
-    { port: "10g-5", kind: "camera", label: "Camera", description: "Camera", x: 500 },
-    { port: "10g-6", kind: "server", label: "Recorder", description: "Video recorder", x: 610 },
+    { port: "sfp-1", kind: "laptop", label: "Laptop", description: "Laptop", x: 60 },
+    { port: "sfp-2", kind: "desktop", label: "Desktop", description: "Desktop", x: 170 },
+    { port: "sfp-3", kind: "printer", label: "Printer", description: "Printer", x: 280 },
+    { port: "sfp-4", kind: "access-point", label: "Guest Wi-Fi", description: "Guest access point", x: 390 },
+    { port: "sfp-5", kind: "camera", label: "Camera", description: "Camera", x: 500 },
+    { port: "sfp-6", kind: "server", label: "Recorder", description: "Video recorder", x: 610 },
 ];
 
 const SWITCH: Point = [335, 50];
@@ -35,7 +35,7 @@ const DEVICE_Y = 196;
 const chosen = ref<Record<string, Choice>>(Object.fromEntries(ports.map((entry) => [entry.port, "home"])));
 const lastChanged = ref<string>();
 
-const from = ref("10g-4");
+const from = ref("sfp-4");
 const to = ref("everyone");
 
 const said = ref<{ kind: "good" | "bad" | "warn"; word?: string; text: string }>();

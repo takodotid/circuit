@@ -8,7 +8,7 @@ import { Fixtures } from "../fixtures";
 const options = { secrets: false, rollback: 10 };
 
 const ISP: PppoeClient = {
-    interface: "1g-1",
+    interface: "mgmt-1",
     description: "Hurricane Electric",
     user: "branch-1",
     password: { secret: "ISP_PASSWORD" },
@@ -147,7 +147,7 @@ test("RouterOS rejects a VRF without an interface, because it cannot have one", 
 });
 
 test("validate accepts a route through a client only in the VRF of the client", () => {
-    const device = withPppoe({ internet: { ...ISP, vrf: "guests" }, backup: { ...ISP, interface: "25g-3" } });
+    const device = withPppoe({ internet: { ...ISP, vrf: "guests" }, backup: { ...ISP, interface: "sfp-3" } });
     device.routing = {
         ...device.routing,
         static_routes: [
@@ -213,7 +213,7 @@ test("RouterOS accepts router advertisements only on the session of a client, an
 });
 
 test("RouterOS rejects a client with the name of an IPv6 pool that Circuit writes", () => {
-    const device = withPppoe({ "olt-1-pd": { ...ISP, interface: "1g-1" } }, { "olt-1": OLT });
+    const device = withPppoe({ "olt-1-pd": { ...ISP, interface: "mgmt-1" } }, { "olt-1": OLT });
     expect(routeros.unsupported(device)).toContain(
         "interfaces.pppoe_client.olt-1-pd: services.pppoe_server.olt-1 has an IPv6 pool with this name. The pool for the delegated prefix of the client also gets this name. Give the client a different name."
     );
@@ -239,27 +239,27 @@ test("validate checks the login, the port of the session, the MTU, and the inter
         internet: {
             ...ISP,
             user: " ",
-            interface: "25g-1",
+            interface: "sfp-1",
             mtu: 1500,
-            prefix_delegation: { interfaces: { internet: "::1", "25g-1": "::1" } },
+            prefix_delegation: { interfaces: { internet: "::1", "sfp-1": "::1" } },
         },
-        backup: { ...ISP, interface: "25g-3", prefix_delegation: { interfaces: { servers: "2001:db8::1", guests: "::" } } },
-        fiber: { ...ISP, interface: "uplink", prefix_delegation: { interfaces: { servers: "::1", "25g-4": "::1", "25g-2": "::1" } } },
+        backup: { ...ISP, interface: "sfp-3", prefix_delegation: { interfaces: { servers: "2001:db8::1", guests: "::" } } },
+        fiber: { ...ISP, interface: "uplink", prefix_delegation: { interfaces: { servers: "::1", "sfp-4": "::1", "sfp-2": "::1" } } },
     });
 
     expect(errors(device).filter((message) => message.startsWith("interfaces.pppoe_client"))).toEqual([
         "interfaces.pppoe_client.internet.user is empty. Write the user name that the provider gave you.",
-        "interfaces.pppoe_client.internet.interface 25g-1 is in LAG uplink. Write the LAG, not the port.",
+        "interfaces.pppoe_client.internet.interface sfp-1 is in LAG uplink. Write the LAG, not the port.",
         "interfaces.pppoe_client.internet.mtu 1500 is not an integer from 576 to 1492, which is the maximum of RFC 2516.",
         "interfaces.pppoe_client.internet.prefix_delegation.interfaces.internet is the connection to the provider. Give the prefix to an interface that connects to your hosts.",
-        "interfaces.pppoe_client.internet.prefix_delegation.interfaces.25g-1 is the connection to the provider. Give the prefix to an interface that connects to your hosts.",
-        "interfaces.pppoe_client.backup.interface 25g-3 has VLANs, thus the client cannot run on it. Write a port without VLANs, or a VLAN interface of the VLAN that connects to the provider.",
+        "interfaces.pppoe_client.internet.prefix_delegation.interfaces.sfp-1 is the connection to the provider. Give the prefix to an interface that connects to your hosts.",
+        "interfaces.pppoe_client.backup.interface sfp-3 has VLANs, thus the client cannot run on it. Write a port without VLANs, or a VLAN interface of the VLAN that connects to the provider.",
         "interfaces.pppoe_client.backup.prefix_delegation.interfaces.servers: '2001:db8::1' is not the last 64 bits of an address. Write only these bits, such as ::1. The first 64 bits come from the prefix.",
         "interfaces.pppoe_client.backup.prefix_delegation.interfaces.guests is in guests, but the session and its routes are in the main routing table. Put the interface and the client in the same VRF.",
         "interfaces.pppoe_client.backup.prefix_delegation.interfaces.guests: '::' is not the last 64 bits of an address. Write only these bits, such as ::1. The first 64 bits come from the prefix.",
         "interfaces.pppoe_client.fiber.prefix_delegation.interfaces.servers also gets a prefix from interfaces.pppoe_client.backup. Remove it from one of the two.",
-        "interfaces.pppoe_client.fiber.prefix_delegation.interfaces.25g-4 has VLANs, thus it cannot have an address. Give the prefix to the VLAN interface of its VLAN.",
-        "interfaces.pppoe_client.fiber.prefix_delegation.interfaces.25g-2 is in LAG uplink. Give the prefix to the LAG.",
+        "interfaces.pppoe_client.fiber.prefix_delegation.interfaces.sfp-4 has VLANs, thus it cannot have an address. Give the prefix to the VLAN interface of its VLAN.",
+        "interfaces.pppoe_client.fiber.prefix_delegation.interfaces.sfp-2 is in LAG uplink. Give the prefix to the LAG.",
     ]);
 });
 
@@ -267,8 +267,8 @@ test("validate accepts only a prefix hint that contains a /64 for each interface
     const hint = (prefix_length: number) => ({ ...ISP, prefix_delegation: { ...ISP.prefix_delegation!, prefix_length } });
     const device = withPppoe({
         internet: hint(64),
-        backup: { ...hint(0), interface: "25g-2" },
-        fiber: { ...hint(63), interface: "25g-3" },
+        backup: { ...hint(0), interface: "sfp-2" },
+        fiber: { ...hint(63), interface: "sfp-3" },
     });
 
     expect(errors(device).filter((message) => message.includes("prefix_length"))).toEqual([
@@ -284,10 +284,10 @@ test("validate accepts a full prefix only when it is the one hint, is valid, and
         prefix_delegation: { ...ISP.prefix_delegation!, ...prefix_delegation },
     });
     const device = withPppoe({
-        internet: asking({ prefix: "2001:db8:100:a500::/56" }, "1g-1"),
-        both: asking({ prefix: "2001:db8:100:a500::/56", prefix_length: 56 }, "25g-2"),
-        legacy: asking({ prefix: "100.64.0.0/10" }, "25g-3"),
-        bits: asking({ prefix: "2001:db8:100:a501::/56" }, "25g-4"),
+        internet: asking({ prefix: "2001:db8:100:a500::/56" }, "mgmt-1"),
+        both: asking({ prefix: "2001:db8:100:a500::/56", prefix_length: 56 }, "sfp-2"),
+        legacy: asking({ prefix: "100.64.0.0/10" }, "sfp-3"),
+        bits: asking({ prefix: "2001:db8:100:a501::/56" }, "sfp-4"),
         long: asking({ prefix: "2001:db8:100:a500::/64" }, "uplink"),
     });
 
@@ -312,7 +312,7 @@ test("validate accepts the /64s of the sessions only from an IPv6 prefix that is
         {
             "olt-1": { ...OLT, slaac: { pool: "2001:db8:100:8000::/52" } },
             "olt-2": { ...OLT, interfaces: ["guests"], slaac: { pool: "2001:db8:100:1001::/64" } },
-            "olt-3": { ...OLT, interfaces: ["25g-3"], slaac: { pool: "100.64.0.0/10" } },
+            "olt-3": { ...OLT, interfaces: ["sfp-3"], slaac: { pool: "100.64.0.0/10" } },
         }
     );
     expect(errors(device).filter((message) => message.includes(".slaac."))).toEqual([

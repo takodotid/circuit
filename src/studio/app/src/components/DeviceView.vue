@@ -179,6 +179,7 @@ watch(
                     :device="device"
                     :ports="data.ports[device.name] ?? []"
                     :port-names="data.portNamesOnDevice[device.name] ?? {}"
+                    :port-speeds="data.portSpeeds[device.name] ?? {}"
                 />
                 <DataTable :head="portColumns" :rows="ports" :csv="`${device.name}-ports`" />
             </template>

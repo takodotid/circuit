@@ -14,7 +14,7 @@ export class Handoff {
         { id: "dc", place: "the data center", vlan: 2020, name: "to-dc", address: "10.255.0.5/30" },
     ];
 
-    static readonly PORT = "25g-1";
+    static readonly PORT = "sfp-1";
 
     static code(mode: Mode, bought: readonly Service["id"][]): string {
         const { PORT, SERVICES } = Handoff;

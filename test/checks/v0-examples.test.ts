@@ -146,7 +146,7 @@ test("a field that the platform does not render is an error", () => {
             ...aggregationSwitch.interfaces,
             ethernet: {
                 ...aggregationSwitch.interfaces?.ethernet,
-                "10g-4": { access_vlan: "servers", ingress_acl: "by-vlan", storm_control: { broadcast: { pps: 1000 } } },
+                "sfp-4": { access_vlan: "servers", ingress_acl: "by-vlan", storm_control: { broadcast: { pps: 1000 } } },
             },
         },
         switching: { ...aggregationSwitch.switching, acls: { "by-vlan": [{ if: { vlan: "servers" }, then: "drop" }] } },
@@ -166,8 +166,8 @@ test("a field that the platform does not render is an error", () => {
     expect(unsupported(junos)).toEqual(
         expect.arrayContaining([
             "system.users.operator: Junos keeps this name for a system account. Write a different name.",
-            "switching.acls.by-vlan: A rule matches a VLAN, and a filter on port 10g-4 cannot do this. Remove vlan from the rule.",
-            "interfaces.ethernet.10g-4.storm_control: Junos accepts a limit in percent, not in pps. Write percent.",
+            "switching.acls.by-vlan: A rule matches a VLAN, and a filter on port sfp-4 cannot do this. Remove vlan from the rule.",
+            "interfaces.ethernet.sfp-4.storm_control: Junos accepts a limit in percent, not in pps. Write percent.",
             "services.dhcp_server.management.interface: The interface also has a DHCP relay, and Junos cannot run the two there. Remove one of them.",
             "routing.static_routes 192.0.2.128/25 description: Circuit does not write it on Junos. Remove it.",
             "routing.bgp.neighbors.transit-1.role: Junos 21.4 has no BGP roles, and a QFX5100 rejects otc-local-role. Juniper has them from 25.2R1. Remove role.",
@@ -185,7 +185,7 @@ test("a field that the platform does not render is an error", () => {
         ...firewall,
         interfaces: {
             ...firewall.interfaces,
-            ethernet: { ...firewall.interfaces?.ethernet, "10g-3": { access_vlan: "guests" }, "10g-4": { trunk_vlans: ["servers"] } },
+            ethernet: { ...firewall.interfaces?.ethernet, "sfp-3": { access_vlan: "guests" }, "sfp-4": { trunk_vlans: ["servers"] } },
             gre: {
                 ...firewall.interfaces?.gre,
                 tunnel: { local_address: "203.0.113.10", remote_address: "203.0.113.20", addresses: ["10.0.0.1/30"] },
@@ -201,8 +201,8 @@ test("a field that the platform does not render is an error", () => {
     };
     expect(unsupported(fortios)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-3.access_vlan: FortiOS routes all ports, and does not switch. Remove it.",
-            "interfaces.ethernet.10g-4.trunk_vlans servers: A different port or LAG also has this VLAN. Keep it on only one of them.",
+            "interfaces.ethernet.sfp-3.access_vlan: FortiOS routes all ports, and does not switch. Remove it.",
+            "interfaces.ethernet.sfp-4.trunk_vlans servers: A different port or LAG also has this VLAN. Keep it on only one of them.",
             "interfaces.vlan_interface.servers: Exactly one port or LAG must have VLAN servers in its trunk_vlans. Write the VLAN on only that port or LAG.",
             "interfaces.gre.tunnel.addresses: An IPv4 address on a tunnel must have a peer. Write address and peer_address.",
             "interfaces.wireguard.peers, a wireguard: FortiOS has no WireGuard. Use interfaces.ipsec.",

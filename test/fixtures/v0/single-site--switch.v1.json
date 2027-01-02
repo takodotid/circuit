@@ -31,7 +31,7 @@
   },
   "interfaces": {
     "ethernet": {
-      "10g-1": {
+      "sfp-1": {
         "description": "Router",
         "trunk_vlans": [
           "mgmt",
@@ -40,24 +40,24 @@
         ],
         "link": {
           "device": "router",
-          "port": "25g-1"
+          "port": "sfp-1"
         }
       },
-      "10g-2": {
+      "sfp-2": {
         "description": "Desk",
         "access_vlan": "home",
         "stp": {
           "edge": true
         }
       },
-      "10g-3": {
+      "sfp-3": {
         "description": "Living room",
         "access_vlan": "home",
         "stp": {
           "edge": true
         }
       },
-      "10g-4": {
+      "sfp-4": {
         "description": "Guest access point",
         "access_vlan": "guests",
         "stp": {

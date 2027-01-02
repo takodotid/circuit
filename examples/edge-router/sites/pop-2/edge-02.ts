@@ -46,16 +46,16 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "1g-0": { description: "Management", addresses: ["10.0.1.1/24"] },
-            "10g-0": { description: "AMS-IX", addresses: ["203.0.113.130/25", "2001:db8:fffe::130/64"], ingress_acl: "ams-ix-in" },
+            "mgmt-0": { description: "Management", addresses: ["10.0.1.1/24"] },
+            "sfp-0": { description: "AMS-IX", addresses: ["203.0.113.130/25", "2001:db8:fffe::130/64"], ingress_acl: "ams-ix-in" },
             // #region urpf
-            "10g-1": {
+            "sfp-1": {
                 description: "Novaram",
                 addresses: ["198.51.100.129/30", "2001:db8:100:ff::1/64"],
                 urpf: { ipv4: "strict", ipv6: "strict" },
             },
-            "10g-2": { description: "Servers", access_vlan: "servers" },
-            "10g-3": { description: "Business customers", access_vlan: "business" },
+            "sfp-2": { description: "Servers", access_vlan: "servers" },
+            "sfp-3": { description: "Business customers", access_vlan: "business" },
         },
         vlan_interface: {
             servers: {

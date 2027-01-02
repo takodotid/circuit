@@ -36,7 +36,7 @@ const messages = (device: Device) => Checks.run([device], undefined, { experimen
 
 test("RouterOS sets the guards on the bridge and its ports, and sets them back to no when the config does not have them", () => {
     const routeros = Platforms.get("routeros");
-    const device = guarded("routeros", "CCR2216-1G-12XS-2XQ", "25g-3", "25g-4");
+    const device = guarded("routeros", "CCR2216-1G-12XS-2XQ", "sfp-3", "sfp-4");
     const desired = routeros.render(device);
 
     expect(messages(device)).toEqual([]);
@@ -51,8 +51,8 @@ test("RouterOS sets the guards on the bridge and its ports, and sets them back t
 
     const plain = structuredClone(device);
     plain.switching = { stp: {}, vlans: plain.switching!.vlans };
-    plain.interfaces!.ethernet!["25g-3"] = { access_vlan: "servers" };
-    plain.interfaces!.ethernet!["25g-4"] = { trunk_vlans: ["servers", "storage"] };
+    plain.interfaces!.ethernet!["sfp-3"] = { access_vlan: "servers" };
+    plain.interfaces!.ethernet!["sfp-4"] = { trunk_vlans: ["servers", "storage"] };
 
     expect(sent("routeros", routeros.render(plain), desired)).toEqual([
         "/interface bridge set [ find vlan-filtering=yes ] dhcp-snooping=no ra-guard=no",
@@ -63,8 +63,8 @@ test("RouterOS sets the guards on the bridge and its ports, and sets them back t
 
 test("RouterOS removes a port from spanning tree as an edge port, and removes the bridge filter rules that it wrote before", () => {
     const routeros = Platforms.get("routeros");
-    const device = guarded("routeros", "CCR2216-1G-12XS-2XQ", "25g-3", "25g-4");
-    device.interfaces!.ethernet!["25g-5"] = { access_vlan: "servers", stp: false };
+    const device = guarded("routeros", "CCR2216-1G-12XS-2XQ", "sfp-3", "sfp-4");
+    device.interfaces!.ethernet!["sfp-5"] = { access_vlan: "servers", stp: false };
     const desired = routeros.render(device);
     const port = "add bridge=bridge edge=yes frame-types=admit-only-untagged-and-priority-tagged interface=sfp28-5 pvid=100";
 
@@ -90,7 +90,7 @@ test("RouterOS removes a port from spanning tree as an edge port, and removes th
 
 test("Junos puts the guards on each port and VLAN, and writes the DHCP trust of all ports, as the switch prints them", () => {
     const junos = Platforms.get("junos");
-    const device = guarded("junos", "QFX5100-48S-6Q", "10g-36", "10g-37");
+    const device = guarded("junos", "QFX5100-48S-6Q", "sfp-36", "sfp-37");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
     const desired = junos.render(device);
 
@@ -115,7 +115,7 @@ test("Junos puts the guards on each port and VLAN, and writes the DHCP trust of 
 
 test("VRP sends the guards only with `--experimental`, puts them on all edge ports or on no port, and has no RA guard", () => {
     const vrp = Platforms.get("vrp");
-    const device = guarded("vrp", "CE6855-48S6Q-HI", "10g-40", "10g-41");
+    const device = guarded("vrp", "CE6855-48S6Q-HI", "sfp-40", "sfp-41");
     const desired = vrp.render(device);
 
     expect(desired).toContain("stp bpdu-protection");
@@ -124,35 +124,35 @@ test("VRP sends the guards only with `--experimental`, puts them on all edge por
     expect(desired).toContain("port trunk allow-pass vlan 100 200\n stp root-protection\n dhcp snooping trusted");
     expect(vrp.experimental!(device)).toEqual([
         "switching.dhcp_snooping",
-        "interfaces.ethernet.10g-40.stp.bpdu_guard",
-        "interfaces.ethernet.10g-41.stp.guard",
-        "interfaces.ethernet.10g-41.dhcp_trusted",
+        "interfaces.ethernet.sfp-40.stp.bpdu_guard",
+        "interfaces.ethernet.sfp-41.stp.guard",
+        "interfaces.ethernet.sfp-41.dhcp_trusted",
     ]);
     expect(vrp.unsupported(device)).toEqual([
         "switching.ra_guard: V200R005 has no RA guard and no ND snooping. Remove it.",
-        "interfaces.ethernet.10g-41.ra_trusted: V200R005 has no RA guard and no ND snooping. Remove it.",
+        "interfaces.ethernet.sfp-41.ra_trusted: V200R005 has no RA guard and no ND snooping. Remove it.",
     ]);
 
-    device.interfaces!.ethernet!["10g-42"] = { access_vlan: "servers", stp: { edge: true } };
+    device.interfaces!.ethernet!["sfp-42"] = { access_vlan: "servers", stp: { edge: true } };
     expect(vrp.unsupported(device)).toContain(
-        "interfaces.ethernet.10g-42.stp without bpdu_guard: The switch has one setting for all edge ports. Write bpdu_guard on each of them."
+        "interfaces.ethernet.sfp-42.stp without bpdu_guard: The switch has one setting for all edge ports. Write bpdu_guard on each of them."
     );
 });
 
 test("Raisecom ROS sets root guard on the port, sets BPDU guard and DHCP snooping only with `--experimental`, and has no RA guard", () => {
     const raisecom = Platforms.get("raisecom-ros");
-    const device = guarded("raisecom-ros", "RAX721-C-6C48", "10g-1", "10g-2");
+    const device = guarded("raisecom-ros", "RAX721-C-6C48", "sfp-1", "sfp-2");
     const desired = raisecom.render(device);
 
     expect(raisecom.unsupported(device)).toEqual([
-        "interfaces.ethernet.10g-2.stp with BPDU guard: BPDU guard disables each port that the switch finds to be an edge port. Write edge: true or edge: false.",
+        "interfaces.ethernet.sfp-2.stp with BPDU guard: BPDU guard disables each port that the switch finds to be an edge port. Write edge: true or edge: false.",
         "switching.ra_guard: ROS 6.5.2 has no RA guard. Its ND snooping checks router solicitations, not router advertisements. Remove this field.",
-        "interfaces.ethernet.10g-2.ra_trusted: ROS 6.5.2 has no RA guard. Its ND snooping checks router solicitations, not router advertisements. Remove this field.",
+        "interfaces.ethernet.sfp-2.ra_trusted: ROS 6.5.2 has no RA guard. Its ND snooping checks router solicitations, not router advertisements. Remove this field.",
     ]);
     expect(raisecom.experimental?.(device)).toEqual([
         "switching.dhcp_snooping",
-        "interfaces.ethernet.10g-1.stp.bpdu_guard",
-        "interfaces.ethernet.10g-2.dhcp_trusted",
+        "interfaces.ethernet.sfp-1.stp.bpdu_guard",
+        "interfaces.ethernet.sfp-2.dhcp_trusted",
     ]);
     expect(desired).toContain("interface tengigabitethernet 1/3/1\nswitchport access vlan 100\nspanning-tree edged-port force-true\n!");
     expect(desired).toContain("spanning-tree rootguard enable\nip dhcp snooping trust\n!");
@@ -160,35 +160,35 @@ test("Raisecom ROS sets root guard on the port, sets BPDU guard and DHCP snoopin
 });
 
 test("FortiOS rejects the guards", () => {
-    expect(Platforms.get("fortios").unsupported(guarded("fortios", "FG-3700D", "10g-5", "10g-6"))).toEqual(
+    expect(Platforms.get("fortios").unsupported(guarded("fortios", "FG-3700D", "sfp-5", "sfp-6"))).toEqual(
         expect.arrayContaining([
             "switching.dhcp_snooping: FortiOS routes all ports, and does not switch. Remove it.",
-            "interfaces.ethernet.10g-6.ra_trusted: FortiOS routes all ports, and does not switch. Remove it.",
+            "interfaces.ethernet.sfp-6.ra_trusted: FortiOS routes all ports, and does not switch. Remove it.",
         ])
     );
 });
 
 test("validate shows the settings that each guard needs", () => {
-    const device = guarded("junos", "QFX5100-48S-6Q", "10g-36", "10g-37");
+    const device = guarded("junos", "QFX5100-48S-6Q", "sfp-36", "sfp-37");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
     device.switching = { vlans: device.switching!.vlans };
-    device.interfaces!.ethernet!["10g-36"] = { access_vlan: "servers", stp: { bpdu_guard: true } };
-    device.interfaces!.ethernet!["10g-38"] = { in_lag: "uplink", dhcp_trusted: true };
+    device.interfaces!.ethernet!["sfp-36"] = { access_vlan: "servers", stp: { bpdu_guard: true } };
+    device.interfaces!.ethernet!["sfp-38"] = { in_lag: "uplink", dhcp_trusted: true };
     device.interfaces!.lag = { uplink: { trunk_vlans: ["servers"] } };
 
     expect(messages(device)).toEqual(
         expect.arrayContaining([
-            "interfaces.ethernet.10g-36.stp.bpdu_guard is only for a port that connects to hosts. Write edge: true in stp.",
-            "interfaces.ethernet.10g-36.stp has a guard, but the device does not run spanning tree. Write switching.stp.",
-            "interfaces.ethernet.10g-37.dhcp_trusted has no effect without DHCP snooping. Write dhcp_snooping: true in switching.",
-            "interfaces.ethernet.10g-37.ra_trusted has no effect without RA guard. Write ra_guard: true in switching.",
-            "interfaces.ethernet.10g-38.dhcp_trusted is on a member of uplink. Write it on the LAG.",
+            "interfaces.ethernet.sfp-36.stp.bpdu_guard is only for a port that connects to hosts. Write edge: true in stp.",
+            "interfaces.ethernet.sfp-36.stp has a guard, but the device does not run spanning tree. Write switching.stp.",
+            "interfaces.ethernet.sfp-37.dhcp_trusted has no effect without DHCP snooping. Write dhcp_snooping: true in switching.",
+            "interfaces.ethernet.sfp-37.ra_trusted has no effect without RA guard. Write ra_guard: true in switching.",
+            "interfaces.ethernet.sfp-38.dhcp_trusted is on a member of uplink. Write it on the LAG.",
         ])
     );
 });
 
 test("ARP inspection runs on all VLANs on Junos, needs DHCP snooping, is experimental on Raisecom ROS, and is an error on RouterOS and FortiOS", () => {
-    const device = guarded("junos", "QFX5100-48S-6Q", "10g-36", "10g-37");
+    const device = guarded("junos", "QFX5100-48S-6Q", "sfp-36", "sfp-37");
     device.system = { users: { root: { role: "admin", password: { secret: "ROOT" } } } };
     device.switching!.arp_inspection = true;
     const desired = Platforms.get("junos").render(device);
@@ -210,6 +210,6 @@ test("ARP inspection runs on all VLANs on Junos, needs DHCP snooping, is experim
     );
 
     device.switching = { vlans: device.switching!.vlans, arp_inspection: true };
-    device.interfaces!.ethernet!["10g-38"] = { trunk_vlans: ["servers", "storage"] };
+    device.interfaces!.ethernet!["sfp-38"] = { trunk_vlans: ["servers", "storage"] };
     expect(messages(device)).toContain("switching.arp_inspection uses the data of DHCP snooping. Write dhcp_snooping: true in switching.");
 });

@@ -57,15 +57,15 @@
       ],
       "sampling": 8192,
       "interfaces": [
-        "40g-1",
-        "40g-2",
-        "40g-3"
+        "qsfp-1",
+        "qsfp-2",
+        "qsfp-3"
       ]
     }
   },
   "interfaces": {
     "ethernet": {
-      "40g-1": {
+      "qsfp-1": {
         "description": "edge-a1",
         "trunk_vlans": [
           "mgmt",
@@ -81,10 +81,10 @@
         ],
         "link": {
           "device": "edge-a1",
-          "port": "100g-2"
+          "port": "qsfp-2"
         }
       },
-      "40g-2": {
+      "qsfp-2": {
         "description": "tor-a1",
         "trunk_vlans": [
           "mgmt",
@@ -99,10 +99,10 @@
         ],
         "link": {
           "device": "tor-a1",
-          "port": "40g-1"
+          "port": "qsfp-1"
         }
       },
-      "40g-3": {
+      "qsfp-3": {
         "description": "tor-a2",
         "trunk_vlans": [
           "mgmt",
@@ -117,42 +117,42 @@
         ],
         "link": {
           "device": "tor-a2",
-          "port": "40g-1"
+          "port": "qsfp-1"
         }
       },
-      "40g-5": {
+      "qsfp-5": {
         "description": "core-a2, first cable",
         "link": {
           "device": "core-a2",
-          "port": "40g-5"
+          "port": "qsfp-5"
         },
         "in_lag": "peer"
       },
-      "40g-6": {
+      "qsfp-6": {
         "description": "core-a2, second cable",
         "link": {
           "device": "core-a2",
-          "port": "40g-6"
+          "port": "qsfp-6"
         },
         "in_lag": "peer"
       },
-      "10g-47": {
+      "sfp-47": {
         "description": "tor-a3, first cable",
         "link": {
           "device": "tor-a3",
-          "port": "10g-23"
+          "port": "sfp-23"
         },
         "in_lag": "tor-a3"
       },
-      "10g-48": {
+      "sfp-48": {
         "description": "tor-a3, second cable",
         "link": {
           "device": "tor-a3",
-          "port": "10g-24"
+          "port": "sfp-24"
         },
         "in_lag": "tor-a3"
       },
-      "10g-1": {
+      "sfp-1": {
         "description": "Resolver 1",
         "access_vlan": "services",
         "stp": {
@@ -167,7 +167,7 @@
           }
         }
       },
-      "10g-2": {
+      "sfp-2": {
         "description": "Time server 1",
         "access_vlan": "services",
         "stp": {
@@ -182,7 +182,7 @@
           }
         }
       },
-      "10g-3": {
+      "sfp-3": {
         "description": "Log collector",
         "access_vlan": "services",
         "stp": {
@@ -197,7 +197,7 @@
           }
         }
       },
-      "10g-4": {
+      "sfp-4": {
         "description": "Flow collector",
         "access_vlan": "services",
         "stp": {

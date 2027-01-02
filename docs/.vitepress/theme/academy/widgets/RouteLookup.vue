@@ -23,7 +23,7 @@ const row = (route: Route): Row => ({ ...route, id: nextId++ });
 const rows = ref<Row[]>([
     row({ prefix: prefixOf("10.0.10.0/24"), interface: "office", kind: "connected" }),
     row({ prefix: prefixOf("10.0.20.0/24"), interface: "guests", kind: "connected" }),
-    row({ prefix: prefixOf("203.0.113.0/30"), interface: "25g-1", kind: "connected" }),
+    row({ prefix: prefixOf("203.0.113.0/30"), interface: "sfp-1", kind: "connected" }),
     row({ prefix: prefixOf("0.0.0.0/0"), via: "203.0.113.1", kind: "static", description: "Internet provider" }),
     row({ prefix: prefixOf("10.20.0.0/16"), via: "10.0.10.254", kind: "static", description: "Lab, behind the lab router" }),
 ]);
@@ -159,7 +159,7 @@ const code = computed(() => {
         "// The connected routes come from these addresses.",
         "interfaces: {",
         "    ethernet: {",
-        '        "25g-1": { description: "Internet provider", addresses: ["203.0.113.2/30"] },',
+        '        "sfp-1": { description: "Internet provider", addresses: ["203.0.113.2/30"] },',
         "    },",
         "    vlan_interface: {",
         '        office: { vlan: "office", addresses: ["10.0.10.1/24"] },',

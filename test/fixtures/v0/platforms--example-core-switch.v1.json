@@ -63,7 +63,7 @@
   },
   "interfaces": {
     "ethernet": {
-      "100g-1": {
+      "qsfp-1": {
         "description": "Exchange",
         "access_vlan": "exchange",
         "lldp": false,
@@ -75,15 +75,15 @@
           "arp"
         ]
       },
-      "25g-1": {
+      "sfp-25": {
         "description": "Router",
         "in_lag": "router"
       },
-      "25g-2": {
+      "sfp-26": {
         "description": "Router",
         "in_lag": "router"
       },
-      "10g-1": {
+      "sfp-1": {
         "description": "Host",
         "access_vlan": "servers",
         "storm_control": {

@@ -31,21 +31,21 @@
   },
   "interfaces": {
     "ethernet": {
-      "10g-1": {
+      "sfp-1": {
         "description": "acme server 1",
         "trunk_vlans": [
           "acme-internet",
           "acme-private"
         ]
       },
-      "10g-2": {
+      "sfp-2": {
         "description": "acme server 2",
         "trunk_vlans": [
           "acme-internet",
           "acme-private"
         ]
       },
-      "40g-1": {
+      "qsfp-1": {
         "description": "edge-01",
         "trunk_vlans": [
           "mgmt",
@@ -53,7 +53,7 @@
         ],
         "link": {
           "device": "edge-01",
-          "port": "100g-1"
+          "port": "qsfp-1"
         }
       }
     },

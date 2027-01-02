@@ -25,10 +25,10 @@ export const COMING_SOON: readonly ComingSoon[] = [
                 ],
                 logo: { image: LOGOS.cisco, x: 1.1, y: 4, w: 7.2, color: "#2b2e33" },
                 sockets: [
-                    { speed: "10g", label: "{n}", from: 1, to: 24, cage: "sfp", x: 9.9, w: 13.5, h: 8.8, step: 14.47, rows: [9, 24.8] },
-                    { speed: "10g", label: "{n}", from: 25, to: 48, cage: "sfp", x: 188, w: 13.5, h: 8.8, step: 14.47, rows: [9, 24.8] },
+                    { kind: "sfp", label: "{n}", from: 1, to: 24, cage: "sfp", x: 9.9, w: 13.5, h: 8.8, step: 14.47, rows: [9, 24.8] },
+                    { kind: "sfp", label: "{n}", from: 25, to: 48, cage: "sfp", x: 188, w: 13.5, h: 8.8, step: 14.47, rows: [9, 24.8] },
                     {
-                        speed: "40g",
+                        kind: "qsfp",
                         label: "{n}",
                         from: 49,
                         to: 54,

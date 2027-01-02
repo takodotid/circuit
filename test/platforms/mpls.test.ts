@@ -56,7 +56,7 @@ add interface=uplink
 
 test("Junos puts the MPLS family on each LDP interface, enables MPLS and LDP there, and deletes them fully", () => {
     const junos = Platforms.get("junos");
-    const device = withMpls("platforms--example-aggregation-switch", { ldp: { lsr_id: "203.0.113.65", interfaces: ["10g-47"] } });
+    const device = withMpls("platforms--example-aggregation-switch", { ldp: { lsr_id: "203.0.113.65", interfaces: ["sfp-47"] } });
     const desired = junos.render(device);
 
     for (const statement of [
@@ -75,13 +75,13 @@ test("Junos puts the MPLS family on each LDP interface, enables MPLS and LDP the
 });
 
 test("MPLS on Junos is experimental", () => {
-    const device = withMpls("platforms--example-aggregation-switch", { ldp: { lsr_id: "203.0.113.65", interfaces: ["10g-47"] } });
+    const device = withMpls("platforms--example-aggregation-switch", { ldp: { lsr_id: "203.0.113.65", interfaces: ["sfp-47"] } });
 
     expect(Platforms.get("junos").experimental!(device)).toEqual(["routing.mpls"]);
 });
 
 test("Junos rejects an LSR ID that is not the router ID, because LDP uses the router ID", () => {
-    const device = withMpls("platforms--example-aggregation-switch", { ldp: { lsr_id: "203.0.113.66", interfaces: ["10g-47"] } });
+    const device = withMpls("platforms--example-aggregation-switch", { ldp: { lsr_id: "203.0.113.66", interfaces: ["sfp-47"] } });
 
     expect(Platforms.get("junos").unsupported(device)).toContain(
         "routing.mpls.ldp.lsr_id 203.0.113.66: Junos uses routing.router_id as the LSR ID. Write the same address in the two keys."
@@ -124,9 +124,9 @@ test("an LDP interface is a link in the main routing table with an IPv4 address,
         "routing.mpls.ldp.interfaces guests is in VRF guests, but MPLS runs in the main routing table. Remove it.",
     ]);
 
-    const switchDevice = withMpls("platforms--example-aggregation-switch", { ldp: { lsr_id: "203.0.113.65", interfaces: ["40g-48"] } });
+    const switchDevice = withMpls("platforms--example-aggregation-switch", { ldp: { lsr_id: "203.0.113.65", interfaces: ["qsfp-48"] } });
     expect(errors(switchDevice)).toContain(
-        "routing.mpls.ldp.interfaces 40g-48 has no IPv4 address, thus LDP cannot find its neighbors. Give the interface an IPv4 address, or remove it."
+        "routing.mpls.ldp.interfaces qsfp-48 has no IPv4 address, thus LDP cannot find its neighbors. Give the interface an IPv4 address, or remove it."
     );
 });
 
@@ -173,7 +173,7 @@ test("RouterOS writes each target as a static LDP neighbor that sends targeted h
 
 test("Junos rejects targeted LDP while its MPLS is experimental", () => {
     const device = withMpls("platforms--example-aggregation-switch", {
-        ldp: { lsr_id: "203.0.113.65", interfaces: ["10g-47"], targets: ["203.0.113.66"] },
+        ldp: { lsr_id: "203.0.113.65", interfaces: ["sfp-47"], targets: ["203.0.113.66"] },
     });
 
     expect(Platforms.get("junos").unsupported(device)).toContain(
@@ -264,7 +264,7 @@ test("Junos rejects LDP policies while its MPLS is experimental", () => {
     const device = withMpls("platforms--example-aggregation-switch", {
         ldp: {
             lsr_id: "203.0.113.65",
-            interfaces: ["10g-47"],
+            interfaces: ["sfp-47"],
             import_policy: "labels",
             export_policy: "labels",
             neighbors: { "203.0.113.66": { import_policy: "labels" } },
@@ -446,7 +446,7 @@ test("with LDP for IPv6, RouterOS also writes IPv6 label filters, and the last f
 
 test("Junos rejects LDP for IPv6 while its MPLS is experimental", () => {
     const device = withMpls("platforms--example-aggregation-switch", {
-        ldp: { lsr_id: "203.0.113.65", interfaces: ["10g-47"], address_families: ["ipv4", "ipv6"], ipv6_transport_address: "2001:db8::65" },
+        ldp: { lsr_id: "203.0.113.65", interfaces: ["sfp-47"], address_families: ["ipv4", "ipv6"], ipv6_transport_address: "2001:db8::65" },
     });
 
     expect(Platforms.get("junos").unsupported(device)).toEqual(
@@ -483,7 +483,7 @@ test("Junos rejects the IPv4 transport preference while its MPLS is experimental
     const device = withMpls("platforms--example-aggregation-switch", {
         ldp: {
             lsr_id: "203.0.113.65",
-            interfaces: ["10g-47"],
+            interfaces: ["sfp-47"],
             address_families: ["ipv4", "ipv6"],
             ipv6_transport_address: "2001:db8::65",
             prefer_ipv4_transport: true,

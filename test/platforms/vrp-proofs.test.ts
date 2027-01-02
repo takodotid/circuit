@@ -201,8 +201,8 @@ const member: Device = {
         ...switchDevice.interfaces,
         ethernet: {
             ...switchDevice.interfaces!.ethernet,
-            "10g-4": { description: "Member", access_vlan: "servers", mac_limit: 1, ethertypes: ["ipv4", "ipv6", "arp"] },
-            "10g-5": { description: "Member", access_vlan: "servers", ethertypes: ["ipv4", "arp"] },
+            "sfp-4": { description: "Member", access_vlan: "servers", mac_limit: 1, ethertypes: ["ipv4", "ipv6", "arp"] },
+            "sfp-5": { description: "Member", access_vlan: "servers", ethertypes: ["ipv4", "arp"] },
         },
     },
 };
@@ -233,13 +233,13 @@ test("VRP removes a MAC limit without its value, and rejects a filter on a LAG o
         ...switchDevice,
         interfaces: {
             ...switchDevice.interfaces,
-            ethernet: { ...ethernet, "40g-1": { ...ethernet["40g-1"]!, mac_limit: 1 } },
+            ethernet: { ...ethernet, "qsfp-1": { ...ethernet["qsfp-1"]!, mac_limit: 1 } },
             lag: { uplink: { mode: "lacp", trunk_vlans: ["management", "servers", "guests"], ethertypes: ["ipv4"] } },
         },
     };
 
     expect(vrp.unsupported(onLag)).toEqual([
-        "interfaces.ethernet.40g-1.mac_limit on a LAG member: A port joins an Eth-Trunk only while it has no other setting. Remove mac_limit.",
+        "interfaces.ethernet.qsfp-1.mac_limit on a LAG member: A port joins an Eth-Trunk only while it has no other setting. Remove mac_limit.",
         "interfaces.lag.uplink.ethertypes on a LAG: This is not tested on a switch. Remove ethertypes.",
     ]);
 });
@@ -268,7 +268,7 @@ test("Circuit reads LLDP neighbors by the port names of the project", () => {
         "40GE1/0/6 has 0 neighbor(s)",
     ].join("\r\n");
 
-    expect(Vrp.neighborsOf(switchDevice, output)).toEqual([{ port: "10g-2", system: "far-switch", remote_port: "XGigabitEthernet0/0/36" }]);
+    expect(Vrp.neighborsOf(switchDevice, output)).toEqual([{ port: "sfp-2", system: "far-switch", remote_port: "XGigabitEthernet0/0/36" }]);
 });
 
 test("VRP rejects IPFIX, and sFlow with a sample rate that the switch does not accept", () => {

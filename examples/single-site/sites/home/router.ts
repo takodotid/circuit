@@ -21,13 +21,13 @@ export default as64500.device({
 
     interfaces: {
         ethernet: {
-            "1g-1": { description: "Internet provider", addresses: ["203.0.113.2/30"] },
+            "mgmt-1": { description: "Internet provider", addresses: ["203.0.113.2/30"] },
             // #region trunk
-            "25g-1": {
+            "sfp-1": {
                 description: "switch 10GE1/0/1",
                 speed: "10g",
                 trunk_vlans: ["mgmt", "home", "guests"],
-                link: { device: "switch", port: "10g-1" },
+                link: { device: "switch", port: "sfp-1" },
             },
             // #endregion trunk
         },
@@ -84,14 +84,14 @@ export default as64500.device({
                 default_action: "drop",
                 rules: [
                     { description: "Replies", if: { connection_state: ["established", "related"] }, then: "accept", fast_path: true },
-                    { description: "Home to the internet", if: { in_interface: "home", out_interface: "1g-1" }, then: "accept" },
-                    { description: "Guests to the internet", if: { in_interface: "guests", out_interface: "1g-1" }, then: "accept" },
+                    { description: "Home to the internet", if: { in_interface: "home", out_interface: "mgmt-1" }, then: "accept" },
+                    { description: "Guests to the internet", if: { in_interface: "guests", out_interface: "mgmt-1" }, then: "accept" },
                 ],
             },
         },
         // #endregion filter
         nat: {
-            source: [{ description: "Share the public address", if: { out_interface: "1g-1" }, then: "masquerade" }],
+            source: [{ description: "Share the public address", if: { out_interface: "mgmt-1" }, then: "masquerade" }],
         },
     },
 });

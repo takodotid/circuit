@@ -165,7 +165,7 @@ export class EosSwitching {
         if (!range) return [];
 
         const routed = (carrier: Carrier) => !carrier.access_vlan && !carrier.trunk_vlans && !carrier.qinq_vlan;
-        const ports = Derive.ports(device).filter(([name, port]) => !EosNames.isManagement(name) && !port.in_lag && routed(port));
+        const ports = Derive.ports(device).filter(([name, port]) => !EosNames.isManagement(device, name) && !port.in_lag && routed(port));
         const lags = Object.values(device.interfaces?.lag ?? {}).filter((lag) => lag && routed(lag));
 
         const count = ports.length + lags.length;

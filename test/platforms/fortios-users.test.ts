@@ -17,10 +17,10 @@ const firewall: Device = {
             noc: { role: "operator", password: { secret: "NOC_PASSWORD" } },
             "looking-glass": { role: "read-only", password: { secret: "LOOKING_GLASS_PASSWORD" } },
         },
-        vdoms: { management: { name: "mgmt", interfaces: ["1g-1"] } },
+        vdoms: { management: { name: "mgmt", interfaces: ["mgmt-1"] } },
     },
     management: { allow: ["192.0.2.0/24"], ssh: {} },
-    interfaces: { ethernet: { "1g-1": { description: "Out-of-band", addresses: ["192.0.2.4/24"] } } },
+    interfaces: { ethernet: { "mgmt-1": { description: "Out-of-band", addresses: ["192.0.2.4/24"] } } },
 };
 
 const singleVdom: Device = { ...firewall, system: { ...firewall.system, vdoms: undefined } };

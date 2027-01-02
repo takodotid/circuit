@@ -53,16 +53,16 @@ test("each platform rejects two rates, and the error gives the cause", () => {
     expect(refusals("routeros", "CHR", "virtual-2", { addresses: ["192.0.2.1/30"], rate_limit: { input: TWO_RATES } })).toEqual([
         "interfaces.ethernet.virtual-2.rate_limit.input with two rates: RouterOS has no policer with two rates (RFC 2698). A queue shapes, and the limit of the firewall polices one rate. Write one rate.",
     ]);
-    expect(refusals("fortios", "FG-3700D", "10g-28", { addresses: ["192.0.2.1/30"], rate_limit: { output: TWO_RATES } })).toEqual([
-        "interfaces.ethernet.10g-28.rate_limit.output, two rates: The shaper of a FortiGate marks packets by the measured rate, and has no burst. It does not use the two buckets of RFC 2698. Write one rate.",
+    expect(refusals("fortios", "FG-3700D", "sfp-28", { addresses: ["192.0.2.1/30"], rate_limit: { output: TWO_RATES } })).toEqual([
+        "interfaces.ethernet.sfp-28.rate_limit.output, two rates: The shaper of a FortiGate marks packets by the measured rate, and has no burst. It does not use the two buckets of RFC 2698. Write one rate.",
     ]);
-    expect(refusals("junos", "QFX5100-48S-6Q", "10g-1", { access_vlan: "hosts", rate_limit: { input: TWO_RATES } })).toEqual([
-        "interfaces.ethernet.10g-1.rate_limit.input: The limit has two rates. A QFX5100 gives the packets above cir a loss priority. Only a rewrite rule writes a DSCP from it, and that rule changes all packets of each class. Write one rate.",
+    expect(refusals("junos", "QFX5100-48S-6Q", "sfp-1", { access_vlan: "hosts", rate_limit: { input: TWO_RATES } })).toEqual([
+        "interfaces.ethernet.sfp-1.rate_limit.input: The limit has two rates. A QFX5100 gives the packets above cir a loss priority. Only a rewrite rule writes a DSCP from it, and that rule changes all packets of each class. Write one rate.",
     ]);
-    expect(refusals("vrp", "CE6855-48S6Q-HI", "10g-1", { access_vlan: "hosts", rate_limit: { input: TWO_RATES } })).toEqual([
-        "interfaces.ethernet.10g-1.rate_limit.input, two rates: Above the first rate, CAR on a CE6855 can set a service class and a color, but not a DSCP. Write one rate.",
+    expect(refusals("vrp", "CE6855-48S6Q-HI", "sfp-1", { access_vlan: "hosts", rate_limit: { input: TWO_RATES } })).toEqual([
+        "interfaces.ethernet.sfp-1.rate_limit.input, two rates: Above the first rate, CAR on a CE6855 can set a service class and a color, but not a DSCP. Write one rate.",
     ]);
-    expect(refusals("raisecom-ros", "RAX721-C-6C48", "10g-1", { access_vlan: "hosts", rate_limit: { input: TWO_RATES } })).toEqual([
-        "interfaces.ethernet.10g-1.rate_limit.input, two rates: The switch polices them, but writes no DSCP on the packets above them. A policer sets only a local priority. Write one rate.",
+    expect(refusals("raisecom-ros", "RAX721-C-6C48", "sfp-1", { access_vlan: "hosts", rate_limit: { input: TWO_RATES } })).toEqual([
+        "interfaces.ethernet.sfp-1.rate_limit.input, two rates: The switch polices them, but writes no DSCP on the packets above them. A policer sets only a local priority. Write one rate.",
     ]);
 });

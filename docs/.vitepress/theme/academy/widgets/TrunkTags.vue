@@ -78,10 +78,10 @@ function trunkPort(end: SwitchId) {
     const names = carried.value[end].map((id) => `"${vlans.find((vlan) => vlan.id === id)!.name}"`).join(", ");
 
     return [
-        '"40g-1": {',
+        '"qsfp-1": {',
         `    description: "${switches[end].far} 40GE1/0/1",`,
         `    trunk_vlans: [${names}],`,
-        `    link: { device: "${switches[end].far}", port: "40g-1" },`,
+        `    link: { device: "${switches[end].far}", port: "qsfp-1" },`,
         "},",
     ].join("\n");
 }
@@ -95,7 +95,7 @@ const validation = computed(() => {
     };
     const line = (end: SwitchId) => {
         const far = switches[end].far;
-        return `  error  ${end}: interfaces.ethernet.40g-1.link: interfaces.ethernet.40g-1 has ${words(end)}, but ${far} interfaces.ethernet.40g-1 has ${words(far)}. Write the same VLANs at the two ends.`;
+        return `  error  ${end}: interfaces.ethernet.qsfp-1.link: interfaces.ethernet.qsfp-1 has ${words(end)}, but ${far} interfaces.ethernet.qsfp-1 has ${words(far)}. Write the same VLANs at the two ends.`;
     };
 
     return `$ circuit validate\n${line("switch-a")}\n${line("switch-b")}\n\n2 error(s).`;
@@ -166,7 +166,7 @@ async function send() {
             aria-label="Two switches joined by one trunk cable. Each switch has a laptop or desktop in VLAN 20, a guest Wi-Fi access point in VLAN 30, and a camera or recorder in VLAN 40."
         >
             <line class="cable trunk" :x1="switches['switch-a'].x + 30" :y1="80" :x2="switches['switch-b'].x - 30" :y2="80" />
-            <text class="trunk-name" x="340" y="68" text-anchor="middle">trunk, port 40g-1 at both ends</text>
+            <text class="trunk-name" x="340" y="68" text-anchor="middle">trunk, port qsfp-1 at both ends</text>
             <text class="carries" x="340" y="104" text-anchor="middle">switch-a carries {{ carried["switch-a"].join(", ") }}</text>
             <text class="carries" x="340" y="120" text-anchor="middle">switch-b carries {{ carried["switch-b"].join(", ") }}</text>
 
@@ -247,8 +247,8 @@ async function send() {
         </p>
 
         <div class="code">
-            <CodeView :code="trunkPort('switch-a')" lang="ts" title="switch-a.ts, port 40g-1" :highlight="matched ? [] : [3]" />
-            <CodeView :code="trunkPort('switch-b')" lang="ts" title="switch-b.ts, port 40g-1" :highlight="matched ? [] : [3]" />
+            <CodeView :code="trunkPort('switch-a')" lang="ts" title="switch-a.ts, port qsfp-1" :highlight="matched ? [] : [3]" />
+            <CodeView :code="trunkPort('switch-b')" lang="ts" title="switch-b.ts, port qsfp-1" :highlight="matched ? [] : [3]" />
             <CodeView :code="validation" lang="shell" title="Terminal" />
         </div>
     </div>

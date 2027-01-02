@@ -98,6 +98,12 @@ export class RouterOsLearn {
         return types[0];
     }
 
+    private static kindOf(family: string): string {
+        if (family === RouterOsLearn.COPPER) return "rj45";
+        const cage = /^(?:o|q)?sfp/.exec(family)?.[0];
+        return cage === "qsfp" && family.includes("-dd") ? "qsfpdd" : (cage ?? family.replaceAll("-", ""));
+    }
+
     private static port(line: string): FoundPort[] {
         const [name = "", supported = ""] = line.split("|");
         const match = RouterOsLearn.PORT_NAME.exec(name);
@@ -119,7 +125,9 @@ export class RouterOsLearn {
                 position: Number(position),
                 pattern: `${family}${hyphen}{n}${lane === undefined ? "" : `-${lane}`}`,
                 speed: Math.max(...speeds),
-                last: family !== RouterOsLearn.COPPER,
+                speeds: [...new Set(speeds)].toSorted((a, b) => a - b).map((speed) => LearnedPorts.speedName(speed)),
+                kind: RouterOsLearn.kindOf(family),
+                numbered_as_front: true,
             },
         ];
     }

@@ -16,7 +16,7 @@ const places: Place[] = [
 const at = (id: string) => places.find((place) => place.id === id)!;
 
 const cables = [
-    { from: "internet", to: "edge", label: "25g-1" },
+    { from: "internet", to: "edge", label: "sfp-1" },
     { from: "edge", to: "tor", label: "trunk: 99, 1001, 1002" },
     { from: "tor", to: "terramix1", label: "1001, 2001" },
     { from: "tor", to: "terramix2", label: "1001, 2001" },
@@ -31,14 +31,14 @@ const trips: Trip[] = [
         label: "The internet to Terramix server 1",
         path: ["internet", "edge", "tor", "terramix1"],
         delivered: true,
-        text: "It arrives from the transit, and the edge ACL checks its source. 198.51.100.10 is inside 198.51.100.8/29, the block of Terramix, whose gateway is on terramix-internet. So the router sends it down the trunk tagged 1001, and tor-01 passes it out of 10g-1, still tagged 1001.",
+        text: "It arrives from the transit, and the edge ACL checks its source. 198.51.100.10 is inside 198.51.100.8/29, the block of Terramix, whose gateway is on terramix-internet. So the router sends it down the trunk tagged 1001, and tor-01 passes it out of sfp-1, still tagged 1001.",
     },
     {
         id: "private",
         label: "Terramix server 1 to Terramix server 2, privately",
         path: ["terramix1", "tor", "terramix2"],
         delivered: true,
-        text: "Tagged 2001, terramix-private. tor-01 switches it straight to 10g-2. VLAN 2001 is not on the trunk, so it never reaches the router, and never mixes with the internet traffic of Terramix.",
+        text: "Tagged 2001, terramix-private. tor-01 switches it straight to sfp-2. VLAN 2001 is not on the trunk, so it never reaches the router, and never mixes with the internet traffic of Terramix.",
     },
     {
         id: "across",

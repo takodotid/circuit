@@ -107,7 +107,7 @@ Most of the tabs on this page have the names of the groups in the file of the de
 | On the device | The config of the device, and the commands that `circuit apply` will send.                                                                      |
 | History       | The last 50 commits that changed the file of the device. The newest commit is first.                                                            |
 
-The drawing on the **Ports** tab has the color and the logo of the real device. A QFX5100 also has a rear view. The front of a RAX721 shows the numbers 25 to 48 at its 25G ports, and the names of these ports are `25g-1` to `25g-24`, as in the commands of the device.
+The drawing on the **Ports** tab has the color and the logo of the real device. A QFX5100 also has a rear view. Below each group of ports are their names in Circuit and all speeds that the ports can have, such as `1G / 10G / 25G`.
 
 The color of a port shows its use, such as access, trunk, or shut down. A port that is not in your files is shut down.
 

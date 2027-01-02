@@ -22,7 +22,7 @@ description: Sync the devices, ports, VLANs, addresses, and cables in your proje
 | Container prefix | Each prefix in `routing.bgp.originated_prefixes`                                                                                                |
 | Cable            | Each `link`                                                                                                                                     |
 
-- The name of a port in NetBox is its name on the device, such as `sfp28-1`. The label of the port is its name in Circuit, such as `25g-1`.
+- The name of a port in NetBox is its name on the device, such as `sfp28-1`. The label of the port is its name in Circuit, such as `sfp-1`.
 - Ports and interfaces have their description, MTU, VRF, LAG, bridge, and VLANs. A port also has its `speed`, if the project sets it.
 - If an address is the same as `connection.host`, it is the primary address of the device.
 
@@ -87,7 +87,7 @@ circuit secrets set NETBOX_API_TOKEN
 NetBox: 3 change(s)
   + dcim/devices edge-02
   ~ dcim/interfaces edge-01/sfp28-2
-      description: null to "edge-02 25g-1"
+      description: null to "edge-02 sfp-1"
   - dcim/devices edge-old
 
   dcim/devices: 1 to add, 0 to change, 1 to delete

@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { MODELS } from "../../src/config/models";
+import type { ModelSpec, ProjectModel } from "../../src/config/models";
 import { Platforms } from "../../src/platforms";
+import { LearnedPorts } from "../../src/platforms/learned-ports";
 import { DeviceHardware } from "../../src/platforms/device-hardware";
 import { CliSession } from "../../src/transport/cli-session";
 import { ConsoleShell, SerialConsole } from "../../src/transport/console";
@@ -34,6 +36,14 @@ const known = (platform: keyof typeof MODELS, model: string) => {
     return { ports, spelling };
 };
 
+const highest = (speeds: ProjectModel["speeds"]) =>
+    Object.fromEntries(
+        Object.entries(speeds ?? {}).map(([kind, values]) => [
+            kind,
+            Array.isArray(values) ? values.at(-1) : Object.fromEntries(Object.entries(values).map(([range, each]) => [range, each.at(-1)])),
+        ])
+    );
+
 describe("a model that Circuit has gives the same ports from the output of the device", () => {
     test.each([
         ["vrp", "CE6855-48S6Q-HI", "Huawei VRP V200R005C00SPC800", DeviceOutputs.vrp()],
@@ -41,18 +51,17 @@ describe("a model that Circuit has gives the same ports from the output of the d
         ["junos", "QFX5100-48S-6Q", "Juniper Junos 21.4R3-S8.5", DeviceOutputs.junos()],
         ["eos", "DCS-7060CX-32S", "Arista EOS 4.29.7M", DeviceOutputs.eos()],
     ] as const)("%s", async (platform, model, os, answers) => {
-        expect(await read(platform, answers)).toEqual({ os, model, spec: known(platform, model) as never });
+        const learned = await read(platform, answers);
+        const { speeds, ...spec } = learned.spec!;
+        expect({ ...learned, spec }).toEqual({ os, model, spec: known(platform, model) as never });
+        expect(highest(speeds)).toEqual(highest((MODELS[platform] as Record<string, ModelSpec>)[model]!.speeds));
     });
 
     test("FortiOS, which does not show the speed of the management ports", async () => {
-        const { ports, spelling } = MODELS.fortios["FG-3700D"];
         expect(await read("fortios", DeviceOutputs.fortios())).toEqual({
             os: "Fortinet FortiOS 6.2.2",
             model: "FG-3700D",
-            spec: {
-                ports: { "40g": ports["40g"], "10g": ports["10g"], mgmt: 2 },
-                spelling: { "40g": spelling["40g"], "10g": spelling["10g"], mgmt: "mgmt{n}" },
-            },
+            spec: { ...known("fortios", "FG-3700D"), speeds: { qsfp: ["40g"], sfp: ["10g"] } } as never,
         });
         expect(sent).toEqual(["config global", "get system interface physical", "diagnose npu np6 port-list", "end"]);
     });
@@ -62,7 +71,11 @@ describe("the ports that a device shows", () => {
     test("a firewall without VDOMs, with a port that has no number", async () => {
         const answers = DeviceOutputs.fortios({ vdoms: "disable", ports: ["dmz", "port5", "port6"] });
         const { spec } = await read("fortios", answers);
-        expect(spec).toEqual({ ports: { "10g": { from: 5, to: 6 }, dmz: 1 }, spelling: { "10g": "port{n}", dmz: "dmz" } });
+        expect(spec).toEqual({
+            ports: { sfp: { from: 5, to: 6 }, dmz: 1 },
+            spelling: { sfp: "port{n}", dmz: "dmz" },
+            speeds: { sfp: ["10g"] },
+        });
         expect(sent).toEqual(["get system interface physical", "diagnose npu np6 port-list"]);
     });
 
@@ -73,17 +86,37 @@ describe("the ports that a device shows", () => {
             DeviceOutputs.eosPort("Ma1", "a-1G", "10/100/1000"),
         ];
         expect((await read("eos", DeviceOutputs.eos("4.29.7M", ports))).spec).toEqual({
-            ports: { "10g": { from: 3, to: 4 }, "1g": 2, management: 1 },
-            spelling: { "10g": "Ethernet{n}", "1g": "Ethernet{n}", management: "Management{n}" },
+            ports: { sfp: { from: 3, to: 4 }, rj45: 2, mgmt: 1 },
+            spelling: { sfp: "Ethernet{n}", rj45: "Ethernet{n}", mgmt: "Management{n}" },
+            speeds: { sfp: ["10g"], rj45: ["1g"], mgmt: ["1g"] },
         });
     });
 
     test("a port that is divided into four ports is one port", async () => {
         const ports = [1, 2, 3, 4].map((lane) => DeviceOutputs.eosPort(`Et1/${lane}`, "100G"));
         expect((await read("eos", DeviceOutputs.eos("4.29.7M", ports))).spec).toEqual({
-            ports: { "100g": 1 },
-            spelling: { "100g": "Ethernet{n}/1" },
+            ports: { qsfp: 1 },
+            spelling: { qsfp: "Ethernet{n}/1" },
+            speeds: { qsfp: ["100g"] },
         });
+    });
+});
+
+describe("the types that Circuit finds from the speeds", () => {
+    const port = LearnedPorts.numbered;
+
+    test("two speeds with the same type and the same numbers continue the numbers, with the lower speed first", () => {
+        const ports = [1, 2].flatMap((n) => [port(`25GE1/0/${n}`, 25_000), port(`10GE1/0/${n}`, 10_000)]);
+        expect(LearnedPorts.classes(ports)).toEqual({
+            ports: { sfp: 4 },
+            spelling: { sfp: { "1-2": "10GE1/0/{n}", "3-4": "25GE1/0/{n-2}" } },
+            speeds: { sfp: { "1-2": ["10g"], "3-4": ["25g"] } },
+        });
+    });
+
+    test("a speed that more than one type of cage has is the name of the type", () => {
+        const ports = [port("et1", 400_000), port("et2", 200_000), port("et3", 50_000), port("et4", 2500)];
+        expect(Object.keys(LearnedPorts.classes(ports).ports)).toEqual(["400g", "qsfp", "sfp", "rj45"]);
     });
 });
 
@@ -117,7 +150,7 @@ describe("Circuit stops when the device does not show a clear answer", () => {
             "a stack",
             "vrp",
             DeviceOutputs.vrp(undefined, ["10GE1/0/1", "10GE2/0/1", "10GE3/0/1"]),
-            `Circuit cannot give a name to the class of the port 10GE2/0/1. ${MANUAL}`,
+            `Circuit cannot give a name to the type of the port 10GE2/0/1. ${MANUAL}`,
         ],
         [
             "a port type without a known name",

@@ -72,7 +72,7 @@ export const switches = (files: Record<string, string>) =>
         ...Object.fromEntries(Object.entries(files).map(([name, body]) => [`sites/office/${name}.ts`, switchFile(name, body)])),
     });
 export const trunkTo = (far: string, vlans: string) =>
-    `${vlansWithGuests(30)} interfaces: { ethernet: { "40g-1": { description: "${far} 40GE1/0/1", trunk_vlans: [${vlans}], link: { device: "${far}", port: "40g-1" } } } },`;
+    `${vlansWithGuests(30)} interfaces: { ethernet: { "qsfp-1": { description: "${far} 40GE1/0/1", trunk_vlans: [${vlans}], link: { device: "${far}", port: "qsfp-1" } } } },`;
 
 const edgeRouter = example("edge-router/sites/pop-1/edge-01.ts");
 export const edge = (change: (text: string) => string) => project({ "sites/pop-1/edge-01.ts": change(edgeRouter) }, "edge-router");

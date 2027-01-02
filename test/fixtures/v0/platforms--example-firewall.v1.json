@@ -129,17 +129,17 @@
   },
   "interfaces": {
     "ethernet": {
-      "40g-1": {
+      "qsfp-1": {
         "description": "Upstream bond",
         "speed": "40g",
         "in_lag": "uplink"
       },
-      "40g-2": {
+      "qsfp-2": {
         "description": "Upstream bond",
         "speed": "40g",
         "in_lag": "uplink"
       },
-      "10g-5": {
+      "sfp-5": {
         "description": "Core switch",
         "trunk_vlans": [
           "management",
@@ -148,7 +148,7 @@
         ],
         "mtu": 9000
       },
-      "10g-6": {
+      "sfp-6": {
         "description": "Lab host",
         "speed": "1g",
         "lldp": false,
@@ -157,7 +157,7 @@
         ],
         "ingress_acl": "lab"
       },
-      "1g-1": {
+      "mgmt-1": {
         "description": "Out-of-band",
         "addresses": [
           "192.0.2.4/26"

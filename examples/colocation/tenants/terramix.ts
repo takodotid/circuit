@@ -10,13 +10,13 @@ export const terramix = {
             switching: { vlans },
             interfaces: {
                 ethernet: {
-                    "100g-1": { trunk_vlans: ["terramix-internet", "terramix-private"] },
-                    "25g-7": {
+                    "qsfp-1": { trunk_vlans: ["terramix-internet", "terramix-private"] },
+                    "sfp-7": {
                         description: "Terramix second site, over a carrier",
                         trunk_vlans: ["terramix-private"],
                         vlan_translation: [{ from: 3001, to: "terramix-private" }],
                     },
-                    "25g-4": {
+                    "sfp-4": {
                         description: "Terramix private circuit",
                         addresses: ["10.20.255.1/30"],
                         vrf: "terramix",
@@ -75,9 +75,9 @@ export const terramix = {
             switching: { vlans },
             interfaces: {
                 ethernet: {
-                    "40g-1": { trunk_vlans: ["terramix-internet", "terramix-private"] },
-                    "10g-1": { description: "terramix server 1", trunk_vlans: ["terramix-internet", "terramix-private"] },
-                    "10g-2": { description: "terramix server 2", trunk_vlans: ["terramix-internet", "terramix-private"] },
+                    "qsfp-1": { trunk_vlans: ["terramix-internet", "terramix-private"] },
+                    "sfp-1": { description: "terramix server 1", trunk_vlans: ["terramix-internet", "terramix-private"] },
+                    "sfp-2": { description: "terramix server 2", trunk_vlans: ["terramix-internet", "terramix-private"] },
                 },
             },
         }),

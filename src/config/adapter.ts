@@ -53,7 +53,7 @@ export type PartKeys<Keys> = [keyof Keys] extends [never] ? unknown : Joint<{ [K
 
 /** The functions that `render` gets from Circuit. */
 export type RenderTools = {
-    /** The name of a port on the device, from the `spelling` of the model. For example, `portName("10g-1")` is `Ethernet1/1`. A name that is not a port stays the same. */
+    /** The name of a port on the device, from the `spelling` of the model. For example, `portName("sfp-1")` is `Ethernet1/1`. A name that is not a port stays the same. */
     portName: (port: string) => string;
     /** The text for a secret in the config. Circuit never shows the value of the secret. Each line with a secret must agree with a pattern in `secrets`. */
     secretText: (secret: Secret) => string;

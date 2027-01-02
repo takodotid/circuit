@@ -86,8 +86,8 @@ beforeAll(async () => {
         switching: { vlans: { servers: { id: 10 } }, lldp: true },
         interfaces: {
             ethernet: {
-                "100g-1": { description: "uplink", addresses: ["198.51.100.1/31"] },
-                "100g-2": { access_vlan: "servers" },
+                "qsfp-1": { description: "uplink", addresses: ["198.51.100.1/31"] },
+                "qsfp-2": { access_vlan: "servers" },
             },
         },
     } as Device;

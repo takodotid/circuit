@@ -173,7 +173,7 @@ test("The platform rejects each v1 field that it does not render, and the error 
         management: { ...edge.management, allow: "admins" },
         firewall: {
             address_sets: { admins: ["192.0.2.0/24"] },
-            interface_sets: { uplinks: ["25g-1"], dynamic: ["25g-2"] },
+            interface_sets: { uplinks: ["sfp-1"], dynamic: ["sfp-2"] },
             filter: {
                 input: { rules: [{ if: { src: ["192.0.2.0/24", "198.51.100.0/24"], in_interface_set: "uplinks" }, then: "accept" }] },
             },
@@ -248,7 +248,7 @@ test("A passive multihop neighbor needs local_address, but a passive neighbor on
 test("Circuit writes 0.x paths as v1 paths", () => {
     const device = { interfaces: { lag: { members: {} } } } as unknown as Device;
 
-    expect(toV1("ports.25g-2.mac_limit, no limit", device)).toBe("interfaces.ethernet.25g-2.mac_limit, no limit");
+    expect(toV1("ports.sfp-2.mac_limit, no limit", device)).toBe("interfaces.ethernet.sfp-2.mac_limit, no limit");
     expect(toV1("interfaces.members.ethertypes, on a LAG", device)).toBe("interfaces.lag.members.ethertypes, on a LAG");
     expect(toV1("routing.static 192.0.2.0/24 bfd, why", device)).toBe("routing.static_routes 192.0.2.0/24 bfd, why");
     expect(toV1("routing.bgp.neighbors.x.families, one", device)).toBe("routing.bgp.neighbors.x.address_families, one");

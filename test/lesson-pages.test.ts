@@ -43,13 +43,13 @@ const routers = (first: string, second: string) =>
         "sites/office/edge-02.ts": router("edge-02", second),
     });
 const cable = (address: string, far: string, settings: string) =>
-    `interfaces: { ethernet: { "100g-1": { description: "${far} qsfp28-1-1", addresses: ["${address}/31"], ${settings} link: { device: "${far}", port: "100g-1" } } } },`;
+    `interfaces: { ethernet: { "qsfp-1": { description: "${far} qsfp28-1-1", addresses: ["${address}/31"], ${settings} link: { device: "${far}", port: "qsfp-1" } } } },`;
 const session = (name: string, address: string, source: string) =>
-    `interfaces: { loopback: { loopback: { description: "iBGP", addresses: ["${source}/32"] } }, ethernet: { "100g-1": { description: "Link", addresses: ["${source === "10.255.0.1" ? "192.0.2.96" : "192.0.2.97"}/31"] } } }, routing: { router_id: "${source}", static_routes: [{ prefix: "10.255.0.0/24", next_hop: "${source === "10.255.0.1" ? "192.0.2.97" : "192.0.2.96"}" }], policies: { all: [{ then: "accept" }] }, bgp: { neighbors: { "${name}": { address: "${address}", remote_as: 64500, local_address: "${source}", import_policy: "all", export_policy: "all" } } } },`;
+    `interfaces: { loopback: { loopback: { description: "iBGP", addresses: ["${source}/32"] } }, ethernet: { "qsfp-1": { description: "Link", addresses: ["${source === "10.255.0.1" ? "192.0.2.96" : "192.0.2.97"}/31"] } } }, routing: { router_id: "${source}", static_routes: [{ prefix: "10.255.0.0/24", next_hop: "${source === "10.255.0.1" ? "192.0.2.97" : "192.0.2.96"}" }], policies: { all: [{ then: "accept" }] }, bgp: { neighbors: { "${name}": { address: "${address}", remote_as: 64500, local_address: "${source}", import_policy: "all", export_policy: "all" } } } },`;
 
 const TUNNEL = `interfaces: {
     loopback: { loopback: { description: "Our own space", addresses: ["198.51.100.1/32"] } },
-    ethernet: { "25g-1": { description: "Transit", addresses: ["203.0.113.2/30"] } },
+    ethernet: { "sfp-1": { description: "Transit", addresses: ["203.0.113.2/30"] } },
     gre: { terramix: { description: "Terramix", local_address: "198.51.100.1", remote_address: "203.0.113.200", addresses: ["203.0.113.253/30"] } },
 },
 routing: {
@@ -64,8 +64,8 @@ routing: {
 const TERRAMIX_AND_ELEMECH = ["terramix]", "terramix, elemech]"] as const;
 const ELEMECH_WITH_ONE_VLAN = `const vlans = literal({ "elemech-internet": { id: 1002, description: "Tenant elemech internet" } });
 export const elemech = { parts: {
-    "edge-01": part("device", { switching: { vlans }, interfaces: { ethernet: { "100g-1": { trunk_vlans: ["elemech-internet"] } }, vlan_interface: { "elemech-internet": { vlan: "elemech-internet", description: "Tenant elemech", addresses: ["198.51.100.17/29", "2001:db8:100:3::1/64"] } } } }),
-    "tor-01": part("device", { switching: { vlans }, interfaces: { ethernet: { "40g-1": { trunk_vlans: ["elemech-internet"] }, "10g-3": { description: "elemech server 1", access_vlan: "elemech-internet" } } } }),
+    "edge-01": part("device", { switching: { vlans }, interfaces: { ethernet: { "qsfp-1": { trunk_vlans: ["elemech-internet"] } }, vlan_interface: { "elemech-internet": { vlan: "elemech-internet", description: "Tenant elemech", addresses: ["198.51.100.17/29", "2001:db8:100:3::1/64"] } } } }),
+    "tor-01": part("device", { switching: { vlans }, interfaces: { ethernet: { "qsfp-1": { trunk_vlans: ["elemech-internet"] }, "sfp-3": { description: "elemech server 1", access_vlan: "elemech-internet" } } } }),
 } };\n`;
 const tenants = (...list: [string, string]) =>
     project(
@@ -126,9 +126,9 @@ const pages: Record<string, (() => Promise<string>)[]> = {
                     [ROUTER, 'addresses: ["203.0.113.2/30"]', 'trunk_vlans: ["iptv"], native_vlan: "internet"'],
                     [ROUTER, '["mgmt", "home", "guests"]', '["mgmt", "home", "guests", "internet"]'],
                     [ROUTER, "vlan_interface: {", 'vlan_interface: { internet: { vlan: "internet", addresses: ["203.0.113.2/30"] },'],
-                    [ROUTER, 'out_interface: "1g-1"', 'out_interface: "internet"'],
-                    [ROUTER, 'out_interface: "1g-1"', 'out_interface: "internet"'],
-                    [ROUTER, 'out_interface: "1g-1"', 'out_interface: "internet"'],
+                    [ROUTER, 'out_interface: "mgmt-1"', 'out_interface: "internet"'],
+                    [ROUTER, 'out_interface: "mgmt-1"', 'out_interface: "internet"'],
+                    [ROUTER, 'out_interface: "mgmt-1"', 'out_interface: "internet"'],
                     [SWITCH, '["mgmt", "home", "guests"]', '["mgmt", "home", "guests", "internet"]']
                 )
             ),
@@ -146,7 +146,7 @@ const pages: Record<string, (() => Promise<string>)[]> = {
         () => validate(home([SWITCH, "vlans: home.vlans,", 'vlans: { ...home.vlans, guests: { id: 31, description: "Guests" } },'])),
     ],
     "professional/choosing-hardware": [
-        () => validate(edge((text) => text.replace('"25g-1": {', '"25g-13": {').replace('["25g-1", "25g-2"]', '["25g-2"]'))),
+        () => validate(edge((text) => text.replace('"sfp-1": {', '"sfp-13": {').replace('["sfp-1", "sfp-2"]', '["sfp-2"]'))),
         () => validate(routers(cable("192.0.2.96", "edge-02", 'speed: "40g",'), cable("192.0.2.97", "edge-01", 'speed: "100g",'))),
     ],
     "professional/ibgp-at-scale": [
