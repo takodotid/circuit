@@ -76,6 +76,37 @@ test("with --secrets, a password is enough to send the full config", () => {
     );
 });
 
+const licensed = {
+    ...lab,
+    system: {
+        ...lab.system,
+        unsupported_transceivers: { licensee: { secret: "LAB_LICENSEE" }, key: { secret: "LAB_TRANSCEIVER_KEY" } },
+    },
+} as Device;
+const LICENSE = "service unsupported-transceiver <secret:LAB_LICENSEE> <secret:LAB_TRANSCEIVER_KEY>";
+
+test("a switch that holds the license for unsupported transceivers gives an empty plan, and each apply sends it again", () => {
+    const held = printed(licensed);
+
+    expect(adapter.render(licensed).split("\n")).toContain(LICENSE);
+    expect(held).toContain("\nservice unsupported-transceiver <redacted>\n");
+    expect(adapter.plan(adapter.render(licensed), held, { secrets: false, rollback: 10 }).steps).toEqual([]);
+
+    const fromLab = adapter.plan(adapter.render(licensed), printed(lab), { secrets: false, rollback: 10 }).steps;
+    expect(fromLab[0]!.show).toEqual([`+ ${LICENSE}`]);
+    expect(fromLab.at(-1)!.send).toContain(LICENSE);
+});
+
+test("with --secrets, the plan contains the license that the switch has", () => {
+    const { steps } = adapter.plan(adapter.render(licensed), printed(licensed), { secrets: true, rollback: 10 });
+    expect(steps[0]!.show).toContain(`+ ${LICENSE}`);
+});
+
+test("a config without the license for unsupported transceivers plans its removal, and does not show its values", () => {
+    const shown = adapter.plan(adapter.render(lab), printed(licensed), { secrets: false, rollback: 10 }).steps[0]!.show;
+    expect(shown).toEqual(["- service unsupported-transceiver <redacted>"]);
+});
+
 test("a banner is one setting, thus a different line in it plans its change", () => {
     const changed = { ...lab, system: { ...lab.system, banner: "Lab switch\nNo entry" } } as Device;
     const shown = adapter.plan(adapter.render(changed), printed(lab), { secrets: false, rollback: 10 }).steps.flatMap((step) => step.show);

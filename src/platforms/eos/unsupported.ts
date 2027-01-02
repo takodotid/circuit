@@ -26,6 +26,8 @@ export class EosUnsupported {
     private static readonly RENDERED = new Set([
         "system.timezone",
         "system.banner",
+        "system.unsupported_transceivers.licensee",
+        "system.unsupported_transceivers.key",
         "switching.vlans.*.id",
         "switching.vlans.*.untrusted",
         "switching.stp.mode",

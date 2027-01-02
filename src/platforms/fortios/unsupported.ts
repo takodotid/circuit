@@ -205,6 +205,8 @@ export class FortiOsUnsupported {
             found.push(
                 `system.timezone ${system.timezone}: Circuit has no FortiOS zone number for this timezone. Write a different timezone.`
             );
+        if (system.unsupported_transceivers)
+            found.push("system.unsupported_transceivers: At this time, Circuit builds this only on EOS. Remove it.");
         if (system.release_channel) found.push("system.release_channel: FortiOS has no release channel. Remove it.");
         if (device.monitoring?.transceivers !== undefined)
             found.push("monitoring.transceivers: FortiOS always monitors its transceivers, and has no setting for this. Remove it.");

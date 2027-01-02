@@ -63,11 +63,12 @@ export class Eos extends Platform {
         new RegExp(`^( *(?:isis )?authentication key${Eos.SECRET_TYPE}) \\S+`, "gm"),
         new RegExp(`^( *neighbor \\S+ password${Eos.SECRET_TYPE}) \\S+`, "gm"),
         new RegExp(`^( *vrrp \\d+ peer authentication (?:text|ietf-md5 key-string)${Eos.SECRET_TYPE}) \\S+`, "gm"),
+        /^(service unsupported-transceiver) \S.*$/gm,
         /^(snmp-server community) \S+/gm,
         /^(snmp-server host \S+(?: vrf \S+)? version 2c) \S+/gm,
     ];
 
-    private static readonly ONE_WORD = /^(snmp-server (community|host) |(tacacs|radius)-server host )/;
+    private static readonly ONE_WORD = /^(snmp-server (community|host) |(tacacs|radius)-server host |service unsupported-transceiver )/;
 
     private static readonly OPERATING_MODEL = /Operating routing protocol model: (\S+)/;
 
@@ -249,7 +250,7 @@ export class Eos extends Platform {
             const value = Secrets.valueOf(reference);
             if (Eos.UNSENDABLE.test(value) || (Eos.ONE_WORD.test(line.trim()) && /\s/.test(value)))
                 throw new Error(
-                    `The secret ${reference} contains a character that the EOS CLI cannot accept there. Such a character is a ?, or a line break. In an SNMP community or a server key, it is also a space.`
+                    `The secret ${reference} contains a character that the EOS CLI cannot accept there. Such a character is a ?, or a line break. In an SNMP community, a server key, or a transceiver license, it is also a space.`
                 );
             return value;
         });

@@ -1592,6 +1592,8 @@ If a decision states that a function is not available "at this time", a newer de
     - The output is in `.circuit/cache/`, which git ignores. The agent tests the adapter with `circuit diff --file`, without a connection to the device.
     - `circuit share-adapter` only writes the text of an issue. The user sends it, because Circuit cannot find the private data of a network.
 
+- **332.** `system.unsupported_transceivers: { licensee, key }` is the license that lets a switch use the optics of other vendors ([#566](https://github.com/takodotid/circuit/issues/566)). EOS writes `service unsupported-transceiver`. The name is from that command, because network engineers know it from Arista and Cisco. The two values are secrets, and the owner made this decision. Each company gets its key from Arista, thus Circuit does not include a key. Without the field, an apply removes the key from the switch, as it removes all other config that is not in the file. The other platforms reject the field.
+
 ## BGP communities
 
 - **18.** If the community scheme has no `asn`, its `asn` is that of the network. A project writes sites one time, in `circuit()`. `learned_at_site` adds a tag with the number of the site. Each option is an object with a `description`, and there is also `custom_descriptions`. There is no `requests` block.

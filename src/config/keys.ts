@@ -312,6 +312,7 @@ export const DEVICE = {
         logging: { local: { level: 0, files: 0, lines_per_file: 0 } },
         hardware_offload: 0,
         cpu_protection: CPU_PROTECTION,
+        unsupported_transceivers: { licensee: SECRET, key: SECRET },
         users: { "*": { role: 0, password: SECRET, description: 0, ssh_keys: 0 } },
         aaa: {
             tacacs: [{ address: 0, secret_key: SECRET, source_address: 0 }],

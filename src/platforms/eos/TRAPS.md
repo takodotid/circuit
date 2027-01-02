@@ -16,7 +16,7 @@ We saw these on a DCS-7060CX-32S with EOS 4.29.7M, through its serial console at
 
 - A `?` opens the help of the CLI immediately, at each position in a line. The line then continues without the `?`. Thus a password with a `?` gets a different value, without an error. Circuit sends the password of a user as its SHA-512 crypt hash. These secrets stop the apply before Circuit sends data:
     - all other secrets that hold a `?` or a line break
-    - an SNMP community, or the key of a TACACS+ or RADIUS server, that holds a space
+    - an SNMP community, the key of a TACACS+ or RADIUS server, or a value of the license for unsupported transceivers, that holds a space
 - The factory default has a user `admin` with no password. This user logs in on the console with no password prompt. EOS does not print this user, also not after `rollback clean-config`.
 
     If a session lists no `admin`, the user comes back. `no username admin` removes the user and prints as `no username admin`. Thus the render writes this line when the config has no user `admin`.
@@ -51,6 +51,11 @@ We saw these on a DCS-7060CX-32S with EOS 4.29.7M, through its serial console at
 - A forced speed prints in its long form. `speed 40g` prints as `speed forced 40gfull`, `10g` as `10000full`, and `1g` as `1000full`. The render writes the long form.
 - A QSFP100 port that has no breakout has the name of its first lane, `Ethernet1/1`. The two SFP+ ports are `Ethernet33` and `Ethernet34`, and the management port is `Management1`.
 - `show interfaces status` shows the maximum speed of a port only if the port has no transceiver. With a transceiver, it shows the speed of the transceiver (4.29.7M).
+- EOS disables an optic that Arista does not support, and logs `TRANSCEIVER-3-DISABLED ... not qualified`. `service unsupported-transceiver <licensee> <key>` permits these optics. Arista makes the key for one company.
+    - An apply replaces the full configuration. Thus, without `system.unsupported_transceivers`, an apply removes a license that a person set manually, and the links of these optics go down.
+    - A session accepts the line, and the switch prints it with the same two values. An apply through SSH kept the license, and no link changed (DCS-7060CX-32S-R, 4.29.7M).
+    - `show interfaces status errdisabled` is empty also while the switch disables such an optic. Read `show logging system | include TRANSCEIVER`, or `show interfaces Ethernet2/1 phy`, which then shows `errDisabled`.
+    - After a person set the license, the switch accepted a 100GBASE-LR4 optic that was inserted again. It logged no `not qualified` (DCS-7060CX-32S-R, 4.29.7M). It is not known if the switch enables an optic that stays in its port, or if a reload enables it.
 - A LAG is `interface Port-Channel N`. A member joins with `channel-group N mode active` for LACP, or `mode on` for a static LAG. The member keeps its description and speed, and the LAG has the other settings.
 - An interface prints its `vrf` before its addresses.
 - EOS sends router advertisements on all links with an IPv6 address, unless `ipv6 nd ra disabled` is set. Its default interval is 200 seconds and its default lifetime is 1800, and these do not print. An interval prints in milliseconds: `ipv6 nd ra interval 30` is `ipv6 nd ra interval msec 30000`.

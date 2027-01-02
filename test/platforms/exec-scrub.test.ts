@@ -95,6 +95,8 @@ test("EOS redacts each key that the switch prints, and does not change a word su
         ["   vrrp 1 peer authentication text Sup3rS3cret", "Sup3rS3cret"],
         ["   vrrp 2 peer authentication ietf-md5 key-string 7 070C285F4D06", "070C285F4D06"],
         ["   neighbor 192.0.2.1 password 7 0A1B2C3D", "0A1B2C3D"],
+        ["service unsupported-transceiver TERRAMIX 0a1b2c3d", "0a1b2c3d"],
+        ["service unsupported-transceiver TERRAMIX 0a1b2c3d", "TERRAMIX"],
         ["snmp-server community lab-community ro", "lab-community"],
         ["snmp-server host 192.0.2.50 version 2c lab-traps", "lab-traps"],
         ["snmp-server user nms circuit v3 localized 80001234 auth sha256 0xaaaa priv aes 0xbbbb", "0xaaaa"],
@@ -112,5 +114,6 @@ test("EOS redacts each key that the switch prints, and does not change a word su
     for (const [, secret] of secrets) expect(shown).not.toContain(secret);
     expect(shown).toContain("   isis authentication key 7 <redacted> level-2\n");
     expect(shown).toContain("snmp-server community <redacted> ro\n");
+    expect(shown).toContain("service unsupported-transceiver <redacted>\n");
     for (const line of kept) expect(shown).toContain(line);
 });

@@ -45,6 +45,10 @@ export class VrpUnsupported {
             found.push(
                 "system.cpu_protection: Only FortiOS, and EOS for ARP, have this function in Circuit at this time. Remove cpu_protection."
             );
+        if (device.system?.unsupported_transceivers)
+            found.push(
+                "system.unsupported_transceivers: Only EOS has this function in Circuit at this time. Remove unsupported_transceivers."
+            );
         for (const set of Derive.externalSets(device))
             found.push(
                 `firewall.address_sets.${set} "external": Only RouterOS and FortiOS have this function in Circuit at this time. Write the prefixes.`

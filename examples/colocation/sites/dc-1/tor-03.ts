@@ -13,6 +13,7 @@ export default as64500.device({
         timezone: dc_1.timezone,
         users: { netops: { role: "admin", password: secret("TOR_03_PASSWORD") } },
         cpu_protection: { arp: { pps: 1000 } },
+        unsupported_transceivers: { licensee: secret("ARISTA_TRANSCEIVER_LICENSEE"), key: secret("ARISTA_TRANSCEIVER_KEY") },
     },
     management: { allow: [dc_1.addresses.management], ssh: {} },
     monitoring: {

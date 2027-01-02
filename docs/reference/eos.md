@@ -17,10 +17,10 @@ Circuit configures switches with Arista EOS 4.29. We tested it on a DCS-7060CX-3
     1. Configure `service routing protocols model multi-agent`.
     2. Run `write memory`.
     3. Reload the switch.
-- **A secret with a `?` or a line break stops the apply**, because the CLI changes such a secret. A space in an SNMP community or in a TACACS+ or RADIUS key also stops it. The password of a user can contain all of these characters.
+- **A secret with a `?` or a line break stops the apply**, because the CLI changes such a secret. A space in an SNMP community, in a TACACS+ or RADIUS key, or in a transceiver license also stops it. The password of a user can contain all of these characters.
+- **Write the license for unsupported transceivers in the config.** Without it, an apply removes a license that a person set manually, and the links of those optics go down. Refer to [Optics of other vendors](#optics-of-other-vendors).
 - **Circuit cannot change the enable password.** Circuit uses `management.privilege_password` to reply to `enable`. Set the new password on the switch manually, then write the same password in the config.
 - **Version check.** `diff` and `apply` stop if the switch does not run EOS 4.29.
-- **We did not test an apply through SSH on a device.** We tested `diff` and `exec` through SSH. In the tests, each apply went through the serial console.
 - **The symbol ✅ shows that the switch accepted the config and printed it back without changes.** In the tests, no LACP, VRRP, BGP, OSPF, IS-IS, or BFD session ran with a neighbor.
 
 ::: details How Circuit applies a config
@@ -40,6 +40,20 @@ Circuit sends the password of a user to the switch as its SHA-512 crypt hash.
 - A switched port or LAG does not accept `mtu`, because EOS has only an IP MTU.
 - An `ingress_acl` goes on a port, not on a LAG. Its rules do not accept `rate`, and cannot match a VLAN.
 - A GRE tunnel is for IPv4 only. OSPF and IS-IS on a GRE tunnel need `--experimental`, because we tested only that the switch accepts the commands. A config cannot have a GRE tunnel and a VXLAN segment.
+
+### Optics of other vendors
+
+EOS disables an optic that Arista does not support, and logs `TRANSCEIVER-3-DISABLED` with `not qualified`. To use such optics, get a license from your Arista account team. Then write its two values in the config:
+
+```ts
+system: {
+    unsupported_transceivers: { licensee: secret("ARISTA_TRANSCEIVER_LICENSEE"), key: secret("ARISTA_TRANSCEIVER_KEY") },
+},
+```
+
+- The licensee and the key must be exactly as Arista gave them. The licensee is one word.
+- Circuit does not show the two values, and does not compare them with the switch. It compares only if the switch has a license. After you change a value, run `circuit apply <device> --secrets`.
+- After the switch has the license, remove each optic that the switch disabled, and insert it again. We tested only this procedure. It is not known if the switch enables an optic that stays in its port, or if a reload enables it.
 
 ## Switching
 
