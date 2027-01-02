@@ -113,11 +113,15 @@ export function isPort(platform: string, model: string, port: string): boolean {
     return kind !== undefined && kind in spec.spelling;
 }
 
+/** Puts the position of a port in a pattern. For example, `{n-1}` gives `0` for position 1. */
+export const atPosition = (pattern: string, position: number): string =>
+    pattern.replace(/\{n([+-]\d+)?\}/g, (_, shift: string | undefined) => String(position + Number(shift ?? 0)));
+
 /** The port name of the platform. For example, `10g-2` on an FG-3700D is `port6`. If the model has no name for the port, the result is the initial name. */
 export function spell(platform: string, model: string, port: string): string {
     const [kind = "", n = ""] = port.split("-");
     const pattern = specOf(platform, model)?.spelling[kind];
-    return pattern ? pattern.replace(/\{n([+-]\d+)?\}/g, (_, shift: string | undefined) => String(Number(n) + Number(shift ?? 0))) : port;
+    return pattern ? atPosition(pattern, Number(n)) : port;
 }
 
 /** The platforms where a VLAN does not have a description. In Raisecom ROS and FortiOS, a VLAN has only a number. In EOS, a VLAN has a number and a name. */

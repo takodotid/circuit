@@ -19,6 +19,7 @@ const USES: Record<Use, string> = {
     plain: "enabled, but not used",
 };
 
+const LONGEST_NUMBER = 2;
 const useOf = (port: Port | undefined): Use => {
     if (!port) return "shut";
     if (port.in_lag) return "lag";
@@ -27,13 +28,13 @@ const useOf = (port: Port | undefined): Use => {
     if (port.addresses) return "routed";
     return "plain";
 };
-const portOf = (name: string) => {
+const portOf = (name: string, printed = name.split("-")[1] ?? name) => {
     const port = props.device.interfaces?.ethernet?.[name];
     const use = useOf(port);
     const far = port?.link;
     const nameOnDevice = props.portNames[name];
     const label = [name, nameOnDevice, USES[use], port?.description, far ? `to ${far.device} ${far.port}` : ""].filter(Boolean).join(", ");
-    return { name, number: name.split("-")[1] ?? name, use, linked: Boolean(far), label };
+    return { name, printed, word: printed.length > LONGEST_NUMBER, use, linked: Boolean(far), label };
 };
 
 const panel = computed(() => PANELS[props.device.platform]?.[props.device.model]);
@@ -57,7 +58,7 @@ const sides = computed(() =>
         sockets: Panel.places(face).map((place) => ({
             style: placed(face, place),
             cage: place.cage,
-            port: place.port && props.ports.includes(place.port) ? portOf(place.port) : undefined,
+            port: place.port && props.ports.includes(place.port) ? portOf(place.port, place.label) : undefined,
         })),
         parts: Panel.parts(face).map((part) => ({ kind: part.kind, text: Panel.LABELS[part.kind], style: placed(face, part) })),
         spans: Panel.spans(face).map((span) => {
@@ -68,6 +69,7 @@ const sides = computed(() =>
     }))
 );
 const marked = computed(() => Boolean(panel.value && Panel.sides(panel.value).some(({ face }) => face.logo)));
+const numbered = computed(() => sides.value.some((side) => side.sockets.some((socket) => socket.port)));
 const others = computed(() => {
     const groups = new Map<string, ReturnType<typeof portOf>[]>();
     for (const name of Panel.unplaced(panel.value, props.ports)) {
@@ -106,13 +108,13 @@ const others = computed(() => {
                         <button
                             v-if="socket.port"
                             type="button"
-                            :class="['port', socket.cage, socket.port.use, { linked: socket.port.linked }]"
+                            :class="['port', socket.cage, socket.port.use, { linked: socket.port.linked, word: socket.port.word }]"
                             :style="socket.style"
                             :title="socket.port.label"
                             :aria-label="socket.port.label"
                             @click="PortRow.show(socket.port.name)"
                         >
-                            {{ socket.port.number }}
+                            {{ socket.port.printed }}
                         </button>
                         <span v-else class="part socket" :style="socket.style" aria-hidden="true" />
                     </template>
@@ -136,7 +138,7 @@ const others = computed(() => {
                             :aria-label="square.label"
                             @click="PortRow.show(square.name)"
                         >
-                            {{ square.number }}
+                            {{ square.printed }}
                         </button>
                     </div>
                 </div>
@@ -146,6 +148,10 @@ const others = computed(() => {
             <li v-for="(text, use) in USES" :key="use"><span :class="['port', use]"></span>{{ text }}</li>
             <li><span class="port plain linked"></span>connected to a different device</li>
         </ul>
+        <p v-if="numbered" class="printed">
+            The number in a socket is the number on the real device. The names below the drawing are the names in Circuit. Point to a socket
+            to see the two names of its port.
+        </p>
         <p v-if="marked" class="trademark">The logo is a trademark of its vendor. The vendor does not sponsor or endorse Circuit.</p>
     </div>
 </template>

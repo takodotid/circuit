@@ -1708,6 +1708,7 @@ If a decision states that a function is not available "at this time", a newer de
 - **82.** The Secrets page of Studio shows how each secrets file keeps each value. To see the values, a person types the password of the file. The browser decrypts the values, and does not send or keep the password. The server does not send a value in clear text. Studio reads a device only when the password comes from 1Password or the environment, and does not read a device on a server.
 - **115.** The paths of the pages of Studio have no `#`. For example, a path is `/secrets`, not `#secrets`.
 - **322.** The drawing of a device looks like the real device. It has the real shape, the position of each port, the color of the chassis, and the logo of the vendor. The data comes from a published source. If no source shows a part, a color, or a logo, the drawing does not have it. A device without a known model has the cobalt color of Circuit.
+- **333.** A socket in the drawing of a device shows the number that the real device shows, and not the number in the port name of Circuit. Thus the persons at the rack and the persons who operate the device remotely use the same number. For example, the first port of a QFX5100 is `0` in the drawing, `10g-1` in Circuit, and `xe-0/0/0` on the device. If the device shows a word at the socket, such as `C0` or `SFP+`, the drawing shows that word. If the device shows only a symbol at its management port, the drawing shows `MGMT`. The names of the ports in a project do not change.
 
 ## Releases
 

@@ -13,9 +13,10 @@ export const panels: Record<string, PanelSpec> = {
             color: "#90958f",
             logo: { image: LOGOS.arista, x: 2.9, y: 1.9, w: 20.2, color: "#2b2e33" },
             sockets: [
-                { speed: "10g", from: 1, to: 2, cage: "sfp", x: 9.9, w: 14.1, h: 9, step: 0, rows: [10.4, 25.8] },
+                { speed: "10g", label: "{n+32}", from: 1, to: 2, cage: "sfp", x: 9.9, w: 14.1, h: 9, step: 0, rows: [10.4, 25.8] },
                 ...Array.from({ length: 8 }, (_, block) => ({
                     speed: "100g",
+                    label: "{n}",
                     from: block * 4 + 1,
                     to: block * 4 + 4,
                     cage: "qsfp" as const,
@@ -25,7 +26,7 @@ export const panels: Record<string, PanelSpec> = {
                     step: 19,
                     rows: [9.8, 26.6],
                 })),
-                { speed: "1g", from: 1, to: 1, cage: "rj45", x: 409.9, w: 16.2, h: 11, step: 0, rows: [6.6] },
+                { speed: "1g", label: "MGMT", from: 1, to: 1, cage: "rj45", x: 409.9, w: 16.2, h: 11, step: 0, rows: [6.6] },
             ],
             parts: [
                 { kind: "vent", x: 47, y: 0.8, w: 350, h: 4 },

@@ -64,6 +64,13 @@ describe("the panel of a model on its platform page", () => {
         });
     }
 
+    test("each socket shows its label on the device", async () => {
+        const drawn = await BrowserCode.render(`${theme}/diagrams/DevicePanel.vue`, { platform: "junos", model: "QFX5100-48S-6Q" });
+        const labels = drawn.all("text", "number").map((text) => text.content);
+        expect(labels.slice(0, 2)).toEqual(["0", "1"]);
+        expect(labels.slice(-3)).toEqual(["53", "C0", "C1"]);
+    });
+
     test.each(models)("the page of $platform shows $model", ({ platform, model }) => {
         const page = readFileSync(join(root, `docs/reference/${platform}.md`), "utf8");
         expect(page).toContain(`<DevicePanel platform="${platform}" model="${model}" />`);
