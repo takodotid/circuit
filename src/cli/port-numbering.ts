@@ -1,22 +1,11 @@
-import {
-    cpSync,
-    existsSync,
-    mkdirSync,
-    mkdtempSync,
-    readFileSync,
-    realpathSync,
-    rmSync,
-    statSync,
-    symlinkSync,
-    writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, extname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { portNamesOf, portsOf, previousModels, specOf } from "../config/models";
 import type { Device } from "../model";
 import { Project, ProjectError } from "../project";
 import { PreviousModels } from "./previous-models";
+import { ProjectCopy } from "./project-copy";
 import { Releases } from "./releases";
 import { Rename } from "./rename";
 import type { LineChange } from "./rename";
@@ -43,8 +32,7 @@ export class PortNumbering {
     private static readonly OLDEST_FIRST: readonly Numbering[] = ["1.13", "1.14", "now"];
     private static readonly RECORD = "1.15\n";
     private static readonly RECORD_OF_1_14 = "device\n";
-    private static readonly SOURCE = /\.(ts|mts|cts|js|mjs|cjs|json)$/;
-    private static readonly FOLDERS_TO_SKIP = new Set(["node_modules", ".git", ".circuit", "dist"]);
+    private static readonly MISSING_IMPORT = /Cannot find (module|package)/;
     private static readonly LINK_OR_PORT = /\blink:\s*\{[^{}]*\}|(["'`])([A-Za-z0-9.]+-\d+)\1/g;
     private static readonly KEY = /(["'`]?)([\w.-]+)\1\s*:/g;
     private static readonly PORT = /(["'`])([A-Za-z0-9.]+-\d+)\1/g;
@@ -120,22 +108,12 @@ export class PortNumbering {
         root: string,
         options: { numbering: Numbering; as: OldNumbering; texts?: ReadonlyMap<string, string> }
     ): Promise<Result> {
-        const copy = realpathSync(mkdtempSync(join(tmpdir(), "circuit-ports-")));
+        const copy = new ProjectCopy(root);
         try {
-            cpSync(root, copy, {
-                recursive: true,
-                filter: (path) =>
-                    path === root ||
-                    (statSync(path).isDirectory()
-                        ? !PortNumbering.FOLDERS_TO_SKIP.has(basename(path))
-                        : PortNumbering.SOURCE.test(extname(path))),
-            });
-            for (const [file, text] of options.texts ?? []) writeFileSync(join(copy, file), text);
-            const packages = join(root, "node_modules");
-            if (existsSync(packages)) symlinkSync(packages, join(copy, "node_modules"), "junction");
+            for (const [file, text] of options.texts ?? []) writeFileSync(join(copy.root, file), text);
 
             if (options.numbering !== "now") for (const [key, spec] of PreviousModels.of(options.numbering)) previousModels.set(key, spec);
-            const { networks } = await Project.read(copy);
+            const { networks } = await Project.read(copy.root);
             const devices = networks.flatMap((network) => Object.values(network.devices));
             const byName = new Map(devices.map((device) => [device.name, device]));
             const affected: string[] = [];
@@ -160,10 +138,10 @@ export class PortNumbering {
             };
         } catch (error) {
             const lines = error instanceof ProjectError ? error.lines : [error instanceof Error ? error.message : String(error)];
-            return { problems: lines.map((line) => line.replaceAll(copy, root)) };
+            return { problems: lines.map((line) => copy.withOriginalPaths(line)) };
         } finally {
             previousModels.clear();
-            rmSync(copy, { recursive: true, force: true });
+            copy.remove();
         }
     }
 
@@ -252,6 +230,8 @@ export class PortNumbering {
     private static readonly CAUSE =
         "This version of Circuit names each port with its type and the number on the device, such as sfp-1, and not with its speed.";
 
+    private static readonly MANUALLY = `\n\nCircuit reads a copy of the project to change the port names of a previous version. If this import is correct, Circuit cannot find its file from the copy. Then change the names manually, as https://circuit.tako.id/guide/install#port-names shows, and write ${PortNumbering.RECORD.trim()} in ${PortNumbering.FILE}.`;
+
     private static toStay(numbering: OldNumbering): string {
         return `To keep the old names, run \`circuit update ${PortNumbering.LAST_VERSION[numbering]}\`.`;
     }
@@ -310,7 +290,8 @@ export class PortNumbering {
         }
         if (plan.state === "incorrect") {
             if (incorrect === "accept") return;
-            Ui.fail(`${plan.problems.join("\n")}\n\n${plan.problems.length} error(s).`);
+            const manually = plan.problems.some((problem) => PortNumbering.MISSING_IMPORT.test(problem)) ? PortNumbering.MANUALLY : "";
+            Ui.fail(`${plan.problems.join("\n")}\n\n${plan.problems.length} error(s).${manually}`);
         }
 
         const stay = PortNumbering.toStay(numbering);
