@@ -8,6 +8,8 @@ Circuit configures switches with Raisecom ROS 6.5. We tested it on a RAX721-C-6C
 
 <DevicePanel platform="raisecom-ros" model="RAX721-C-6C48" />
 
+The front of the device shows the numbers 25 to 48 at the 25G ports. The commands of the device give them the numbers 1 to 24, and Circuit uses the numbers of the commands. Thus socket 25 is `25g-1`, which is `twenty-fivegige 1/2/1`.
+
 ## Before the first apply
 
 - **Check the version.** Circuit does not check the version on Raisecom ROS. It writes the config for ROS 6.5.

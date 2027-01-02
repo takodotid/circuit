@@ -11,11 +11,11 @@ const page = globalThis as { document?: unknown };
 const portRowFile = "../../src/studio/app/src/lib/port-row";
 const { PortRow } = (await import(portRowFile)) as { PortRow: { id: (port: string) => string; show: (port: string) => void } };
 
-const draw = (platform: string, model: string, ethernet: object = {}) =>
+const draw = (platform: string, model: string, ethernet: object = {}, ports = portsOf(platform, model)) =>
     BrowserCode.render(FACEPLATE, {
         device: { name: "tor-01", platform, model, interfaces: { ethernet } },
-        ports: portsOf(platform, model),
-        portNames: Object.fromEntries(portsOf(platform, model).map((port) => [port, spell(platform, model, port)])),
+        ports,
+        portNames: Object.fromEntries(ports.map((port) => [port, spell(platform, model, port)])),
     });
 
 afterEach(() => {
@@ -67,7 +67,11 @@ describe("the drawing of a device", () => {
         expect(await labelOf("junos", "QFX5100-48S-6Q", "10g-0")).toBe("0");
         expect(await labelOf("junos", "QFX5100-48S-6Q", "40g-48")).toBe("48");
         expect(await labelOf("junos", "QFX5100-48S-6Q", "1g-0")).toBe("C0");
-        expect(await labelOf("raisecom-ros", "RAX721-C-6C48", "10g-1")).toBe("1");
+        expect(await labelOf("raisecom-ros", "RAX721-C-6C48", "25g-1")).toBe("25");
+
+        const loose = await draw("vrp", "CE6855-48S6Q-HI", {}, ["10g-49"]);
+        expect(loose.all("button").map((button) => button.content)).toEqual(["49"]);
+        expect(loose.content).toContain(NOTE);
     });
 
     test("a port shows its use", async () => {
