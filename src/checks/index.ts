@@ -7,8 +7,19 @@ import { DeviceChecks } from "./device";
 
 export type { NetworkChecks } from "./built-in";
 
+/** `"show"` is for a tool that does not change a device. */
+type Options = { experimental?: boolean | "show" };
+
 export class Checks {
-    static run(devices: readonly Device[], checks: NetworkChecks | undefined, options: { experimental?: boolean } = {}): Finding[] {
+    private static untested(field: string, { experimental = false }: Options): Pick<Finding, "level" | "message"> {
+        const problem = `${field} is not tested on a real device.`;
+        if (!experimental) return { level: "error", message: `${problem} To send it, add --experimental.` };
+
+        const how = experimental === "show" ? "" : " To send it, use circuit apply --experimental.";
+        return { level: "warning", message: `${problem}${how} First, test it on a lab device.` };
+    }
+
+    static run(devices: readonly Device[], checks: NetworkChecks | undefined, options: Options = {}): Finding[] {
         const findings: Finding[] = [];
 
         for (const device of devices) {
@@ -24,19 +35,7 @@ export class Checks {
                 findings.push({ level: "error", device: device.name, message: `${device.platform} cannot use ${field}` });
             }
             for (const field of adapter.experimental?.(device) ?? []) {
-                findings.push(
-                    options.experimental
-                        ? {
-                              level: "warning",
-                              device: device.name,
-                              message: `${field} is not tested on a real device. To send it, use circuit apply --experimental. First, test it on a lab device.`,
-                          }
-                        : {
-                              level: "error",
-                              device: device.name,
-                              message: `${field} is not tested on a real device. To send it, add --experimental.`,
-                          }
-                );
+                findings.push({ device: device.name, ...Checks.untested(field, options) });
             }
             findings.push(...(adapter.checks?.(device) ?? []));
         }
