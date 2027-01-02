@@ -57,7 +57,7 @@ describe.skipIf(!chr)("One CHR with the edge router example", () => {
         text = replaced(text, 'model: "CCR2216-1G-12XS-2XQ"', 'model: "CHR"');
         text = replaced(text, 'host: "10.0.0.1"', `host: "${host}", port: ${port}`);
         text = replaced(text, /\n\s*\/\/ #region edge-acl[\s\S]*?\/\/ #endregion edge-acl/, "");
-        text = replaced(text, /, ingress_acl: "edge"/g, "");
+        text = replaced(text, /\s*ingress_acl: "edge",/g, "");
         text = replaced(text, /"mgmt-1"/g, '"virtual-1"');
         text = replaced(text, /"sfp-(\d+)"/g, (_, n: string) => `"virtual-${Number(n) + 1}"`);
 
@@ -205,10 +205,10 @@ describe.skipIf(!chr)("One CHR with the edge router example", () => {
             );
             changed = replaced(
                 changed,
-                'access_vlan: "transit" }',
-                'access_vlan: "transit", stp: { guard: "root" }, dhcp_trusted: true, ra_trusted: true }'
+                'access_vlan: "transit",',
+                'access_vlan: "transit", stp: { guard: "root" }, dhcp_trusted: true, ra_trusted: true,'
             );
-            changed = replaced(changed, 'access_vlan: "exchange" }', 'access_vlan: "exchange", stp: { edge: true, bpdu_guard: true } }');
+            changed = replaced(changed, 'access_vlan: "exchange",', 'access_vlan: "exchange", stp: { edge: true, bpdu_guard: true },');
 
             writeFileSync(deviceFile, changed);
             const added = circuit("diff", "edge-01");
