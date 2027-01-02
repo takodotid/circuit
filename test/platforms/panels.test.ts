@@ -11,8 +11,6 @@ const models = Object.entries(MODELS as Record<string, Record<string, ModelSpec>
     Object.entries(specs).map(([model, spec]) => ({ platform, model, spec, panel: PANELS[platform]?.[model] }))
 );
 
-const CAGES_WITHOUT_NUMBERS: Record<string, Record<string, string>> = { "RAX721-C-6C48": { "100g": "qsfp", "25g": "sfp", "10g": "sfp" } };
-
 const TEXT_CONTRAST = 4.5;
 const GRAPHIC_CONTRAST = 3;
 
@@ -45,17 +43,7 @@ describe("the panels of the models", () => {
         test(`${model}: each port has one socket`, () => {
             const places = sides.flatMap(({ face }) => Panel.places(face));
             const ports = portsOf(platform, model);
-            const cages = CAGES_WITHOUT_NUMBERS[model];
-
-            if (!cages) {
-                expect(places.map((place) => place.port ?? "a socket without a port").toSorted()).toEqual(ports.toSorted());
-                return;
-            }
-
-            expect(places.filter((place) => place.port)).toEqual([]);
-            expect(places.map((place): string => place.cage).toSorted()).toEqual(
-                ports.map((port) => cages[port.split("-")[0]!]!).toSorted()
-            );
+            expect(places.map((place) => place.port ?? "a socket without a port").toSorted()).toEqual(ports.toSorted());
         });
 
         test(`${model}: the text is clear on the chassis, and each socket has a clear edge or a clear hole`, () => {
@@ -115,6 +103,15 @@ describe("the panels of the models", () => {
         expect(labelsOf("routeros", "RB5009UG+S+")).toEqual({ "10g": ["SFP+"], "2.5g": ["2.5G"], "1g": range(2, 8) });
     });
 
+    test("a RAX721 has its even ports at the top, and its 25G ports have the numbers 25 to 48 at the front", () => {
+        const at = (port: string) => socketOf("raisecom-ros", "RAX721-C-6C48", port);
+
+        for (const speed of ["10g", "100g", "25g"]) expect(at(`${speed}-2`).y).toBeLessThan(at(`${speed}-1`).y);
+        expect(at("10g-24").x).toBeLessThan(at("100g-1").x);
+        expect(at("100g-6").x).toBeLessThan(at("25g-1").x);
+        expect(["10g-1", "10g-24", "100g-6", "25g-1", "25g-24"].map((port) => at(port).label)).toEqual(["1", "24", "6", "25", "48"]);
+    });
+
     test("the management ports of a QFX5100 are at the rear: em0 is an RJ45 socket, and em1 is an SFP cage", () => {
         expect(socketOf("junos", "QFX5100-48S-6Q", "1g-0")).toMatchObject({ side: "Rear", cage: "rj45" });
         expect(socketOf("junos", "QFX5100-48S-6Q", "1g-1")).toMatchObject({ side: "Rear", cage: "sfp" });
@@ -163,8 +160,6 @@ describe("the panels of the models", () => {
             expect(places.every((place) => place.x >= x && place.x + place.w <= x + w)).toBe(true);
             expect(places.some((place) => place.x === x) && places.some((place) => place.x + place.w === x + w)).toBe(true);
         }
-
-        expect(Panel.spans(PANELS["raisecom-ros"]!["RAX721-C-6C48"]!.front)).toEqual([]);
     });
 
     test("the holes of the sockets are one path, and a hole can be smaller than its socket", () => {
@@ -175,7 +170,10 @@ describe("the panels of the models", () => {
     });
 
     test("the panel tells which ports have no known socket", () => {
-        expect(Panel.unplaced(PANELS["raisecom-ros"]!["RAX721-C-6C48"], ["100g-1"])).toEqual(["100g-1"]);
+        const sockets: Sockets[] = [{ from: 1, to: 2, cage: "sfp", x: 10, w: 14, h: 9, step: 20, rows: [5] }];
+        const face: Face = { width: 100, height: 44, color: "#ffffff", sockets, parts: [] };
+        expect(Panel.spans(face)).toEqual([]);
+        expect(Panel.unplaced({ sources: [], front: face }, ["100g-1"])).toEqual(["100g-1"]);
         expect(Panel.unplaced(PANELS["vrp"]!["CE6855-48S6Q-HI"], ["10g-1", "10g-49"])).toEqual(["10g-49"]);
         expect(Panel.unplaced(undefined, ["virtual-1"])).toEqual(["virtual-1"]);
     });
