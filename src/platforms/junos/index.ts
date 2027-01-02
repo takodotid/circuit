@@ -158,6 +158,8 @@ export class Junos extends Platform {
             found.push(
                 "system.cpu_protection: Junos limits the packets to its CPU for each control protocol, with `system ddos-protection protocols`, not for all TCP or UDP. At this time, Circuit builds this key on FortiOS, and on EOS for ARP. Remove it."
             );
+        if (device.system?.unsupported_transceivers)
+            found.push("system.unsupported_transceivers: At this time, Circuit builds this only on EOS. Remove it.");
         if (device.firewall?.flood_limits?.length)
             found.push("firewall.flood_limits: At this time, Circuit builds this only on FortiOS. Remove it.");
         for (const set of Derive.externalSets(device))

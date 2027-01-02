@@ -508,6 +508,7 @@ lesson
 letter
 library
 license
+licensee
 lifetime
 line
 link
@@ -1017,6 +1018,7 @@ underline
 unicast
 unreachable
 unspecified
+unsupported
 untagged
 untracked
 untrusted

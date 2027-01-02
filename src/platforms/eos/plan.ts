@@ -25,6 +25,7 @@ export class EosPlan {
             line
                 .replace(/ secret sha512 \S+$/, " secret sha512 <secret>")
                 .replace(/^(enable password sha512) \S+$/, "$1 <secret>")
+                .replace(/^(service unsupported-transceiver) \S.*$/, "$1 <secret>")
                 .replace(/^snmp-server community \S+/, "snmp-server community <secret>")
                 .replace(/^(snmp-server host \S+(?: vrf \S+)? version 2c) \S+/, "$1 <secret>")
                 .replace(

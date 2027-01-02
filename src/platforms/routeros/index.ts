@@ -186,6 +186,8 @@ export class RouterOs extends Platform {
             found.push(
                 "system.cpu_protection: RouterOS has no setting for it. Limit the traffic to the router with firewall.filter.input rules."
             );
+        if (device.system?.unsupported_transceivers)
+            found.push("system.unsupported_transceivers: At this time, Circuit builds it only for EOS. Remove unsupported_transceivers.");
         if (device.firewall?.flood_limits?.length)
             found.push("firewall.flood_limits: At this time, Circuit builds it only for FortiOS. Remove flood_limits.");
 

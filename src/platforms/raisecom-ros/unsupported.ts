@@ -38,6 +38,10 @@ export class RaisecomRosUnsupported {
             found.push(
                 "system.cpu_protection: Circuit builds this only on FortiOS, and on EOS for ARP, at this time. Remove system.cpu_protection."
             );
+        if (device.system?.unsupported_transceivers)
+            found.push(
+                "system.unsupported_transceivers: Circuit builds this only on EOS at this time. Remove system.unsupported_transceivers."
+            );
         if (device.firewall?.flood_limits?.length)
             found.push("firewall.flood_limits: Circuit builds this only on FortiOS at this time. Remove firewall.flood_limits.");
         for (const set of Derive.externalSets(device))

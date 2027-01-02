@@ -143,6 +143,14 @@ export type CpuProtection = {
     other_l2?: PacketRate;
 };
 
+/** The license of a vendor for the transceivers of other vendors. The vendor gives the two values to your company. */
+export type TransceiverLicense = {
+    /** The name of your company, as the vendor wrote it in the license. It is one word. */
+    licensee: Secret;
+    /** The key of the license. Each company has its own key. */
+    key: Secret;
+};
+
 /**
  * The settings for the full device.
  *
@@ -207,6 +215,12 @@ export type System<U extends string, C extends string, I extends string, F exten
      * If you do not write a type, that type keeps the limit of the device. The default is the default protection of the device. At this time, only FortiOS has this field. EOS has it only for `arp`.
      */
     cpu_protection?: CpuProtection;
+    /**
+     * The license that lets the device use transceivers that its vendor does not support, such as the optics of a different vendor: `{ licensee: secret("ARISTA_TRANSCEIVER_LICENSEE"), key: secret("ARISTA_TRANSCEIVER_KEY") }`. To get the license, speak to the account team of the vendor.
+     *
+     * Without this field, an Arista switch disables these transceivers, and their links go down. If a person set the key on the switch manually, an apply removes it. At this time, only EOS has this field.
+     */
+    unsupported_transceivers?: TransceiverLicense;
     /** The users, by user name. Circuit removes all users that are not here. */
     users?: Named<U, User>;
     /** The logins that TACACS+ or RADIUS servers authenticate, for names that are not in `users`. */

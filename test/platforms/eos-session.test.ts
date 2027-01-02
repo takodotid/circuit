@@ -252,6 +252,12 @@ const ONE_WORD_SECRETS: Readonly<Record<string, Partial<Device>>> = {
     "the key of a RADIUS server": {
         system: { aaa: { radius: [{ address: "192.0.2.98", secret_key: { secret: "LAB_SPACED_SECRET" } }], remote_role: "operator" } },
     },
+    "the licensee for unsupported transceivers": {
+        system: { unsupported_transceivers: { licensee: { secret: "LAB_SPACED_SECRET" }, key: { secret: "LAB_ADMIN_PASSWORD" } } },
+    },
+    "the key for unsupported transceivers": {
+        system: { unsupported_transceivers: { licensee: { secret: "LAB_ADMIN_PASSWORD" }, key: { secret: "LAB_SPACED_SECRET" } } },
+    },
 };
 
 for (const [name, settings] of Object.entries(ONE_WORD_SECRETS)) {
@@ -263,7 +269,7 @@ for (const [name, settings] of Object.entries(ONE_WORD_SECRETS)) {
 
         try {
             await expect(platform.apply(target, [target], plan, options)).rejects.toThrow(
-                "The secret LAB_SPACED_SECRET contains a character that the EOS CLI cannot accept there. Such a character is a ?, or a line break. In an SNMP community or a server key, it is also a space."
+                "The secret LAB_SPACED_SECRET contains a character that the EOS CLI cannot accept there. Such a character is a ?, or a line break. In an SNMP community, a server key, or a transceiver license, it is also a space."
             );
             expect(accepting.shellLines.length).toBe(before);
         } finally {

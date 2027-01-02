@@ -1,5 +1,6 @@
 import { Address } from "../../core/address";
 import { Derive } from "../../core/derive";
+import { Secrets } from "../../core/secrets";
 import { EosAccess } from "./access";
 import { EosAcls } from "./acls";
 import { EosBgp } from "./bgp";
@@ -77,6 +78,8 @@ export class EosRender {
         const system = this.device.system;
 
         this.line(`service routing protocols model ${EosRender.ROUTING_MODEL}`);
+        const license = system?.unsupported_transceivers;
+        if (license) this.line(`service unsupported-transceiver ${Secrets.marker(license.licensee)} ${Secrets.marker(license.key)}`);
         this.line(`hostname ${this.device.name}`);
         if (system?.timezone) this.line(`clock timezone ${system.timezone}`);
         if (system?.banner !== undefined) this.lines.push("banner login", ...system.banner.split("\n"), EosRender.BANNER_END);
