@@ -167,6 +167,21 @@ export class GraphLook {
                     "font-size": 12,
                 },
             },
+            {
+                selector: 'node[kind = "group"]',
+                style: {
+                    "background-opacity": 0,
+                    "border-width": 1,
+                    "border-style": "dashed",
+                    "border-color": colors.muted,
+                    color: colors.muted,
+                    padding: "18px",
+                    "min-width": "data(width)",
+                    "text-valign": "top",
+                    "text-margin-y": -6,
+                    events: "no",
+                },
+            },
             { selector: 'node[level = "warning"]', style: { "border-color": colors.warning, "border-width": 4, "border-style": "dashed" } },
             { selector: 'node[level = "error"]', style: { "border-color": colors.error, "border-width": 4 } },
             {

@@ -110,6 +110,11 @@ export class BrowserCode {
             parent.children.splice(before ? parent.children.indexOf(before) : parent.children.length, 0, node);
             node.parent = parent;
         },
+        insertStaticContent(text: string, parent: Node, before: Node | null): [Node, Node] {
+            const node = new Node("#static", text);
+            BrowserCode.nodes.insert(node, parent, before);
+            return [node, node];
+        },
         remove(node: Node) {
             const place = node.parent?.children.indexOf(node) ?? -1;
             if (place >= 0) node.parent!.children.splice(place, 1);

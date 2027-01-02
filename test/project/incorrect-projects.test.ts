@@ -246,6 +246,27 @@ const cases: Case[] = [
         ],
     },
     {
+        problem: "with a link to external equipment that is a device of the project",
+        files: two('interfaces: { ethernet: { "rj45-2": { link: { outside: "r2" } } } },', ""),
+        lines: [
+            'sites/home/r1.ts:10: r1: interfaces.ethernet.rj45-2.link.outside: r2 is a device of the network. Write link: { device: "r2", port } with its port.',
+        ],
+    },
+    {
+        problem: "with a link to external equipment without a name",
+        files: one('interfaces: { ethernet: { "rj45-2": { link: { outside: "" } } } },'),
+        lines: [
+            'sites/home/r1.ts:10: r1: interfaces.ethernet.rj45-2.link.outside: the name must not be empty. Write the name of the equipment, such as "Example ISP".',
+        ],
+    },
+    {
+        problem: "with a link to a device and to external equipment",
+        files: one(link("r9", "rj45-2", ', outside: "Example ISP"')),
+        lines: [
+            "sites/home/r1.ts:10: r1: interfaces.ethernet.rj45-2.link.outside: the link also has a device. If the far end is a device of the project, remove this field.",
+        ],
+    },
+    {
         problem: "with a link that has two values of through",
         files: two(link("r2", "rj45-2", ', through: "patch 1"'), link("r1", "rj45-2")),
         lines: [
@@ -302,3 +323,23 @@ test.each(cases.map((one, index) => ({ ...one, index })))(
         expect(await linesOf(index, files)).toEqual(lines);
     }
 );
+
+test("a description that gives a port without a link is a warning, and a link, a different port, or an unknown name is not", async () => {
+    const ports = (ethernet: string) => `interfaces: { ethernet: { ${ethernet} } },`;
+    const project = join(folder, "described");
+    const files = two(
+        ports(
+            '"rj45-2": { description: "r2 ether3" }, "rj45-4": { description: "r2 ether5, a spare" }, "rj45-6": { description: "r9 ether3" }'
+        ),
+        ports('"rj45-3": { description: "r1 rj45-2." }')
+    );
+    for (const [path, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(project, path)), { recursive: true });
+        writeFileSync(join(project, path), text);
+    }
+
+    expect((await Project.read(project)).warnings.map(({ message }) => message)).toEqual([
+        'sites/home/r1.ts:10: r1: interfaces.ethernet.rj45-2.description is "r2 ether3", but the port has no link. Write link: { device: "r2", port: "rj45-3" } there, and a link to r1 rj45-2 at the far end.',
+        'sites/home/r2.ts:10: r2: interfaces.ethernet.rj45-3.description is "r1 rj45-2.", but the port has no link. Write link: { device: "r1", port: "rj45-2" } there, and a link to r2 rj45-3 at the far end.',
+    ]);
+});

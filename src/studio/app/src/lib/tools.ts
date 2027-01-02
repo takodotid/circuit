@@ -224,7 +224,8 @@ export class Tools {
         const byName = new Map(data.devices.map((device) => [device.name, device]));
         const hops = data.cables
             .filter(
-                (cable) =>
+                (cable): cable is typeof cable & { farPort: string } =>
+                    cable.farPort !== undefined &&
                     Tools.carries(byName.get(cable.device), cable.port, vlan) &&
                     Tools.carries(byName.get(cable.farDevice), cable.farPort, vlan)
             )

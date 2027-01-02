@@ -64,12 +64,61 @@ describe("the data of a project", () => {
         ]);
     });
 
+    test("a cable to external equipment goes to its name, and the cables of one LAG are one line", () => {
+        const { cables, graph } = build(
+            network("one", {}, [
+                device("edge-01", {
+                    switching: { vlans: { office: { id: 10 } } },
+                    interfaces: {
+                        ethernet: {
+                            "sfp-1": { description: "Circuit 1", link: { outside: "Example ISP" } },
+                            "sfp-2": { in_lag: "to-server", link: { outside: "server-01" } },
+                            "sfp-3": { in_lag: "to-server", link: { outside: "server-01" } },
+                        },
+                        lag: { "to-server": { mode: "lacp", trunk_vlans: ["office"] } },
+                    },
+                }),
+            ])
+        );
+        expect(cables.map(({ port, farDevice, farPort, oneSided }) => [port, farDevice, farPort, oneSided])).toEqual([
+            ["sfp-1", "Example ISP", undefined, undefined],
+            ["sfp-2", "server-01", undefined, undefined],
+            ["sfp-3", "server-01", undefined, undefined],
+        ]);
+        expect(graph.nodes.filter(({ kind }) => kind === "outside").map(({ label }) => label)).toEqual(["Example ISP", "server-01"]);
+        expect(graph.edges.map(({ layer, to, label }) => [layer, to, label])).toEqual([
+            ["l1", "outside:Example ISP", "sfp-1"],
+            ["l1", "outside:server-01", "to-server, 2 cables"],
+            ["l2", "outside:server-01", "office"],
+        ]);
+    });
+
     test("a prefix group shows its network only if the project has more than one network", () => {
         const owners = (...networks: object[]) => build(...networks).addressSpace.spaces.map(({ owner }) => owner);
         const [one, two] = [network("one", { ours: { v4: "192.0.2.0/24" } }, []), network("two", { ours: { v4: "198.51.100.0/24" } }, [])];
         expect(owners(one)[0]).toContain("ours.v4");
         expect(owners(one)[0]).not.toContain("one.");
         expect(owners(one, two).map((owner) => /(one|two)\.ours\.v4/.exec(owner)?.[1])).toEqual(["one", "two"]);
+    });
+
+    test("a feature that is not tested on a real device is a warning, without an option that Studio does not have", () => {
+        const firewall = device("fw-01", {
+            platform: "fortios",
+            model: "FG-3700D",
+            firewall: {
+                flood_limits: [{ if: { in_interface: "sfp-5" }, limits: { tcp_syn: { pps: 3000, then: "syn_proxy" } } }],
+            },
+        });
+        const findings = build(network("one", {}, [firewall])).findings.filter(({ message }) => message.includes("not tested"));
+
+        expect(findings).toEqual([
+            {
+                level: "warning",
+                device: "fw-01",
+                message:
+                    "firewall.flood_limits[0].limits.tcp_syn.then syn_proxy is not tested on a real device. First, test it on a lab device.",
+            },
+        ]);
     });
 
     test("if Circuit cannot render a device, the config shows the cause", () => {
@@ -99,23 +148,3 @@ describe("the data of a project", () => {
         }
     });
 });
-    test("a feature that is not tested on a real device is a warning, without an option that Studio does not have", () => {
-        const firewall = device("fw-01", {
-            platform: "fortios",
-            model: "FG-3700D",
-            firewall: {
-                flood_limits: [{ if: { in_interface: "sfp-5" }, limits: { tcp_syn: { pps: 3000, then: "syn_proxy" } } }],
-            },
-        });
-        const findings = build(network("one", {}, [firewall])).findings.filter(({ message }) => message.includes("not tested"));
-
-        expect(findings).toEqual([
-            {
-                level: "warning",
-                device: "fw-01",
-                message:
-                    "firewall.flood_limits[0].limits.tcp_syn.then syn_proxy is not tested on a real device. First, test it on a lab device.",
-            },
-        ]);
-    });
-

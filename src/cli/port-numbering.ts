@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { portNamesOf, portsOf, previousModels, specOf } from "../config/models";
+import { Derive } from "../core/derive";
 import type { Device } from "../model";
 import { Project, ProjectError } from "../project";
 import { GitHooks } from "./git-hooks";
@@ -122,7 +123,8 @@ export class PortNumbering {
             const described = devices.map((device) => {
                 const used = new Set<string>();
                 const description = PortNumbering.describe(device, byName, used);
-                const linked = Object.values(device.interfaces?.ethernet ?? {}).some(({ link }) => {
+                const linked = Object.values(device.interfaces?.ethernet ?? {}).some((port) => {
+                    const link = Derive.cable(port);
                     const far = link && byName.get(link.device);
                     return far && PortNumbering.moved(far, link.port, options.as) !== link.port;
                 });

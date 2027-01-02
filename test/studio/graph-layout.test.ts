@@ -68,6 +68,18 @@ describe("the layout of the graph", () => {
         expect(alpha.x).toBeLessThan(zulu.x);
     });
 
+    test("an apart device is always below the other devices, also after it had a different position", () => {
+        const layout = new GraphLayout();
+        const box = (id: string, apart = false) => ({ id, label: id, width: 100, height: 60, apart });
+        const line = [{ from: "a", to: "b" }];
+
+        layout.layOut("l1", [box("a"), box("b"), box("c")], [...line, { from: "b", to: "c" }]);
+        layout.layOut("l1", [box("a"), box("b"), box("c", true)], line);
+
+        const y = (id: string) => layout.places("l1").get(id)!.y;
+        expect(y("c")).toBeGreaterThan(Math.max(y("a"), y("b")) + 60);
+    });
+
     test("devices without a line start a second row if the first row is full", () => {
         const places = new Map<string, Point>();
         const names = Array.from({ length: 12 }, (_, index) => `device:spare-${String(index).padStart(2, "0")}`);

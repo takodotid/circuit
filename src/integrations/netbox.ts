@@ -458,7 +458,7 @@ export class NetBox implements SyncTarget<NetBoxPlan> {
         });
 
         for (const [portName, port] of Derive.ports(device)) {
-            const link = port.link;
+            const link = Derive.cable(port);
             if (!link) continue;
 
             const far = this.devices.find((candidate) => candidate.name === link.device);

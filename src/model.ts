@@ -18,6 +18,7 @@ export type {
     IP,
     IPv4,
     IPv6,
+    DeviceLink,
     DhGroup,
     IpsecEncryption,
     IpsecEsp,

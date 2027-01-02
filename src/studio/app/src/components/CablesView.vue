@@ -25,11 +25,11 @@ const rows = computed<Row[]>(() =>
             { device: cable.device },
             cable.port + (cable.lag ? ` (${cable.lag})` : ""),
             devices.value.has(cable.farDevice) ? { device: cable.farDevice } : cable.farDevice,
-            cable.farPort + (cable.farLag ? ` (${cable.farLag})` : ""),
+            [cable.farPort, cable.farLag && `(${cable.farLag})`].filter(Boolean).join(" "),
             cable.through,
             cable.vlans.join(", "),
             cable.description,
-            cable.oneSided ? "no link back" : "",
+            cable.farPort ? (cable.oneSided ? "no link back" : "") : "outside the project",
         ],
     }))
 );

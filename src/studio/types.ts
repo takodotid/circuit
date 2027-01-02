@@ -59,7 +59,7 @@ export type Cable = {
     device: string;
     port: string;
     farDevice: string;
-    farPort: string;
+    farPort?: string;
     lag?: string;
     farLag?: string;
     description?: string;

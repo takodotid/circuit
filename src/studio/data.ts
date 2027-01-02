@@ -176,7 +176,16 @@ export class StudioDataReader {
 
         for (const device of devices) {
             for (const [portName, port] of Derive.ports(device)) {
-                const link = port.link;
+                const settings = {
+                    device: device.name,
+                    port: portName,
+                    ...(port.in_lag ? { lag: port.in_lag } : {}),
+                    ...(port.description ? { description: port.description } : {}),
+                    vlans: Topology.carriedBy(device, Topology.carrierOf(device, port)).map((vlan) => `${vlan.name} (${vlan.id})`),
+                };
+                if (port.link?.outside) cables.push({ ...settings, farDevice: port.link.outside });
+
+                const link = Derive.cable(port);
                 if (!link) continue;
 
                 const here = `${device.name} ${portName}`;
@@ -186,18 +195,13 @@ export class StudioDataReader {
 
                 const farPort = byName.get(link.device)?.interfaces?.ethernet?.[link.port];
                 const linksBack = farPort?.link?.device === device.name && farPort.link.port === portName;
-                const vlans = Topology.carriedBy(device, Topology.carrierOf(device, port)).map((vlan) => `${vlan.name} (${vlan.id})`);
 
                 cables.push({
-                    device: device.name,
-                    port: portName,
+                    ...settings,
                     farDevice: link.device,
                     farPort: link.port,
-                    ...(port.in_lag ? { lag: port.in_lag } : {}),
                     ...(farPort?.in_lag ? { farLag: farPort.in_lag } : {}),
-                    ...(port.description ? { description: port.description } : {}),
                     ...(link.through ? { through: link.through } : {}),
-                    vlans,
                     ...(linksBack ? {} : { oneSided: true as const }),
                 });
             }

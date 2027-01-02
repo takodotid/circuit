@@ -63,6 +63,8 @@ const ports = computed<Row[]>(() => {
               ? `trunk ${carrier.trunk_vlans.join(", ")}${carrier.native_vlan ? `, native ${carrier.native_vlan}` : ""}`
               : "";
         const { description, addresses, link, in_lag, access_vlan, trunk_vlans, native_vlan, ...rest } = port;
+        const through = link?.through ? `, through ${link.through}` : "";
+        const farEnd = link?.device ? { device: link.device, label: `${link.device} ${link.port}${through}` } : (link?.outside ?? "");
 
         return {
             id: PortRow.id(name),
@@ -72,7 +74,7 @@ const ports = computed<Row[]>(() => {
                 description ?? "",
                 [switching, in_lag ? `in LAG ${in_lag}` : ""].filter(Boolean).join(", "),
                 Format.compact(addresses),
-                link ? { device: link.device, label: `${link.device} ${link.port}${link.through ? `, through ${link.through}` : ""}` } : "",
+                farEnd,
                 Format.compact(rest),
             ],
         };

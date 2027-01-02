@@ -16,7 +16,11 @@ export default campus.device({
     interfaces: {
         ethernet: {
             "sfp-1": { description: "Backbone VLAN, on the campus switches", access_vlan: "backbone" },
-            "sfp-2": { description: "museum-02 ether2, the fiber to the galleries", access_vlan: "galleries" },
+            "sfp-2": {
+                description: "museum-02 ether2, the fiber to the galleries",
+                access_vlan: "galleries",
+                link: { device: "museum-02", port: "rj45-2" },
+            },
             "sfp-3": { description: "Entrance hall switch", access_vlan: "entrance" },
             "sfp-4": { description: "Carrier's line to the depot", access_vlan: "depot" },
         },

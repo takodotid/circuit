@@ -37,6 +37,16 @@ test("a warning shows each cable that is different from the links", () => {
     ).toEqual(["port sfp-1: LLDP finds edge-02 sfp-1, but the port has no link. Write link on the port."]);
 });
 
+test("LLDP can show that a cable to external equipment goes to a device of the project", () => {
+    const outside = [device("edge-01", { "sfp-1": { link: { outside: "Example ISP" } } }), device("edge-02", {})];
+
+    expect(compared(outside, [])).toEqual([]);
+    expect(compared(outside, [{ port: "sfp-1", system: "pe-7.example.net", remote_port: "1/1/1" }])).toEqual([]);
+    expect(compared(outside, [{ port: "sfp-1", system: "edge-02", remote_port: "sfp-1" }])).toEqual([
+        "port sfp-1: LLDP finds edge-02 sfp-1, but link gives Example ISP, outside the project. Correct link on the port.",
+    ]);
+});
+
 test("Circuit compares the port as LLDP gives it, when the model does not have the port or Circuit does not have the model", () => {
     const cable = (port: string) => device("edge-01", { "sfp-1": { link: { device: "edge-02", port } } });
     const virtual = { ...device("edge-02", { ether1: {} }), model: "CHR" };

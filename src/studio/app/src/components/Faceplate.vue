@@ -38,7 +38,9 @@ const portOf = (name: string, printed = name.split("-")[1] ?? name) => {
     const use = useOf(port);
     const far = port?.link;
     const nameOnDevice = props.portNames[name];
-    const label = [name, nameOnDevice, USES[use], port?.description, far ? `to ${far.device} ${far.port}` : ""].filter(Boolean).join(", ");
+    const label = [name, nameOnDevice, USES[use], port?.description, far ? `to ${far.outside ?? `${far.device} ${far.port}`}` : ""]
+        .filter(Boolean)
+        .join(", ");
     return { name, printed, word: printed.length > LONGEST_NUMBER, use, linked: Boolean(far), label };
 };
 

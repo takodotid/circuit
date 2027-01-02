@@ -178,7 +178,7 @@ export class BuiltInChecks {
                     .map(([name, port]) => ({
                         where: `interfaces.ethernet.${name}`,
                         settings: port as Switched,
-                        faces: port.link ? [port.link.device] : [],
+                        faces: [Derive.cable(port)?.device].filter((name) => name !== undefined),
                     })),
                 ...Object.entries(device.interfaces?.lag ?? {}).flatMap(([name, lag]) =>
                     lag
@@ -186,7 +186,7 @@ export class BuiltInChecks {
                               {
                                   where: `interfaces.lag.${name}`,
                                   settings: lag as Switched,
-                                  faces: ports.filter(([, port]) => port.in_lag === name && port.link).map(([, port]) => port.link!.device),
+                                  faces: ports.flatMap(([, port]) => (port.in_lag === name ? (Derive.cable(port)?.device ?? []) : [])),
                               },
                           ]
                         : []

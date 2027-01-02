@@ -1,4 +1,5 @@
 import { Catalog } from "./catalog";
+import { Derive } from "./derive";
 import type { Device, Finding } from "../model";
 
 export type Neighbor = {
@@ -35,11 +36,13 @@ export class Cabling {
                 if (!Cabling.runsOn(device, port)) continue;
 
                 const here = seen.filter((neighbor) => neighbor.port === port);
-                const link = device.interfaces?.ethernet?.[port]?.link;
+                const link = Derive.cable(device.interfaces?.ethernet?.[port]);
 
                 if (!link) {
+                    const outside = device.interfaces?.ethernet?.[port]?.link?.outside;
+                    const problem = outside ? `link gives ${outside}, outside the project. Correct` : "the port has no link. Write";
                     for (const far of Cabling.ours(devices, here))
-                        warn(`port ${port}: LLDP finds ${far.name} ${far.port}, but the port has no link. Write link on the port.`);
+                        warn(`port ${port}: LLDP finds ${far.name} ${far.port}, but ${problem} link on the port.`);
                     continue;
                 }
 
